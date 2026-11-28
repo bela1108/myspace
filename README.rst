@@ -56,6 +56,40 @@ Simple file type checking
     if __name__ == '__main__':
         main()
 
+Type evidence from partial data
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When only a file prefix is available (e.g. forensic workflows without
+the complete attachment), ``filetype.inspect()`` collects type evidence
+locally without ever reading the whole file. The evidence reports the
+source, the observed byte range and optional further verification
+points, and distinguishes a confirmed match from a limited,
+prefix-only conclusion:
+
+.. code-block:: python
+
+    import filetype
+
+    def main():
+        prefix = b'\x89PNG'  # only the first bytes of a file
+        evidence = filetype.inspect(prefix)
+
+        print('Source: %s' % evidence.source)
+        print('Observed range: %s' % (evidence.observed_range,))
+        print('Status: %s' % evidence.status)  # confirmed | limited | no-match
+        if evidence.match is not None:
+            print('Confirmed type: %s' % evidence.match.mime)
+        for kind in evidence.candidates:
+            print('Cannot rule out: %s' % kind.mime)
+        for point in evidence.verification_points:
+            print('Further check: %s' % point)
+
+        # Structured output, e.g. for reporting pipelines
+        report = evidence.to_dict()
+
+    if __name__ == '__main__':
+        main()
+
 Supported types
 ---------------
 
