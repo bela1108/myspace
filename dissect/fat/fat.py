@@ -37,7 +37,9 @@ from dissect.fat.exceptions import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
+
+    from dissect.fat.evidence import EvidenceReport, RangeLike
 
 
 class FATFS:
@@ -116,6 +118,28 @@ class FATFS:
                 raise FileNotFoundError(f"File not found: {path}")
 
         return dirent
+
+    def evidence(
+        self,
+        ranges: RangeLike | Iterable[RangeLike] | None = None,
+        *,
+        include_directories: bool = False,
+        image_size: int | None = None,
+    ) -> EvidenceReport:
+        """Build a read-only evidence report for the supplied collection ranges.
+
+        Args:
+            ranges: One or more collected image ranges.  See
+                :func:`dissect.fat.evidence.analyze_evidence` for accepted forms.
+            include_directories: Also report directory candidates.
+            image_size: Optional logical image size.
+
+        Returns:
+            An :class:`~dissect.fat.evidence.EvidenceReport`.
+        """
+        from dissect.fat.evidence import analyze_evidence
+
+        return analyze_evidence(self, ranges, include_directories=include_directories, image_size=image_size)
 
 
 def validate_bpb(bpb: c_fat.Bpb | bytes) -> None:
@@ -238,9 +262,19 @@ class FAT:
 
 
 class DirectoryEntry:
-    def __init__(self, fs: FATFS, fh: BinaryIO, parent: DirectoryEntry | RootDirectory | None = None):
+    def __init__(
+        self,
+        fs: FATFS,
+        fh: BinaryIO,
+        parent: DirectoryEntry | RootDirectory | None = None,
+        offset: int | None = None,
+    ):
         self.fs = fs
         self.parent = parent
+
+        # Logical offset of the first directory entry record in the parent directory stream.
+        # The evidence report needs this to map an entry back to image offsets.
+        self.offset = fh.tell() if offset is None else offset
 
         self.dirent = None
         self.ldirents = []
@@ -290,6 +324,7 @@ class DirectoryEntry:
         if not self.name:
             self.name = self.short_name
 
+        self.record_count = len(self.ldirents) + 1
         self._runlist = None
         self._entries = None
 
@@ -305,6 +340,11 @@ class DirectoryEntry:
         if self.is_directory():
             return sum(map(itemgetter(1), self.dataruns())) * self.fs.cluster_size
         return self.dirent.DIR_FileSize
+
+    @property
+    def record_size(self) -> int:
+        """Size in bytes of the complete short and long name directory entry records."""
+        return self.record_count * 32
 
     @property
     def cluster(self) -> int:
@@ -375,6 +415,10 @@ class RootDirectory(DirectoryEntry):
         self.fs = fs
         self.name = "\\"
         self.short_name = self.name
+
+        # The root directory has no directory entry of its own.
+        self.offset = 0
+        self.record_count = 0
 
         self._runlist = None
         self._entries = None
@@ -457,8 +501,9 @@ def _iter_dirent(
     fs: FATFS, fh: BinaryIO, parent: DirectoryEntry | RootDirectory | None = None
 ) -> Iterator[DirectoryEntry]:
     while True:
+        offset = fh.tell()
         try:
-            yield DirectoryEntry(fs, fh, parent)
+            yield DirectoryEntry(fs, fh, parent, offset)
         except EmptyDirectoryError:  # noqa: PERF203
             continue
         except LastEmptyDirectoryError:

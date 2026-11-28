@@ -6,7 +6,7 @@ import struct
 from collections import OrderedDict
 from itertools import groupby
 from operator import itemgetter
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 from dissect.util.stream import RangeStream, RunlistStream
 
@@ -22,6 +22,11 @@ from dissect.fat.c_exfat import (
     c_exfat,
 )
 from dissect.fat.exceptions import InvalidHeaderMagic
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from dissect.fat.evidence import EvidenceReport, RangeLike
 
 __all__ = ["ExFAT"]
 
@@ -82,6 +87,28 @@ class ExFAT:
         """
         cluster = ((sector - self.cluster_to_sector(2)) // self.sector_size) + 2
         return cluster if cluster >= 2 else None
+
+    def evidence(
+        self,
+        ranges: RangeLike | Iterable[RangeLike] | None = None,
+        *,
+        include_directories: bool = False,
+        image_size: int | None = None,
+    ) -> EvidenceReport:
+        """Build a read-only evidence report for the supplied collection ranges.
+
+        Args:
+            ranges: One or more collected image ranges.  See
+                :func:`dissect.fat.evidence.analyze_evidence` for accepted forms.
+            include_directories: Also report directory candidates.
+            image_size: Optional logical image size.
+
+        Returns:
+            An :class:`~dissect.fat.evidence.EvidenceReport`.
+        """
+        from dissect.fat.evidence import analyze_evidence
+
+        return analyze_evidence(self, ranges, include_directories=include_directories, image_size=image_size)
 
     def runlist(
         self, starting_cluster: int, not_fragmented: bool = True, size: int | None = None
@@ -197,8 +224,9 @@ class RootDirectory:
             size += run[1] * self.exfat.sector_size
 
         self.size = size
+        extents = [(sector * self.exfat.sector_size, count * self.exfat.sector_size) for sector, count in runlist]
         self.root_dir = RunlistStream(fh, runlist, self.size, self.exfat.sector_size)
-        self.dict = self._create_root_dir(self.root_dir)
+        self.dict = self._create_root_dir(self.root_dir, extents)
 
     def _parse_subdir(self, entry: c_exfat.FILE) -> OrderedDict:
         """Parses the given sub directory file directory entry for containing files.
@@ -213,8 +241,11 @@ class RootDirectory:
         folder_size = entry.stream.data_length  # in bytes
         folder_runlist = self.exfat.runlist(folder_location, not_fragmented=entry.stream.flags.not_fragmented)
 
+        extents = [
+            (sector * self.exfat.sector_size, count * self.exfat.sector_size) for sector, count in folder_runlist
+        ]
         fh = RunlistStream(self.exfat.filesystem, folder_runlist, folder_size, self.exfat.sector_size)
-        return self._parse_file_entries(fh)
+        return self._parse_file_entries(fh, extents)
 
     @staticmethod
     def _construct_filename(fn_entries: list[c_exfat.FILENAME_DIRECTORY_ENTRY], is_dir: bool = False) -> str:
@@ -237,7 +268,7 @@ class RootDirectory:
 
         return filename if not is_dir else filename + "/"
 
-    def _parse_file_entries(self, fh: BinaryIO) -> OrderedDict:
+    def _parse_file_entries(self, fh: BinaryIO, extents: list[tuple[int, int]] | None = None) -> OrderedDict:
         """Finds and parses file entries in a given file handle (file like object).
 
         Args:
@@ -249,6 +280,7 @@ class RootDirectory:
         entries = OrderedDict()
 
         while fh.tell() < fh.size:
+            entry_offset = fh.tell()
             entry = c_exfat.FILE_DIRECTORY_ENTRY(fh.read(DIR_ENTRY_SIZE))
 
             if entry.entry_type == FILE_ENTRY:  # Or entry.entry_type == 0x05:
@@ -262,6 +294,11 @@ class RootDirectory:
                 fn_entries = [c_exfat.FILENAME_DIRECTORY_ENTRY(fh.read(DIR_ENTRY_SIZE)) for _ in range(fnentry_count)]
 
                 file_ = c_exfat.FILE(metadata=metadata, stream=stream, fn_entries=fn_entries)
+                # Keep the original directory slot so an evidence report can map it
+                # back to the collected image ranges.
+                file_._dirent_offset = entry_offset
+                file_._dirent_size = (metadata.subentry_count + 1) * DIR_ENTRY_SIZE
+                file_._dirent_extents = extents
                 if file_.metadata.attributes.directory:
                     # A directory will have its own file entry as its first element and an ordered dict
                     # of file entry contained in it which can be accessed by their corresponding keys
@@ -287,7 +324,7 @@ class RootDirectory:
         elif entry.entry_type == UPCASE_TABLE_ENTRY:
             self.upcase_entry = c_exfat.UPCASE_DIRECTORY_ENTRY(entry.dumps())
 
-    def _create_root_dir(self, root_dir: BinaryIO) -> OrderedDict:
+    def _create_root_dir(self, root_dir: BinaryIO, extents: list[tuple[int, int]] | None = None) -> OrderedDict:
         """Since exFAT does not have a dedicated root directory entry
         one has to be constructed form available parameters during filesystem parsing.
 
@@ -312,9 +349,13 @@ class RootDirectory:
         ]
 
         root_entry = OrderedDict()
+        root_file = c_exfat.FILE(metadata=metadata, stream=stream, fn_entries=fn_entries)
+        root_file._dirent_offset = 0
+        root_file._dirent_size = 0
+        root_file._dirent_extents = extents
         root_entry["/"] = (
-            c_exfat.FILE(metadata=metadata, stream=stream, fn_entries=fn_entries),
-            self._parse_file_entries(root_dir),
+            root_file,
+            self._parse_file_entries(root_dir, extents),
         )
 
         return root_entry
