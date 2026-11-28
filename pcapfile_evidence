@@ -1,0 +1,73 @@
+#!/usr/bin/env python
+"""Summarize evidence from one or more Ethernet/Wi-Fi capture points."""
+
+from __future__ import print_function
+
+import argparse
+import json
+import sys
+
+from pcapfile import evidence
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description='Summarize capture points without dropping undecoded records.')
+    parser.add_argument('captures', nargs='*', metavar='CAPTURE',
+                        help='pcap file to summarize')
+    parser.add_argument('--manifest', metavar='FILE',
+                        help='JSON manifest with labelled capture points')
+    parser.add_argument('--label', action='append', default=[],
+                        metavar='NAME',
+                        help='label for a positional capture (repeatable)')
+    parser.add_argument('--layers', type=int, default=3, metavar='N',
+                        help='layers to decode: 1=L2, 2=+L3, 3=+L4 (default: 3)')
+    parser.add_argument('--json', action='store_true',
+                        help='print the report as JSON')
+    parser.add_argument('--records', action='store_true',
+                        help='include per-record rows')
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.layers < 0:
+        parser.error('--layers must be zero or greater')
+
+    if args.label and len(args.label) != len(args.captures):
+        parser.error('--label must be supplied once per positional capture')
+
+    sources = []
+    if args.manifest:
+        try:
+            sources.extend(evidence.load_manifest(args.manifest))
+        except Exception as exc:
+            print('invalid manifest: %s' % exc, file=sys.stderr)
+            return 2
+
+    for index, capture in enumerate(args.captures):
+        label = args.label[index] if args.label else None
+        sources.append((label, capture))
+
+    if not sources:
+        parser.error('provide at least one capture or --manifest')
+
+    try:
+        report = evidence.summarize_package(sources, layers=args.layers)
+    except Exception as exc:
+        print('could not summarize capture package: %s' % exc, file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(report.to_dict(include_records=args.records),
+                         indent=2, sort_keys=True))
+    else:
+        print(evidence.format_report(report, include_records=args.records))
+
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -284,7 +284,10 @@ class WiHelper:
         :return: obj
             Wi-Fi packet
         """
-        _, packet = WiHelper._strip_rtap(frame)
+        if no_rtap:
+            packet = frame
+        else:
+            _, packet = WiHelper._strip_rtap(frame)
         frame_control = struct.unpack('BB', packet[:2])
         cat = (frame_control[0] >> 2) & 0b0011
         s_type = frame_control[0] >> 4
@@ -1232,10 +1235,12 @@ class Wifi(ctypes.Structure):
                'wlan.fc.order': 'order',
                'wlan.duration': 'duration'}
 
-    def __init__(self, frame, no_rtap=False):
+    def __init__(self, frame, no_rtap=False, layers=0):
         """Constructor method.
         Parse common headers of all Wi-Fi frames.
         :frame: ctypes.Structure
+        :layers: accepted for the linklayer decoder interface; Wi-Fi
+            higher-layer payloads are decoded by pcapfile.evidence.
         """
         super(Wifi, self).__init__()
         self._raw = {}
@@ -1516,8 +1521,9 @@ class QosData(Data):
         self.seq_num, self.frag_num = self.strip_seq_cntrl(seq_idx)
 
         idx = qos_idx
+        prot_type = self.radiotap.prot_type if self.radiotap else None
         incr, self.qos_pri, self.qos_bit, self.qos_ack, self.amsdupresent =\
-            self.strip_qos_cntrl(idx, self.radiotap.prot_type)
+            self.strip_qos_cntrl(idx, prot_type)
         idx += incr
 
         if self.wep == 1:

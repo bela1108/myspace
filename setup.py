@@ -17,7 +17,7 @@ setup(
     author_email='coder@kyleisom.net',
     license='ISC',
     url='https://kisom.github.com/pypcapfile',
-    scripts=['pcapfile_info'],
+    scripts=['pcapfile_info', 'pcapfile_evidence'],
     packages=[
         'pcapfile',
         'pcapfile.test',

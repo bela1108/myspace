@@ -148,6 +148,29 @@ and lastly:
     >>> print(capfile.packets[0].packet.payload)
     ipv4 packet from 192.168.2.47 to 173.194.37.82 carrying 44 bytes
 
+Capture-point evidence summaries
+--------------------------------
+
+``pcapfile.evidence`` keeps mixed Ethernet/Wi-Fi capture packages accounted
+for.  Every record receives an explicit status (``higher_layer``,
+``link_only``, ``encrypted``, ``unsupported_link``, ``decode_failed``,
+``truncated``, or ``not_decoded``), so records that cannot be decoded never
+disappear from the totals.  Each report also carries absolute record and data
+byte offsets for every status run:
+
+.. code:: python
+
+    >>> from pcapfile import evidence
+    >>> report = evidence.summarize_package([
+    ...     ('eth-span', 'eth-span.pcap'),
+    ...     ('wifi-sensor-1', 'wifi-sensor-1.pcap'),
+    ... ], layers=3)
+    >>> print(evidence.format_summary(report))
+    >>> print(evidence.format_reconciliation(report))
+
+The installed ``pcapfile_evidence`` command accepts the same files (or a JSON
+manifest) and prints the status table and link-point reconciliation table.
+
 | The IPv4 module (``ip``) currently only supports basic IP headers,
   i.e. it
 | doesn't yet parse options or add in padding.

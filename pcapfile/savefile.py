@@ -12,6 +12,7 @@ import sys
 import pcapfile.linklayer as linklayer
 from pcapfile.structs import __pcap_header__, pcap_packet
 from pcapfile import InvalidEncoding, UnknownMagicNumber, InvalidHeader
+from pcapfile.protocols.linklayer import wifi
 
 VERBOSE = False
 
@@ -229,8 +230,12 @@ def _read_a_packet(file_h, hdrp, layers=0):
 
     if layers > 0:
         layers -= 1
-        raw_packet = linklayer.clookup(hdrp[0].ll_type)(raw_packet_data,
-                                                        layers=layers)
+        if hdrp[0].ll_type in (105, 127):
+            raw_packet = wifi.WIFI(
+                raw_packet_data, no_rtap=(hdrp[0].ll_type == 105))
+        else:
+            raw_packet = linklayer.clookup(hdrp[0].ll_type)(raw_packet_data,
+                                                            layers=layers)
     else:
         raw_packet = raw_packet_data
 
