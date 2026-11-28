@@ -128,6 +128,9 @@ Tools to analyze malicious documents
 -  `oleid <https://github.com/decalage2/oletools/wiki/oleid>`__: to
    analyze OLE files to detect specific characteristics usually found in
    malicious files.
+-  `olereview <doc/olereview.md>`__: to keep static review evidence by
+   SHA-256 digest, separating type inference, container attributes and
+   manual decisions.
 -  `olevba <https://github.com/decalage2/oletools/wiki/olevba>`__: to
    extract and analyze VBA Macro source code from MS Office documents
    (OLE and OpenXML).

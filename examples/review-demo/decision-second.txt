@@ -1,0 +1,5 @@
+Recorded manual decision D-20261128T194941515987-302eda0c
+  digest: sha256:9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7
+  verdict: benign
+  risk: none
+  reviewer: reviewer-b

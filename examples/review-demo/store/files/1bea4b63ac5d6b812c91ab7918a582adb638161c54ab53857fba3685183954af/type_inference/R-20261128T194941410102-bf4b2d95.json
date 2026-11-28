@@ -1,0 +1,35 @@
+{
+  "application": "MS Word",
+  "claimed_extension": "doc",
+  "claimed_name": "attachment.doc",
+  "confidence": "high",
+  "container": "OLE",
+  "content_types": [
+    "application/msword"
+  ],
+  "detected_filetype": "Word97",
+  "evidence": [
+    "claimed extension: .doc",
+    "detected container: OLE",
+    "detected format: MS Word 97 Document",
+    "extension matches detected format: yes"
+  ],
+  "extension_matches": true,
+  "extensions": [
+    "doc",
+    "dot"
+  ],
+  "format_name": "MS Word 97 Document",
+  "long_name": "MS Word 97-2003 Document or Template",
+  "magic_hex": "d0cf11e0a1b11ae1",
+  "main_part_content_type": null,
+  "may_contain_vba": true,
+  "may_contain_xlm": false,
+  "observed_at": "2026-11-28T19:49:41.366179Z",
+  "puid": "fmt/40",
+  "record_type": "type_inference",
+  "root_clsid": "00020906-0000-0000-C000-000000000046",
+  "root_clsid_name": "Microsoft Word 97-2003 Document (Word.Document.8)",
+  "source": "ftguess",
+  "source_version": "0.60.2"
+}

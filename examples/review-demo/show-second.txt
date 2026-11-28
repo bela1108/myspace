@@ -1,0 +1,33 @@
+File
+  name: attachment.doc
+  digest: sha256:9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7
+  size: 12594 bytes
+  first seen: 2026-11-28T19:49:41.411174Z
+  observed names:
+    - attachment.doc (/Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-051/examples/review-demo/incoming/second/attachment.doc)
+
+Tool observations (unconfirmed; source records are immutable)
+  Review R-20261128T194941412125-09eb3ea5  2026-11-28T19:49:41.412175Z
+    reviewer: static-review
+    note: ordinary office document baseline
+    [type_inference -> ftguess]
+      format: MS Word 2007+ Document [Word2007_DOCX]
+      container: OpenXML
+      application: MS Word
+      claimed extension: .doc (MISMATCH: content says MS Word 2007+ Document)
+      PUID: n/a
+    [container -> zipfile]
+      container: OpenXML (Zip bytes)
+      encrypted: no
+      VBA storage: no
+      ZIP entries: 11
+      external relationships: 0
+
+Confirmed conclusions (manual decision source)
+  D-20261128T194941515987-302eda0c  2026-11-28T19:49:41.516098Z (latest)
+    reviewer: reviewer-b
+    verdict: benign
+    risk: none
+    rationale: Word 2007+ document in OOXML/ZIP; no VBA part or external relationship.
+    reference: CASE-42/second
+    based on review: R-20261128T194941412125-09eb3ea5

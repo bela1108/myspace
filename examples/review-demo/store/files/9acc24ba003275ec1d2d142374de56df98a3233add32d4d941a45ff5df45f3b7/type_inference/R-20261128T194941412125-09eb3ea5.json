@@ -1,0 +1,32 @@
+{
+  "application": "MS Word",
+  "claimed_extension": "doc",
+  "claimed_name": "attachment.doc",
+  "confidence": "high",
+  "container": "OpenXML",
+  "content_types": [],
+  "detected_filetype": "Word2007_DOCX",
+  "evidence": [
+    "claimed extension: .doc",
+    "detected container: OpenXML",
+    "detected format: MS Word 2007+ Document",
+    "extension matches detected format: no"
+  ],
+  "extension_matches": false,
+  "extensions": [
+    "docx"
+  ],
+  "format_name": "MS Word 2007+ Document",
+  "long_name": "MS Word 2007+ Document (.docx)",
+  "magic_hex": "504b030414000600",
+  "main_part_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+  "may_contain_vba": false,
+  "may_contain_xlm": false,
+  "observed_at": "2026-11-28T19:49:41.411217Z",
+  "puid": null,
+  "record_type": "type_inference",
+  "root_clsid": null,
+  "root_clsid_name": null,
+  "source": "ftguess",
+  "source_version": "0.60.2"
+}

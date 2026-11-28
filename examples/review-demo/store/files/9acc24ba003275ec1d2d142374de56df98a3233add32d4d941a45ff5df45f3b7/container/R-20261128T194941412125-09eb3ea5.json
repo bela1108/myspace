@@ -1,0 +1,85 @@
+{
+  "byte_container": "Zip",
+  "container": "OpenXML",
+  "content_types": {
+    "*.rels": "application/vnd.openxmlformats-package.relationships+xml",
+    "*.xml": "application/xml",
+    "docProps/app.xml": "application/vnd.openxmlformats-officedocument.extended-properties+xml",
+    "docProps/core.xml": "application/vnd.openxmlformats-package.core-properties+xml",
+    "word/document.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+    "word/fontTable.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml",
+    "word/settings.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+    "word/styles.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+    "word/theme/theme1.xml": "application/vnd.openxmlformats-officedocument.theme+xml",
+    "word/webSettings.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml"
+  },
+  "encrypted": false,
+  "external_relationship_count": 0,
+  "external_relationships": [],
+  "has_vba": false,
+  "magic_hex": "504b030414000600",
+  "observed_at": "2026-11-28T19:49:41.411920Z",
+  "record_type": "container",
+  "source": "zipfile",
+  "source_version": "python 3.12.13",
+  "vba_parts": [],
+  "zip_entries": [
+    {
+      "compressed_size": 346,
+      "name": "[Content_Types].xml",
+      "size": 1312
+    },
+    {
+      "compressed_size": 239,
+      "name": "_rels/.rels",
+      "size": 590
+    },
+    {
+      "compressed_size": 244,
+      "name": "word/_rels/document.xml.rels",
+      "size": 817
+    },
+    {
+      "compressed_size": 1104,
+      "name": "word/document.xml",
+      "size": 4915
+    },
+    {
+      "compressed_size": 1746,
+      "name": "word/theme/theme1.xml",
+      "size": 8387
+    },
+    {
+      "compressed_size": 1022,
+      "name": "word/settings.xml",
+      "size": 2818
+    },
+    {
+      "compressed_size": 505,
+      "name": "word/fontTable.xml",
+      "size": 1691
+    },
+    {
+      "compressed_size": 295,
+      "name": "word/webSettings.xml",
+      "size": 655
+    },
+    {
+      "compressed_size": 469,
+      "name": "docProps/app.xml",
+      "size": 982
+    },
+    {
+      "compressed_size": 361,
+      "name": "docProps/core.xml",
+      "size": 735
+    },
+    {
+      "compressed_size": 3175,
+      "name": "word/styles.xml",
+      "size": 30220
+    }
+  ],
+  "zip_entries_truncated": false,
+  "zip_entry_count": 11
+}

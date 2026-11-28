@@ -1,0 +1,37 @@
+{
+  "byte_container": "OLE",
+  "container": "OLE",
+  "encrypted": false,
+  "has_encrypted_package": false,
+  "has_vba": false,
+  "macro_streams": [],
+  "magic_hex": "d0cf11e0a1b11ae1",
+  "metadata": {
+    "author": "user",
+    "codepage": 1252,
+    "create_time": "2017-10-26T09:09:00",
+    "creating_application": "Microsoft Office Word",
+    "last_saved_by": "user",
+    "last_saved_time": "2017-10-26T09:09:00",
+    "num_chars": 250,
+    "num_pages": 1,
+    "num_words": 39,
+    "revision_number": "2",
+    "security": 0,
+    "template": "Normal"
+  },
+  "observed_at": "2026-11-28T19:49:41.366444Z",
+  "record_type": "container",
+  "root_clsid": "00020906-0000-0000-C000-000000000046",
+  "source": "olefile",
+  "source_version": "0.47",
+  "stream_count": 5,
+  "streams": [
+    "\u0001CompObj",
+    "\u0005DocumentSummaryInformation",
+    "\u0005SummaryInformation",
+    "1Table",
+    "WordDocument"
+  ],
+  "streams_truncated": false
+}

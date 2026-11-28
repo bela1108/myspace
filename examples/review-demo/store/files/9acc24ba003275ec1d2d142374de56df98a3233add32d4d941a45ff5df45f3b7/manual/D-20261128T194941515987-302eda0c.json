@@ -1,0 +1,14 @@
+{
+  "based_on_review": "R-20261128T194941412125-09eb3ea5",
+  "created_at": "2026-11-28T19:49:41.516098Z",
+  "decision_id": "D-20261128T194941515987-302eda0c",
+  "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+  "rationale": "Word 2007+ document in OOXML/ZIP; no VBA part or external relationship.",
+  "record_type": "manual_decision",
+  "reference": "CASE-42/second",
+  "reviewer": "reviewer-b",
+  "risk": "none",
+  "source": "manual",
+  "supersedes": null,
+  "verdict": "benign"
+}

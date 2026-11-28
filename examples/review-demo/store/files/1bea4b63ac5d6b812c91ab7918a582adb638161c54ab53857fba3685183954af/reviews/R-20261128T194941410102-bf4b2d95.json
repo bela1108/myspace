@@ -1,0 +1,19 @@
+{
+  "created_at": "2026-11-28T19:49:41.410186Z",
+  "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+  "note": "ordinary office document baseline",
+  "record_type": "review",
+  "reference": null,
+  "review_id": "R-20261128T194941410102-bf4b2d95",
+  "reviewer": "static-review",
+  "schema": "oletools-static-review/1",
+  "sources": {
+    "container": "container/R-20261128T194941410102-bf4b2d95.json",
+    "type_inference": "type_inference/R-20261128T194941410102-bf4b2d95.json"
+  },
+  "tool_versions": {
+    "ftguess": "0.60.2",
+    "olefile": "0.47",
+    "olereview": "0.1.0"
+  }
+}

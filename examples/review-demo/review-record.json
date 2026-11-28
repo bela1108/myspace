@@ -1,0 +1,352 @@
+{
+  "files": [
+    {
+      "decision": {
+        "based_on_review": "R-20261128T194941410102-bf4b2d95",
+        "created_at": "2026-11-28T19:49:41.481747Z",
+        "decision_id": "D-20261128T194941481629-e5d482f4",
+        "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+        "rationale": "Word 97 document; OLE streams and metadata only; no VBA storage.",
+        "record_type": "manual_decision",
+        "reference": "CASE-42/first",
+        "reviewer": "reviewer-a",
+        "risk": "none",
+        "source": "manual",
+        "supersedes": null,
+        "verdict": "benign"
+      },
+      "decision_history": [
+        {
+          "based_on_review": "R-20261128T194941410102-bf4b2d95",
+          "created_at": "2026-11-28T19:49:41.481747Z",
+          "decision_id": "D-20261128T194941481629-e5d482f4",
+          "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+          "rationale": "Word 97 document; OLE streams and metadata only; no VBA storage.",
+          "record_type": "manual_decision",
+          "reference": "CASE-42/first",
+          "reviewer": "reviewer-a",
+          "risk": "none",
+          "source": "manual",
+          "supersedes": null,
+          "verdict": "benign"
+        }
+      ],
+      "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+      "identity": {
+        "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+        "extension": "doc",
+        "first_seen": "2026-11-28T19:49:41.366135Z",
+        "md5": "d346a7cbed29c49378f9ac998ca0bb91",
+        "modified_at": "2026-11-28T17:26:09.415010Z",
+        "name": "attachment.doc",
+        "path": "/Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-051/examples/review-demo/incoming/first/attachment.doc",
+        "record_type": "file_identity",
+        "sha1": "a7f3269f9436e88c5bad9ff547e9dd9cbc687149",
+        "sha256": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+        "size": 23040
+      },
+      "names": [
+        {
+          "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+          "extension": "doc",
+          "first_seen": "2026-11-28T19:49:41.366135Z",
+          "name": "attachment.doc",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-051/examples/review-demo/incoming/first/attachment.doc",
+          "record_type": "file_name"
+        }
+      ],
+      "reviews": [
+        {
+          "container": {
+            "byte_container": "OLE",
+            "container": "OLE",
+            "encrypted": false,
+            "has_encrypted_package": false,
+            "has_vba": false,
+            "macro_streams": [],
+            "magic_hex": "d0cf11e0a1b11ae1",
+            "metadata": {
+              "author": "user",
+              "codepage": 1252,
+              "create_time": "2017-10-26T09:09:00",
+              "creating_application": "Microsoft Office Word",
+              "last_saved_by": "user",
+              "last_saved_time": "2017-10-26T09:09:00",
+              "num_chars": 250,
+              "num_pages": 1,
+              "num_words": 39,
+              "revision_number": "2",
+              "security": 0,
+              "template": "Normal"
+            },
+            "observed_at": "2026-11-28T19:49:41.366444Z",
+            "record_type": "container",
+            "root_clsid": "00020906-0000-0000-C000-000000000046",
+            "source": "olefile",
+            "source_version": "0.47",
+            "stream_count": 5,
+            "streams": [
+              "\u0001CompObj",
+              "\u0005DocumentSummaryInformation",
+              "\u0005SummaryInformation",
+              "1Table",
+              "WordDocument"
+            ],
+            "streams_truncated": false
+          },
+          "created_at": "2026-11-28T19:49:41.410186Z",
+          "digest": "1bea4b63ac5d6b812c91ab7918a582adb638161c54ab53857fba3685183954af",
+          "note": "ordinary office document baseline",
+          "record_type": "review",
+          "reference": null,
+          "review_id": "R-20261128T194941410102-bf4b2d95",
+          "reviewer": "static-review",
+          "schema": "oletools-static-review/1",
+          "sources": {
+            "container": "container/R-20261128T194941410102-bf4b2d95.json",
+            "type_inference": "type_inference/R-20261128T194941410102-bf4b2d95.json"
+          },
+          "tool_versions": {
+            "ftguess": "0.60.2",
+            "olefile": "0.47",
+            "olereview": "0.1.0"
+          },
+          "type_inference": {
+            "application": "MS Word",
+            "claimed_extension": "doc",
+            "claimed_name": "attachment.doc",
+            "confidence": "high",
+            "container": "OLE",
+            "content_types": [
+              "application/msword"
+            ],
+            "detected_filetype": "Word97",
+            "evidence": [
+              "claimed extension: .doc",
+              "detected container: OLE",
+              "detected format: MS Word 97 Document",
+              "extension matches detected format: yes"
+            ],
+            "extension_matches": true,
+            "extensions": [
+              "doc",
+              "dot"
+            ],
+            "format_name": "MS Word 97 Document",
+            "long_name": "MS Word 97-2003 Document or Template",
+            "magic_hex": "d0cf11e0a1b11ae1",
+            "main_part_content_type": null,
+            "may_contain_vba": true,
+            "may_contain_xlm": false,
+            "observed_at": "2026-11-28T19:49:41.366179Z",
+            "puid": "fmt/40",
+            "record_type": "type_inference",
+            "root_clsid": "00020906-0000-0000-C000-000000000046",
+            "root_clsid_name": "Microsoft Word 97-2003 Document (Word.Document.8)",
+            "source": "ftguess",
+            "source_version": "0.60.2"
+          }
+        }
+      ],
+      "schema": "oletools-static-review/1"
+    },
+    {
+      "decision": {
+        "based_on_review": "R-20261128T194941412125-09eb3ea5",
+        "created_at": "2026-11-28T19:49:41.516098Z",
+        "decision_id": "D-20261128T194941515987-302eda0c",
+        "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+        "rationale": "Word 2007+ document in OOXML/ZIP; no VBA part or external relationship.",
+        "record_type": "manual_decision",
+        "reference": "CASE-42/second",
+        "reviewer": "reviewer-b",
+        "risk": "none",
+        "source": "manual",
+        "supersedes": null,
+        "verdict": "benign"
+      },
+      "decision_history": [
+        {
+          "based_on_review": "R-20261128T194941412125-09eb3ea5",
+          "created_at": "2026-11-28T19:49:41.516098Z",
+          "decision_id": "D-20261128T194941515987-302eda0c",
+          "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+          "rationale": "Word 2007+ document in OOXML/ZIP; no VBA part or external relationship.",
+          "record_type": "manual_decision",
+          "reference": "CASE-42/second",
+          "reviewer": "reviewer-b",
+          "risk": "none",
+          "source": "manual",
+          "supersedes": null,
+          "verdict": "benign"
+        }
+      ],
+      "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+      "identity": {
+        "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+        "extension": "doc",
+        "first_seen": "2026-11-28T19:49:41.411174Z",
+        "md5": "ce0fdaf82a24415c016b07e21f3a1ded",
+        "modified_at": "2026-11-28T17:26:09.415668Z",
+        "name": "attachment.doc",
+        "path": "/Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-051/examples/review-demo/incoming/second/attachment.doc",
+        "record_type": "file_identity",
+        "sha1": "f6d71707aa17ac41cd6b88edf672c263e7c18145",
+        "sha256": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+        "size": 12594
+      },
+      "names": [
+        {
+          "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+          "extension": "doc",
+          "first_seen": "2026-11-28T19:49:41.411174Z",
+          "name": "attachment.doc",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-051/examples/review-demo/incoming/second/attachment.doc",
+          "record_type": "file_name"
+        }
+      ],
+      "reviews": [
+        {
+          "container": {
+            "byte_container": "Zip",
+            "container": "OpenXML",
+            "content_types": {
+              "*.rels": "application/vnd.openxmlformats-package.relationships+xml",
+              "*.xml": "application/xml",
+              "docProps/app.xml": "application/vnd.openxmlformats-officedocument.extended-properties+xml",
+              "docProps/core.xml": "application/vnd.openxmlformats-package.core-properties+xml",
+              "word/document.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+              "word/fontTable.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml",
+              "word/settings.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+              "word/styles.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+              "word/theme/theme1.xml": "application/vnd.openxmlformats-officedocument.theme+xml",
+              "word/webSettings.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml"
+            },
+            "encrypted": false,
+            "external_relationship_count": 0,
+            "external_relationships": [],
+            "has_vba": false,
+            "magic_hex": "504b030414000600",
+            "observed_at": "2026-11-28T19:49:41.411920Z",
+            "record_type": "container",
+            "source": "zipfile",
+            "source_version": "python 3.12.13",
+            "vba_parts": [],
+            "zip_entries": [
+              {
+                "compressed_size": 346,
+                "name": "[Content_Types].xml",
+                "size": 1312
+              },
+              {
+                "compressed_size": 239,
+                "name": "_rels/.rels",
+                "size": 590
+              },
+              {
+                "compressed_size": 244,
+                "name": "word/_rels/document.xml.rels",
+                "size": 817
+              },
+              {
+                "compressed_size": 1104,
+                "name": "word/document.xml",
+                "size": 4915
+              },
+              {
+                "compressed_size": 1746,
+                "name": "word/theme/theme1.xml",
+                "size": 8387
+              },
+              {
+                "compressed_size": 1022,
+                "name": "word/settings.xml",
+                "size": 2818
+              },
+              {
+                "compressed_size": 505,
+                "name": "word/fontTable.xml",
+                "size": 1691
+              },
+              {
+                "compressed_size": 295,
+                "name": "word/webSettings.xml",
+                "size": 655
+              },
+              {
+                "compressed_size": 469,
+                "name": "docProps/app.xml",
+                "size": 982
+              },
+              {
+                "compressed_size": 361,
+                "name": "docProps/core.xml",
+                "size": 735
+              },
+              {
+                "compressed_size": 3175,
+                "name": "word/styles.xml",
+                "size": 30220
+              }
+            ],
+            "zip_entries_truncated": false,
+            "zip_entry_count": 11
+          },
+          "created_at": "2026-11-28T19:49:41.412175Z",
+          "digest": "9acc24ba003275ec1d2d142374de56df98a3233add32d4d941a45ff5df45f3b7",
+          "note": "ordinary office document baseline",
+          "record_type": "review",
+          "reference": null,
+          "review_id": "R-20261128T194941412125-09eb3ea5",
+          "reviewer": "static-review",
+          "schema": "oletools-static-review/1",
+          "sources": {
+            "container": "container/R-20261128T194941412125-09eb3ea5.json",
+            "type_inference": "type_inference/R-20261128T194941412125-09eb3ea5.json"
+          },
+          "tool_versions": {
+            "ftguess": "0.60.2",
+            "olefile": "0.47",
+            "olereview": "0.1.0"
+          },
+          "type_inference": {
+            "application": "MS Word",
+            "claimed_extension": "doc",
+            "claimed_name": "attachment.doc",
+            "confidence": "high",
+            "container": "OpenXML",
+            "content_types": [],
+            "detected_filetype": "Word2007_DOCX",
+            "evidence": [
+              "claimed extension: .doc",
+              "detected container: OpenXML",
+              "detected format: MS Word 2007+ Document",
+              "extension matches detected format: no"
+            ],
+            "extension_matches": false,
+            "extensions": [
+              "docx"
+            ],
+            "format_name": "MS Word 2007+ Document",
+            "long_name": "MS Word 2007+ Document (.docx)",
+            "magic_hex": "504b030414000600",
+            "main_part_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+            "may_contain_vba": false,
+            "may_contain_xlm": false,
+            "observed_at": "2026-11-28T19:49:41.411217Z",
+            "puid": null,
+            "record_type": "type_inference",
+            "root_clsid": null,
+            "root_clsid_name": null,
+            "source": "ftguess",
+            "source_version": "0.60.2"
+          }
+        }
+      ],
+      "schema": "oletools-static-review/1"
+    }
+  ],
+  "generated_at": "2026-11-28T19:49:41.677876Z",
+  "schema": "oletools-static-review/1",
+  "tool": "olereview 0.1.0"
+}

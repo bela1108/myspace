@@ -35,6 +35,7 @@ Tools in python-oletools:
 ### Tools to analyze malicious documents
 
 - **[[oleid]]**: to analyze OLE files to detect specific characteristics usually found in malicious files.
+- **[[olereview]]**: to keep static review evidence by SHA-256 digest, separating type inference, container attributes and manual decisions.
 - **[[olevba]]**: to extract and analyze VBA Macro source code from MS Office documents (OLE and OpenXML).
 - **[[mraptor]]**: to detect malicious VBA Macros
 - **[[msodde]]**: to detect and extract DDE/DDEAUTO links from MS Office documents, RTF and CSV
@@ -72,6 +73,7 @@ python-oletools documentation
 	- [[olemap]]
 	- [[olemeta]]
 	- [[oleobj]]
+	- [[olereview]]
 	- [[oletimes]]
 	- [[olevba]]
 	- [[pyxswf]]
