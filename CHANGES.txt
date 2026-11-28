@@ -8,6 +8,9 @@ defusedxml 0.8.0
 
 - Fix testing without lxml
 - Test on 3.13-dev and PyPy 3.9
+- Add ``defusedxml.migration`` / ``ElementTree.compare()`` for read-only
+  tree-vs-events migration checks. Both entries share the same policy source;
+  the legacy tree output stays authoritative.
 
 
 defusedxml 0.8.0rc2

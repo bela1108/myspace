@@ -174,6 +174,33 @@ def fromstringlist(sequence, forbid_dtd=False, forbid_entities=True, forbid_exte
     return parser.close()
 
 
+def compare(
+    source,
+    events=None,
+    policy=None,
+    forbid_dtd=None,
+    forbid_entities=None,
+    forbid_external=None,
+    policy_source=None,
+):
+    """Read-only comparison of the tree and event parsing entries.
+
+    The tree entry remains authoritative.  See :mod:`defusedxml.migration`
+    for the result object and a command line helper.
+    """
+    from .migration import compare as _compare
+
+    return _compare(
+        source,
+        events=events,
+        policy=policy,
+        forbid_dtd=forbid_dtd,
+        forbid_entities=forbid_entities,
+        forbid_external=forbid_external,
+        policy_source=policy_source,
+    )
+
+
 __all__ = [
     "ParseError",
     "XML",
@@ -184,5 +211,6 @@ __all__ = [
     "fromstringlist",
     "iterparse",
     "parse",
+    "compare",
     "tostring",
 ]

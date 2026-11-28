@@ -592,6 +592,12 @@ def test_main():
         TestXmlRpc,
         TestDefusedGzip,
     ]
+    try:
+        from test_migration import TestParserMigration
+    except ImportError:  # pragma: no cover
+        TestParserMigration = None
+    if TestParserMigration is not None:
+        cls.append(TestParserMigration)
     for c in cls:
         suite.addTest(unittest.defaultTestLoader.loadTestsFromTestCase(c))
     return suite

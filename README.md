@@ -319,7 +319,14 @@ parse(), iterparse(), fromstring(), XMLParser
 
 ### defusedxml.ElementTree
 
-parse(), iterparse(), fromstring(), XMLParser
+parse(), iterparse(), fromstring(), XMLParser, compare()
+
+`compare()` is a read-only migration helper. It parses one in-memory snapshot
+through both `parse()` and `iterparse()` and reports the legacy output, the
+event output, the shared protection-policy source, and the corresponding
+validation events. The legacy entry remains authoritative; the event entry is
+observational until a reviewer explicitly switches the caller. The same helper
+is available as `python -m defusedxml.migration`.
 
 ### defusedxml.expatreader
 
