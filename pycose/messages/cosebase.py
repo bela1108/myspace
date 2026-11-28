@@ -6,6 +6,7 @@ import cbor2
 
 from pycose import utils
 from pycose.algorithms import CoseAlgorithm
+from pycose.evidence import evidence_summary as build_evidence_summary
 from pycose.exceptions import CoseException
 from pycose.headers import CoseHeaderAttribute, Algorithm
 from pycose.keys.cosekey import CoseKey
@@ -111,6 +112,23 @@ class CoseBase(metaclass=abc.ABCMeta):
         if type(uhdr_params) is not dict:
             raise TypeError("unprotected header should be of type 'dict'")
         self._uhdr.update(uhdr_params)
+
+    def evidence_summary(self,
+                         original_message: Optional[bytes] = None,
+                         reverse_display_order: bool = False) -> dict:
+        """
+        Return a reviewable summary that preserves the protected/unprotected region
+        and report display name of every header field.
+
+        :param original_message: The original, tagged CBOR message bytes. When given,
+            their SHA-256 digest is included so the summary can be traced back to the
+            exact evidence message.
+        :param reverse_display_order: Reverse only the presentation order of the field
+            records. Field regions and the message reference are never changed.
+        """
+
+        return build_evidence_summary(
+            self, original_message, reverse_display_order)
 
     @property
     def local_attrs(self):
