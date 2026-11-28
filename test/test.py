@@ -33,6 +33,7 @@ from signxml import (
     InvalidDigest,
     InvalidInput,
     InvalidSignature,
+    ReleaseApprovalVerifier,
     SignatureConfiguration,
     SignatureConstructionMethod,
     SignatureMethod,
@@ -463,6 +464,208 @@ class TestDSASignatureEncoding(unittest.TestCase):
         # Two 32-byte components; the 2048-bit modulus must not determine their width.
         self.assertEqual(len(signature), 64)
         XMLVerifier().verify(signed, require_x509=False)
+
+
+class TestReleaseApprovalReconciliation(unittest.TestCase, LoadExampleKeys):
+    release_namespace = "urn:signxml:release-approval:test"
+
+    def setUp(self):
+        self.cert, self.key = self.load_example_keys()
+        with open(os.path.join(os.path.dirname(__file__), "example_ecdsa.pem"), "rb") as fh:
+            self.other_cert = fh.read()
+        certificate = x509.load_pem_x509_certificate(self.cert)
+        verification_time = certificate.not_valid_before_utc + (
+            certificate.not_valid_after_utc - certificate.not_valid_before_utc
+        ) / 2
+        self.signature_configuration = SignatureConfiguration(verification_time=verification_time)
+
+    def make_approval(self, party, release_version, batches):
+        namespace = self.release_namespace
+        root = etree.Element(f"{{{namespace}}}ReleaseApproval", nsmap={"release": namespace})
+        etree.SubElement(root, f"{{{namespace}}}Party").text = party
+        etree.SubElement(root, f"{{{namespace}}}ReleaseVersion").text = release_version
+        batch_list = etree.SubElement(root, f"{{{namespace}}}BatchSignatureList")
+
+        for item_id, batch_id, attachment_ids in batches:
+            batch_node = etree.SubElement(batch_list, f"{{{namespace}}}BatchSignature")
+            etree.SubElement(batch_node, f"{{{namespace}}}ItemId").text = item_id
+            etree.SubElement(batch_node, f"{{{namespace}}}BatchId").text = batch_id
+            attachment_list = etree.SubElement(batch_node, f"{{{namespace}}}AttachmentList")
+            for attachment_id in attachment_ids:
+                attachment = etree.SubElement(attachment_list, f"{{{namespace}}}Attachment")
+                etree.SubElement(attachment, f"{{{namespace}}}AttachmentId").text = attachment_id
+
+        return XMLSigner().sign(root, key=self.key, cert=self.cert)
+
+    def reconcile(self, quality_approval, legal_approval, required_attachments):
+        return ReleaseApprovalVerifier(
+            quality_certificate=self.cert,
+            legal_certificate=self.cert,
+            signature_configuration=self.signature_configuration,
+        ).verify(
+            quality_approval=quality_approval,
+            legal_approval=legal_approval,
+            expected_release_version="2026.11",
+            required_attachment_ids=required_attachments,
+        )
+
+    def test_matching_signed_approvals_allow_release(self):
+        batches = [
+            ("item-1", "batch-a", ("contract.pdf", "test-report.pdf")),
+            ("item-2", "batch-b", ("risk-review.pdf",)),
+        ]
+        quality_approval = self.make_approval("quality", "2026.11", batches)
+        legal_approval = self.make_approval("legal", "2026.11", batches)
+
+        report = self.reconcile(
+            quality_approval,
+            legal_approval,
+            ("contract.pdf", "test-report.pdf", "risk-review.pdf"),
+        )
+
+        self.assertTrue(report.release_allowed)
+        self.assertTrue(report.release_version_matches)
+        self.assertEqual(report.mismatched_batch_item_ids, ())
+        self.assertEqual(report.missing_attachments, ())
+
+    def test_batch_mismatch_points_to_exact_item(self):
+        quality_approval = self.make_approval(
+            "quality",
+            "2026.11",
+            [
+                ("item-1", "batch-a", ("contract.pdf",)),
+                ("item-2", "batch-b", ("test-report.pdf",)),
+            ],
+        )
+        legal_approval = self.make_approval(
+            "legal",
+            "2026.11",
+            [
+                ("item-1", "batch-a", ("contract.pdf",)),
+                ("item-2", "batch-c", ("test-report.pdf",)),
+            ],
+        )
+
+        report = self.reconcile(
+            quality_approval,
+            legal_approval,
+            ("contract.pdf", "test-report.pdf"),
+        )
+
+        self.assertFalse(report.release_allowed)
+        self.assertEqual(report.mismatched_batch_item_ids, ("item-2",))
+        self.assertEqual(report.batch_mismatches[0].quality_batch_id, "batch-b")
+        self.assertEqual(report.batch_mismatches[0].legal_batch_id, "batch-c")
+
+    def test_item_present_in_only_one_approval_is_reported(self):
+        quality_approval = self.make_approval(
+            "quality",
+            "2026.11",
+            [
+                ("item-1", "batch-a", ("contract.pdf",)),
+                ("item-2", "batch-b", ("test-report.pdf",)),
+            ],
+        )
+        legal_approval = self.make_approval(
+            "legal",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+
+        report = self.reconcile(
+            quality_approval,
+            legal_approval,
+            ("contract.pdf", "test-report.pdf"),
+        )
+
+        self.assertFalse(report.release_allowed)
+        self.assertEqual(report.mismatched_batch_item_ids, ("item-2",))
+        mismatch = report.batch_mismatches[0]
+        self.assertEqual(mismatch.quality_batch_id, "batch-b")
+        self.assertIsNone(mismatch.legal_batch_id)
+
+    def test_missing_attachment_is_reported_for_each_approval(self):
+        quality_approval = self.make_approval(
+            "quality",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf", "test-report.pdf"))],
+        )
+        legal_approval = self.make_approval(
+            "legal",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+
+        report = self.reconcile(
+            quality_approval,
+            legal_approval,
+            ("contract.pdf", "test-report.pdf"),
+        )
+
+        self.assertFalse(report.release_allowed)
+        self.assertEqual(len(report.missing_attachments), 1)
+        diagnostic = report.missing_attachments[0]
+        self.assertEqual(diagnostic.attachment_id, "test-report.pdf")
+        self.assertTrue(diagnostic.present_in_quality_approval)
+        self.assertFalse(diagnostic.present_in_legal_approval)
+
+    def test_release_version_mismatch_prevents_release(self):
+        quality_approval = self.make_approval(
+            "quality",
+            "2026.10",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+        legal_approval = self.make_approval(
+            "legal",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+
+        report = self.reconcile(quality_approval, legal_approval, ("contract.pdf",))
+
+        self.assertFalse(report.release_allowed)
+        self.assertFalse(report.release_version_matches)
+        self.assertEqual(report.quality_approval.release_version, "2026.10")
+        self.assertEqual(report.legal_approval.release_version, "2026.11")
+
+    def test_invalid_required_attachment_identifier_is_rejected(self):
+        quality_approval = self.make_approval(
+            "quality",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+        legal_approval = self.make_approval(
+            "legal",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+
+        with self.assertRaisesRegex(InvalidInput, "Attachment identifiers"):
+            self.reconcile(quality_approval, legal_approval, (" ",))
+
+    def test_untrusted_certificate_does_not_reconcile(self):
+        quality_approval = self.make_approval(
+            "quality",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+        legal_approval = self.make_approval(
+            "legal",
+            "2026.11",
+            [("item-1", "batch-a", ("contract.pdf",))],
+        )
+
+        with self.assertRaises(InvalidSignature):
+            ReleaseApprovalVerifier(
+                quality_certificate=self.other_cert,
+                legal_certificate=self.cert,
+                signature_configuration=self.signature_configuration,
+            ).verify(
+                quality_approval=quality_approval,
+                legal_approval=legal_approval,
+                expected_release_version="2026.11",
+                required_attachment_ids=("contract.pdf",),
+            )
 
 
 class TestSignXML(unittest.TestCase, LoadExampleKeys):

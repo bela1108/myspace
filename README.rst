@@ -256,6 +256,34 @@ references for more information:
 * `XML Signatures with Python ElementTree <https://technotes.shemyak.com/posts/xml-signatures-with-python-elementtree>`_
 
 
+Offline release approval reconciliation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+When a release requires separately signed quality and legal approvals, use the offline release verifier to prove that
+both XML signatures cover the same release content. It uses locally supplied certificates and the standard
+``XMLVerifier`` checks, then compares the signed release version, every item in the batch signature list, and the
+attachments required for the release.
+
+.. code-block:: python
+
+    from signxml import verify_release_approvals
+
+    report = verify_release_approvals(
+        quality_approval=quality_signed_xml,
+        legal_approval=legal_signed_xml,
+        quality_certificate=trusted_quality_certificate,
+        legal_certificate=trusted_legal_certificate,
+        expected_release_version="2026.11",
+        required_attachment_ids=("contract.pdf", "test-report.pdf"),
+    )
+    if not report.release_allowed:
+        report.mismatched_batch_item_ids  # exact batch items that differ between the signed approvals
+        report.missing_attachments        # attachments missing from one or both signed approvals
+
+The report is populated only after the cryptographic signatures and certificates have been verified. A release is
+allowed only when both approvals name the expected release version, their signed batch entries match, and every
+required attachment is present in both approvals.
+
+
 XAdES signatures
 ~~~~~~~~~~~~~~~~
 `XAdES ("XML Advanced Electronic Signatures") <https://en.wikipedia.org/wiki/XAdES>`_ is a standard for attaching
