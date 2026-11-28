@@ -77,6 +77,8 @@ from .types import ParentRef
 from .types import PGPObject
 from .types import SignatureVerification
 from .types import SorteDeque
+from .types import verify_manifest
+from .types import verify_manifests
 
 __all__ = ['PGPSignature',
            'PGPUID',
@@ -2494,6 +2496,35 @@ class PGPKey(Armorable, ParentRef, PGPObject):
                     sigv.add_sigsubj(sig, self, subj, SecurityIssues.WrongSig if not verified else SecurityIssues.OK)
 
         return sigv
+
+    def verify_manifest(self, release, files):
+        """
+        Verify a manifest of detached signatures grouped by release and short file names.
+
+        Each file entry must be a two-element tuple or list of ``(subject, signature)`` or a mapping with
+        ``subject`` (or ``content``) and ``signature`` keys. A ``None`` signature is reported as missing instead
+        of raising the single-signature "No signatures to verify" error.
+
+        :returns: :py:obj:`~pgpy.types.BatchSignatureVerification`
+        """
+        return verify_manifest({release: files}, self)
+
+    def batch_verify(self, manifest, keys=None):
+        """
+        Verify manifests for multiple releases.
+
+        :param manifest: A mapping of release identifiers to file-name/file-entry mappings.
+        :param keys: A key to use for all releases, or a mapping of release identifiers to keys.
+                     Defaults to this key.
+        :returns: :py:obj:`~pgpy.types.BatchSignatureVerification`
+        """
+        return verify_manifest(manifest, self if keys is None else keys)
+
+    def verify_manifests(self, manifest, keys=None):
+        """
+        Alias for :py:meth:`batch_verify`.
+        """
+        return verify_manifests(manifest, self if keys is None else keys)
 
     @KeyAction(KeyFlags.EncryptCommunications, KeyFlags.EncryptStorage, is_public=True)
     def encrypt(self, message, sessionkey=None, **prefs):

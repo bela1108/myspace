@@ -138,7 +138,18 @@ These are objects that are returned during certain operations, but are probably 
 ----------------------------------------
 
 .. autoclass:: SignatureVerification
+
+:py:class:`~types.BatchSignatureVerification`
+---------------------------------------------
+
+.. autoclass:: BatchSignatureVerification
+
+.. autoclass:: BatchVerificationStatus
     :members:
+
+.. autoclass:: BatchFileVerification
+
+.. autoclass:: BatchReleaseVerification
 
 
 :py:class:`~types.Fingerprint`
@@ -146,4 +157,3 @@ These are objects that are returned during certain operations, but are probably 
 
 .. autoclass:: Fingerprint
     :members:
-

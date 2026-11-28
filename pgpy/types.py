@@ -22,6 +22,10 @@ from .decorators import sdproperty
 from .errors import PGPError
 
 __all__ = ['Armorable',
+           'BatchFileVerification',
+           'BatchReleaseVerification',
+           'BatchSignatureVerification',
+           'BatchVerificationStatus',
            'ParentRef',
            'PGPObject',
            'Field',
@@ -33,7 +37,9 @@ __all__ = ['Armorable',
            'Dispatchable',
            'SignatureVerification',
            'Fingerprint',
-           'SorteDeque']
+           'SorteDeque',
+           'verify_manifest',
+           'verify_manifests']
 
 
 class Armorable(metaclass=abc.ABCMeta):
@@ -649,6 +655,151 @@ class SignatureVerification(object):
             from .constants import SecurityIssues
             issues = SecurityIssues(0xFF)
         self._subjects.append(self._sigsubj(issues, by, signature, subject))
+
+
+class BatchVerificationStatus(IntEnum):
+    Accepted = 0
+    MissingSignature = 1
+    InsufficientEvidence = 2
+
+
+BatchFileVerification = collections.namedtuple(
+    'BatchFileVerification',
+    ['release', 'filename', 'subject', 'signature', 'status', 'evidence', 'error']
+)
+BatchReleaseVerification = collections.namedtuple(
+    'BatchReleaseVerification',
+    ['release', 'key', 'files']
+)
+
+
+class BatchSignatureVerification(object):
+    __slots__ = ('_releases',)
+
+    @property
+    def releases(self):
+        yield from self._releases
+
+    @property
+    def files(self):
+        for release in self._releases:
+            for result in release.files:
+                yield result
+
+    @property
+    def accepted(self):
+        yield from self._files_by_status(BatchVerificationStatus.Accepted)
+
+    @property
+    def missing_signatures(self):
+        yield from self._files_by_status(BatchVerificationStatus.MissingSignature)
+
+    @property
+    def insufficient_evidence(self):
+        yield from self._files_by_status(BatchVerificationStatus.InsufficientEvidence)
+
+    def __init__(self, releases):
+        self._releases = tuple(releases)
+
+    def __iter__(self):
+        return iter(self._releases)
+
+    def __len__(self):
+        return sum(len(release.files) for release in self._releases)
+
+    def __getitem__(self, release):
+        for release_result in self._releases:
+            if release_result.release == release:
+                return release_result
+        raise KeyError(release)
+
+    def __contains__(self, release):
+        return any(release_result.release == release for release_result in self._releases)
+
+    def __bool__(self):
+        return all(
+            result.status is BatchVerificationStatus.Accepted
+            for result in self.files
+        )
+
+    def __nonzero__(self):
+        return self.__bool__()
+
+    def __repr__(self):
+        return '<{classname}(accepted={accepted}, missing={missing}, insufficient={insufficient})>'.format(
+            classname=self.__class__.__name__,
+            accepted=len(list(self.accepted)),
+            missing=len(list(self.missing_signatures)),
+            insufficient=len(list(self.insufficient_evidence))
+        )
+
+    def _files_by_status(self, status):
+        for result in self.files:
+            if result.status is status:
+                yield result
+
+
+def verify_manifest(manifest, key=None):
+    if not isinstance(manifest, dict):
+        raise TypeError('Unexpected manifest value: {:s}'.format(str(type(manifest))))
+
+    from .pgp import PGPKey
+
+    releases = []
+    for release, files in manifest.items():
+        if not isinstance(files, dict):
+            raise TypeError('Unexpected release manifest value: {:s}'.format(str(type(files))))
+
+        release_key = key.get(release) if isinstance(key, dict) else key
+        releases.append(_verify_release_manifest(release, files, release_key, PGPKey))
+
+    return BatchSignatureVerification(releases)
+
+
+verify_manifests = verify_manifest
+
+
+def _verify_release_manifest(release, files, default_key, key_type):
+    release_key = default_key
+    if not isinstance(release_key, key_type):
+        raise TypeError('Unexpected key value: {:s}'.format(str(type(release_key))))
+
+    results = []
+    for filename, entry in files.items():
+        if isinstance(entry, dict):
+            subject = entry.get('subject', entry.get('content'))
+            signature = entry.get('signature')
+        elif isinstance(entry, (tuple, list)):
+            subject, signature = entry
+        else:
+            raise TypeError('Unexpected file entry value: {:s}'.format(str(type(entry))))
+
+        short_filename = os.path.basename(filename)
+        if signature is None:
+            status = BatchVerificationStatus.MissingSignature
+            evidence = None
+            error = None
+        else:
+            try:
+                evidence = release_key.verify(subject, signature)
+                status = BatchVerificationStatus.Accepted if evidence else BatchVerificationStatus.InsufficientEvidence
+                error = None
+            except PGPError as ex:
+                evidence = None
+                status = BatchVerificationStatus.InsufficientEvidence
+                error = ex
+
+        results.append(BatchFileVerification(
+            release=release,
+            filename=short_filename,
+            subject=subject,
+            signature=signature,
+            status=status,
+            evidence=evidence,
+            error=error
+        ))
+
+    return BatchReleaseVerification(release=release, key=release_key, files=tuple(results))
 
 
 class FlagEnumMeta(EnumMeta):

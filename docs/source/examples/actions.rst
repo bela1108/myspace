@@ -67,6 +67,24 @@ Although signing things uses multiple methods, there is only one method to remem
     # or, better yet, verify all applicable signatures on a key in one go
     pub.verify(someones_pubkey)
 
+Detached signatures for many files can be verified as a manifest. Each result is independent, so one missing or
+mismatched signature does not discard the evidence collected for the other files::
+
+    report = pub.verify_manifests({
+        'release-1': {
+            'release-1/alpha.txt': (alpha_contents, alpha_signature),
+            'release-1/beta.txt': {'subject': beta_contents, 'signature': beta_signature},
+            'release-1/missing.txt': {'subject': missing_contents, 'signature': None}
+        }
+    })
+
+    for result in report.files:
+        print(result.release, result.filename, result.status.name)
+
+    # Accepted signatures expose the original SignatureVerification as result.evidence.
+    # MissingSignature means no detached signature was supplied.
+    # InsufficientEvidence means a signature was available, but it did not verify or the key cannot verify it.
+
 Encryption
 ----------
 
