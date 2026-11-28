@@ -1,0 +1,34 @@
+RELEASE GATE REPORT  [FAIL]
+===========================
+package : /Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-049/examples/release_gate/output/release-package
+policy  : release
+
+CONFIRMED VIOLATIONS (1)
+------------------------
+[VIOLATION] Contoso.Billing.Core 1.4.0.0
+  field         : DebuggableAttribute/AssemblyFlags
+  evidence      : AssemblyFlags.afEnableJITcompileTracking; AssemblyFlags.afDisableJITcompileOptimizer; DebuggableAttribute.DisableOptimizations; DebuggableAttribute.EnableEditAndContinue
+  rule          : release policy forbids debug-build signals
+  introduced-by : Contoso.Billing.Service
+
+MISSING INFORMATION (2)
+-----------------------
+[MISSING-INFO] Contoso.Legacy.Util 0.9.0.0
+  field         : DebuggableAttribute/AssemblyFlags
+  evidence      : no DebuggableAttribute and no JIT compile flags
+  rule          : build configuration cannot be determined offline
+  introduced-by : <package-root>
+[RETAINED-DECLARATION] Contoso.DevTools.TestHooks 2.1.0.0
+  field         : AssemblyRef declaration
+  evidence      : declared by Contoso.Billing.Service but no matching assembly in package
+  rule          : declaration retained by packaging; payload absent
+  introduced-by : Contoso.Billing.Service
+
+ALLOWED BY POLICY (0)
+---------------------
+  (none)
+
+CLEAN ASSEMBLIES (1)
+--------------------
+  Contoso.Billing.Service 1.4.0.0
+

@@ -1,0 +1,39 @@
+RELEASE GATE REPORT  [PASS]
+===========================
+package : /Users/bill/领域专项项目/state/myspace-queue-20261129.Us1QXe/workspaces/myspace-defense200-20261128-049/examples/release_gate/output/dev-package
+policy  : dev
+
+CONFIRMED VIOLATIONS (0)
+------------------------
+  (none)
+
+MISSING INFORMATION (1)
+-----------------------
+[MISSING-INFO] Contoso.Legacy.Util 0.9.0.0
+  field         : DebuggableAttribute/AssemblyFlags
+  evidence      : no DebuggableAttribute and no JIT compile flags
+  rule          : build configuration cannot be determined offline
+  introduced-by : <package-root>
+
+ALLOWED BY POLICY (3)
+---------------------
+[ALLOWED] Contoso.Billing.Core 1.4.0.0
+  field         : DebuggableAttribute/AssemblyFlags
+  evidence      : AssemblyFlags.afEnableJITcompileTracking; AssemblyFlags.afDisableJITcompileOptimizer; DebuggableAttribute.DisableOptimizations; DebuggableAttribute.EnableEditAndContinue
+  rule          : dev policy expects debug-build signals
+  introduced-by : Contoso.Billing.Service
+[ALLOWED] Contoso.Billing.Service 1.4.0.0
+  field         : DebuggableAttribute/AssemblyFlags
+  evidence      : AssemblyFlags.afEnableJITcompileTracking; AssemblyFlags.afDisableJITcompileOptimizer; DebuggableAttribute.DisableOptimizations; DebuggableAttribute.EnableEditAndContinue
+  rule          : dev policy expects debug-build signals
+  introduced-by : <package-root>
+[ALLOWED] Contoso.DevTools.TestHooks 2.1.0.0
+  field         : DebuggableAttribute/AssemblyFlags
+  evidence      : AssemblyFlags.afEnableJITcompileTracking; AssemblyFlags.afDisableJITcompileOptimizer; DebuggableAttribute.DisableOptimizations; DebuggableAttribute.EnableEditAndContinue
+  rule          : dev policy expects debug-build signals
+  introduced-by : Contoso.Billing.Service
+
+CLEAN ASSEMBLIES (0)
+--------------------
+  (none)
+
