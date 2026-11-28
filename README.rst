@@ -176,6 +176,33 @@ TODO
    IP packets
    and Ethernet frames.
 
+Two-point capture correlation
+-----------------------------
+
+The ``pcapcorrelate`` package compares PCAPs captured at two
+monitoring points offline. It tolerates clock skew and mirrored or
+retransmitted duplicates when associating flows:
+
+* retransmissions and SPAN-mirror duplicates are de-duplicated per
+  flow direction by (sequence number, payload digest), so identical
+  payloads cannot be paired to the wrong connection by accident;
+* clock skew is estimated as the median delta of content-unique
+  matches only, keeping ambiguous identical-content connections out
+  of the estimate;
+* every side-A flow gets reviewable candidate associations with
+  evidence (endpoint match, timing residual, duplicate counts) and a
+  predicted side-B time range; ambiguous cases keep all candidates;
+* ``recompute`` reruns the analysis and writes a reviewable diff
+  against the archived report.
+
+.. code:: bash
+
+    python -m pcapcorrelate gen-fixtures /tmp/demo
+    python -m pcapcorrelate correlate /tmp/demo/side_a.pcap /tmp/demo/side_b.pcap -o report.json
+    python -m pcapcorrelate recompute /tmp/demo/side_a.pcap /tmp/demo/side_b.pcap -o report.json
+
+Run its tests with ``python -m unittest discover -s pcapcorrelate/tests``.
+
 See also
 --------
 
