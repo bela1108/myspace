@@ -138,6 +138,18 @@ def test_object_to_dict():
   assert obj_dict["attributes"]["attr4"] == {}
 
 
+def test_object_to_dict_plain_lists():
+  obj = Object("dummy_type", "dummy_id")
+  obj.items = [{"subattr1": "bar"}, [{"subattr2": "baz"}]]
+
+  obj_dict = obj.to_dict()
+  items = obj_dict["attributes"]["items"]
+  assert not isinstance(items[0], collections.UserDict)
+  assert not isinstance(items[1][0], collections.UserDict)
+  # Plain output must remain JSON serializable.
+  assert json.dumps(obj_dict)
+
+
 def test_get(httpserver):
   httpserver.expect_request(
       "/api/v3/foo", method="GET", headers={"X-Apikey": "dummy_api_key"}

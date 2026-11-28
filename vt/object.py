@@ -49,16 +49,19 @@ class WhistleBlowerDict(collections.UserDict):
     super().__delitem__(item)
 
 
+def _to_plain_value(value):
+  if isinstance(value, collections.UserDict):
+    return to_plain_dict(value.data)
+  if isinstance(value, dict):
+    return to_plain_dict(value)
+  if isinstance(value, list):
+    return [_to_plain_value(item) for item in value]
+  return value
+
+
 def to_plain_dict(d: typing.Dict) -> typing.Dict:
-  plain = {}
-  for k, v in d.items():
-    if isinstance(v, collections.UserDict):
-      plain[k] = to_plain_dict(v.data)
-    elif isinstance(v, dict):
-      plain[k] = to_plain_dict(v)
-    else:
-      plain[k] = v
-  return plain
+  return {k: _to_plain_value(v) for k, v in d.items()}
+
 
 class Object:
   """This class encapsulates any type of object in the VirusTotal API.
