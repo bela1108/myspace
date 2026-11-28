@@ -174,6 +174,46 @@ The ``get_sanitizer`` function caches sanitizer instances, so feel free
 to call it as often as you want to.
 
 
+Offline evidence mode
+=====================
+
+Some projects sanitize content at two different stages: content which
+is edited and saved again is cleaned at save time, while legacy
+archives which were never migrated are still cleaned lazily at read
+time. The evidence mode records the configuration basis and the
+sanitization results of both stages so that reviewers can prove
+offline that the protection is consistent.
+
+When using Django, configure ``HTML_SANITIZER_EVIDENCE`` and use the
+stage-aware helpers::
+
+    HTML_SANITIZER_EVIDENCE = {``path``: BASE_DIR / ``var/sanitizer-evidence.jsonl``}
+
+    from html_sanitizer.django import sanitize_on_save, sanitize_on_read
+
+    clean = sanitize_on_save(value)   # edited content, stored again
+    clean = sanitize_on_read(value)   # legacy archive, never migrated
+
+Without Django, use ``sanitize_with_evidence`` and
+``EvidenceStore`` from ``html_sanitizer.evidence`` directly.
+
+Evidence records are self-contained JSON lines holding the raw input,
+the recorded output and a snapshot of the sanitizer configuration.
+Replay them offline with::
+
+    python -m html_sanitizer.evidence replay var/sanitizer-evidence.jsonl
+
+The replay recalls the configuration from its fingerprint,
+re-sanitizes the recorded input and compares protection conclusions
+instead of raw bytes. Two legitimate formatting differences are
+normalized before comparing since they do not affect protection: void
+tag serialization (``<br>`` versus ``<br />``) and attribute ordering.
+Replay is deterministic and insensitive to the ordering of the
+records, so reordered samples still reproduce the original
+conclusions. The command exits non-zero if a record cannot be
+reproduced, escapes the allowlist, or if the stages of a sample
+disagree.
+
 Security issues
 ===============
 

@@ -62,6 +62,9 @@ def tag_replacer(from_, to_):
             element.tag = to_
         return element
 
+    # Allow the offline evidence mode to snapshot and reconstruct this
+    # closure when recalling the configuration basis.
+    replacer.evidence_spec = ("tag_replacer", from_, to_)
     return replacer
 
 

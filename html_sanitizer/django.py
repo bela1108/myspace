@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
 
+from .evidence import STAGE_READ, STAGE_SAVE, EvidenceStore, sanitize_with_evidence
 from .sanitizer import Sanitizer
 
 
@@ -38,3 +39,38 @@ def check_configuration(app_configs, **kwargs):
             )
 
     return errors
+
+
+def _get_evidence_store():
+    configuration = getattr(settings, "HTML_SANITIZER_EVIDENCE", None)
+    if not configuration:
+        return None
+    return EvidenceStore(configuration["path"])
+
+
+def _sanitize_with_stage(value, name, stage):
+    sanitizer = get_sanitizer(name)
+    store = _get_evidence_store()
+    if store is None:
+        return sanitizer.sanitize(value)
+    cleaned, record = sanitize_with_evidence(sanitizer, value, stage=stage)
+    store.append(record)
+    return cleaned
+
+
+def sanitize_on_save(value, *, sanitizer="default"):
+    """
+    Sanitize content which is edited and stored again, recording
+    evidence for the save-time stage when HTML_SANITIZER_EVIDENCE
+    is configured.
+    """
+    return _sanitize_with_stage(value, sanitizer, STAGE_SAVE)
+
+
+def sanitize_on_read(value, *, sanitizer="default"):
+    """
+    Sanitize legacy archives which were never migrated and are still
+    cleaned lazily at read time, recording evidence for the read-time
+    stage when HTML_SANITIZER_EVIDENCE is configured.
+    """
+    return _sanitize_with_stage(value, sanitizer, STAGE_READ)

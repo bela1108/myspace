@@ -1,5 +1,23 @@
+import contextlib
+import json
+import os
+import tempfile
 from unittest import TestCase
 
+from .evidence import (
+    STAGE_READ,
+    STAGE_SAVE,
+    EvidenceRecord,
+    EvidenceStore,
+    canonicalize_html,
+    config_fingerprint,
+    protection_profile,
+    replay,
+    sanitizer_from_snapshot,
+    sanitize_with_evidence,
+    snapshot_settings,
+)
+from .evidence import main as evidence_main
 from .sanitizer import Sanitizer
 
 
@@ -830,3 +848,168 @@ git commit
             ],
             sanitizer=sanitizer,
         )
+
+
+class EvidenceTestCase(TestCase):
+    def test_snapshot_roundtrip(self):
+        sanitizer = Sanitizer()
+        snapshot = snapshot_settings(sanitizer)
+        # Snapshots are deterministic and JSON-serializable.
+        self.assertEqual(snapshot, snapshot_settings(Sanitizer()))
+        json.dumps(snapshot)
+        self.assertEqual(
+            config_fingerprint(snapshot),
+            config_fingerprint(snapshot_settings(Sanitizer())),
+        )
+        rebuilt = sanitizer_from_snapshot(snapshot)
+        samples = [
+            '<span style="font-weight:bold">some text</span>',
+            "<p><form>Zeile 1</form></p>",
+            '<a href="https://example.com" target="_blank">x</a>',
+            "<p>Hallo<br>Welt<br><br>Hallo</p>",
+        ]
+        for sample in samples:
+            self.assertEqual(rebuilt.sanitize(sample), sanitizer.sanitize(sample))
+
+    def test_canonicalize_legitimate_formatting_differences(self):
+        # Void tag serialization, typically differing at save time.
+        self.assertEqual(
+            canonicalize_html("<p>abc<br>def</p>"),
+            canonicalize_html("<p>abc<br />def</p>"),
+        )
+        # Attribute ordering, typically differing in historical read output.
+        self.assertEqual(
+            canonicalize_html('<a href="https://x.test" target="_blank">y</a>'),
+            canonicalize_html('<a target="_blank" href="https://x.test">y</a>'),
+        )
+        # Semantic differences are still detected.
+        self.assertNotEqual(
+            canonicalize_html("<p>abc<br>def</p>"),
+            canonicalize_html("<p>abc def</p>"),
+        )
+
+    def test_replay_consistent_across_stages(self):
+        sanitizer = Sanitizer()
+        legacy_html = (
+            '<p>Hello<br /><script>alert("x")</script>'
+            '<a href="https://example.com" target="_blank">link</a></p>'
+        )
+
+        # Stage 1: content edited and stored again is sanitized at save time.
+        save_output, save_record = sanitize_with_evidence(
+            sanitizer, legacy_html, stage=STAGE_SAVE
+        )
+        self.assertNotIn("script", save_output)
+
+        # Stage 2: a legacy archive which was never migrated is sanitized
+        # lazily at read time; the historical record used an older
+        # serializer ('<br />') and a different attribute order.
+        historical_output = save_output.replace("<br>", "<br />").replace(
+            '<a href="https://example.com" target="_blank" rel="noopener">',
+            '<a rel="noopener" target="_blank" href="https://example.com">',
+        )
+        self.assertNotEqual(historical_output, save_output)
+        read_record = EvidenceRecord.build(
+            stage=STAGE_READ,
+            config=snapshot_settings(sanitizer),
+            input=legacy_html,
+            output=historical_output,
+        )
+
+        report = replay([save_record, read_record])
+        self.assertTrue(report.ok, report.render())
+        [sample] = report.samples
+        self.assertTrue(sample.consistent)
+        self.assertEqual(sample.stages, [STAGE_READ, STAGE_SAVE])
+
+    def test_replay_order_insensitive(self):
+        sanitizer = Sanitizer()
+        inputs = [
+            "<p>one</p>",
+            '<a href="https://example.com" target="_blank">two</a>',
+            "<p>three<br>four</p>",
+        ]
+        records = []
+        for html in inputs:
+            for stage in (STAGE_SAVE, STAGE_READ):
+                _, record = sanitize_with_evidence(sanitizer, html, stage=stage)
+                records.append(record)
+        forward = replay(records)
+        shuffled = replay(list(reversed(records)))
+        self.assertTrue(forward.ok)
+        self.assertEqual(forward.render(), shuffled.render())
+
+    def test_replay_detects_tampering(self):
+        sanitizer = Sanitizer()
+        _, record = sanitize_with_evidence(sanitizer, "<p>hello</p>", stage=STAGE_SAVE)
+        tampered = EvidenceRecord.build(
+            stage=STAGE_SAVE,
+            config=record.config,
+            input=record.input,
+            output='<p onclick="alert(1)">hello</p>',
+        )
+        report = replay([tampered])
+        self.assertFalse(report.ok)
+        [verdict] = report.samples[0].verdicts
+        self.assertFalse(verdict.reproduced)
+        self.assertFalse(verdict.protection_intact)
+        self.assertTrue(any("onclick" in problem for problem in verdict.problems))
+
+    def test_replay_detects_digest_tampering(self):
+        _, record = sanitize_with_evidence(Sanitizer(), "<p>hello</p>", stage=STAGE_SAVE)
+        record.output = "<p>hello!</p>"
+        report = replay([record])
+        self.assertFalse(report.ok)
+        [verdict] = report.samples[0].verdicts
+        self.assertFalse(verdict.payload_integrity)
+
+    def test_unresolvable_configuration(self):
+        _, record = sanitize_with_evidence(Sanitizer(), "<p>hello</p>", stage=STAGE_SAVE)
+        record.config["sanitize_href"] = "other_module.custom.sanitize_href"
+        record.config_fingerprint = config_fingerprint(record.config)
+        report = replay([record])
+        self.assertFalse(report.ok)
+        [verdict] = report.samples[0].verdicts
+        self.assertFalse(verdict.config_recalled)
+        self.assertIsNone(verdict.reproduced)
+
+        # A live sanitizer keyed by fingerprint recalls the configuration.
+        report = replay([record], sanitizers={record.config_fingerprint: Sanitizer()})
+        self.assertTrue(report.ok, report.render())
+
+    def test_protection_profile(self):
+        profile = protection_profile(
+            '<p>hello <a href="https://example.com" rel="noopener">x</a></p>'
+        )
+        self.assertEqual(profile["tags"], ["a", "p"])
+        self.assertEqual(profile["attributes"], {"a": ["href", "rel"]})
+        self.assertEqual(profile["hrefs"], ["https://example.com"])
+
+    def test_evidence_store_roundtrip(self):
+        sanitizer = Sanitizer()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "evidence.jsonl")
+            store = EvidenceStore(path)
+            for stage in (STAGE_SAVE, STAGE_READ):
+                _, record = sanitize_with_evidence(
+                    sanitizer, "<p>hello<br>world</p>", stage=stage
+                )
+                store.append(record)
+            records = EvidenceStore.load(path)
+        self.assertEqual(len(records), 2)
+        self.assertTrue(replay(records).ok)
+
+    def test_cli_record_and_replay(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            evidence_path = os.path.join(tmpdir, "evidence.jsonl")
+            html_path = os.path.join(tmpdir, "sample.html")
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write("<p>hello<br>world</p>")
+            self.assertEqual(
+                evidence_main(
+                    ["record", "--stage", "save", "--out", evidence_path, html_path]
+                ),
+                0,
+            )
+            with contextlib.redirect_stdout(None):
+                self.assertEqual(evidence_main(["replay", evidence_path]), 0)

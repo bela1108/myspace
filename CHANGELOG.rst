@@ -7,6 +7,12 @@ Next version
 
 - Dropped support for Python < 3.10.
 - Added Python 3.14 and 3.15 to the CI matrix.
+- Added an offline evidence mode (``html_sanitizer.evidence``) which
+  records the configuration basis and the sanitization results of
+  save-time and read-time sanitization, and replays them offline to
+  prove that both stages offer consistent protection. The Django
+  helpers ``sanitize_on_save`` and ``sanitize_on_read`` record
+  evidence when ``HTML_SANITIZER_EVIDENCE`` is configured.
 
 2.7 (2026-10-25)
 ================
