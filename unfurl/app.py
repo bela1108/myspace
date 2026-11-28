@@ -84,6 +84,9 @@ restx_api.add_namespace(namespace)
 class JsonVisJS(Resource):
 
     @namespace.param('url', 'The URL to expand', required=False)
+    @namespace.param(
+        'pseudonymize', 'Replace personal identifiers with stable per-case symbols', required=False)
+    @namespace.param('case_id', 'Case identifier for pseudonym isolation', required=False)
     def get(self):
         if 'url' not in request.args:
             return {}
@@ -92,7 +95,9 @@ class JsonVisJS(Resource):
             unfurl_this,
             return_type='json',
             remote_lookups=app.config['remote_lookups'],
-            extra_options={'widthConstraint': {'maximum': 1200}})
+            extra_options={'widthConstraint': {'maximum': 1200}},
+            pseudonymize=request.args.get('pseudonymize', '').lower() in ('1', 'true', 'yes', 'on'),
+            case_id=request.args.get('case_id'))
 
 
 def web_app(host='localhost', port='5000', debug='True', remote_lookups=None):

@@ -68,6 +68,13 @@ def command_line_interface():
         '-l', '--lookups', help='allow remote lookups to enhance results.',
         action='store_true', default=None)
     parser.add_argument(
+        '--pseudonymize',
+        help='replace personal identifiers in JSON output with stable per-case symbols.',
+        action='store_true')
+    parser.add_argument(
+        '--case-id',
+        help='case identifier used to keep pseudonyms consistent within a case and isolated across cases.')
+    parser.add_argument(
         '-o', '--output',
         help='file to save output (as CSV) to. if omitted, output is sent to '
              'stdout (typically this means displayed in the console).')
@@ -101,7 +108,8 @@ def command_line_interface():
                 unfurl_instance.parse_queue()
                 if args.type == 'json':
                     csv_writer.writerow(
-                        [item, unfurl_instance.generate_full_json()])
+                        [item, unfurl_instance.generate_full_json(
+                            pseudonymize=args.pseudonymize, case_id=args.case_id)])
                 else:
                     csv_writer.writerow(
                         [item, unfurl_instance.generate_text_tree(
@@ -118,7 +126,8 @@ def command_line_interface():
             unfurl_instance.parse_queue()
 
             if args.type == 'json':
-                print(unfurl_instance.generate_full_json())
+                print(unfurl_instance.generate_full_json(
+                    pseudonymize=args.pseudonymize, case_id=args.case_id))
             else:
                 print(unfurl_instance.generate_text_tree(
                     detailed=args.detailed, output_filter=args.filter))

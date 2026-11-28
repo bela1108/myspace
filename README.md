@@ -77,6 +77,8 @@ options:
   -d, --detailed        show more detailed explanations.
   -f, --filter FILTER   only output lines that match this filter.
   -l, --lookups         allow remote lookups to enhance results.
+      --pseudonymize    replace personal identifiers in JSON output.
+      --case-id CASE_ID case scope for stable, isolated pseudonyms.
   -o, --output OUTPUT   file to save output (as CSV) to. if omitted, output is
                         sent to stdout (typically this means displayed in the
                         console).
@@ -87,6 +89,11 @@ options:
 
 `-l` enables remote lookups for a single run; see [Configuration](#configuration) to turn
 them on persistently.
+
+For JSON exports that can leave a case, combine `--type json --pseudonymize --case-id`
+with a unique case identifier. The same email or URL identifier receives one symbol
+throughout that export, while the same identifier in another case gets a different
+symbol. Public domain names and edge provenance remain visible.
 
 ### Docker 
 

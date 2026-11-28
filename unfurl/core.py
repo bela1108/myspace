@@ -23,6 +23,8 @@ import queue
 import re
 import unfurl.parsers
 
+from unfurl.pseudonymization import GraphPseudonymizer
+
 from pymispwarninglists import WarningLists
 from unfurl import utils
 
@@ -710,14 +712,24 @@ class Unfurl:
 
     @staticmethod
     def transform_node(node):
+        if isinstance(node, dict):
+            node_id = node['node_id']
+            label = node['label']
+            hover = node.get('hover')
+            extra_options = node.get('extra_options')
+        else:
+            node_id = node.node_id
+            label = node.label
+            hover = node.hover
+            extra_options = node.extra_options
         transformed = {
-            'id': int(node.node_id),
-            'label': f'{node.label}'
+            'id': int(node_id),
+            'label': f'{label}'
         }
-        if node.hover:
-            transformed['title'] = node.hover
-        if node.extra_options:
-            transformed.update(node.extra_options)
+        if hover:
+            transformed['title'] = hover
+        if extra_options:
+            transformed.update(extra_options)
         return transformed
 
     @staticmethod
@@ -731,9 +743,14 @@ class Unfurl:
             transformed.update(edge[1].incoming_edge_config)
         return transformed
 
-    def generate_json(self):
+    def generate_json(self, pseudonymize=False, case_id=None):
+        pseudonymizer = GraphPseudonymizer(case_id) if pseudonymize else None
         data_json = {'nodes': [], 'edges': []}
-        for orig_node in self.graph.nodes():
+        nodes = list(self.graph.nodes())
+        if pseudonymizer:
+            nodes = pseudonymizer.pseudonymize_graph(nodes)
+
+        for orig_node in nodes:
             data_json['nodes'].append(self.transform_node(orig_node))
         for orig_edge in self.graph.edges():
             data_json['edges'].append(self.transform_edge(orig_edge))
@@ -747,12 +764,26 @@ class Unfurl:
 
         return data_json
 
-    def generate_full_json(self):
+    def generate_full_json(self, pseudonymize=False, case_id=None):
+        pseudonymizer = GraphPseudonymizer(case_id) if pseudonymize else None
+        nodes = list(self.graph.nodes())
+        if pseudonymizer:
+            nodes = pseudonymizer.pseudonymize_graph(nodes)
+
         data_json = {'nodes': [], 'edges': []}
-        for orig_node in self.graph.nodes():
-            data_json['nodes'].append(orig_node.to_dict())
+        for orig_node in nodes:
+            data_json['nodes'].append(orig_node if pseudonymizer else orig_node.to_dict())
         for orig_edge in self.graph.edges():
-            data_json['edges'].append(orig_edge)
+            if pseudonymizer:
+                edge = {
+                    'source': int(orig_edge[0].node_id),
+                    'target': int(orig_edge[1].node_id)
+                }
+                if orig_edge[1].incoming_edge_config:
+                    edge.update(orig_edge[1].incoming_edge_config)
+                data_json['edges'].append(edge)
+            else:
+                data_json['edges'].append(orig_edge)
 
         return data_json
 
@@ -884,7 +915,9 @@ class Unfurl:
         return text_output
 
 
-def run(url, data_type='url', return_type='json', remote_lookups=None, extra_options=None):
+def run(
+        url, data_type='url', return_type='json', remote_lookups=None,
+        extra_options=None, pseudonymize=False, case_id=None):
     u = Unfurl(remote_lookups=remote_lookups)
     u.add_to_queue(
         data_type=data_type,
@@ -897,9 +930,9 @@ def run(url, data_type='url', return_type='json', remote_lookups=None, extra_opt
     if return_type == 'text':
         return_object = u.generate_text_tree()
     elif return_type == 'full_json':
-        return_object = u.generate_full_json()
+        return_object = u.generate_full_json(pseudonymize=pseudonymize, case_id=case_id)
     else:
-        return_object = u.generate_json()
+        return_object = u.generate_json(pseudonymize=pseudonymize, case_id=case_id)
 
     u.reset_graph_state()
     return return_object
