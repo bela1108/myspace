@@ -39,7 +39,7 @@ pip install LnkParse3
 Can be used as a package or as a command line tool. It accepts several arguments, including setting the output format to JSON or a more human-readable form. For all parameters, see the program description below.
 
 ```
-usage: lnkparse [-h] [-t] [-j] [-c CP] [-a] FILE
+usage: lnkparse [-h] [-t] [-j] [-c CP] [-a] [-f] FILE
 
 Windows Shortcut file (LNK) parser
 
@@ -52,6 +52,8 @@ optional arguments:
   -j, --json            print output in JSON
   -c CP, --codepage CP  set codepage of ASCII strings
   -a, --all             print all extracted data (i.e. offsets and sizes)
+  -f, --forensic        print the forensic view of folder identifiers, volumes
+                        and display paths
 ```
 
 ## CLI tool
@@ -111,6 +113,34 @@ Windows Shortcut Information:
 	...more data...
 }
 ```
+
+## Forensic view
+
+The forensic view keeps folder identifiers, volume information and every
+candidate display path in one place. Each interpretation is classified as
+consistent, insufficient_evidence, or conflict. Its sources point back to the
+parsed fields that support the interpretation.
+
+    >>> import base64
+    >>> import LnkParse3
+    >>> with open('tests/samples/sample17', 'rb') as handle:
+    >>>     lnk = LnkParse3.lnk_file(indata=base64.b64decode(handle.read()))
+    >>>     view = lnk.forensic_view()
+    >>>     view.status
+    'consistent'
+    >>>     view.known_folder_id
+    '374DE290-123F-4565-9164-39C4925E467B'
+    >>>     view.volume['label']
+    'OS'
+    >>>     view.display_path
+    'C:\\Users\\Asus-PC\\Downloads'
+    >>>     view.select('known_folder')
+    >>>     for step in view.trace():
+    >>>         print(step['step'], step.get('path'), step.get('value'))
+
+Use lnkparse --forensic FILE to print the same view as JSON. The view resolves
+every interpretation against get_json(get_all=True); it never rewrites the
+parsed file.
 
 # Extracted data
 

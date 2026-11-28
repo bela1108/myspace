@@ -14,6 +14,7 @@ from subprocess import list2cmdline
 import yaml
 
 from LnkParse3.extra_data import ExtraData
+from LnkParse3.forensic import ForensicView
 from LnkParse3.info_factory import InfoFactory
 from LnkParse3.lnk_header import LnkHeader
 from LnkParse3.lnk_info import LnkInfo
@@ -59,6 +60,19 @@ class LnkFile:
 
     def force_no_link_info(self):
         return bool("ForceNoLinkInfo" in self.header.link_flags())
+
+    def forensic_view(self):
+        return ForensicView(self)
+
+    def get_forensic_view(self):
+        return self.forensic_view()
+
+    def build_forensic_view(self):
+        return self.forensic_view()
+
+    @property
+    def forensic(self):
+        return self.forensic_view()
 
     def process(self):
         index = 0
@@ -192,6 +206,18 @@ class LnkFile:
                 indent=4,
                 separators=(",", ": "),
                 default=_datetime_to_str,
+                sort_keys=True,
+            )
+        )
+
+    def print_forensic_json(self):
+        view = self.forensic_view()
+        print(
+            json.dumps(
+                view.as_dict(),
+                indent=4,
+                separators=(",", ": "),
+                default=str,
                 sort_keys=True,
             )
         )
@@ -370,11 +396,20 @@ def main():
         action="store_true",
         help="print all extracted data (i.e. offsets and sizes)",
     )
+    arg_parser.add_argument(
+        "-f",
+        "--forensic",
+        "--forensic-view",
+        action="store_true",
+        help="print the forensic view of folder identifiers, volumes and display paths",
+    )
     args = arg_parser.parse_args()
 
     with open(args.file, "rb") as file:
         lnk = LnkFile(fhandle=file, cp=args.cp)
-        if args.target:
+        if args.forensic:
+            lnk.print_forensic_json()
+        elif args.target:
             lnk.print_shortcut_target(pjson=args.json)
         elif args.json:
             lnk.print_json(args.print_all)
