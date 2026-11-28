@@ -11,10 +11,20 @@ from dissect.etl.exceptions import (
     InvalidRecordError,
     ManifestNotFoundError,
 )
+from dissect.etl.processes import (
+    EdgeStatus,
+    LifecycleObservation,
+    ObservationKind,
+    ParentEvidence,
+    ProcessFamilyView,
+    ProcessInstance,
+    ProcessStatus,
+)
 
 __all__ = [
     "ETL",
     "Buffer",
+    "EdgeStatus",
     "Error",
     "ExtendedDataItemException",
     "InvalidBufferError",
@@ -22,5 +32,11 @@ __all__ = [
     "InvalidHookIdException",
     "InvalidMarkerError",
     "InvalidRecordError",
+    "LifecycleObservation",
     "ManifestNotFoundError",
+    "ObservationKind",
+    "ParentEvidence",
+    "ProcessFamilyView",
+    "ProcessInstance",
+    "ProcessStatus",
 ]
