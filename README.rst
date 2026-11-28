@@ -50,6 +50,36 @@ Using
     except SignatureVerifyException:
         print 'Signature is invalid'
 
+Offline package acceptance
+--------------------------
+
+Use ``verify_package_object`` for an offline hand-off that must distinguish an
+object's signature, the manifest signature, and membership in the receiving
+package:
+
+.. code:: python
+
+    from signedjson.acceptance import verify_package_object
+
+    result = verify_package_object(
+        package_id='package-a',
+        object_id='object-1',
+        json_object=signed_object,
+        manifest=signed_manifest,
+        verify_keys={
+            'package-a': {'ed25519:1': package_a_verify_key},
+            'package-b': {'ed25519:1': package_b_verify_key},
+        },
+    )
+
+    if not result.publishable:
+        reject_hand_off(result.evidence)
+
+The signed manifest uses ``package_id`` and ``object_ids``. Object signatures
+are checked against the signers present in the object itself, so an object
+signed by another package can retain ``object_signature_valid = True`` while
+failing ``package_membership_valid`` and being rejected for publication.
+
 Format
 ------
 
@@ -66,6 +96,5 @@ Format
             "<unprotected_name>": "<unprotected_value>",
         }
     }
-
 
 
