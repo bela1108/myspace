@@ -35,3 +35,11 @@ class InvalidHookIdException(Error):
 
 class NoMoreEventsError(Error):
     pass
+
+
+class ManifestVersionConflictError(Error):
+    pass
+
+
+class ReferenceResolutionError(Error):
+    pass
