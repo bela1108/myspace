@@ -112,6 +112,34 @@ Windows Shortcut Information:
 }
 ```
 
+## Read-only snapshot differences
+
+`LnkSnapshot` pairs parsed LNK bytes with collection metadata. `diff_snapshots` compares only the shortcut description and working directory strings and returns both source times and the time range supported by the records. Overlapping ranges establish that a field changed, but do not establish the relative order of two different field changes.
+
+```python
+from datetime import datetime
+from datetime import timezone
+
+from LnkParse3 import LnkSnapshot
+from LnkParse3 import diff_snapshots
+
+snapshots = [
+    LnkSnapshot(
+        snapshot_id="s1",
+        data=first_lnk_bytes,
+        source_time=datetime(2026, 11, 29, 9, tzinfo=timezone.utc),
+        observed_range=(
+            datetime(2026, 11, 29, 8, 30, tzinfo=timezone.utc),
+            datetime(2026, 11, 29, 9, 30, tzinfo=timezone.utc),
+        ),
+    ),
+    # Additional snapshots...
+]
+
+result = diff_snapshots(snapshots)
+result["order_determinable"]  # False when supported change ranges overlap
+```
+
 # Extracted data
 
 List of data in LNK structure and their current status of implementation.
