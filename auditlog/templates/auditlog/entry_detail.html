@@ -6,6 +6,9 @@
       <span class="entry-timestamp">{{ entry.timestamp|date:"DATETIME_FORMAT" }}</span>
       <span class="entry-user">{% if entry.actor %}{{ entry.actor }}{% else %}{% trans 'system' %}{% endif %}</span>
       <span class="entry-action">{{ entry.get_action_display }}</span>
+      {% if entry.parent_id %}
+        <span class="entry-parent">{% blocktrans with parent_id=entry.parent_id %}Parent #{{ parent_id }}{% endblocktrans %}</span>
+      {% endif %}
     </div>
   </div>
   <div class="entry-content">

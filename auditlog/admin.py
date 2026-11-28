@@ -14,7 +14,7 @@ LogEntry = get_logentry_model()
 @admin.register(LogEntry)
 class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
     date_hierarchy = "timestamp"
-    list_select_related = ["content_type", "actor"]
+    list_select_related = ["content_type", "actor", "parent"]
     list_display = [
         "created",
         "resource_url",
@@ -22,6 +22,7 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
         "msg_short",
         "user_url",
         "cid_url",
+        "parent_url",
     ]
     search_fields = [
         "timestamp",
@@ -32,9 +33,19 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
         f"actor__{get_user_model().USERNAME_FIELD}",
     ]
     list_filter = ["action", ResourceTypeFilter, CIDFilter]
-    readonly_fields = ["created", "resource_url", "action", "user_url", "msg"]
+    readonly_fields = [
+        "created",
+        "resource_url",
+        "action",
+        "user_url",
+        "parent",
+        "msg",
+    ]
     fieldsets = [
-        (None, {"fields": ["created", "user_url", "resource_url", "cid"]}),
+        (
+            None,
+            {"fields": ["created", "user_url", "resource_url", "cid", "parent"]},
+        ),
         (_("Changes"), {"fields": ["action", "msg"]}),
     ]
 

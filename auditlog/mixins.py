@@ -26,6 +26,7 @@ MAX = 75
 class LogEntryAdminMixin:
     request: HttpRequest
     CID_TITLE = _("Click to filter by records with this correlation id")
+    PARENT_TITLE = _("Open the parent log entry")
 
     @admin.display(description=_("Created"))
     def created(self, obj):
@@ -84,6 +85,24 @@ class LogEntryAdminMixin:
             return format_html(
                 '<a href="{}" title="{}">{}</a>', url, self.CID_TITLE, cid
             )
+
+    @admin.display(description=_("Parent"))
+    def parent_url(self, obj):
+        if not obj.parent_id:
+            return None
+        app_label = obj._meta.app_label
+        model_name = obj._meta.model_name
+        viewname = f"admin:{app_label}_{model_name}_change"
+        try:
+            link = urlresolvers.reverse(viewname, args=[obj.parent_id])
+        except NoReverseMatch:
+            return f"#{obj.parent_id}"
+        return format_html(
+            '<a href="{}" title="{}">#{}</a>',
+            link,
+            self.PARENT_TITLE,
+            obj.parent_id,
+        )
 
     def _add_query_parameter(self, key: str, value: str):
         full_path = self.request.get_full_path()

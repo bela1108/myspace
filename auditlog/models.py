@@ -35,6 +35,13 @@ class LogEntryManager(models.Manager):
     Custom manager for the :py:class:`LogEntry` model.
     """
 
+    def create(self, **kwargs):
+        """Create a log entry, inheriting the active parent context."""
+        from auditlog.context import get_parent
+
+        kwargs.setdefault("parent", get_parent())
+        return super().create(**kwargs)
+
     def log_create(self, instance, force_log: bool = False, **kwargs):
         """
         Helper method to create a new log entry. This method automatically populates some fields when no
@@ -49,6 +56,7 @@ class LogEntryManager(models.Manager):
         :rtype: LogEntry
         """
         from auditlog.cid import get_cid
+        from auditlog.context import get_parent
 
         changes = kwargs.get("changes", None)
         pk = self._get_pk_value(instance)
@@ -76,6 +84,8 @@ class LogEntryManager(models.Manager):
 
             # set correlation id
             kwargs.setdefault("cid", get_cid())
+            # Attach the explicitly configured parent event, if there is one.
+            kwargs.setdefault("parent", get_parent())
             return self.create(**kwargs)
         return None
 
@@ -97,6 +107,7 @@ class LogEntryManager(models.Manager):
         :rtype: LogEntry
         """
         from auditlog.cid import get_cid
+        from auditlog.context import get_parent
 
         pk = self._get_pk_value(instance)
         if changed_queryset:
@@ -128,6 +139,7 @@ class LogEntryManager(models.Manager):
             }
 
             kwargs.setdefault("cid", get_cid())
+            kwargs.setdefault("parent", get_parent())
             return self.create(**kwargs)
 
         return None
@@ -206,6 +218,22 @@ class LogEntryManager(models.Manager):
         content_type = ContentType.objects.get_for_model(model)
 
         return self.filter(content_type=content_type)
+
+    def get_children(self, parent):
+        """
+        Get the log entries that reference ``parent`` as their parent event.
+
+        :param parent: The parent log entry (or its primary key).
+        :return: QuerySet of child log entries.
+        :rtype: QuerySet
+        """
+        if parent is None:
+            return self.filter(parent__isnull=True)
+        return self.filter(parent=parent)
+
+    def get_for_parent(self, parent):
+        """Alias for :meth:`get_children`."""
+        return self.get_children(parent)
 
     def _get_pk_value(self, instance):
         """
@@ -370,6 +398,14 @@ class AbstractLogEntry(models.Model):
         null=True,
         verbose_name=_("Correlation ID"),
     )
+    parent = models.ForeignKey(
+        to="self",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="children",
+        verbose_name=_("parent log entry"),
+    )
     remote_addr = models.GenericIPAddressField(
         blank=True, null=True, verbose_name=_("remote address")
     )
@@ -397,6 +433,17 @@ class AbstractLogEntry(models.Model):
         verbose_name = _("log entry")
         verbose_name_plural = _("log entries")
 
+    def __init__(self, *args, **kwargs):
+        # Accept descriptive aliases for the parent reference as constructor
+        # arguments as well as attribute names.
+        for alias in ("parent_log_entry", "parent_entry", "parent_event"):
+            if alias in kwargs:
+                kwargs.setdefault("parent", kwargs.pop(alias))
+            alias_id = f"{alias}_id"
+            if alias_id in kwargs:
+                kwargs.setdefault("parent_id", kwargs.pop(alias_id))
+        super().__init__(*args, **kwargs)
+
     def __str__(self):
         if self.action == self.Action.CREATE:
             fstring = _("Created {repr:s}")
@@ -408,6 +455,67 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    @property
+    def parent_log_entry(self):
+        """Alias for :attr:`parent`."""
+        return self.parent
+
+    @parent_log_entry.setter
+    def parent_log_entry(self, value):
+        self.parent = value
+
+    @property
+    def parent_event(self):
+        """Alias for :attr:`parent`."""
+        return self.parent
+
+    @parent_event.setter
+    def parent_event(self, value):
+        self.parent = value
+
+    @property
+    def parent_log_entry_id(self):
+        return self.parent_id
+
+    @parent_log_entry_id.setter
+    def parent_log_entry_id(self, value):
+        self.parent_id = value
+
+    @property
+    def parent_event_id(self):
+        return self.parent_id
+
+    @parent_event_id.setter
+    def parent_event_id(self, value):
+        self.parent_id = value
+
+    @property
+    def parent_entry(self):
+        """Alias for :attr:`parent`."""
+        return self.parent
+
+    @parent_entry.setter
+    def parent_entry(self, value):
+        self.parent = value
+
+    @property
+    def parent_entry_id(self):
+        return self.parent_id
+
+    @parent_entry_id.setter
+    def parent_entry_id(self, value):
+        self.parent_id = value
+
+    @property
+    def child_entries(self):
+        """Alias for the reverse ``children`` relation."""
+        return self.children
+
+    @property
+    def child_log_entries(self):
+        """Alias for the reverse ``children`` relation."""
+        return self.children
 
     @property
     def changes_dict(self):

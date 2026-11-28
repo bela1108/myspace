@@ -2,6 +2,10 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add explicit parent log entry references with `auditlog.context.set_parent`.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

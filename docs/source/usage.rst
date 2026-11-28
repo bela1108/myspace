@@ -527,6 +527,28 @@ manager::
 .. versionadded:: 2.1.0
 
 
+Set parent event
+****************
+
+Background work often creates a batch of log entries in response to a single
+event.  Use ``auditlog.context.set_parent`` to explicitly link those entries
+to the log entry that caused them::
+
+    from auditlog.context import set_parent
+
+    origin_log = order.history.latest()
+    with set_parent(origin_log):
+        # Every LogEntry created here has ``parent`` set to ``origin_log``.
+        repair_order(order)
+
+The context manager can be nested; when an inner block exits, the parent of
+the enclosing block is restored.  Passing ``None`` creates records without a
+parent, even inside another parent context.  Parent information is stored in a
+``ContextVar``, so concurrent threads do not share each other's parent event.
+This makes it possible to tell apart two workers that use the same correlation
+ID.
+
+
 Disable auditlog
 ****************
 
@@ -675,4 +697,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-
