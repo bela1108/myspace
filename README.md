@@ -22,3 +22,25 @@ For more information about how to use *vt-py* visit the [documentation](https://
 
 You may also want to take a look at some of our [example scripts](https://github.com/VirusTotal/vt-py/tree/master/examples),
 where you can find some useful tools that can serve as a guidance on how to use *vt-py*.
+
+## Offline risk-label merge
+
+`vt.review_merge` merges source observations and manual decisions without
+network access. Events are append-only: a source correction withdraws the old
+observation, while the prior manual decision and its evidence remain replayable.
+If a correction touched a reviewed observation, the decision is marked
+`needs_re_review` and appears in the current pending queue.
+
+Run the four-event example and export both the current queue and every event
+prefix snapshot:
+
+```bash
+python -m vt.review_merge examples/review_merge_events.json \
+  --pending-out pending.json \
+  --replay-out replay.json
+```
+
+The input can be a JSON array or an object with an `events` array. Source
+observations are added with `source_observation`, manual decisions with
+`manual_review`, and withdrawals/replacements with `source_correction`. Manual
+reviews must include non-empty `evidence`.

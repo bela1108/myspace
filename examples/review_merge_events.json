@@ -1,0 +1,79 @@
+[
+  {
+    "type": "source_observation",
+    "event_id": "source-batch-1",
+    "sequence": 1,
+    "occurred_at": "2026-11-29T08:00:00Z",
+    "observations": [
+      {
+        "sample_id": "sample-a",
+        "observation_id": "a-obs-1",
+        "risk": "malicious",
+        "source": "vendor-x",
+        "evidence": {
+          "report": "vendor-x-1",
+          "score": 92
+        }
+      },
+      {
+        "sample_id": "sample-b",
+        "observation_id": "b-obs-1",
+        "risk": "suspicious",
+        "source": "vendor-y",
+        "evidence": {
+          "report": "vendor-y-1",
+          "score": 61
+        }
+      }
+    ]
+  },
+  {
+    "type": "manual_review",
+    "event_id": "review-a-1",
+    "sequence": 2,
+    "occurred_at": "2026-11-29T08:10:00Z",
+    "sample_id": "sample-a",
+    "review_id": "a-review-1",
+    "decision": "approved",
+    "reviewer": "alice",
+    "evidence": {
+      "case_file": "IR-42",
+      "analyst_note": "matched known loader behavior"
+    }
+  },
+  {
+    "type": "source_correction",
+    "event_id": "correction-a-1",
+    "sequence": 3,
+    "occurred_at": "2026-11-29T08:20:00Z",
+    "sample_id": "sample-a",
+    "correction_id": "a-corr-1",
+    "withdraws": [
+      "a-obs-1"
+    ],
+    "reason": "vendor reassessed the file family",
+    "replacement": {
+      "observation_id": "a-obs-2",
+      "risk": "malicious",
+      "source": "vendor-x",
+      "evidence": {
+        "report": "vendor-x-2",
+        "score": 84
+      }
+    }
+  },
+  {
+    "type": "manual_review",
+    "event_id": "review-b-1",
+    "sequence": 4,
+    "occurred_at": "2026-11-29T08:30:00Z",
+    "sample_id": "sample-b",
+    "review_id": "b-review-1",
+    "decision": "rejected",
+    "reviewer": "bob",
+    "evidence": {
+      "case_file": "IR-43",
+      "analyst_note": "source score did not reproduce"
+    }
+  }
+]
