@@ -29,6 +29,11 @@ logger = logging.getLogger(__name__)
 
 JsonDict = Dict[str, Any]
 
+try:
+    _STRING_TYPES = (basestring,)  # type: ignore[name-defined]  # noqa: F821
+except NameError:
+    _STRING_TYPES = (str,)
+
 
 def sign_json(json_object, signature_name, signing_key):
     # type: (JsonDict, str, SigningKey) -> JsonDict
@@ -86,17 +91,39 @@ class SignatureVerifyException(Exception):
     pass
 
 
-def verify_signed_json(json_object, signature_name, verify_key):
-    # type: (JsonDict, str, VerifyKey) -> None
+def _scope_matches(scope, json_object):
+    # type: (Any, JsonDict) -> bool
+    """Return whether ``scope`` accepts the given protected JSON object."""
+    allows = getattr(scope, "allows", None)
+    if allows is not None:
+        return bool(allows(json_object))
+
+    if callable(scope):
+        return bool(scope(json_object))
+
+    return False
+
+
+def verify_signed_json(
+    json_object, signature_name, verify_key, scope=None, scope_field="product"
+):
+    # type: (JsonDict, str, VerifyKey, Any, str) -> None
     """Check a signature on a signed JSON object.
 
     Args:
         json_object: The signed JSON object to check.
         signature_name: The name of the signature to check.
         verify_key: The key to verify the signature.
+        scope: An optional policy constraint for the protected object. It can be
+            a product name, a collection of allowed product names, a callable
+            taking the object, or an object exposing ``allows(json_object)``.
+            The ``scope_field`` value must be present and accepted.
+        scope_field: The protected field used by ``scope``. Defaults to
+            ``"product"``.
 
     Raises:
-        SignatureVerifyException: If the signature isn't valid
+        SignatureVerifyException: If the signature isn't valid, or if the
+            object is outside the supplied scope.
     """
 
     try:
@@ -139,3 +166,28 @@ def verify_signed_json(json_object, signature_name, verify_key):
                 e,
             )
         )
+
+    if scope is not None:
+        if scope_field not in json_object:
+            raise SignatureVerifyException(
+                "Missing scope field %r for %s" % (scope_field, signature_name)
+            )
+
+        actual_scope = json_object[scope_field]
+        if hasattr(scope, "allows"):
+            accepted = _scope_matches(scope, json_object)
+        elif callable(scope):
+            accepted = _scope_matches(scope, json_object)
+        elif isinstance(scope, _STRING_TYPES):
+            accepted = actual_scope == scope
+        else:
+            try:
+                accepted = actual_scope in scope
+            except TypeError:
+                accepted = actual_scope == scope
+
+        if not accepted:
+            raise SignatureVerifyException(
+                "Scope %r rejected %s for product %r"
+                % (scope, signature_name, actual_scope)
+            )
