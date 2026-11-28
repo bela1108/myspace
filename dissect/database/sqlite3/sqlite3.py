@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
+import struct
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -98,7 +99,11 @@ class SQLite3:
         if self.header.magic != SQLITE3_HEADER_MAGIC:
             raise InvalidDatabase("Invalid header magic")
 
-        self.encoding = ENCODING.get(self.header.text_encoding, "utf-8")
+        self.text_encoding = self.header.text_encoding
+        self.declared_encoding = ENCODING.get(self.text_encoding)
+        self.encoding = self.declared_encoding or "utf-8"
+        self.encoding_conversion = self.encoding
+        self.encoding_uncertain = self.declared_encoding is None
         self.page_size = self.header.page_size
         if self.page_size == 1:
             self.page_size = 65536
@@ -236,6 +241,24 @@ class SQLite3:
         else:
             self.fh.seek((num - 1) * self.page_size)
         return self.fh.read(self.header.page_size)
+
+    def read_range(self, offset: int, length: int | None = None) -> bytes:
+        """Read an absolute byte range from the database file without modifying it."""
+        position = self.fh.tell()
+        self.fh.seek(offset)
+        data = self.fh.read() if length is None else self.fh.read(length)
+        self.fh.seek(position)
+        return data
+
+    @property
+    def encoding_details(self) -> dict[str, int | str | bool | None]:
+        """Return the declared encoding and the conversion used to interpret it."""
+        return {
+            "text_encoding": self.text_encoding,
+            "declared": self.declared_encoding,
+            "conversion": self.encoding_conversion,
+            "uncertain": self.encoding_uncertain,
+        }
 
     def page(self, num: int) -> Page:
         return Page(self, num)
@@ -416,6 +439,58 @@ class Row:
         values = " ".join([f"{key}={value!r}" for key, value in self._values.items()])
         return f"<Row table={self._table.name} {values}>"
 
+    @property
+    def cell(self) -> Cell:
+        return self._cell
+
+    @property
+    def rowid(self) -> int | None:
+        return self._cell.key
+
+    @property
+    def key(self) -> int | None:
+        return self.rowid
+
+    @property
+    def raw(self) -> bytes:
+        return self._cell.data
+
+    @property
+    def data(self) -> bytes:
+        return self.raw
+
+    @property
+    def raw_start(self) -> int:
+        return self._cell.record_start
+
+    @property
+    def raw_end(self) -> int:
+        return self._cell.record_end
+
+    @property
+    def interval(self) -> tuple[int, int]:
+        return (self.raw_start, self.raw_end)
+
+    @property
+    def details(self) -> dict[str, RecordValue]:
+        return self._match_columns_to_details(self._table.columns, self._cell.details)
+
+    @property
+    def column_details(self) -> dict[str, RecordValue]:
+        return self.details
+
+    def detail(self, key: str) -> RecordValue | None:
+        return self.details.get(key)
+
+    def column_detail(self, key: str) -> RecordValue | None:
+        return self.detail(key)
+
+    def _match_columns_to_details(self, columns: list[Column], details: list[RecordValue]) -> dict[str, RecordValue]:
+        result = {}
+        for column, detail in zip(columns, details, strict=False):
+            result[column.name] = detail
+        return result
+
     def get(self, key: str, default: Any = None) -> Any:
         return self._values.get(key, default)
 
@@ -431,6 +506,7 @@ class Page:
 
         self.data = sqlite.raw_page(num)
         self.offset = (num - 1) * sqlite.page_size
+        self.data_offset = self.offset + len(c_sqlite3.header) if num == 1 else self.offset
         buf = memoryview(self.data)
 
         header_len = len(c_sqlite3.page_header)
@@ -484,6 +560,8 @@ class Cell:
         self._data = None
         self._types = None
         self._values = None
+        self._record = None
+        self._details = None
 
         sqlite = page.sqlite
         cell_buf = BytesIO(page.data[self._offset :])
@@ -512,11 +590,41 @@ class Cell:
         return f"<Cell page={self.page.num} offset=0x{self.offset:x}>"
 
     @property
+    def rowid(self) -> int | None:
+        return self.key
+
+    @property
+    def absolute_offset(self) -> int:
+        """Absolute offset of the cell within the database file."""
+        return self.page.data_offset + self._offset
+
+    @property
+    def record_start(self) -> int:
+        """Absolute offset of the record payload, including its size varint."""
+        return self.absolute_offset + self._record_offset
+
+    @property
+    def data_offset(self) -> int:
+        return self.record_start
+
+    @property
+    def raw_start(self) -> int:
+        return self.record_start
+
+    @property
+    def record_end(self) -> int:
+        return self.record_start + len(self.data)
+
+    @property
+    def raw_end(self) -> int:
+        return self.record_end
+
+    @property
     def data(self) -> bytes:
         if self.size is None:
             raise NoCellData("Cell has no data")
 
-        if not self._data:
+        if self._data is None:
             offset = self._offset + self._record_offset
             page_data = self.page.data
 
@@ -563,22 +671,71 @@ class Cell:
 
         return self._data
 
+    @property
+    def raw(self) -> bytes:
+        return self.data
+
+    def read_range(self, start: int = 0, end: int | None = None) -> bytes:
+        """Read a range from the logical record payload so it can be re-examined."""
+        return self.data[start:end]
+
     def _read_record(self) -> None:
-        self._types, self._values = read_record(BytesIO(self.data), self.page.sqlite.encoding)
+        sqlite = self.page.sqlite
+        self._record = read_record_details(
+            BytesIO(self.data),
+            sqlite.encoding,
+            base_offset=self.record_start,
+            rowid=self.key,
+            cell=self,
+            declared_encoding=sqlite.declared_encoding,
+        )
+        self._types = self._record.types
+        self._values = self._record.values
+        self._details = self._record.details
+
+    @property
+    def record(self) -> Record:
+        if self._record is None:
+            self._read_record()
+
+        return self._record
 
     @property
     def types(self) -> list[int]:
-        if not self._types:
+        if self._record is None:
             self._read_record()
 
         return self._types
 
     @property
     def values(self) -> list[int | float | str | bytes | None]:
-        if not self._values:
+        if self._record is None:
             self._read_record()
 
         return self._values
+
+    @property
+    def details(self) -> list[RecordValue]:
+        if self._record is None:
+            self._read_record()
+
+        return self._details
+
+    @property
+    def column_details(self) -> list[RecordValue]:
+        return self.details
+
+    @property
+    def value_offsets(self) -> list[tuple[int, int]]:
+        return [(detail.start, detail.end) for detail in self.details]
+
+    @property
+    def value_ranges(self) -> list[tuple[int, int]]:
+        return self.value_offsets
+
+    @property
+    def offsets(self) -> list[tuple[int, int]]:
+        return self.value_offsets
 
 
 def walk_tree(sqlite: SQLite3, page: Page) -> Iterator[Cell]:
@@ -599,31 +756,223 @@ def walk_tree(sqlite: SQLite3, page: Page) -> Iterator[Cell]:
             yield cell
 
 
-def read_record(fh: BinaryIO, encoding: str) -> tuple[list[int], list[int | float | str | bytes | None]]:
+class RecordValue:
+    """A single value in a SQLite record, with its source byte range."""
+
+    def __init__(
+        self,
+        serial_type: int,
+        value: float | str | bytes | None,
+        raw: bytes,
+        offset: int,
+        base_offset: int,
+        encoding: str | None = None,
+        declared_encoding: str | None = None,
+        rowid: int | None = None,
+        cell: Cell | None = None,
+        decode_error: Exception | None = None,
+    ):
+        self.serial_type = serial_type
+        self.value = value
+        self.raw = raw
+        self.offset = offset
+        self.start = base_offset + offset
+        self.end = self.start + len(raw)
+        self.encoding = encoding
+        self.declared_encoding = declared_encoding
+        self.rowid = rowid
+        self.cell = cell
+        self.decode_error = decode_error
+
+    @property
+    def type(self) -> int:
+        return self.serial_type
+
+    @property
+    def value_type(self) -> type:
+        return type(self.value)
+
+    @property
+    def conversion(self) -> str | None:
+        return self.encoding
+
+    @property
+    def size(self) -> int:
+        return len(self.raw)
+
+    @property
+    def length(self) -> int:
+        return self.size
+
+    @property
+    def raw_start(self) -> int:
+        return self.start
+
+    @property
+    def absolute_start(self) -> int:
+        return self.start
+
+    @property
+    def raw_end(self) -> int:
+        return self.end
+
+    @property
+    def absolute_end(self) -> int:
+        return self.end
+
+    @property
+    def raw_data(self) -> bytes:
+        return self.raw
+
+    @property
+    def data(self) -> bytes:
+        return self.raw
+
+    @property
+    def record_offset(self) -> int:
+        return self.offset
+
+    @property
+    def file_offset(self) -> int:
+        return self.start
+
+    @property
+    def bounds(self) -> tuple[int, int]:
+        return (self.start, self.end)
+
+    @property
+    def range(self) -> range:
+        return range(self.start, self.end)
+
+    @property
+    def interval(self) -> tuple[int, int]:
+        return (self.start, self.end)
+
+    @property
+    def decoded(self) -> bool:
+        return self.encoding is not None and self.decode_error is None
+
+    @property
+    def is_text(self) -> bool:
+        return self.serial_type >= 13 and self.serial_type % 2 == 1
+
+    @property
+    def is_blob(self) -> bool:
+        return self.serial_type >= 12 and self.serial_type % 2 == 0
+
+    @property
+    def uncertain(self) -> bool:
+        return self.decode_error is not None or (self.is_text and self.encoding is None)
+
+    def __repr__(self) -> str:
+        return f"<RecordValue type={self.serial_type} offset=0x{self.offset:x} size={self.size} value={self.value!r}>"
+
+
+class Record:
+    """A parsed SQLite record and the details of every value it contains."""
+
+    def __init__(self, types: list[int], values: list[Any], details: list[RecordValue], size: int, start: int):
+        self.types = types
+        self.values = values
+        self.details = details
+        self.size = size
+        self.start = start
+        self.end = start + size
+
+    @property
+    def offsets(self) -> list[tuple[int, int]]:
+        return [(detail.start, detail.end) for detail in self.details]
+
+    def __iter__(self) -> Iterator[RecordValue]:
+        return iter(self.details)
+
+
+def _serial_type_size(serial_type: int) -> int:
+    if serial_type in (0, 8, 9):
+        return 0
+    if serial_type in (1, 2, 3, 4, 5, 6):
+        return (1, 2, 3, 4, 6, 8)[serial_type - 1]
+    if serial_type == 7:
+        return 8
+    if serial_type % 2 == 0:
+        return max((serial_type - 12) // 2, 0)
+    return max((serial_type - 13) // 2, 0)
+
+
+def read_record_details(
+    fh: BinaryIO,
+    encoding: str,
+    base_offset: int = 0,
+    rowid: int | None = None,
+    cell: Cell | None = None,
+    declared_encoding: str | None = None,
+) -> Record:
+    """Parse a SQLite record while retaining the original byte span of every value."""
     start = fh.tell()
-    size = varint(fh)
-    end = start + size
+    header_size = varint(fh)
+    header_end = start + header_size
 
     types = []
-    while fh.tell() < end:
+    while fh.tell() < header_end:
         types.append(varint(fh))
 
     values = []
-    for type_ in types:
-        if type_ in SERIAL_TYPES:
-            val = SERIAL_TYPES[type_](fh)
-        else:
-            if type_ % 2 == 0:
-                val = fh.read((type_ - 12) // 2)
+    details = []
+    for serial_type in types:
+        value_size = _serial_type_size(serial_type)
+        offset = fh.tell() - start
+        raw = fh.read(value_size)
+        encoding_used = None
+        decode_error = None
+
+        if serial_type == 0:
+            value = None
+        elif serial_type in (8, 9):
+            value = serial_type - 8
+        elif 1 <= serial_type <= 6:
+            value = int.from_bytes(raw, "big", signed=True)
+        elif serial_type == 7:
+            if len(raw) == 8:
+                value = struct.unpack(">d", raw)[0]
             else:
-                try:
-                    val = fh.read((type_ - 13) // 2).decode(encoding)
-                except UnicodeDecodeError as e:
-                    val = e.object
+                value = raw
+                decode_error = ValueError(f"Invalid 64-bit float value, got {len(raw)} bytes")
+        elif serial_type % 2 == 0:
+            value = raw
+        else:
+            encoding_used = encoding
+            try:
+                value = raw.decode(encoding)
+            except UnicodeDecodeError as e:
+                value = e.object
+                decode_error = e
+            except LookupError as e:
+                value = raw
+                decode_error = e
 
-        values.append(val)
+        values.append(value)
+        details.append(
+            RecordValue(
+                serial_type,
+                value,
+                raw,
+                offset,
+                base_offset + start,
+                encoding=encoding_used,
+                declared_encoding=declared_encoding,
+                rowid=rowid,
+                cell=cell,
+                decode_error=decode_error,
+            )
+        )
 
-    return types, values
+    end = fh.tell()
+    return Record(types, values, details, end - start, base_offset + start)
+
+
+def read_record(fh: BinaryIO, encoding: str) -> tuple[list[int], list[int | float | str | bytes | None]]:
+    record = read_record_details(fh, encoding)
+    return record.types, record.values
 
 
 def varint(fh: BinaryIO) -> int:
@@ -631,7 +980,10 @@ def varint(fh: BinaryIO) -> int:
     value = 0
 
     while True:
-        val = ord(fh.read(1))
+        byte = fh.read(1)
+        if not byte:
+            raise ValueError("Unexpected end of data while reading varint")
+        val = ord(byte)
 
         if byte_num == 8:
             value |= val
