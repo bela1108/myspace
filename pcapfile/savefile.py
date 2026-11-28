@@ -224,7 +224,9 @@ def _read_a_packet(file_h, hdrp, layers=0):
     (timestamp, timestamp_us, capture_len, packet_len) = packet_header
     raw_packet_data = file_h.read(capture_len)
 
-    if not raw_packet_data or len(raw_packet_data) != capture_len:
+    # A zero capture length is valid for a record whose data region has
+    # been stripped; only a truncated read marks the end of the capture.
+    if len(raw_packet_data) != capture_len:
         return None
 
     if layers > 0:

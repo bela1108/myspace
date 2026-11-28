@@ -1,0 +1,49 @@
+#!/usr/bin/env python
+"""
+Command-line utility to verify a derived pcap savefile offline against the
+original capture and its provenance manifest.
+
+The exit status is zero only when every derivative frame is proven against
+the original and every cut occurs at an explicitly approved position.
+"""
+
+import argparse
+import sys
+
+from pcapfile.verification import verify_derivative
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Verify a derivative pcap against its original.')
+    parser.add_argument('original_pcap',
+                        help='path to the original capture file')
+    parser.add_argument('derivative_pcap',
+                        help='path to the derived capture file')
+    parser.add_argument('manifest',
+                        help='path to the provenance manifest JSON')
+    args = parser.parse_args()
+
+    report = verify_derivative(args.original_pcap,
+                               args.derivative_pcap,
+                               args.manifest)
+
+    print('verified frames: {0}'.format(report.verified_frames))
+    print('approved missing positions: {0}'.format(
+        report.approved_missing_positions))
+    for message in report.errors:
+        print('FAIL: {0}'.format(message))
+
+    if report.valid:
+        print('derivative verification passed')
+        return 0
+    print('derivative verification failed')
+    return 1
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (IOError, ValueError) as exc:
+        print('verification failed: {0}'.format(exc))
+        sys.exit(2)

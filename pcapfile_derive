@@ -1,0 +1,49 @@
+#!/usr/bin/env python
+"""
+Command-line utility to create a derived pcap savefile and its
+provenance manifest.
+
+Only whole records at the explicitly approved positions are removed; every
+other frame is copied verbatim, optionally with the per-packet data region
+stripped while retaining the packet header.
+"""
+
+import argparse
+import sys
+
+from pcapfile.derivative import create_derivative
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Create an approved derivative pcap and manifest.')
+    parser.add_argument('original_pcap',
+                        help='path to the original capture file')
+    parser.add_argument('derivative_pcap',
+                        help='path to write the derived capture file')
+    parser.add_argument('manifest',
+                        help='path to write the provenance manifest')
+    parser.add_argument('-r', '--remove', action='append', type=int,
+                        default=[], metavar='POSITION',
+                        help='original frame index approved for removal '
+                             '(may be repeated)')
+    parser.add_argument('--strip-data-region', action='store_true',
+                        help='remove the per-packet data region while '
+                             'keeping each packet header')
+    args = parser.parse_args()
+
+    manifest = create_derivative(
+        args.original_pcap, args.derivative_pcap, args.manifest,
+        approved_missing=args.remove,
+        strip_data_region=args.strip_data_region)
+    print('wrote {0} derived frames; approved missing positions: {1}'.format(
+        manifest['derivative_frame_count'],
+        manifest['approved_missing_positions']))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (IOError, ValueError) as exc:
+        print('derivation failed: {0}'.format(exc))
+        sys.exit(1)

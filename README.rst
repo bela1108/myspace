@@ -160,6 +160,47 @@ Run Unit Tests
 * ``cp pcapfile/test/__main__.py .``
 * ``python __main__.py``
 
+Derivative capture verification
+-------------------------------
+
+A derivative savefile is produced by cutting whole records out of an
+original capture at explicitly approved positions.  Every surviving frame
+is copied verbatim, and a JSON manifest records the source index,
+derivative index and a SHA-256 digest of each frame together with the
+approved missing positions.
+
+Create a derivative and its manifest from the command line:
+
+.. code:: bash
+
+    python pcapfile_derive original.pcap derivative.pcap manifest.json \
+        --remove 3 --remove 10
+
+The ``--strip-data-region`` flag additionally removes each per-packet data
+region while retaining the packet header; the manifest still carries the
+digest of the original frame.
+
+Verify provenance offline; the command exits non-zero if any frame cannot
+be proven against the original or if a record was skipped without
+approval, reporting the exact source position of the skip:
+
+.. code:: bash
+
+    python pcapfile_verify original.pcap derivative.pcap manifest.json
+
+The same flow is available from Python:
+
+.. code:: python
+
+    from pcapfile.derivative import create_derivative
+    from pcapfile.verification import verify_derivative
+
+    create_derivative('original.pcap', 'derivative.pcap',
+                      'manifest.json', approved_missing=[3, 10])
+    report = verify_derivative('original.pcap', 'derivative.pcap',
+                               'manifest.json')
+    assert report.valid
+
 Future planned improvements
 ---------------------------
 
