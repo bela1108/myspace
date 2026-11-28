@@ -27,3 +27,4 @@ be able to seamlessly swap |rfc3986| for ``urlparse``.
     user/parsing
     user/validating
     user/building
+    user/normalization-report

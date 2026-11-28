@@ -14,4 +14,5 @@ can be utilized, please see :ref:`narrative` instead.
     uri
     validators
     iri
+    normalization-report
     miscellaneous
