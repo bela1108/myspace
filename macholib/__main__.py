@@ -47,15 +47,24 @@ def print_usage(fp):
     print("  python -mmacholib dump FILE ...", file=fp)
     print("  python -mmacholib find DIR ...", file=fp)
     print("  python -mmacholib standalone DIR ...", file=fp)
+    print("  python -mmacholib verify BUNDLE [options]", file=fp)
 
 
 def main():
     global gCommand
-    if len(sys.argv) < 3:
+    if len(sys.argv) < 2:
         print_usage(sys.stderr)
         sys.exit(1)
 
     gCommand = sys.argv[1]
+    if gCommand == "verify":
+        from macholib.manifest import main as verify_main
+
+        sys.exit(verify_main(sys.argv[2:]))
+
+    if len(sys.argv) < 3:
+        print_usage(sys.stderr)
+        sys.exit(1)
 
     if gCommand == "dump":
         walk_tree(macho_dump.print_file, sys.argv[2:])
