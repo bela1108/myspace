@@ -20,6 +20,29 @@ pip install dissect.etl
 
 This module is also automatically installed if you install the `dissect` package.
 
+## Offline process evidence
+
+Use `ETL.query_evidence` to select events for a provider and process. The first pass
+only trusts fields present in the event payload, so events whose version does not
+define the identifying field are reported as `NOT_PROVIDED` instead of as a
+mismatch. Call `report.review()` to re-check those events using event header and
+extension fields, while keeping the original field values on every result.
+
+```python
+from dissect.etl import ETL
+
+with open("trace.etl", "rb") as fh:
+    etl = ETL(fh)
+    report = etl.query_evidence(provider="Windows Kernel", process=4660)
+
+    print(report.summary())  # hit / mismatch / not_provided / skipped
+    for result in report.hits:
+        print(result.timestamp, result.raw_fields)
+
+    reviewed = report.review()
+    print(reviewed.summary())
+```
+
 ## Build and test instructions
 
 This project uses `tox` to build source and wheel distributions. Run the following command from the root folder to build

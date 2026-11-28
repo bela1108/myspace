@@ -233,6 +233,11 @@ class EventHeader(Header):
         return self.header.OpCode
 
     @property
+    def id(self) -> int:
+        """The event ID as defined by the provider manifest."""
+        return self.header.Id
+
+    @property
     def thread_id(self) -> int:
         """The thread id that created this event."""
         return self.header.ThreadId

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from types import ModuleType
     from uuid import UUID
 
+    from dissect.etl.evidence import EvidenceReport
     from dissect.etl.headers.headers import Header
 
 
@@ -95,6 +96,32 @@ class ETL:
     def __iter__(self) -> Iterator[Event]:
         for buffer in self.buffers():
             yield from buffer
+
+    def query_evidence(
+        self,
+        provider: str | UUID | None = None,
+        process: Any = None,
+        **kwargs: Any,
+    ) -> EvidenceReport:
+        """Query this ETL offline for events involving a process.
+
+        Args:
+            provider: Provider name, symbol or GUID to restrict the query to.
+            process: A PID, process name or :class:`~dissect.etl.evidence.ProcessSelector`.
+            **kwargs: Additional options for :class:`~dissect.etl.evidence.EvidenceQuery`.
+
+        Returns:
+            An :class:`~dissect.etl.evidence.EvidenceReport` with hit, mismatch and
+            not-provided categories.
+        """
+        from dissect.etl.evidence import EvidenceQuery
+
+        return EvidenceQuery(provider=provider, process=process, **kwargs).query(self)
+
+    select_process_events = query_evidence
+    evidence_query = query_evidence
+    query_process = query_evidence
+    select_events = query_evidence
 
     def calculate_timestamp(self, time_delta: int) -> datetime:
         return wintimestamp(self.get_filetime_for_event(time_delta))
@@ -232,10 +259,13 @@ class Event:
         self._manifest = event_manifest
         self._event = None
 
-        # Not every header has an opcode and version, so check it like this.
-        opcode = getattr(header, "opcode", None)
+        # Manifest events are keyed by the event ID and version. Older headers only
+        # expose an opcode, so keep that as a fallback for those records.
+        event_id = getattr(header, "id", None)
+        if event_id is None:
+            event_id = getattr(header, "opcode", None)
         version = getattr(header, "version", None)
-        key = (opcode, version)
+        key = (event_id, version)
 
         if event_manifest:
             try:
@@ -274,7 +304,9 @@ class Event:
         The event data is from a specific manifest file if it exists.
         """
         event_values = self._header.additional_header_fields()
-        struct_events = self._struct._values if self._struct else {}
+        struct_events = getattr(self._struct, "__values__", None)
+        if struct_events is None:
+            struct_events = getattr(self._struct, "_values", {})
 
         # Pretty print Instance values.
         update_event = {}
