@@ -1,0 +1,368 @@
+{
+  "console_block": {
+    "parsed": {
+      "auto_position": 0,
+      "color_table": 0,
+      "cursor_size": 25,
+      "face_name": "Lucida Console",
+      "fill_attributes": 86,
+      "font_family": 54,
+      "font_size": 0,
+      "font_weight": 400,
+      "full_screen": 0,
+      "history_buffer_size": 50,
+      "history_no_dup": 0,
+      "insert_mode": 1,
+      "number_of_history_buffers": 4,
+      "popup_fill_attributes": 243,
+      "quick_edit": 1,
+      "screen_buffer_size_x": 120,
+      "screen_buffer_size_y": 3000,
+      "size": 204,
+      "window_origin_x": 0,
+      "window_origin_y": 0,
+      "window_size_x": 120,
+      "window_size_y": 50
+    },
+    "sha256": "12bac784be52ee5675a724b30b989df9f84402f4b1540cb6aee8a54ee35a5866",
+    "size": 204,
+    "source": "tests/samples/console_properties_block"
+  },
+  "fixtures": {
+    "colleague_reference.lnk": {
+      "console_offset": 2535,
+      "fixture_sha256": "ccc6dc31dea609ee044e0c0eb31cb4852ab1f5b01b56c976028335ba12c7d8a8",
+      "header": {
+        "accessed_time": "2020-08-24 07:45:46.320528+00:00",
+        "creation_time": "2018-11-23 11:31:09.534439+00:00",
+        "file_flags": [
+          "FILE_ATTRIBUTE_ARCHIVE"
+        ],
+        "file_size": 21895266,
+        "icon_index": 0,
+        "link_flags": [
+          "HasTargetIDList",
+          "HasLinkInfo",
+          "HasWorkingDir",
+          "IsUnicode",
+          "EnableTargetMetadata"
+        ],
+        "modified_time": "2017-10-05 10:29:28+00:00",
+        "windowstyle": "SW_SHOWNORMAL"
+      },
+      "link_info": {
+        "common_network_relative_link_offset": 28,
+        "common_path_suffix": "A - LM METAL LIFT\\01.OBCHOD - BROŽURY - Prodejní a technické informace o produktech\\ETN\\ETN-Katalog-ENG\\Katalog ETN 10_2017\\Lift-programme\\ETN-lift programme 2017.pdf",
+        "common_path_suffix_offset": 72,
+        "link_info_flags": 2,
+        "link_info_header_size": 28,
+        "link_info_size": 239,
+        "local_base_path_offset": 0,
+        "location": "Network",
+        "location_info": {
+          "common_network_relative_link_flags": 3,
+          "common_network_relative_link_size": 44,
+          "device_name": "Z:",
+          "device_name_offset": 41,
+          "net_name": "\\\\10.0.0.150\\LMmetal",
+          "net_name_offset": 20,
+          "network_provider_type": "WNNC_NET_DECORB",
+          "r_network_provider_type": "0x20000"
+        },
+        "volume_id_offset": 0
+      },
+      "metadata": {
+        "property_store": [
+          {
+            "format_id": "B725F130-47EF-101A-A5F1-02608C9EEBAC",
+            "serialized_property_values": [
+              {
+                "id": 10,
+                "value": "ETN-lift programme 2017.pdf",
+                "value_size": 73,
+                "value_type": "VT_LPWSTR"
+              },
+              {
+                "id": 15,
+                "value": null,
+                "value_size": 21,
+                "value_type": "VT_FILETIME"
+              },
+              {
+                "id": 12,
+                "value": null,
+                "value_size": 21,
+                "value_type": "VT_UI8"
+              },
+              {
+                "id": 4,
+                "value": "Adobe Acrobat Document",
+                "value_size": 65,
+                "value_type": "VT_LPWSTR"
+              },
+              {
+                "id": 14,
+                "value": null,
+                "value_size": 21,
+                "value_type": "VT_FILETIME"
+              }
+            ],
+            "storage_size": 229,
+            "version": "0x53505331"
+          },
+          {
+            "format_id": "28636AA6-953D-11D2-B5D6-00C04FD918D0",
+            "serialized_property_values": [
+              {
+                "id": 30,
+                "value": "Z:\\A - LM METAL LIFT\\01.OBCHOD - BROŽURY - Prodejní a technické informace o produktech\\ETN\\ETN-Katalog-ENG\\Katalog ETN 10_2017\\Lift-programme\\ETN-lift programme 2017.pdf",
+                "value_size": 357,
+                "value_type": "VT_LPWSTR"
+              }
+            ],
+            "storage_size": 385,
+            "version": "0x53505331"
+          },
+          {
+            "format_id": "E3E0584C-B788-4A5A-BB20-7F5A44C9ACDD",
+            "serialized_property_values": [
+              {
+                "id": 6,
+                "value": "Z:\\A - LM METAL LIFT\\01.OBCHOD - BROŽURY - Prodejní a technické informace o produktech\\ETN\\ETN-Katalog-ENG\\Katalog ETN 10_2017\\Lift-programme",
+                "value_size": 301,
+                "value_type": "VT_LPWSTR"
+              }
+            ],
+            "storage_size": 329,
+            "version": "0x53505331"
+          }
+        ],
+        "size": 955
+      },
+      "size": 2743,
+      "source": "tests/samples/network_info",
+      "source_sha256": "7a3db8e134f5fd8a9a06e57ed7cd0f2e9f0bd7c2cd14f5b8054297ea1a9e4c08",
+      "string_data": {
+        "working_directory": "Z:\\A - LM METAL LIFT\\01.OBCHOD - BROŽURY - Prodejní a technické informace o produktech\\ETN\\ETN-Katalog-ENG\\Katalog ETN 10_2017\\Lift-programme"
+      },
+      "target": {
+        "index": 78,
+        "items": [
+          {
+            "class": "Root Folder",
+            "guid": "20D04FE0-3AEA-1069-A2D8-08002B30309D",
+            "sort_index": "My Computer",
+            "sort_index_value": 80
+          },
+          {
+            "class": "Volume Item",
+            "flags": "0xf",
+            "volume_name": "Z:\\"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 48,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2020-07-28 05:57:04+00:00",
+            "primary_name": "AML24F~C"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 48,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2020-03-25 08:41:42+00:00",
+            "primary_name": "0AQ2M9~8"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 48,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2019-11-11 11:52:34+00:00",
+            "primary_name": "ETN"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 16,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2019-11-22 07:12:16+00:00",
+            "primary_name": "EAH18X~X"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 16,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2018-11-23 11:31:10+00:00",
+            "primary_name": "KFACY0~T"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 16,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2018-11-23 11:31:10+00:00",
+            "primary_name": "LS87NY~7"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 32,
+            "file_size": 21895266,
+            "flags": "Is file",
+            "modification_time": "2017-10-05 10:29:28+00:00",
+            "primary_name": "EWYM7F~E.PDF"
+          }
+        ],
+        "size": 883
+      },
+      "terminal_offset": 2739,
+      "tracker": {
+        "birth_droid_file_identifier": "00000024-0000-0000-6A6D-060000000000",
+        "birth_droid_volume_identifier": "4D67303E-2DA7-16FB-F8AC-285508486733",
+        "droid_file_identifier": "00000024-0000-0000-6A6D-060000000000",
+        "droid_volume_identifier": "4D67303F-2DA7-16FB-F8AC-285508486733",
+        "length": 88,
+        "machine_identifier": "",
+        "size": 96,
+        "version": 0
+      }
+    },
+    "display_preset.lnk": {
+      "console_offset": 1893,
+      "fixture_sha256": "d94c675b90b49f2e864383cb75ec91b29260eb49f7b42d04955bb12112e64d3c",
+      "header": {
+        "accessed_time": "2009-07-13 23:40:18.770082+00:00",
+        "creation_time": "2009-07-13 23:40:18.770082+00:00",
+        "file_flags": [
+          "FILE_ATTRIBUTE_ARCHIVE"
+        ],
+        "file_size": 10240,
+        "icon_index": -1,
+        "link_flags": [
+          "HasTargetIDList",
+          "HasLinkInfo",
+          "HasName",
+          "HasArguments",
+          "HasIconLocation",
+          "IsUnicode",
+          "HasExpString",
+          "DisableKnownFolderTracking"
+        ],
+        "modified_time": "2009-07-14 01:14:20.941000+00:00",
+        "windowstyle": "SW_SHOWNORMAL"
+      },
+      "link_info": {
+        "common_network_relative_link_offset": 0,
+        "common_path_suffix": "",
+        "common_path_suffix_offset": 84,
+        "link_info_flags": 1,
+        "link_info_header_size": 28,
+        "link_info_size": 85,
+        "local_base_path": "C:\\Windows\\System32\\GettingStarted.exe",
+        "local_base_path_offset": 45,
+        "location": "Local",
+        "location_info": {
+          "drive_serial_number": "0xd4675185",
+          "drive_type": "DRIVE_FIXED",
+          "r_drive_type": 3,
+          "volume_id_size": 17,
+          "volume_label": "",
+          "volume_label_offset": 16
+        },
+        "volume_id_offset": 28
+      },
+      "metadata": {
+        "property_store": [
+          {
+            "format_id": "46588AE2-4CBC-4338-BBFC-139326986DCE",
+            "serialized_property_values": [],
+            "storage_size": 28,
+            "version": "0x53505331"
+          },
+          {
+            "format_id": "F29F85E0-4FF9-1068-AB91-08002B27B3D9",
+            "serialized_property_values": [
+              {
+                "id": 2,
+                "value": "@%systemroot%\\system32\\oobefldr.dll,-1261",
+                "value_size": 101,
+                "value_type": "VT_LPWSTR"
+              }
+            ],
+            "storage_size": 129,
+            "version": "0x53505331"
+          }
+        ],
+        "size": 169
+      },
+      "size": 2101,
+      "source": "tests/raw/5afe4de1b92fc382.customDestinations-ms#LNK[8]",
+      "source_sha256": "23c5ad19380e1536017152ba690ad7505d1d7b0bef7716e5fdc0e25a2fa1124b",
+      "string_data": {
+        "command_line_arguments": "{DE3895CB-077B-4C38-B6E3-F3DE1E0D84FC} %systemroot%\\system32\\control.exe /name Microsoft.Display",
+        "description": "@%systemroot%\\system32\\oobefldr.dll,-1262",
+        "icon_location": "%systemroot%\\system32\\display.dll"
+      },
+      "target": {
+        "index": 78,
+        "items": [
+          {
+            "class": "Root Folder",
+            "guid": "20D04FE0-3AEA-1069-A2D8-08002B30309D",
+            "sort_index": "My Computer",
+            "sort_index_value": 80
+          },
+          {
+            "class": "Volume Item",
+            "flags": "0xf",
+            "volume_name": "C:\\"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 16,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2019-10-16 08:37:12+00:00",
+            "primary_name": "Windows"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 16,
+            "file_size": 0,
+            "flags": "Is directory",
+            "modification_time": "2019-10-16 08:33:04+00:00",
+            "primary_name": "System32"
+          },
+          {
+            "class": "File entry",
+            "file_attribute_flags": 32,
+            "file_size": 10240,
+            "flags": "Is file",
+            "modification_time": "2009-07-14 01:14:22+00:00",
+            "primary_name": "GettingStarted.exe"
+          }
+        ],
+        "size": 331
+      },
+      "terminal_offset": 2097,
+      "tracker": {
+        "birth_droid_file_identifier": "2F190D28-7032-11DE-8C8B-001C23E25B76",
+        "birth_droid_volume_identifier": "7BBEEDA0-6411-4C39-BAF9-CCB2B0029ACA",
+        "droid_file_identifier": "2F190D28-7032-11DE-8C8B-001C23E25B76",
+        "droid_volume_identifier": "7BBEEDA0-6411-4C39-BAF9-CCB2B0029ACA",
+        "length": 88,
+        "machine_identifier": "w7x86",
+        "size": 96,
+        "version": 0
+      }
+    }
+  },
+  "generated_at": "2026-11-28T18:53:59.756638+00:00",
+  "parser": {
+    "name": "LnkParse3",
+    "version": "1.6.0"
+  }
+}

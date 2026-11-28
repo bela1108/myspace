@@ -1,0 +1,164 @@
+{
+  "data": {
+    "command_line_arguments": "{DE3895CB-077B-4C38-B6E3-F3DE1E0D84FC} %systemroot%\\system32\\control.exe /name Microsoft.Display",
+    "description": "@%systemroot%\\system32\\oobefldr.dll,-1262",
+    "icon_location": "%systemroot%\\system32\\display.dll"
+  },
+  "extra": {
+    "CONSOLE_PROPERTIES_BLOCK": {
+      "auto_position": 0,
+      "color_table": 0,
+      "cursor_size": 25,
+      "face_name": "Lucida Console",
+      "fill_attributes": 86,
+      "font_family": 54,
+      "font_size": 0,
+      "font_weight": 400,
+      "full_screen": 0,
+      "history_buffer_size": 50,
+      "history_no_dup": 0,
+      "insert_mode": 1,
+      "number_of_history_buffers": 4,
+      "popup_fill_attributes": 243,
+      "quick_edit": 1,
+      "screen_buffer_size_x": 120,
+      "screen_buffer_size_y": 3000,
+      "size": 204,
+      "window_origin_x": 0,
+      "window_origin_y": 0,
+      "window_size_x": 120,
+      "window_size_y": 50
+    },
+    "DISTRIBUTED_LINK_TRACKER_BLOCK": {
+      "birth_droid_file_identifier": "2F190D28-7032-11DE-8C8B-001C23E25B76",
+      "birth_droid_volume_identifier": "7BBEEDA0-6411-4C39-BAF9-CCB2B0029ACA",
+      "droid_file_identifier": "2F190D28-7032-11DE-8C8B-001C23E25B76",
+      "droid_volume_identifier": "7BBEEDA0-6411-4C39-BAF9-CCB2B0029ACA",
+      "length": 88,
+      "machine_identifier": "w7x86",
+      "size": 96,
+      "version": 0
+    },
+    "ENVIRONMENTAL_VARIABLES_LOCATION_BLOCK": {
+      "size": 788,
+      "target_ansi": "%SystemRoot%\\system32\\GettingStarted.exe",
+      "target_unicode": "%SystemRoot%\\system32\\GettingStarted.exe"
+    },
+    "METADATA_PROPERTIES_BLOCK": {
+      "property_store": [
+        {
+          "format_id": "46588AE2-4CBC-4338-BBFC-139326986DCE",
+          "serialized_property_values": [],
+          "storage_size": 28,
+          "version": "0x53505331"
+        },
+        {
+          "format_id": "F29F85E0-4FF9-1068-AB91-08002B27B3D9",
+          "serialized_property_values": [
+            {
+              "id": 2,
+              "value": "@%systemroot%\\system32\\oobefldr.dll,-1261",
+              "value_size": 101,
+              "value_type": "VT_LPWSTR"
+            }
+          ],
+          "storage_size": 129,
+          "version": "0x53505331"
+        }
+      ],
+      "size": 169
+    }
+  },
+  "header": {
+    "accessed_time": "2009-07-13 23:40:18.770082+00:00",
+    "creation_time": "2009-07-13 23:40:18.770082+00:00",
+    "file_flags": [
+      "FILE_ATTRIBUTE_ARCHIVE"
+    ],
+    "file_size": 10240,
+    "guid": "00021401-0000-0000-C000-000000000046",
+    "header_size": 76,
+    "hotkey": "UNSET - UNSET {0x0000}",
+    "icon_index": -1,
+    "link_flags": [
+      "HasTargetIDList",
+      "HasLinkInfo",
+      "HasName",
+      "HasArguments",
+      "HasIconLocation",
+      "IsUnicode",
+      "HasExpString",
+      "DisableKnownFolderTracking"
+    ],
+    "modified_time": "2009-07-14 01:14:20.941000+00:00",
+    "r_file_flags": 32,
+    "r_hotkey": 0,
+    "r_link_flags": 2097895,
+    "reserved0": 0,
+    "reserved1": 0,
+    "reserved2": 0,
+    "windowstyle": "SW_SHOWNORMAL"
+  },
+  "link_info": {
+    "common_network_relative_link_offset": 0,
+    "common_path_suffix": "",
+    "common_path_suffix_offset": 84,
+    "link_info_flags": 1,
+    "link_info_header_size": 28,
+    "link_info_size": 85,
+    "local_base_path": "C:\\Windows\\System32\\GettingStarted.exe",
+    "local_base_path_offset": 45,
+    "location": "Local",
+    "location_info": {
+      "drive_serial_number": "0xd4675185",
+      "drive_type": "DRIVE_FIXED",
+      "r_drive_type": 3,
+      "volume_id_size": 17,
+      "volume_label": "",
+      "volume_label_offset": 16
+    },
+    "volume_id_offset": 28
+  },
+  "size": 2101,
+  "target": {
+    "index": 78,
+    "items": [
+      {
+        "class": "Root Folder",
+        "guid": "20D04FE0-3AEA-1069-A2D8-08002B30309D",
+        "sort_index": "My Computer",
+        "sort_index_value": 80
+      },
+      {
+        "class": "Volume Item",
+        "flags": "0xf",
+        "volume_name": "C:\\"
+      },
+      {
+        "class": "File entry",
+        "file_attribute_flags": 16,
+        "file_size": 0,
+        "flags": "Is directory",
+        "modification_time": "2019-10-16 08:37:12+00:00",
+        "primary_name": "Windows"
+      },
+      {
+        "class": "File entry",
+        "file_attribute_flags": 16,
+        "file_size": 0,
+        "flags": "Is directory",
+        "modification_time": "2019-10-16 08:33:04+00:00",
+        "primary_name": "System32"
+      },
+      {
+        "class": "File entry",
+        "file_attribute_flags": 32,
+        "file_size": 10240,
+        "flags": "Is file",
+        "modification_time": "2009-07-14 01:14:22+00:00",
+        "primary_name": "GettingStarted.exe"
+      }
+    ],
+    "size": 331
+  }
+}

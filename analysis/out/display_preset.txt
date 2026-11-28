@@ -1,0 +1,125 @@
+Windows Shortcut Information:
+   Guid: 00021401-0000-0000-C000-000000000046
+   Link flags: HasTargetIDList | HasLinkInfo | HasName | HasArguments | HasIconLocation | IsUnicode | HasExpString | DisableKnownFolderTracking
+      - (2097895)
+   File flags: FILE_ATTRIBUTE_ARCHIVE - (32)
+   Creation time: 2009-07-13 23:40:18.770082+00:00
+   Accessed time: 2009-07-13 23:40:18.770082+00:00
+   Modified time: 2009-07-14 01:14:20.941000+00:00
+   File size: 10240
+   Icon index: -1
+   Windowstyle: SW_SHOWNORMAL
+   Hotkey: UNSET - UNSET {0x0000}
+   Header size: 76
+   Reserved0: 0
+   Reserved1: 0
+   Reserved2: 0
+
+   SIZE: 2101
+
+   TARGET:
+      Size: 331
+      Items:
+      -  Root Folder:
+            Sort index: My Computer
+            Sort index value: 80
+            Guid: 20D04FE0-3AEA-1069-A2D8-08002B30309D
+      -  Volume Item:
+            Flags: '0xf'
+            Volume name: C:\
+      -  File entry:
+            Flags: Is directory
+            File size: 0
+            Modification time: 2019-10-16 08:37:12+00:00
+            File attribute flags: 16
+            Primary name: Windows
+      -  File entry:
+            Flags: Is directory
+            File size: 0
+            Modification time: 2019-10-16 08:33:04+00:00
+            File attribute flags: 16
+            Primary name: System32
+      -  File entry:
+            Flags: Is file
+            File size: 10240
+            Modification time: 2009-07-14 01:14:22+00:00
+            File attribute flags: 32
+            Primary name: GettingStarted.exe
+      Index: 78
+
+   LINK INFO:
+      Link info size: 85
+      Link info header size: 28
+      Link info flags: 1
+      Volume id offset: 28
+      Local base path offset: 45
+      Common network relative link offset: 0
+      Common path suffix offset: 84
+      Local base path: C:\Windows\System32\GettingStarted.exe
+      Common path suffix: ''
+      Location info:
+         Volume id size: 17
+         Drive type: DRIVE_FIXED
+         Volume label offset: 16
+         Drive serial number: '0xd4675185'
+         Volume label: ''
+      Location: Local
+
+   DATA:
+      Description: '@%systemroot%\system32\oobefldr.dll,-1262'
+      Command line arguments: '{DE3895CB-077B-4C38-B6E3-F3DE1E0D84FC} %systemroot%\system32\control.exe /name Microsoft.Display'
+      Icon location: '%systemroot%\system32\display.dll'
+
+   EXTRA:
+      ENVIRONMENTAL VARIABLES LOCATION BLOCK:
+         Size: 788
+         Target ansi: '%SystemRoot%\system32\GettingStarted.exe'
+         Target unicode: '%SystemRoot%\system32\GettingStarted.exe'
+      METADATA PROPERTIES BLOCK:
+         Size: 169
+         Property store:
+         -  Storage size: 28
+            Version: '0x53505331'
+            Format id: 46588AE2-4CBC-4338-BBFC-139326986DCE
+            Serialized property values: []
+         -  Storage size: 129
+            Version: '0x53505331'
+            Format id: F29F85E0-4FF9-1068-AB91-08002B27B3D9
+            Serialized property values:
+            -  Value size: 101
+               Id: 2
+               Value: '@%systemroot%\system32\oobefldr.dll,-1261'
+               Value type: VT_LPWSTR
+      DISTRIBUTED LINK TRACKER BLOCK:
+         Size: 96
+         Length: 88
+         Version: 0
+         Machine identifier: w7x86
+         Droid volume identifier: 7BBEEDA0-6411-4C39-BAF9-CCB2B0029ACA
+         Droid file identifier: 2F190D28-7032-11DE-8C8B-001C23E25B76
+         Birth droid volume identifier: 7BBEEDA0-6411-4C39-BAF9-CCB2B0029ACA
+         Birth droid file identifier: 2F190D28-7032-11DE-8C8B-001C23E25B76
+      CONSOLE PROPERTIES BLOCK:
+         Size: 204
+         Fill attributes: 86
+         Popup fill attributes: 243
+         Screen buffer size x: 120
+         Screen buffer size y: 3000
+         Window size x: 120
+         Window size y: 50
+         Window origin x: 0
+         Window origin y: 0
+         Font size: 0
+         Font family: 54
+         Font weight: 400
+         Face name: Lucida Console
+         Cursor size: 25
+         Full screen: 0
+         Quick edit: 1
+         Insert mode: 1
+         Auto position: 0
+         History buffer size: 50
+         Number of history buffers: 4
+         History no dup: 0
+         Color table: 0
+
