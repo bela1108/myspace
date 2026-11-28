@@ -465,6 +465,7 @@ class XAdESVerifier(XAdESProcessor, XMLVerifier):
                     signed_xml=verify_result.signed_xml,
                     signature_xml=verify_result.signature_xml,
                     signature_key=verify_result.signature_key,
+                    scope_summary=verify_result.scope_summary,
                     signed_properties=self._verify_signed_properties(verify_result),
                 )
                 break

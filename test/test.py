@@ -427,6 +427,56 @@ class TestVerifyXML(unittest.TestCase, LoadExampleKeys):
         self.assertTrue(all(result is results[0] for result in results))
 
 
+class TestSignatureScopeSummary(unittest.TestCase, LoadExampleKeys):
+    def load_approval_fixture(self, filename):
+        with open(os.path.join(os.path.dirname(__file__), filename), "rb") as fh:
+            return etree.parse(fh).getroot()
+
+    def test_scope_summary_reflects_signature_coverage(self):
+        crt, _ = self.load_example_keys()
+        whole = XMLVerifier().verify(
+            self.load_approval_fixture("approval-whole-document.xml"), x509_cert=crt, expect_config=example_cert_config
+        )
+        partial = XMLVerifier().verify(
+            self.load_approval_fixture("approval-attachment-list-only.xml"),
+            x509_cert=crt,
+            expect_config=example_cert_config,
+        )
+
+        # Both fixtures are legitimately signed, but their scope summaries show clearly different coverage:
+        # one approval covers the whole document, the other covers only the attachment list.
+        self.assertEqual(whole.scope_summary.reference_uri, "")
+        self.assertEqual(partial.scope_summary.reference_uri, "#attachment-list")
+        self.assertEqual(whole.signed_xml.tag, "DeliveryApproval")
+        self.assertEqual(partial.signed_xml.tag, "AttachmentList")
+
+        # Each signing act exports a stable approval identifier with the verification result.
+        self.assertRegex(whole.scope_summary.approval_id, r"^[0-9a-f]{64}$")
+        self.assertRegex(partial.scope_summary.approval_id, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(whole.scope_summary.approval_id, partial.scope_summary.approval_id)
+
+        # The exported digest of the signed original differs with the covered scope.
+        self.assertEqual(whole.scope_summary.digest_algorithm, DigestAlgorithm.SHA256)
+        self.assertEqual(partial.scope_summary.digest_algorithm, DigestAlgorithm.SHA256)
+        self.assertNotEqual(whole.scope_summary.digest_value, partial.scope_summary.digest_value)
+
+        for result in (whole, partial):
+            # The approval identifier is bound to the signature value carried by the document.
+            signature_value = result.signature_xml.find("ds:SignatureValue", namespaces).text
+            self.assertEqual(hashlib.sha256(b64decode(signature_value)).hexdigest(), result.scope_summary.approval_id)
+            # The exported digest matches both the verified signed content and the DigestValue in the document.
+            self.assertEqual(
+                b64encode(hashlib.sha256(result.signed_data).digest()).decode(), result.scope_summary.digest_value
+            )
+            reference = result.signature_xml.find("ds:SignedInfo/ds:Reference", namespaces)
+            self.assertEqual(reference.find("ds:DigestValue", namespaces).text, result.scope_summary.digest_value)
+
+        # The summary confirms only the referenced part: the approval metadata is covered by the whole-document
+        # signature, but remains outside the scope of the attachment-list-only signature.
+        self.assertIn(b"ApprovalMetadata", whole.signed_data)
+        self.assertNotIn(b"ApprovalMetadata", partial.signed_data)
+
+
 class TestDSASignatureEncoding(unittest.TestCase):
     def test_dsa_sha1_matches_phaos_signature_width(self):
         # Phaos XML Toolkit supplies a signed document and its private key.

@@ -111,6 +111,41 @@ _DEFAULT_SIGNATURE_CONFIG = SignatureConfiguration()
 
 
 @dataclass(frozen=True)
+class SignatureScopeSummary:
+    """
+    A summary of the scope of document content covered by a single verified signature reference, exported as
+    part of :class:`VerifyResult`. The summary is derived exclusively from reference digests that were
+    positively verified during :func:`signxml.XMLVerifier.verify`; it identifies which part of the input
+    document the signature covers and binds that part to the signing act, but makes no statement about any
+    part of the document not referenced here. In particular, content outside the verified reference must not
+    be treated as confirmed by the signature.
+    """
+
+    approval_id: str
+    """
+    Identifier of the verified signing act, computed as the SHA-256 hex digest of the decoded
+    ``ds:SignatureValue``. All references verified under the same signature share this identifier, so the
+    receiver can cite it to prove which approval covered this part of the document.
+    """
+
+    reference_uri: str | None
+    """
+    The ``URI`` attribute of the verified ``ds:Reference``, describing which part of the document is covered:
+    ``""`` for the whole document, ``"#id"`` for the element carrying the given ID, another URI for detached
+    content, or ``None`` if the reference does not specify a URI.
+    """
+
+    digest_algorithm: DigestAlgorithm
+    "The digest algorithm that was applied to the canonicalized signed content."
+
+    digest_value: str
+    """
+    Base64-encoded digest of the canonicalized signed content, as recorded in the verified ``ds:DigestValue``
+    element and confirmed to match the signed data returned in :attr:`VerifyResult.signed_data`.
+    """
+
+
+@dataclass(frozen=True)
 class VerifyResult:
     """
     This is a dataclass representing structured data returned by :func:`signxml.XMLVerifier.verify`. The results of a
@@ -131,6 +166,13 @@ class VerifyResult:
 
     signature_key: bytes
     "The cryptographic key that was used to verify the signature, in PEM format (for asymmetric keys) or raw secret bytes (for HMAC keys)"
+
+    scope_summary: SignatureScopeSummary
+    """
+    A :class:`SignatureScopeSummary` recording the approval identifier, the reference URI, and the verified
+    content digest for the signed data returned in this result. Only content covered by positively verified
+    references is represented; no assertion is made about any other part of the input document.
+    """
 
 
 class XMLVerifier(XMLSignatureProcessor):
@@ -656,12 +698,13 @@ class XMLVerifier(XMLSignatureProcessor):
         verified_signed_info = self._fromstring(verified_signed_info_c14n)
         verify_results: list[VerifyResult] = []
         references = self._findall(verified_signed_info, "Reference")
+        approval_id = self._get_digest(raw_signature, DigestAlgorithm.SHA256).hex()
         for idx, reference in enumerate(references):
             # get_root() already isolated the input; multiple references need independent trees for their transforms.
             root_to_verify = self._fromstring(self._tostring(root)) if len(references) > 1 else root
             verify_results.append(
                 self._verify_reference(
-                    reference, idx, root_to_verify, uri_resolver, c14n_algorithm, signature, key_used
+                    reference, idx, root_to_verify, uri_resolver, c14n_algorithm, signature, key_used, approval_id
                 )
             )
 
@@ -684,6 +727,7 @@ class XMLVerifier(XMLSignatureProcessor):
         c14n_algorithm,
         signature,
         signature_key_used,
+        approval_id,
     ):
         signature_ref = self._get_signature(root)
         transforms = self._find(reference, "Transforms", require=False)
@@ -720,7 +764,15 @@ class XMLVerifier(XMLSignatureProcessor):
             signature_key = signature_key_used
         else:
             signature_key = signature_key_used.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-        return VerifyResult(payload_c14n, payload_c14n_xml, signature, signature_key=signature_key)
+        scope_summary = SignatureScopeSummary(
+            approval_id=approval_id,
+            reference_uri=reference.get("URI"),
+            digest_algorithm=digest_alg,
+            digest_value=digest_value.text.strip(),
+        )
+        return VerifyResult(
+            payload_c14n, payload_c14n_xml, signature, signature_key=signature_key, scope_summary=scope_summary
+        )
 
     def validate_schema(self, signature):
         last_exception = None
