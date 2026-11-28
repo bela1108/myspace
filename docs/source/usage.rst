@@ -223,6 +223,51 @@ You can store a correlation ID (cid) in the log entries by:
 Using the custom getter is helpful for integrating with a third-party cid package
 such as `django-cid <https://pypi.org/project/django-cid/>`_.
 
+Transaction-aware audit views
+-----------------------------
+
+Audit rows written inside a rollback normally disappear with the business data.
+That makes it impossible to tell a missing first update from an update that was
+rolled back. Wrap the outermost transaction with :func:`auditlog.transaction.audit_transaction`
+to retain those attempts as explicit observations.
+
+.. code-block:: python
+
+    from auditlog.transaction import audit_savepoint, audit_transaction
+
+    with audit_transaction() as audited_transaction:
+        order = WorkOrder.objects.create(reference="WO-1", state="draft")
+
+        with audit_savepoint("step-1"):
+            order.state = "submitted"
+            order.save()
+
+        try:
+            with audit_savepoint("step-2"):
+                order.state = "approved"
+                order.save()
+                raise RuntimeError("second step failed")
+        except RuntimeError:
+            pass
+
+    view = audited_transaction.view
+    view.confirmed_entries    # create + submitted
+    view.rolled_back_entries  # approved, explicitly not posted
+
+Nested ``transaction.atomic()`` blocks are also tracked as savepoints. Rows are
+``pending`` while the transaction is open, become ``committed`` at the outer
+commit, and become ``rolled_back`` if their savepoint or the outer transaction
+rolls back. A rolled-back row is retained for investigation but is excluded by
+``LogEntry.objects.confirmed()`` and has ``entry.is_posted == False``. Existing
+log entries created outside an audit transaction continue to default to
+``committed``.
+
+.. note::
+
+    ``audit_transaction()`` must wrap the outermost transaction. Use
+    ``transaction.atomic()`` or ``audit_savepoint()`` for nested scopes rather
+    than nesting another ``audit_transaction()``.
+
 Settings
 --------
 
@@ -675,4 +720,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

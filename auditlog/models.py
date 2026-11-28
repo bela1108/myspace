@@ -26,11 +26,30 @@ from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
 from auditlog.diff import get_mask_function
+from auditlog.transaction import (
+    TRANSACTION_STATE_COMMITTED,
+    TRANSACTION_STATE_CHOICES,
+    TRANSACTION_STATE_PENDING,
+    TRANSACTION_STATE_ROLLED_BACK,
+    get_active_audit_transaction,
+)
 
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
 
 
-class LogEntryManager(models.Manager):
+class LogEntryQuerySet(models.QuerySet):
+    def confirmed(self):
+        """Return log entries that were actually committed."""
+        return self.filter(transaction_state=TRANSACTION_STATE_COMMITTED)
+
+    def rolled_back(self):
+        return self.filter(transaction_state=TRANSACTION_STATE_ROLLED_BACK)
+
+    def pending(self):
+        return self.filter(transaction_state=TRANSACTION_STATE_PENDING)
+
+
+class LogEntryManager(models.Manager.from_queryset(LogEntryQuerySet)):
     """
     Custom manager for the :py:class:`LogEntry` model.
     """
@@ -76,7 +95,15 @@ class LogEntryManager(models.Manager):
 
             # set correlation id
             kwargs.setdefault("cid", get_cid())
-            return self.create(**kwargs)
+
+            active_transaction = get_active_audit_transaction(self.db)
+            if active_transaction is not None:
+                active_transaction.prepare_kwargs(kwargs)
+
+            log_entry = self.create(**kwargs)
+            if active_transaction is not None:
+                active_transaction.record(log_entry)
+            return log_entry
         return None
 
     def log_m2m_changes(
@@ -128,7 +155,15 @@ class LogEntryManager(models.Manager):
             }
 
             kwargs.setdefault("cid", get_cid())
-            return self.create(**kwargs)
+
+            active_transaction = get_active_audit_transaction(self.db)
+            if active_transaction is not None:
+                active_transaction.prepare_kwargs(kwargs)
+
+            log_entry = self.create(**kwargs)
+            if active_transaction is not None:
+                active_transaction.record(log_entry)
+            return log_entry
 
         return None
 
@@ -206,6 +241,18 @@ class LogEntryManager(models.Manager):
         content_type = ContentType.objects.get_for_model(model)
 
         return self.filter(content_type=content_type)
+
+    def confirmed(self):
+        """Return log entries that were actually committed."""
+        return self.get_queryset().confirmed()
+
+    def get_transaction_view(self, transaction_id, instance=None):
+        """Return an :class:`AuditTransactionView` for ``transaction_id``."""
+        from auditlog.transaction import AuditTransactionView
+
+        return AuditTransactionView(
+            transaction_id, using=self.db, instance=instance
+        )
 
     def _get_pk_value(self, instance):
         """
@@ -316,6 +363,15 @@ class AbstractLogEntry(models.Model):
     instances is not recommended (and it should not be necessary).
     """
 
+    class TransactionState:
+        """Lifecycle of a transaction-aware audit observation."""
+
+        PENDING = "pending"
+        COMMITTED = "committed"
+        ROLLED_BACK = "rolled_back"
+
+        choices = TRANSACTION_STATE_CHOICES
+
     class Action:
         """
         The actions that Auditlog distinguishes: creating, updating, deleting and accessing objects.
@@ -387,6 +443,30 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    transaction_id = models.UUIDField(
+        blank=True,
+        null=True,
+        db_index=True,
+        editable=False,
+        verbose_name=_("transaction id"),
+    )
+    transaction_savepoint = models.CharField(
+        blank=True,
+        default="",
+        max_length=255,
+        db_index=True,
+        verbose_name=_("transaction savepoint"),
+    )
+    transaction_depth = models.PositiveSmallIntegerField(
+        default=0, verbose_name=_("transaction depth")
+    )
+    transaction_state = models.CharField(
+        choices=TRANSACTION_STATE_CHOICES,
+        default=TRANSACTION_STATE_COMMITTED,
+        db_index=True,
+        max_length=16,
+        verbose_name=_("transaction state"),
+    )
 
     objects = LogEntryManager()
 
@@ -408,6 +488,31 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    @property
+    def is_posted(self) -> bool:
+        """Whether this observation belongs to a transaction that committed."""
+        return self.transaction_state == self.TransactionState.COMMITTED
+
+    @property
+    def is_confirmed(self) -> bool:
+        return self.is_posted
+
+    @property
+    def is_committed(self) -> bool:
+        return self.is_posted
+
+    @property
+    def is_pending(self) -> bool:
+        return self.transaction_state == TRANSACTION_STATE_PENDING
+
+    @property
+    def is_rolled_back(self) -> bool:
+        return self.transaction_state == TRANSACTION_STATE_ROLLED_BACK
+
+    @property
+    def status(self) -> str:
+        return self.transaction_state
 
     @property
     def changes_dict(self):

@@ -483,6 +483,19 @@ class NullableFieldModel(models.Model):
     history = AuditlogHistoryField(delete_related=True)
 
 
+class WorkOrder(models.Model):
+    """A small ticket used to exercise transaction-aware audit views."""
+
+    reference = models.CharField(max_length=50, unique=True)
+    state = models.CharField(max_length=32, default="draft")
+    note = models.TextField(blank=True)
+
+    history = AuditlogHistoryField(delete_related=True)
+
+    def __str__(self):
+        return f"Work order {self.reference}"
+
+
 auditlog.register(AltPrimaryKeyModel)
 auditlog.register(UUIDPrimaryKeyModel)
 auditlog.register(ModelPrimaryKeyModel)
@@ -530,3 +543,4 @@ auditlog.register(
     mask_callable="auditlog_tests.test_app.mask.custom_mask_str",
 )
 auditlog.register(NullableFieldModel)
+auditlog.register(WorkOrder)

@@ -2,6 +2,12 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add transaction-aware audit views. `audit_transaction()` retains nested
+  savepoint observations, distinguishes pending/committed/rolled-back rows, and
+  keeps rolled-back attempts out of confirmed audit facts.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

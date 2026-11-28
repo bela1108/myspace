@@ -6,6 +6,9 @@
       <span class="entry-timestamp">{{ entry.timestamp|date:"DATETIME_FORMAT" }}</span>
       <span class="entry-user">{% if entry.actor %}{{ entry.actor }}{% else %}{% trans 'system' %}{% endif %}</span>
       <span class="entry-action">{{ entry.get_action_display }}</span>
+      {% if entry.transaction_id %}
+        <span class="entry-state entry-state-{{ entry.transaction_state }}">{{ entry.get_transaction_state_display }}</span>
+      {% endif %}
     </div>
   </div>
   <div class="entry-content">

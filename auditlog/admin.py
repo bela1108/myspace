@@ -20,6 +20,7 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
         "resource_url",
         "action",
         "msg_short",
+        "transaction_state",
         "user_url",
         "cid_url",
     ]
@@ -31,10 +32,23 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
         "actor__last_name",
         f"actor__{get_user_model().USERNAME_FIELD}",
     ]
-    list_filter = ["action", ResourceTypeFilter, CIDFilter]
+    list_filter = ["action", "transaction_state", ResourceTypeFilter, CIDFilter]
     readonly_fields = ["created", "resource_url", "action", "user_url", "msg"]
     fieldsets = [
-        (None, {"fields": ["created", "user_url", "resource_url", "cid"]}),
+        (
+            None,
+            {
+                "fields": [
+                    "created",
+                    "user_url",
+                    "resource_url",
+                    "cid",
+                    "transaction_state",
+                    "transaction_id",
+                    "transaction_savepoint",
+                ]
+            },
+        ),
         (_("Changes"), {"fields": ["action", "msg"]}),
     ]
 

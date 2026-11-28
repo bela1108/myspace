@@ -25,6 +25,12 @@ Correlation ID
 .. automodule:: auditlog.cid
     :members: get_cid, set_cid
 
+Transaction-aware audit views
+-----------------------------
+
+.. automodule:: auditlog.transaction
+    :members:
+
 Signal receivers
 ----------------
 

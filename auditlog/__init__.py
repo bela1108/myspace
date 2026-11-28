@@ -6,6 +6,22 @@ from django.apps import apps as django_apps
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
+from auditlog.transaction import (
+    AuditTransaction,
+    AuditTransactionView,
+    audit_savepoint,
+    audit_transaction,
+)
+
+__all__ = [
+    "AuditTransaction",
+    "AuditTransactionView",
+    "__version__",
+    "audit_savepoint",
+    "audit_transaction",
+    "get_logentry_model",
+]
+
 __version__ = version("django-auditlog")
 
 
