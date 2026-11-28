@@ -41,6 +41,25 @@ tox
 For a more elaborate explanation on how to build and test the project, please see [the
 documentation](https://docs.dissect.tools/en/latest/contributing/tooling.html).
 
+## Precision-aware timestamp export
+
+`ETL.export_timestamps()` produces a microsecond table whose ranges are derived from the raw `TimeDelta` clock
+quantum with exact rational arithmetic. All normal ETW clock sources (`PERFORMANCE_FREQ`, `FILETIME` and `CPU_FREQ`)
+share the same export evidence. Rounding is outward and verified to contain the raw tick interval; an unknown clock
+source keeps an `unknown` marker instead of being assigned a scale. Every row also carries the binary64 view and its
+ULP-derived range.
+
+```python
+from dissect.etl import ETL
+
+with open("trace.etl", "rb") as fh:
+    export = ETL(fh).export_timestamps(source="trace.etl")
+
+print(export.to_markdown())
+```
+
+See `examples/export_timestamps.py` for a small CLI and `exports/` for a generated example.
+
 ## Contributing
 
 The Dissect project encourages any contribution to the codebase. To make your contribution fit into the project, please

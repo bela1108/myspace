@@ -35,3 +35,7 @@ class InvalidHookIdException(Error):
 
 class NoMoreEventsError(Error):
     pass
+
+
+class TimestampPrecisionError(Error):
+    """Raised when a timestamp export cannot prove its rounding containment."""

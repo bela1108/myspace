@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from enum import IntEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from dissect.cstruct import cstruct
@@ -152,12 +153,44 @@ class LogfileHeader:
 
     def _calculate_timestamp_scale(self) -> float:
         """Calculate the timestamp_scale variable."""
-        clock_mode_dict = {
-            ReservedFlags.PERFORMANCE_FREQ: 10000000 / self.perf_freq,
-            ReservedFlags.FILETIME: 1.0,
-            ReservedFlags.CPU_FREQ: 10.0 / self.cpu_speed_in_MHz,
-        }
-        return clock_mode_dict.get(self.header.ReservedFlags, 0)
+        scale = self.timestamp_scale_exact
+        # The legacy float API used 0 for an unknown clock source. Keep that
+        # behaviour for compatibility, but expose the exact value separately.
+        return float(scale) if scale is not None else 0
+
+    @property
+    def clock_mode(self) -> ReservedFlags | None:
+        """The clock source used for ``TimeDelta`` values, if recognised."""
+        try:
+            return ReservedFlags(int(self.header.ReservedFlags))
+        except ValueError:
+            return None
+
+    @property
+    def timestamp_scale_exact(self) -> Fraction | None:
+        """The exact number of FILETIME units (100 ns) per raw clock tick.
+
+        ``None`` means the clock source is unknown or unusable. Callers must
+        keep that marker instead of pretending the scale is zero.
+        """
+        mode = self.clock_mode
+
+        if mode is ReservedFlags.PERFORMANCE_FREQ:
+            perf_freq = int(self.perf_freq)
+            if perf_freq <= 0:
+                return None
+            return Fraction(10_000_000, perf_freq)
+
+        if mode is ReservedFlags.FILETIME:
+            return Fraction(1, 1)
+
+        if mode is ReservedFlags.CPU_FREQ:
+            cpu_speed = int(self.cpu_speed_in_MHz)
+            if cpu_speed <= 0:
+                return None
+            return Fraction(10, cpu_speed)
+
+        return None
 
     def _calculate_timestamp_base(self) -> int:
         """Calculate the timestamp_base variable.
@@ -165,6 +198,18 @@ class LogfileHeader:
         This is based on the start_time in the header and the delta of the system_header
         """
         return self.start_time - int(self.timestamp_scale * self.system_header.time_delta)
+
+    @property
+    def timestamp_base_exact(self) -> Fraction | None:
+        """The exact FILETIME value for a raw ``TimeDelta`` of zero.
+
+        Unlike :attr:`timestamp_base`, this does not truncate the scale product
+        to a whole 100 ns tick. ``None`` when the clock source is unknown.
+        """
+        scale = self.timestamp_scale_exact
+        if scale is None:
+            return None
+        return Fraction(self.start_time) - scale * int(self.system_header.time_delta)
 
     @property
     def cpu_speed_in_MHz(self) -> int:
@@ -175,6 +220,11 @@ class LogfileHeader:
     def perf_freq(self) -> int:
         """The performance frequency used to record the etl file."""
         return self.header.PerfFreq
+
+    @property
+    def timer_resolution(self) -> int:
+        """The system timer resolution in 100 ns units, as recorded in the header."""
+        return self.header.TimerResolution
 
     @property
     def start_time(self) -> int:

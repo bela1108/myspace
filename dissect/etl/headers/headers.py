@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from dissect.cstruct.types.structure import Structure
 
     from dissect.etl.etl import ETL
+    from dissect.etl.precision import TimestampEstimate
 
 
 BIT64_HEADERS = [
@@ -97,8 +98,17 @@ class Header:
 
     @property
     def timestamp(self) -> datetime:
-        """The timestamp of the event."""
+        """The timestamp of the event using the legacy float path.
+
+        Use :attr:`timestamp_estimate` when precision and unknown clock sources
+        matter.
+        """
         return self._etl.calculate_timestamp(self.time_delta)
+
+    @property
+    def timestamp_estimate(self) -> TimestampEstimate:
+        """A precision-aware timestamp estimate for this event."""
+        return self._etl.timestamp_estimate(self.time_delta, f"{self._marker.marker:08x}")
 
     @property
     def time_delta(self) -> int:

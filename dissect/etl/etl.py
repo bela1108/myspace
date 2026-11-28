@@ -27,6 +27,7 @@ from dissect.util.sid import read_sid
 from dissect.util.ts import wintimestamp
 
 from dissect.etl import manifest
+from dissect.etl import precision as precision_module
 from dissect.etl.c_etl import BufferFlag, c_etl
 from dissect.etl.exceptions import (
     InvalidBufferError,
@@ -38,12 +39,13 @@ from dissect.etl.headers.logfile import LogfileHeader
 from dissect.etl.headers.utils import select_event_header
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from datetime import datetime
     from types import ModuleType
     from uuid import UUID
 
     from dissect.etl.headers.headers import Header
+    from dissect.etl.precision import ClockPrecision, TimestampEstimate, TimestampExport
 
 
 class ETL:
@@ -97,6 +99,12 @@ class ETL:
             yield from buffer
 
     def calculate_timestamp(self, time_delta: int) -> datetime:
+        """Convert a raw ``TimeDelta`` with the legacy float path.
+
+        This path is not precision-aware: an unknown clock source uses a zero
+        scale and therefore returns the logfile start time. Use
+        :meth:`timestamp_estimate` for forensic exports.
+        """
         return wintimestamp(self.get_filetime_for_event(time_delta))
 
     def get_filetime_for_event(self, time_delta: int) -> int:
@@ -104,6 +112,30 @@ class ETL:
 
     def _calculate_timescale_for_event(self, time_delta: int) -> float:
         return self.logfile_header.timestamp_scale * time_delta
+
+    def clock_precision(self) -> ClockPrecision:
+        """Return the exact precision model for this file's raw ETW clock."""
+        return precision_module.resolve_clock_precision(self.logfile_header)
+
+    def timestamp_estimate(self, time_delta: int, label: str = "") -> TimestampEstimate:
+        """Return a precision-aware estimate for a raw ``TimeDelta`` value."""
+        return precision_module.estimate_timestamp(self.logfile_header, time_delta, label)
+
+    def export_timestamps(
+        self,
+        records: Iterable[tuple[str, int]] | None = None,
+        source: str | None = None,
+    ) -> TimestampExport:
+        """Export a microsecond table with one shared clock-evidence block.
+
+        Args:
+            records: ``(label, time_delta)`` pairs. Defaults to every event in
+                the file, using its record index as the label.
+            source: Optional source description stored in the export.
+        """
+        if records is None:
+            records = ((f"event[{index}]", event.header.time_delta) for index, event in enumerate(self))
+        return precision_module.build_export(self.logfile_header, records, source)
 
 
 class Buffer:
