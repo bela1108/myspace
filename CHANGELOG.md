@@ -8,6 +8,14 @@ submitted by active PyJKS users.
 
 PyJKS uses the [CalVer](https://calver.org) versioning scheme (`YY.MINOR.MICRO`).
 
+Unreleased
+----------
+
+* Add an offline trust-store migration ledger that audits ordered JKS/JCEKS/BKS/UBER
+  generations, evaluates certificate approvals, selects a covering rollback target,
+  and reports trust lost by skipping a generation. Includes three-store fixtures and
+  a `python -m jks.migration` command.
+
 v20.0.0
 -------
 *(April 18, 2020)*

@@ -16,6 +16,22 @@ This is better:
  -  no security concerns in passwords going into command line arguments, or unencrypted files being left around
  -  no dependency on a JVM
 
+## Offline trust-store migration ledger
+
+The optional `jks.migration` module audits an ordered release queue of Java
+trust stores without contacting a service. It compares public certificate
+fingerprints with active approval records, selects the latest generation that
+still covers every required trust anchor, and reports any trust that would be
+lost by skipping a generation.
+
+```console
+python -m jks.migration audit --ledger tests/keystores/migration/ledger.json
+python -m jks.migration plan  --ledger tests/keystores/migration/ledger.json
+```
+
+See the [migration ledger documentation](docs/migration.rst) for the manifest
+format, approval semantics, and security limits.
+
 ## Requirements:
 
  * Python 2.6+ or Python 3.3+

@@ -1,0 +1,31 @@
+{
+  "approvals_file": "approvals.json",
+  "current": "g2",
+  "fixture": true,
+  "generations": [
+    {
+      "depends_on": null,
+      "id": "g0",
+      "store": "g0.jks",
+      "store_password": "fixture-password",
+      "store_type": "jks"
+    },
+    {
+      "depends_on": "g0",
+      "id": "g1",
+      "store": "g1.jks",
+      "store_password": "fixture-password",
+      "store_type": "jks"
+    },
+    {
+      "depends_on": "g1",
+      "id": "g2",
+      "store": "g2.jks",
+      "store_password": "fixture-password",
+      "store_type": "jks"
+    }
+  ],
+  "ledger_version": 1,
+  "name": "fixture-rollback-across-paused-release-queue",
+  "paused_after": "g1"
+}

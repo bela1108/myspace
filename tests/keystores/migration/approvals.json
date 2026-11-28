@@ -1,0 +1,73 @@
+{
+  "approvals": [
+    {
+      "alias": "legacy-root",
+      "approved_by": "fixture-release-board",
+      "certificate_sha256": "c6f621a467cc9ea9e802a3aefd2f716d3b8143eabf0a007909772d796a60b80d",
+      "fixture": true,
+      "generation": "g1",
+      "id": "legacy-root-still-needed",
+      "scope": "legacy-clients",
+      "status": "approved",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_until": "2030-01-01T00:00:00Z"
+    },
+    {
+      "alias": "client-root",
+      "approved_by": "fixture-release-board",
+      "certificate_sha256": "347abff6396245799d67c308bd57bd4f9f3837f83df1c27db266477bebb635eb",
+      "fixture": true,
+      "generation": "g1",
+      "id": "client-root-still-needed",
+      "scope": "legacy-clients",
+      "status": "approved",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_until": "2030-01-01T00:00:00Z"
+    },
+    {
+      "alias": "future-root",
+      "approved_by": "fixture-release-board",
+      "certificate_sha256": "03622d5d587dc5a2cf1be3fcee76bfd717542c9e8e319b86cbc8ed37e54805a1",
+      "fixture": true,
+      "generation": "g2",
+      "id": "future-root-pending",
+      "scope": "future-clients",
+      "status": "pending",
+      "valid_until": "2030-01-01T00:00:00Z"
+    },
+    {
+      "alias": "future-root",
+      "approved_by": "fixture-release-board",
+      "certificate_sha256": "03622d5d587dc5a2cf1be3fcee76bfd717542c9e8e319b86cbc8ed37e54805a1",
+      "fixture": true,
+      "generation": "g2",
+      "id": "future-root-expired",
+      "scope": "future-clients",
+      "status": "approved",
+      "valid_until": "2025-01-01T00:00:00Z"
+    },
+    {
+      "alias": "future-root",
+      "approved_by": "fixture-release-board",
+      "certificate_sha256": "03622d5d587dc5a2cf1be3fcee76bfd717542c9e8e319b86cbc8ed37e54805a1",
+      "fixture": true,
+      "generation": "g2",
+      "id": "future-root-revoked",
+      "scope": "future-clients",
+      "status": "revoked",
+      "valid_until": "2030-01-01T00:00:00Z"
+    },
+    {
+      "alias": "legacy-root",
+      "approved_by": "fixture-release-board",
+      "certificate_sha256": "c6f621a467cc9ea9e802a3aefd2f716d3b8143eabf0a007909772d796a60b80d",
+      "fixture": true,
+      "generation": "g1",
+      "id": "legacy-root-expired-copy",
+      "scope": "legacy-clients",
+      "status": "approved",
+      "valid_until": "2025-01-01T00:00:00Z"
+    }
+  ],
+  "fixture": true
+}
