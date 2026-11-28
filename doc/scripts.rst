@@ -33,3 +33,15 @@ Usage::
 Prints information about all architectures in a
 Mach-O file as well as all libraries it links
 to.
+
+macho_accept
+------------
+
+Usage::
+
+        $ macho_accept --policy policy.json [--approvals approvals.json] file...
+
+Statically accepts Mach-O binaries against an approved linkage
+matrix and expected feature availability per architecture slice,
+optionally checking independently keyed sign-off records.  Exits
+with a non-zero status when a binary is rejected.

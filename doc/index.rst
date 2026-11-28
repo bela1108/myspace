@@ -30,6 +30,7 @@ Reference Guide
    MachoOGraph
    MachoOStandalone
    SymbolTable
+   acceptance
    dyld
    dylib
    framework

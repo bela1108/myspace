@@ -1,6 +1,16 @@
 Release history
 ===============
 
+macholib 1.16.5
+---------------
+
+* Add `macholib.acceptance`, a static acceptance checker that
+  verifies the dylib references of every architecture slice of a
+  (possibly fat) Mach-O binary against an approved linkage matrix
+  and expected feature availability, with independently keyed
+  sign-off records.  Also adds the `macho_accept` command-line
+  tool.
+
 macholib 1.16.4
 ---------------
 
