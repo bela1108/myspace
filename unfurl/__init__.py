@@ -19,6 +19,25 @@ __email__ = "ryan@dfir.blog"
 import logging
 import sys
 from unfurl.core import run
+from unfurl.corrections import (
+    Correction,
+    CorrectionLedger,
+    CorrectionRecord,
+    CorrectionResult,
+    CorrectionStore,
+    Dependency,
+    Edge,
+    Node,
+    Observation,
+    ObservationGraph,
+    ProvenanceGraph,
+    Retraction,
+    load_corrections,
+    retract,
+    retract_dependency,
+    retract_observation,
+    save_corrections,
+)
 
 log = logging.getLogger(__name__)
 log.setLevel('WARNING')

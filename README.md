@@ -80,6 +80,9 @@ options:
   -o, --output OUTPUT   file to save output (as CSV) to. if omitted, output is
                         sent to stdout (typically this means displayed in the
                         console).
+  -c, --corrections FILE
+                        JSON file of offline analyst corrections to apply to
+                        each input.
   -t, --type {tree,json}
                         Type of output to produce
   -v, -V, --version     show program's version number and exit
@@ -106,6 +109,38 @@ the `environment:` block in `docker-compose.yaml`:
       - UNFURL_REMOTE_LOOKUPS=true
       - UNFURL_VIRUSTOTAL_API_KEY=<your key>
 ```
+
+## Offline corrections and retraction
+
+Unfurl's graph is built from observations. A target links to the domain derived from
+it, a URL links to the components parsed from it, and so on. When an analyst later
+corrects an observation, the old value is no longer evidence: the correction retracts
+it and everything downstream that depended only on it. An observation with another
+independent source stays valid.
+
+Corrections are ordinary records, so they can be stored offline and replayed against
+an already-built graph:
+
+```python
+from unfurl.corrections import ObservationGraph, load_corrections
+
+graph = ObservationGraph.load('acceptance/five_node_graph.json')
+corrections = load_corrections('acceptance/five_node_graph.json')
+result = graph.apply_correction(corrections[0])
+
+# Retracted observations and their unsupported descendants are invalid.
+print(list(graph.invalid_nodes))
+# If a second source confirmed the same domain later, it survives.
+print(list(graph.active_nodes))
+```
+
+Applying the same correction twice is a no-op. A record that names a target at its
+first application is bound to that object, so a dependency edge confirmed after the
+correction is not removed by a replay. `Unfurl.apply_correction()` follows the same
+rules for graphs built by the parsers.
+
+The five-node acceptance fixture is [acceptance/five_node_graph.json](acceptance/five_node_graph.json)
+and is exercised by `python -m unittest unfurl.tests.unit.test_corrections -v`.
 
 ## Configuration
 

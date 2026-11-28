@@ -1,0 +1,43 @@
+"""Singular compatibility import for :mod:`unfurl.corrections`."""
+
+from unfurl.corrections import (  # noqa: F401
+    Correction,
+    CorrectionLedger,
+    CorrectionRecord,
+    CorrectionResult,
+    CorrectionStore,
+    Dependency,
+    Edge,
+    Node,
+    Observation,
+    ObservationGraph,
+    ProvenanceGraph,
+    Retraction,
+    apply_correction,
+    load_corrections,
+    retract,
+    retract_dependency,
+    retract_observation,
+    save_corrections,
+)
+
+__all__ = [
+    'Correction',
+    'CorrectionLedger',
+    'CorrectionRecord',
+    'CorrectionResult',
+    'CorrectionStore',
+    'Dependency',
+    'Edge',
+    'Node',
+    'Observation',
+    'ObservationGraph',
+    'ProvenanceGraph',
+    'Retraction',
+    'apply_correction',
+    'load_corrections',
+    'retract',
+    'retract_dependency',
+    'retract_observation',
+    'save_corrections',
+]

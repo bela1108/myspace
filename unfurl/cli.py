@@ -72,6 +72,9 @@ def command_line_interface():
         help='file to save output (as CSV) to. if omitted, output is sent to '
              'stdout (typically this means displayed in the console).')
     parser.add_argument(
+        '-c', '--corrections',
+        help='JSON file of offline analyst corrections to apply to each input.')
+    parser.add_argument(
         '-t', '--type', help='Type of output to produce', choices=['tree', 'json'], default='tree'
     )
     parser.add_argument(
@@ -79,6 +82,11 @@ def command_line_interface():
     args = parser.parse_args()
 
     items_to_unfurl = []
+
+    correction_records = None
+    if args.corrections:
+        from unfurl.corrections import load_corrections
+        correction_records = load_corrections(args.corrections)
 
     if os.path.isfile(args.what_to_unfurl):
         with open(args.what_to_unfurl, errors='ignore') as f:
@@ -99,6 +107,8 @@ def command_line_interface():
                     data_type='url', key=None,
                     value=item)
                 unfurl_instance.parse_queue()
+                if correction_records:
+                    unfurl_instance.apply_corrections(correction_records)
                 if args.type == 'json':
                     csv_writer.writerow(
                         [item, unfurl_instance.generate_full_json()])
@@ -116,6 +126,8 @@ def command_line_interface():
                 data_type='url', key=None,
                 value=item)
             unfurl_instance.parse_queue()
+            if correction_records:
+                unfurl_instance.apply_corrections(correction_records)
 
             if args.type == 'json':
                 print(unfurl_instance.generate_full_json())

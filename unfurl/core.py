@@ -15,6 +15,7 @@
 # limitations under the License.
 
 import configparser
+import json
 import logging
 import importlib
 import networkx
@@ -172,6 +173,14 @@ class Unfurl:
         self.link_expansion_limit = 10
         self.link_expansions_made = 0
         self.link_expansion_results = {}
+        # Offline analyst corrections and the objects they retract.  These are
+        # kept beside the graph rather than written into each parser, so a
+        # correction can be replayed against an already-built graph.
+        self.correction_records = {}
+        self.correction_ids = set()
+        self.correction_keys = {}
+        self.retracted_node_ids = set()
+        self.retracted_edge_keys = set()
         self.stash = {}
 
         config = load_config()
@@ -234,6 +243,10 @@ class Unfurl:
             self.parent_id = parent_id
             self.incoming_edge_config = incoming_edge_config
             self.extra_options = extra_options
+            # Validity is maintained by Unfurl.apply_correction()/
+            # recompute_validity(); a parser only records observations.
+            self.valid = True
+            self.retracted_by = None
 
             if self.label is None:
                 if self.key and self.value:
@@ -246,8 +259,15 @@ class Unfurl:
         def __repr__(self):
             return str(self.__dict__)
 
-        def to_dict(self):
-            return self.__dict__
+        def to_dict(self, include_status=False):
+            # Keep the historical node schema unchanged until a correction
+            # actually affects this node; audit callers can then see why it
+            # dropped out of the active graph.
+            result = dict(self.__dict__)
+            if not include_status and self.valid and self.retracted_by is None:
+                result.pop('valid', None)
+                result.pop('retracted_by', None)
+            return result
 
     def add_to_stash(self, key: str, value: dict) -> None:
         if not self.stash.get(key):
@@ -578,7 +598,391 @@ class Unfurl:
             else:
                 self.graph.add_edge(self.nodes[parent_id], new_node)
 
+        if self.correction_records:
+            # A late confirmation can attach an independent source to a node
+            # that an earlier correction had invalidated.  Re-evaluate rather
+            # than leaving it dead because it was first seen invalid.
+            self.recompute_validity()
+
         return new_node.node_id
+
+    @staticmethod
+    def _normalise_node_id(node_id):
+        if isinstance(node_id, int):
+            return node_id
+        if isinstance(node_id, str):
+            try:
+                return int(node_id)
+            except ValueError:
+                return node_id
+        return node_id
+
+    def _edge_key(self, source_id, target_id):
+        source_id = self._normalise_node_id(source_id)
+        target_id = self._normalise_node_id(target_id)
+        if source_id not in self.nodes or target_id not in self.nodes:
+            return None
+        if not self.graph.has_edge(self.nodes[source_id], self.nodes[target_id]):
+            return None
+        return source_id, target_id
+
+    def _edge_key_from_target(self, target_id):
+        if isinstance(target_id, (tuple, list)) and len(target_id) == 2:
+            return self._edge_key(target_id[0], target_id[1])
+        if isinstance(target_id, str) and '->' in target_id:
+            source_id, _, child_id = target_id.partition('->')
+            return self._edge_key(source_id, child_id)
+        return None
+
+    def _resolve_correction_target(self, correction):
+        if correction.resolved_target_type is not None \
+                and correction.resolved_target_id is not None:
+            target_type = correction.resolved_target_type
+            target_id = correction.resolved_target_id
+            if target_type == 'observation' and target_id in self.nodes:
+                return target_type, target_id
+            if target_type == 'dependency':
+                key = self._edge_key_from_target(target_id)
+                if key:
+                    return target_type, key
+
+        node_id = None
+        if correction.target_id is not None:
+            node_id = self._normalise_node_id(correction.target_id)
+        node_in_graph = node_id in self.nodes if node_id is not None else False
+        edge_key = self._edge_key_from_target(correction.target_id)
+        endpoints_key = None
+        if correction.source_id is not None and correction.child_id is not None:
+            endpoints_key = self._edge_key(correction.source_id, correction.child_id)
+        source_in_graph = False
+        if correction.source_id is not None:
+            source_in_graph = self._normalise_node_id(correction.source_id) in self.nodes
+
+        if correction.target_type == 'dependency' and node_in_graph \
+                and not source_in_graph:
+            return 'observation', node_id
+
+        if correction.target_type == 'observation':
+            if node_in_graph:
+                return 'observation', node_id
+        elif correction.target_type == 'dependency':
+            if edge_key:
+                return 'dependency', edge_key
+            if endpoints_key:
+                return 'dependency', endpoints_key
+        else:
+            if endpoints_key:
+                return 'dependency', endpoints_key
+            if edge_key:
+                return 'dependency', edge_key
+            if node_in_graph:
+                return 'observation', node_id
+
+        if (correction.target_kind is not None
+                or correction.target_value is not None):
+            candidates = list(self.nodes.values())
+            if correction.target_kind is not None:
+                candidates = [node for node in candidates
+                              if node.data_type == correction.target_kind]
+            if correction.target_value is not None:
+                candidates = [node for node in candidates
+                              if node.value == correction.target_value]
+            if len(candidates) == 1:
+                return 'observation', candidates[0].node_id
+        return None
+
+    def _descendant_node_ids(self, start_node_id):
+        seen = set()
+        pending = [start_node_id]
+        while pending:
+            current = pending.pop(0)
+            for successor in self.graph.successors(self.nodes[current]):
+                if successor.node_id in seen:
+                    continue
+                seen.add(successor.node_id)
+                yield successor.node_id
+                pending.append(successor.node_id)
+
+    def _has_independent_support(self, node_id, scope):
+        node = self.nodes[node_id]
+        if not node.valid:
+            return False
+        incoming = list(self.graph.predecessors(node))
+        if not incoming:
+            return node_id not in self.retracted_node_ids
+        valid_supports = [
+            parent for parent in incoming
+            if parent.valid and (parent.node_id, node_id) not in self.retracted_edge_keys
+        ]
+        return any(parent.node_id not in scope for parent in valid_supports)
+
+    def recompute_validity(self):
+        """Recompute which observations still have a live, unretracted support."""
+
+        for node_id, node in self.nodes.items():
+            node.valid = node_id not in self.retracted_node_ids
+
+        changed = True
+        while changed:
+            changed = False
+            for node_id, node in self.nodes.items():
+                if node_id in self.retracted_node_ids:
+                    if node.valid:
+                        node.valid = False
+                        changed = True
+                    continue
+
+                incoming = list(self.graph.predecessors(node))
+                if not incoming:
+                    continue
+                has_support = any(
+                    parent.valid
+                    and (parent.node_id, node_id) not in self.retracted_edge_keys
+                    for parent in incoming
+                )
+                if not has_support and node.valid:
+                    node.valid = False
+                    changed = True
+
+    def is_valid(self, target):
+        """Whether an observation, node id, or dependency edge is still usable."""
+
+        if isinstance(target, self.Node):
+            return target.valid
+        if isinstance(target, (tuple, list)) and len(target) == 2:
+            source_id, child_id = target
+            key = self._edge_key(source_id, child_id)
+            return bool(key and self._edge_valid(*key))
+        node_id = self._normalise_node_id(target)
+        if node_id in self.nodes:
+            return self.nodes[node_id].valid
+        key = self._edge_key_from_target(target)
+        if key:
+            return self._edge_valid(*key)
+        raise KeyError(f'Unknown observation or dependency: {target!r}')
+
+    def _edge_valid(self, source_id, target_id):
+        key = (self._normalise_node_id(source_id), self._normalise_node_id(target_id))
+        if key in self.retracted_edge_keys:
+            return False
+        if key[0] not in self.nodes or key[1] not in self.nodes:
+            return False
+        return self.nodes[key[0]].valid and self.nodes[key[1]].valid
+
+    def apply_correction(self, record=None, **fields):
+        """Apply an offline correction record to the already-built graph.
+
+        A record naming an observation retracts that observation; a record
+        naming a dependency edge retracts the support, not the values on either
+        side.  Validity is then propagated through the graph, so a descendant
+        survives if it has another live source.  Applying the same record again
+        is a no-op even if new edges were confirmed in the meantime.
+        """
+
+        from collections.abc import Mapping
+
+        from unfurl.corrections import Correction, CorrectionResult
+
+        if record is None:
+            raw_record = dict(fields)
+        elif isinstance(record, Correction):
+            raw_record = {**record.to_dict(), **fields} if fields else record
+        elif isinstance(record, Mapping):
+            raw_record = {**record, **fields} if fields else record
+        else:
+            raw_record = {'target_id': record, **fields}
+        correction = Correction.from_record(raw_record)
+        existing = self.correction_records.get(correction.id)
+        if correction.id in self.correction_ids:
+            return CorrectionResult(
+                correction_id=correction.id,
+                applied=False,
+                duplicate=True,
+                pending=False,
+                target_type=((existing or {}).get('resolved_target_type')
+                             or (existing or {}).get('target_type')),
+                target_id=(existing or {}).get('resolved_target_id'),
+                retracted=[],
+                invalidated=[],
+                surviving_independent=[],
+            )
+        correction_key = json.dumps({
+            'target_type': correction.target_type,
+            'target_id': correction.target_id,
+            'target_kind': correction.target_kind,
+            'target_value': correction.target_value,
+            'target_source': correction.target_source,
+            'source_id': correction.source_id,
+            'child_id': correction.child_id,
+            'replacement': correction.replacement,
+        }, sort_keys=True, default=str)
+        if correction_key in self.correction_keys:
+            applied = self.correction_records.get(self.correction_keys[correction_key], {})
+            return CorrectionResult(
+                correction_id=correction.id,
+                applied=False,
+                duplicate=True,
+                pending=False,
+                target_type=(applied.get('resolved_target_type')
+                             or applied.get('target_type')),
+                target_id=applied.get('resolved_target_id'),
+                retracted=[],
+                invalidated=[],
+                surviving_independent=[],
+            )
+        if existing is not None and existing.get('status') == 'pending':
+            correction = Correction.from_record(existing)
+
+        resolved = self._resolve_correction_target(correction)
+        if resolved is None:
+            correction.status = 'pending'
+            self.correction_records[correction.id] = correction.to_dict()
+            return CorrectionResult(
+                correction_id=correction.id,
+                applied=False,
+                duplicate=False,
+                pending=True,
+                target_type=correction.target_type,
+                target_id=correction.target_id,
+                retracted=[],
+                invalidated=[],
+                surviving_independent=[],
+            )
+
+        target_type, target_id = resolved
+        correction.resolved_target_type = target_type
+        correction.resolved_target_id = target_id
+        correction.status = 'applied'
+        self.correction_records[correction.id] = correction.to_dict()
+        self.correction_ids.add(correction.id)
+        self.correction_keys[correction_key] = correction.id
+
+        before = {node_id: node.valid for node_id, node in self.nodes.items()}
+        if target_type == 'observation':
+            self.retracted_node_ids.add(target_id)
+            self.nodes[target_id].retracted_by = correction.id
+            scope = set(self._descendant_node_ids(target_id))
+            scope.add(target_id)
+        else:
+            self.retracted_edge_keys.add(target_id)
+            child_id = target_id[1]
+            scope = set(self._descendant_node_ids(child_id))
+            scope.add(child_id)
+
+        self.recompute_validity()
+        invalidated = [node_id for node_id in scope
+                       if before.get(node_id, True) and not self.nodes[node_id].valid]
+        surviving = [node_id for node_id in scope
+                     if self.nodes[node_id].valid
+                     and self._has_independent_support(node_id, scope)]
+
+        return CorrectionResult(
+            correction_id=correction.id,
+            applied=True,
+            duplicate=False,
+            pending=False,
+            target_type=target_type,
+            target_id=target_id,
+            retracted=[target_id],
+            invalidated=invalidated,
+            surviving_independent=surviving,
+        )
+
+    def record_correction(self, record=None, **fields):
+        return self.apply_correction(record, **fields)
+
+    def apply_corrections(self, records):
+        if isinstance(records, (str, bytes, os.PathLike)):
+            from unfurl.corrections import load_corrections
+            records = load_corrections(records)
+        elif isinstance(records, dict):
+            records = [records]
+        return [self.apply_correction(record) for record in records]
+
+    def replay_pending(self):
+        return [self.apply_correction(record)
+                for record in list(self.correction_records.values())
+                if record.get('status') == 'pending']
+
+    def export_corrections(self, path):
+        """Write the offline correction records for this graph to JSON."""
+
+        from pathlib import Path
+
+        Path(path).write_text(
+            json.dumps(list(self.correction_records.values()), indent=2, default=str),
+            encoding='utf-8')
+
+    def import_corrections(self, path):
+        """Load and apply offline correction records from JSON."""
+
+        from unfurl.corrections import load_corrections
+
+        return self.apply_corrections(load_corrections(path))
+
+    def retract_node(self, node_id, reason=None, correction_id=None):
+        return self.apply_correction({
+            'id': correction_id,
+            'target_type': 'observation',
+            'target_id': node_id,
+            'reason': reason,
+        })
+
+    def retract_edge(self, source_id, target_id=None, reason=None,
+                     correction_id=None):
+        if target_id is None and isinstance(source_id, (tuple, list)):
+            source_id, target_id = source_id
+        return self.apply_correction({
+            'id': correction_id,
+            'target_type': 'dependency',
+            'source_id': source_id,
+            'child_id': target_id,
+            'reason': reason,
+        })
+
+    def retract(self, target, **kwargs):
+        if isinstance(target, (tuple, list)):
+            return self.retract_edge(target, **kwargs)
+        return self.retract_node(target, **kwargs)
+
+    @property
+    def active_nodes(self):
+        return {node_id: node for node_id, node in self.nodes.items() if node.valid}
+
+    @property
+    def invalid_nodes(self):
+        return {node_id: node for node_id, node in self.nodes.items() if not node.valid}
+
+    @property
+    def active_edges(self):
+        return [(source, target) for source, target in self.graph.edges()
+                if self._edge_valid(source.node_id, target.node_id)]
+
+    @property
+    def valid_edges(self):
+        return self.active_edges
+
+    def prune_invalid(self):
+        """Remove retracted and unsupported observations from the active graph.
+
+        The correction records are kept, so replaying one is still a no-op.  Use
+        this when a caller wants a graph that contains only live evidence rather
+        than an audit view with validity flags.
+        """
+
+        invalid_ids = [node_id for node_id, node in self.nodes.items() if not node.valid]
+        for node_id in invalid_ids:
+            self.graph.remove_node(self.nodes[node_id])
+            del self.nodes[node_id]
+        self.edges = [edge for edge in self.edges
+                      if edge[0].node_id in self.nodes and edge[1].node_id in self.nodes]
+        self.total_nodes = len(self.nodes)
+
+    correct = record_correction
+    withdraw = retract
+    is_active = is_valid
+    node_valid = is_valid
+    edge_valid = is_valid
 
     @staticmethod
     def check_if_int_between(value, low, high):
@@ -677,6 +1081,11 @@ class Unfurl:
         self.next_id = 1
         self.link_expansions_made = 0
         self.link_expansion_results = {}
+        self.correction_records = {}
+        self.correction_ids = set()
+        self.correction_keys = {}
+        self.retracted_node_ids = set()
+        self.retracted_edge_keys = set()
 
     def take_link_expansion(self):
         """Claim one of this input's link-expansion requests; False if none are left.
@@ -731,11 +1140,16 @@ class Unfurl:
             transformed.update(edge[1].incoming_edge_config)
         return transformed
 
-    def generate_json(self):
+    def generate_json(self, include_retracted=False):
         data_json = {'nodes': [], 'edges': []}
         for orig_node in self.graph.nodes():
+            if not include_retracted and not orig_node.valid:
+                continue
             data_json['nodes'].append(self.transform_node(orig_node))
         for orig_edge in self.graph.edges():
+            if not include_retracted and not (
+                    orig_edge[0].valid and orig_edge[1].valid):
+                continue
             data_json['edges'].append(self.transform_edge(orig_edge))
 
         edge_summary = {}
@@ -747,11 +1161,16 @@ class Unfurl:
 
         return data_json
 
-    def generate_full_json(self):
+    def generate_full_json(self, include_retracted=False):
         data_json = {'nodes': [], 'edges': []}
         for orig_node in self.graph.nodes():
-            data_json['nodes'].append(orig_node.to_dict())
+            if not include_retracted and not orig_node.valid:
+                continue
+            data_json['nodes'].append(orig_node.to_dict(include_status=include_retracted))
         for orig_edge in self.graph.edges():
+            if not include_retracted and not (
+                    orig_edge[0].valid and orig_edge[1].valid):
+                continue
             data_json['edges'].append(orig_edge)
 
         return data_json
@@ -806,11 +1225,16 @@ class Unfurl:
             transformed['color'] = transformed['color']['color']
         return transformed
 
-    def generate_3d_json(self):
+    def generate_3d_json(self, include_retracted=False):
         data_json = {'nodes': [], 'links': []}
         for orig_node in self.graph.nodes():
+            if not include_retracted and not orig_node.valid:
+                continue
             data_json['nodes'].append(self.transform_3d_node(orig_node))
         for orig_edge in self.graph.edges():
+            if not include_retracted and not (
+                    orig_edge[0].valid and orig_edge[1].valid):
+                continue
             data_json['links'].append(self.transform_3d_edge(orig_edge))
         return data_json
 
@@ -884,7 +1308,8 @@ class Unfurl:
         return text_output
 
 
-def run(url, data_type='url', return_type='json', remote_lookups=None, extra_options=None):
+def run(url, data_type='url', return_type='json', remote_lookups=None,
+        extra_options=None, corrections=None):
     u = Unfurl(remote_lookups=remote_lookups)
     u.add_to_queue(
         data_type=data_type,
@@ -893,6 +1318,12 @@ def run(url, data_type='url', return_type='json', remote_lookups=None, extra_opt
         extra_options=extra_options
     )
     u.parse_queue()
+
+    if corrections:
+        if isinstance(corrections, (str, bytes, os.PathLike)):
+            from unfurl.corrections import load_corrections
+            corrections = load_corrections(corrections)
+        u.apply_corrections(corrections)
 
     if return_type == 'text':
         return_object = u.generate_text_tree()

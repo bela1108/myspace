@@ -1,0 +1,112 @@
+{
+  "name": "five-node-correction-acceptance",
+  "description": "Two submissions of the same email link. The first submission's target is corrected offline. The domain derived from the legacy target is retracted, then independently confirmed by the second submission. Replaying the same correction must not revoke that later edge.",
+  "nodes": [
+    {
+      "id": "submission:first",
+      "kind": "submission",
+      "value": "mail://message-1/https://mail.example/click?id=42",
+      "source": "email:message-1"
+    },
+    {
+      "id": "submission:second",
+      "kind": "submission",
+      "value": "mail://message-2/https://mail.example/click?id=42",
+      "source": "email:message-2"
+    },
+    {
+      "id": "target:legacy",
+      "kind": "target",
+      "value": "https://legacy.example/landing"
+    },
+    {
+      "id": "target:corrected",
+      "kind": "target",
+      "value": "https://corrected.example/landing"
+    },
+    {
+      "id": "domain:legacy.example",
+      "kind": "domain",
+      "value": "legacy.example"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge:first-target",
+      "source": "submission:first",
+      "target": "target:legacy",
+      "label": "derived target"
+    },
+    {
+      "id": "edge:legacy-domain",
+      "source": "target:legacy",
+      "target": "domain:legacy.example",
+      "label": "derived domain"
+    },
+    {
+      "id": "edge:first-corrected",
+      "source": "submission:first",
+      "target": "target:corrected",
+      "label": "corrected target"
+    }
+  ],
+  "corrections": [
+    {
+      "id": "correction:first-target",
+      "target_type": "observation",
+      "target_id": "target:legacy",
+      "replacement": "https://corrected.example/landing",
+      "reason": "Analyst corrected the destination of the first submission."
+    }
+  ],
+  "late_edges": [
+    {
+      "id": "edge:second-domain",
+      "source": "submission:second",
+      "target": "domain:legacy.example",
+      "label": "independent observation",
+      "metadata": {
+        "confirmed_after": "correction:first-target"
+      }
+    }
+  ],
+  "replays": [
+    {
+      "id": "correction:first-target",
+      "target_type": "observation",
+      "target_id": "target:legacy",
+      "replacement": "https://corrected.example/landing",
+      "reason": "Replay of the same offline correction."
+    },
+    {
+      "id": "correction:first-target",
+      "target_type": "observation",
+      "target_id": "target:legacy",
+      "replacement": "https://corrected.example/landing",
+      "reason": "Second replay of the same offline correction."
+    }
+  ],
+  "expected": {
+    "valid_nodes": [
+      "submission:first",
+      "submission:second",
+      "target:corrected",
+      "domain:legacy.example"
+    ],
+    "invalid_nodes": [
+      "target:legacy"
+    ],
+    "valid_edges": [
+      "edge:first-corrected",
+      "edge:second-domain"
+    ],
+    "invalid_edges": [
+      "edge:first-target",
+      "edge:legacy-domain"
+    ],
+    "surviving_independent": [
+      "domain:legacy.example"
+    ],
+    "duplicate_replays_are_noops": true
+  }
+}
