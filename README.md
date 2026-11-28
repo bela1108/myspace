@@ -84,6 +84,7 @@ Tools:
 ### Tools to analyze malicious documents
 
 - [oleid](https://github.com/decalage2/oletools/wiki/oleid): to analyze OLE files to detect specific characteristics usually found in malicious files.
+- [riskreport](doc/riskreport.md): versioned, reproducible risk reports for oleid observations, with archived policy snapshots and rule-level diffs.
 - [olevba](https://github.com/decalage2/oletools/wiki/olevba): to extract and analyze VBA Macro source code from MS Office documents (OLE and OpenXML).
 - [MacroRaptor](https://github.com/decalage2/oletools/wiki/mraptor): to detect malicious VBA Macros
 - [msodde](https://github.com/decalage2/oletools/wiki/msodde): to detect and extract DDE/DDEAUTO links from MS Office documents, RTF and CSV

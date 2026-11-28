@@ -281,6 +281,7 @@ entry_points = {
         'olebrowse=oletools.olebrowse:main',
         'oledir=oletools.oledir:main',
         'oleid=oletools.oleid:main',
+        'riskreport=oletools.riskreport:main',
         'olemap=oletools.olemap:main',
         'olemeta=oletools.olemeta:main',
         'oletimes=oletools.oletimes:main',
@@ -352,4 +353,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

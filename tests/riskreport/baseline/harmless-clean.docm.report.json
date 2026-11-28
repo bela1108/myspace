@@ -1,0 +1,236 @@
+{
+  "decision": {
+    "contributors": [],
+    "level": "none",
+    "rank": 0
+  },
+  "generator": {
+    "name": "oletools.oleid",
+    "version": "0.60.1"
+  },
+  "observations": [
+    {
+      "decisive": false,
+      "description": "Contains an ObjectPool stream, very likely to contain embedded OLE objects or files. Use oleobj to check it.",
+      "id": "ObjectPool",
+      "name": "ObjectPool",
+      "risk": "none",
+      "rule": "oleid.default",
+      "severity": "none",
+      "value": false
+    },
+    {
+      "decisive": false,
+      "description": "Container type",
+      "id": "container",
+      "name": "Container format",
+      "risk": "info",
+      "rule": "oleid.format.container",
+      "severity": "info",
+      "value": "OpenXML"
+    },
+    {
+      "decisive": false,
+      "description": "The file is not encrypted",
+      "id": "encrypted",
+      "name": "Encrypted",
+      "risk": "none",
+      "rule": "oleid.default",
+      "severity": "none",
+      "value": false
+    },
+    {
+      "decisive": false,
+      "description": "External relationships such as remote templates, remote OLE objects, etc",
+      "id": "ext_rels",
+      "name": "External Relationships",
+      "risk": "none",
+      "rule": "oleid.default",
+      "severity": "none",
+      "value": 0
+    },
+    {
+      "decisive": false,
+      "description": "Number of embedded Flash objects (SWF files) detected in OLE streams. Not 100% accurate, there may be false positives.",
+      "id": "flash",
+      "name": "Flash objects",
+      "risk": "none",
+      "rule": "oleid.default",
+      "severity": "none",
+      "value": 0
+    },
+    {
+      "decisive": false,
+      "description": "",
+      "id": "ftype",
+      "name": "File format",
+      "risk": "info",
+      "rule": "oleid.format.file_type",
+      "severity": "info",
+      "value": "MS Word 2007+ Macro-Enabled Document (.docm)"
+    },
+    {
+      "decisive": false,
+      "description": "This file does not contain VBA macros.",
+      "id": "vba",
+      "name": "VBA Macros",
+      "risk": "none",
+      "rule": "oleid.default",
+      "severity": "none",
+      "value": "No"
+    },
+    {
+      "decisive": false,
+      "description": "This file does not contain Excel 4/XLM macros.",
+      "id": "xlm",
+      "name": "XLM Macros",
+      "risk": "none",
+      "rule": "oleid.default",
+      "severity": "none",
+      "value": "No"
+    }
+  ],
+  "policy": {
+    "description": "Offline OleID classification used for reproducible attachment decisions",
+    "fingerprint": "d53770724def78b1a16fb8d4f4a27b446ff88d1d943543481d65399b368cca0d",
+    "name": "oleid-offline",
+    "rules": [
+      {
+        "decisive": true,
+        "description": "VBA macros containing suspicious keywords",
+        "id": "oleid.vba.suspicious_macros",
+        "indicator": "vba",
+        "severity": "high",
+        "when_risk": "high"
+      },
+      {
+        "decisive": true,
+        "description": "VBA macros present without a suspicious keyword",
+        "id": "oleid.vba.macros_present",
+        "indicator": "vba",
+        "severity": "medium",
+        "when_risk": "medium"
+      },
+      {
+        "decisive": true,
+        "description": "VBA analysis raised an error",
+        "id": "oleid.vba.error",
+        "indicator": "vba",
+        "severity": "error",
+        "when_risk": "error"
+      },
+      {
+        "decisive": true,
+        "description": "Excel 4/XLM macros present",
+        "id": "oleid.xlm.macros_present",
+        "indicator": "xlm",
+        "severity": "medium",
+        "when_risk": "medium"
+      },
+      {
+        "decisive": true,
+        "description": "XLM analysis raised an error",
+        "id": "oleid.xlm.error",
+        "indicator": "xlm",
+        "severity": "error",
+        "when_risk": "error"
+      },
+      {
+        "decisive": true,
+        "description": "The file is encrypted",
+        "id": "oleid.encryption.present",
+        "indicator": "encrypted",
+        "severity": "low",
+        "when_risk": "low"
+      },
+      {
+        "decisive": true,
+        "description": "Encryption check raised an error",
+        "id": "oleid.encryption.error",
+        "indicator": "encrypted",
+        "severity": "error",
+        "when_risk": "error"
+      },
+      {
+        "decisive": true,
+        "description": "External relationship found",
+        "id": "oleid.external_relationships.present",
+        "indicator": "ext_rels",
+        "severity": "high",
+        "when_risk": "high"
+      },
+      {
+        "decisive": true,
+        "description": "ObjectPool stream found",
+        "id": "oleid.object_pool.present",
+        "indicator": "ObjectPool",
+        "severity": "low",
+        "when_risk": "low"
+      },
+      {
+        "decisive": true,
+        "description": "Embedded Flash object found",
+        "id": "oleid.flash.present",
+        "indicator": "flash",
+        "severity": "medium",
+        "when_risk": "medium"
+      },
+      {
+        "decisive": false,
+        "description": "Observed file format",
+        "id": "oleid.format.file_type",
+        "indicator": "ftype",
+        "severity": "info",
+        "when_risk": "*"
+      },
+      {
+        "decisive": false,
+        "description": "Observed container format",
+        "id": "oleid.format.container",
+        "indicator": "container",
+        "severity": "info",
+        "when_risk": "*"
+      },
+      {
+        "decisive": false,
+        "description": "Application name from document properties",
+        "id": "oleid.metadata.application",
+        "indicator": "appname",
+        "severity": "info",
+        "when_risk": "*"
+      },
+      {
+        "decisive": false,
+        "description": "Properties code page",
+        "id": "oleid.metadata.codepage",
+        "indicator": "codepage",
+        "severity": "info",
+        "when_risk": "*"
+      },
+      {
+        "decisive": false,
+        "description": "Author from document properties",
+        "id": "oleid.metadata.author",
+        "indicator": "author",
+        "severity": "info",
+        "when_risk": "*"
+      },
+      {
+        "decisive": null,
+        "description": "Fallback: preserve the observed risk",
+        "id": "oleid.default",
+        "indicator": "*",
+        "severity": "observed",
+        "when_risk": "*"
+      }
+    ],
+    "version": "1.0.0"
+  },
+  "schema": "oletools.riskreport",
+  "schema_version": "1.0.0",
+  "subject": {
+    "name": "harmless-clean.docm",
+    "sha256": "4921cf6872f9525a6364ee414b05abaa71784697fd53d1cce1c492c60a2f8f2a",
+    "size": 12580
+  }
+}

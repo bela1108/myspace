@@ -81,7 +81,7 @@ __version__ = '0.60.1'
 
 #=== IMPORTS =================================================================
 
-import argparse, sys, re, zlib, struct, os, io
+import argparse, sys, re, zlib, struct, os, io, json
 
 import olefile
 
@@ -255,6 +255,26 @@ class OleID(object):
             return result[0]
         else:
             return None
+
+    def get_report(self, policy=None):
+        """Return a versioned, reproducible risk report for this file.
+
+        The report records the offline observations, the classification
+        policy snapshot and the observations that actually contributed to
+        the decision.  It can be archived and compared with a later scan,
+        even after the built-in rules change.
+
+        If :py:meth:`check` has not run yet, it is run first.
+        """
+        from oletools import riskreport
+        if not self.indicators:
+            self.check()
+        return riskreport.RiskReport.from_indicators(
+            self.indicators,
+            riskreport.make_subject(self.filename, self.data),
+            policy=policy,
+            generator={'name': 'oletools.oleid', 'version': __version__},
+        )
 
     def check(self):
         """
@@ -509,18 +529,21 @@ class OleID(object):
 
 #=== MAIN =================================================================
 
-def main():
-    """Called when running this file as script. Shows all info on input file."""
-    # print banner with version
+def _print_banner():
     print('oleid %s - http://decalage.info/oletools' % __version__)
     print('THIS IS WORK IN PROGRESS - Check updates regularly!')
     print('Please report any issue at '
           'https://github.com/decalage2/oletools/issues')
     print('')
 
+
+def main():
+    """Called when running this file as script. Shows all info on input file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=str, nargs='*', metavar='FILE',
                         help='Name of files to process')
+    parser.add_argument('--json', action='store_true', dest='json_output',
+                        help='print versioned, reproducible risk reports as JSON')
     # parser.add_argument('-o', '--ole', action='store_true', dest='ole',
     #                   help='Parse an OLE file (e.g. Word, Excel) to look for '
     #                        'SWF in each stream')
@@ -529,10 +552,24 @@ def main():
 
     # Print help if no argurments are passed
     if len(args.input) == 0:
+        _print_banner()
         parser.print_help()
         return
 
+    if not args.json_output:
+        _print_banner()
+
     log_helper.enable_logging()
+
+    if args.json_output:
+        reports = []
+        for filename in args.input:
+            oleid = OleID(filename)
+            oleid.check()
+            reports.append(oleid.get_report().to_dict())
+        print(json.dumps(reports[0] if len(reports) == 1 else reports,
+                         indent=2, sort_keys=True))
+        return
 
     for filename in args.input:
         print('Filename:', filename)
