@@ -45,6 +45,10 @@ class MinidumpFile:
 
 		self.peb:PEB = None
 
+		# Dual-source device-info evidence, attachable via
+		# minidump.evidence.DeviceInfoEvidence.from_minidump()
+		self.device_info_evidence = None
+
 	@staticmethod
 	def parse(filename):
 		mf = MinidumpFile()
