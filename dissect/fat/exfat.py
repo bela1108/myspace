@@ -21,6 +21,7 @@ from dissect.fat.c_exfat import (
     VOLUME_LABEL_ENTRY,
     c_exfat,
 )
+from dissect.fat.coordinates import resolve_volume_length, resolve_volume_start
 from dissect.fat.exceptions import InvalidHeaderMagic
 
 __all__ = ["ExFAT"]
@@ -30,11 +31,45 @@ log.setLevel(os.getenv("DISSECT_LOG_EXFAT", "CRITICAL"))
 
 
 class ExFAT:
-    def __init__(self, fh: BinaryIO):
-        self.filesystem = fh
-        fh.seek(0)
+    def __init__(
+        self,
+        fh: BinaryIO,
+        offset: int | None = None,
+        *,
+        sector_offset: int | None = None,
+        image_offset: int = 0,
+        image_sector: int | None = None,
+        partition_offset: int | None = None,
+        partition_sector: int | None = None,
+        logical_sector_size: int = 512,
+        partition_length: int | None = None,
+        sector_count: int | None = None,
+    ):
+        self.image = fh
 
-        self.vbr = c_exfat.EXFAT_HEADER(fh.read(512))
+        (
+            self.offset,
+            self.image_offset,
+            self.partition_offset,
+            self.sector_offset,
+            self.partition_sector,
+        ) = resolve_volume_start(
+            offset,
+            sector_offset,
+            image_offset=image_offset,
+            image_sector=image_sector,
+            partition_offset=partition_offset,
+            partition_sector=partition_sector,
+            logical_sector_size=logical_sector_size,
+        )
+        self.logical_sector_size = logical_sector_size
+        self.partition_length = resolve_volume_length(partition_length, sector_count, logical_sector_size)
+
+        self.volume = RangeStream(fh, self.offset, self.partition_length)
+        self.filesystem = self.volume
+        self.volume.seek(0)
+
+        self.vbr = c_exfat.EXFAT_HEADER(self.volume.read(512))
         self.fs_name = self.vbr.fs_name
         if self.fs_name != b"EXFAT   ":
             raise InvalidHeaderMagic("Invalid exFAT header magic")
@@ -43,21 +78,33 @@ class ExFAT:
         self.sector_size = 2**self.vbr.bytes_per_sector_exp
         self.cluster_size = self.sector_size * (2**self.vbr.sectors_per_cluster_exp)
 
+        if self.volume.size is None:
+            self.volume.size = self.vbr.volume_sector_count * self.sector_size
+
         self.fat_sector = self.vbr.fat_sector  # Almost always sector 128 (absolute)
         self.fat_sector_count = self.vbr.fat_sector_count
         self.fat_size = self.fat_sector_count * self.sector_size
-        self.fat = RangeStream(fh, (self.fat_sector * self.sector_size), self.fat_size)
+        self.fat = RangeStream(self.volume, (self.fat_sector * self.sector_size), self.fat_size)
+
+        self.fat_offset = self.sector_to_offset(self.fat_sector)
 
         self.cluster_heap_sector = self.vbr.cluster_heap_sector
         self.cluster_count = self.vbr.cluster_heap_count
         self.root_dir_cluster = self.vbr.root_dir_cluster
         self.root_dir_sector = self.cluster_to_sector(self.root_dir_cluster)
-        self.root_directory = RootDirectory(fh, self.root_dir_cluster, self)
+        self.cluster_heap_offset = self.sector_to_offset(self.cluster_heap_sector)
+        self.root_dir_offset = self.sector_to_offset(self.root_dir_sector)
+        self.root_directory = RootDirectory(self.volume, self.root_dir_cluster, self)
         self.files = self.root_directory.dict  # maybe linked list to be able to traverse sub directories easier?
 
         self.alloc_bitmap = self.root_directory.bitmap_entry
         self.upcase_table = self.root_directory.upcase_entry
         self.volume_label = self.root_directory.volume_entry.volume_label.strip("\x00")
+
+    @property
+    def volume_offset(self) -> int:
+        """Physical byte offset of the volume start in the original image."""
+        return self.partition_offset
 
     def cluster_to_sector(self, cluster: int) -> int | None:
         """Returns the clusters' corresponding sector address.
@@ -70,6 +117,15 @@ class ExFAT:
         """
         sector = ((cluster - 2) * (2**self.vbr.sectors_per_cluster_exp)) + self.cluster_heap_sector
         return sector if sector > 0 else None
+
+    def sector_to_offset(self, sector: int) -> int:
+        """Convert a volume-relative sector to a physical byte offset in the original image."""
+        return self.partition_offset + sector * self.sector_size
+
+    def cluster_to_offset(self, cluster: int) -> int | None:
+        """Convert a cluster to a physical byte offset in the original image."""
+        sector = self.cluster_to_sector(cluster)
+        return self.sector_to_offset(sector) if sector is not None else None
 
     def sector_to_cluster(self, sector: int) -> int | None:
         """Returns the sectors' corresponding cluster address.
@@ -143,6 +199,40 @@ class ExFAT:
 
         return chain
 
+    def file_runlist(self, file: c_exfat.FILE) -> list[tuple[int, int]]:
+        """Create a volume-relative sector runlist for a parsed file or directory entry."""
+        stream = file.stream
+        if not stream.data_length:
+            return []
+        if stream.flags.not_fragmented:
+            return self.runlist(stream.location, not_fragmented=True, size=stream.data_length)
+        return self.runlist(stream.location, not_fragmented=False)
+
+    def file_physical_extents(self, file: c_exfat.FILE) -> list[tuple[int, int]]:
+        """File data extents as physical ``(byte_offset, length)`` tuples in the original image."""
+        if not file.stream.data_length:
+            return []
+
+        extents = []
+        remaining = file.stream.data_length
+
+        for sector, sector_count in self.file_runlist(file):
+            offset = self.sector_to_offset(sector)
+            length = sector_count * self.sector_size
+            length = min(length, remaining)
+            remaining -= length
+            if length <= 0:
+                break
+
+            extents.append((offset, length))
+
+        return extents
+
+    def file_physical_offset(self, file: c_exfat.FILE) -> int | None:
+        """Physical byte offset of the first file data extent in the original image."""
+        extents = self.file_physical_extents(file)
+        return extents[0][0] if extents else None
+
     @staticmethod
     def _utc_timezone(timezone: int) -> dict[str, str | int]:
         """Converts a Microsoft exFAT timezone byte to its UTC timezone equivalent.
@@ -213,7 +303,7 @@ class RootDirectory:
         folder_size = entry.stream.data_length  # in bytes
         folder_runlist = self.exfat.runlist(folder_location, not_fragmented=entry.stream.flags.not_fragmented)
 
-        fh = RunlistStream(self.exfat.filesystem, folder_runlist, folder_size, self.exfat.sector_size)
+        fh = RunlistStream(self.exfat.volume, folder_runlist, folder_size, self.exfat.sector_size)
         return self._parse_file_entries(fh)
 
     @staticmethod

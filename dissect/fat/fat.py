@@ -25,6 +25,7 @@ from dissect.fat.c_fat import (
     Fattype,
     c_fat,
 )
+from dissect.fat.coordinates import resolve_volume_length, resolve_volume_start
 from dissect.fat.exceptions import (
     BadClusterError,
     EmptyDirectoryError,
@@ -41,12 +42,46 @@ if TYPE_CHECKING:
 
 
 class FATFS:
-    def __init__(self, fh: BinaryIO, encoding: str = "ibm437"):
-        self.fh = fh
+    def __init__(
+        self,
+        fh: BinaryIO,
+        encoding: str = "ibm437",
+        offset: int | None = None,
+        *,
+        sector_offset: int | None = None,
+        image_offset: int = 0,
+        image_sector: int | None = None,
+        partition_offset: int | None = None,
+        partition_sector: int | None = None,
+        logical_sector_size: int = 512,
+        partition_length: int | None = None,
+        sector_count: int | None = None,
+    ):
+        self.image = fh
         self.encoding = encoding
 
-        fh.seek(0)
-        sector = fh.read(512)
+        (
+            self.offset,
+            self.image_offset,
+            self.partition_offset,
+            self.sector_offset,
+            self.partition_sector,
+        ) = resolve_volume_start(
+            offset,
+            sector_offset,
+            image_offset=image_offset,
+            image_sector=image_sector,
+            partition_offset=partition_offset,
+            partition_sector=partition_sector,
+            logical_sector_size=logical_sector_size,
+        )
+        self.logical_sector_size = logical_sector_size
+        self.partition_length = resolve_volume_length(partition_length, sector_count, logical_sector_size)
+
+        self.volume = RangeStream(fh, self.offset, self.partition_length)
+        self.fh = self.volume
+        self.volume.seek(0)
+        sector = self.volume.read(512)
         bpb_size = len(c_fat.Bpb)
         self.bpb = c_fat.Bpb(sector[:bpb_size])
         bpb16 = c_fat.Bpb16(sector[bpb_size:])
@@ -76,15 +111,24 @@ class FATFS:
         self.sector_size = self.bpb.BPB_BytsPerSec
         self.cluster_size = self.bpb.BPB_BytsPerSec * self.bpb.BPB_SecPerClus
 
+        if self.volume.size is None:
+            self.volume.size = self.total_sectors * self.sector_size
+
         # FAT starts after reserved sectors
         # Only parse the first FAT for now
         fat_stream = RangeStream(
-            fh,
+            self.volume,
             self.bpb.BPB_RsvdSecCnt * self.sector_size,
             self.fat_size * self.sector_size,
         )
         self.fat = FAT(fat_stream, self.type)
-        self.data_stream = RangeStream(fh, self.first_data_sector * self.sector_size, data_sec * self.sector_size)
+        self.data_stream = RangeStream(
+            self.volume, self.first_data_sector * self.sector_size, data_sec * self.sector_size
+        )
+
+        # Offsets in the original image, rather than offsets relative to the supplied file handle.
+        self.fat_offset = self.sector_to_offset(self.bpb.BPB_RsvdSecCnt)
+        self.data_offset = self.sector_to_offset(self.first_data_sector)
 
         # volume label with stripped padding
         self.volume_label = bytes(self.bpb_ext.BS_VolLab).strip(b"\x20").decode(encoding)
@@ -94,8 +138,25 @@ class FATFS:
 
         self.root = RootDirectory(self)
 
+    @property
+    def volume_offset(self) -> int:
+        """Physical byte offset of the volume start in the original image."""
+        return self.partition_offset
+
+    def sector_to_offset(self, sector: int) -> int:
+        """Convert a volume-relative sector to a physical byte offset in the original image."""
+        return self.partition_offset + sector * self.sector_size
+
+    def cluster_to_sector(self, cluster: int) -> int:
+        """Convert a cluster to a volume-relative sector."""
+        return self.first_data_sector + (cluster - DATA_CLUSTER_MIN) * self.bpb.BPB_SecPerClus
+
+    def cluster_to_offset(self, cluster: int) -> int:
+        """Convert a cluster to a physical byte offset in the original image."""
+        return self.sector_to_offset(self.cluster_to_sector(cluster))
+
     def get(self, path: str, dirent: DirectoryEntry | RootDirectory | None = None) -> DirectoryEntry | RootDirectory:
-        dirent = dirent if dirent else self.root
+        dirent = dirent or self.root
 
         # Programmatically we will often use the `/` separator, so replace it with the native path separator of FAT
         # `/` is an illegal character in FAT filenames, so it's safe to replace
@@ -366,6 +427,30 @@ class DirectoryEntry:
             self._runlist = [] if self.cluster == FREE_CLUSTER else list(self.fs.fat.runlist(self.cluster))
         return self._runlist
 
+    @property
+    def physical_offset(self) -> int | None:
+        """Physical byte offset of the first data extent in the original image."""
+        extents = self.physical_extents()
+        return extents[0][0] if extents else None
+
+    def physical_extents(self) -> list[tuple[int, int]]:
+        """Data extents as physical ``(byte_offset, length)`` tuples in the original image."""
+        extents = []
+        remaining = self.size
+
+        for run_start, run_count in self.dataruns():
+            offset = self.fs.data_offset + run_start * self.fs.cluster_size
+            length = run_count * self.fs.cluster_size
+            if remaining is not None:
+                length = min(length, remaining)
+                remaining -= length
+                if length <= 0:
+                    break
+
+            extents.append((offset, length))
+
+        return extents
+
     def open(self) -> RunlistStream:
         return RunlistStream(self.fs.data_stream, self.dataruns(), self.size, self.fs.cluster_size)
 
@@ -441,11 +526,18 @@ class RootDirectory(DirectoryEntry):
             self._runlist = [] if self.cluster == FREE_CLUSTER else list(self.fs.fat.runlist(self.cluster))
         return self._runlist
 
+    def physical_extents(self) -> list[tuple[int, int]]:
+        """Data extents as physical ``(byte_offset, length)`` tuples in the original image."""
+        if self.fs.type in (Fattype.FAT12, Fattype.FAT16):
+            root_dir_sector = self.fs.bpb.BPB_RsvdSecCnt + (self.fs.fat_size * self.fs.bpb.BPB_NumFATs)
+            return [(self.fs.sector_to_offset(root_dir_sector), self.size)]
+        return super().physical_extents()
+
     def open(self) -> RangeStream | RunlistStream:
         if self.fs.type in (Fattype.FAT12, Fattype.FAT16):
             root_dir_sector = self.fs.bpb.BPB_RsvdSecCnt + (self.fs.fat_size * self.fs.bpb.BPB_NumFATs)
             offset = root_dir_sector * self.fs.sector_size
-            return RangeStream(self.fs.fh, offset, self.size)
+            return RangeStream(self.fs.volume, offset, self.size)
         return RunlistStream(self.fs.data_stream, self.dataruns(), self.size, self.fs.cluster_size)
 
 
