@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dissect.database.ese.exception import KeyNotFoundError
 from dissect.database.ese.record import Record
@@ -65,6 +65,34 @@ class Cursor:
         if self._secondary:
             self._secondary.reset()
         return self
+
+    def diff(self, other: Cursor, *, include_unchanged: bool = True) -> Any:
+        """Compare this index cursor with a cursor on another image.
+
+        Args:
+            other: The cursor to compare against.
+            include_unchanged: Whether to include keys that stayed on the same page.
+
+        Returns:
+            An :class:`~dissect.database.ese.diff.IndexComparison` object.
+        """
+        from dissect.database.ese.diff import diff_indexes
+
+        return diff_indexes(self, other, include_unchanged=include_unchanged)
+
+    def compare(self, other: Cursor, *, include_unchanged: bool = True) -> Any:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, include_unchanged=include_unchanged)
+
+    def snapshot(self) -> Any:
+        """Return a key and page coverage snapshot of this cursor's index."""
+        from dissect.database.ese.diff import snapshot
+
+        return snapshot(self)
+
+    def page_coverage(self) -> list[Any]:
+        """Return the leaf page coverage of this cursor's index."""
+        return self.snapshot().coverages
 
     def next(self) -> Record | None:
         """Move the cursor to the next record and return it.
@@ -357,6 +385,34 @@ class RawCursor:
 
             while self.next():
                 yield self.node()
+
+    def snapshot(self) -> Any:
+        """Return a key and page coverage snapshot of this B+Tree."""
+        from dissect.database.ese.diff import snapshot
+
+        return snapshot(self)
+
+    def coverage(self) -> list[Any]:
+        """Return the leaf page coverage of this B+Tree."""
+        return self.snapshot().coverages
+
+    def diff(self, other: RawCursor, *, include_unchanged: bool = True) -> Any:
+        """Compare this B+Tree with another B+Tree image.
+
+        Args:
+            other: The cursor to compare against.
+            include_unchanged: Whether to include keys that stayed on the same page.
+
+        Returns:
+            An :class:`~dissect.database.ese.diff.IndexComparison` object.
+        """
+        from dissect.database.ese.diff import diff_indexes
+
+        return diff_indexes(self, other, include_unchanged=include_unchanged)
+
+    def compare(self, other: RawCursor, *, include_unchanged: bool = True) -> Any:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, include_unchanged=include_unchanged)
 
     def search(self, key: bytes, *, exact: bool = True) -> Self:
         """Search the tree for the given ``key``.

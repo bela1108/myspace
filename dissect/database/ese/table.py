@@ -182,6 +182,50 @@ class Table:
         for node in self.root.iter_leaf_nodes():
             yield Record(self, node)
 
+    def diff(
+        self,
+        other: Table,
+        index: str | Index | None = None,
+        *,
+        include_unchanged: bool = True,
+    ) -> Any:
+        """Compare an index of this table with the same index in another image.
+
+        Args:
+            other: The table from the second image.
+            index: The index name or object to compare. Defaults to the primary index.
+            include_unchanged: Whether to include keys that stayed on the same page.
+
+        Returns:
+            An :class:`~dissect.database.ese.diff.IndexComparison` object.
+        """
+        from dissect.database.ese.diff import diff_indexes
+
+        if index is None:
+            first_index = self.primary_index
+            second_index = other.primary_index
+        elif isinstance(index, str):
+            first_index = self.index(index)
+            second_index = other.index(index)
+        else:
+            first_index = index
+            second_index = other.index(index.name)
+
+        if first_index is None or second_index is None:
+            raise ValueError(f"No index to compare for table: {self.name}")
+
+        return diff_indexes(first_index, second_index, include_unchanged=include_unchanged)
+
+    def compare(
+        self,
+        other: Table,
+        index: str | Index | None = None,
+        *,
+        include_unchanged: bool = True,
+    ) -> Any:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, index, include_unchanged=include_unchanged)
+
     def get_long_value(self, key: bytes) -> bytes:
         """Retrieve a value from the long value page of the table.
 

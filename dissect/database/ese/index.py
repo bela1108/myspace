@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 import uuid
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dissect.database.ese.c_ese import CODEPAGE, IDBFLAG, IDXFLAG, JET_coltyp
 from dissect.database.ese.cursor import Cursor
@@ -73,6 +73,47 @@ class Index:
     def cursor(self) -> Cursor:
         """Create a new cursor for this index."""
         return Cursor(self)
+
+    def diff(self, other: Index, *, include_unchanged: bool = True) -> Any:
+        """Compare this index with another image of the same index.
+
+        Args:
+            other: The index from the second image.
+            include_unchanged: Whether to include keys that stayed on the same page.
+
+        Returns:
+            An :class:`~dissect.database.ese.diff.IndexComparison` object.
+        """
+        from dissect.database.ese.diff import diff_indexes
+
+        return diff_indexes(self, other, include_unchanged=include_unchanged)
+
+    def compare(self, other: Index, *, include_unchanged: bool = True) -> Any:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, include_unchanged=include_unchanged)
+
+    def page_coverage(self) -> list[Any]:
+        """Return the leaf page coverage of this index."""
+        from dissect.database.ese.diff import snapshot
+
+        return snapshot(self).coverages
+
+    def snapshot(self) -> Any:
+        """Return a key and page coverage snapshot of this index."""
+        from dissect.database.ese.diff import snapshot
+
+        return snapshot(self)
+
+    def coverage_by_page(self) -> dict[int, Any]:
+        """Return the leaf page coverage of this index, keyed by page number."""
+        from dissect.database.ese.diff import snapshot
+
+        return snapshot(self).pages
+
+    @property
+    def coverage(self) -> list[Any]:
+        """Return the leaf page coverage of this index."""
+        return self.page_coverage()
 
     def search(self, *args, **kwargs) -> Record:
         """Search the index for the requested values.

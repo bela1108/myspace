@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import io
 from functools import cached_property, lru_cache
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.database.ese.c_ese import c_ese, pgnoFDPMSO, ulDAEMagic
 from dissect.database.ese.exception import InvalidDatabase
@@ -71,6 +71,47 @@ class ESE:
     def tables(self) -> list[Table]:
         """Get a list of all tables."""
         return self.catalog.tables
+
+    def diff(
+        self,
+        other: ESE,
+        table: str,
+        index: str | None = None,
+        *,
+        include_unchanged: bool = True,
+    ) -> Any:
+        """Compare a table index with the same index in another image.
+
+        Args:
+            other: The database from the second image.
+            table: The table name to compare.
+            index: The index name to compare. Defaults to the primary index.
+            include_unchanged: Whether to include keys that stayed on the same page.
+
+        Returns:
+            An :class:`~dissect.database.ese.diff.IndexComparison` object.
+        """
+        from dissect.database.ese.diff import diff_indexes
+
+        first_table = self.table(table)
+        second_table = other.table(table)
+        first_index = first_table.index(index) if index else first_table.primary_index
+        second_index = second_table.index(index) if index else second_table.primary_index
+        if first_index is None or second_index is None:
+            raise ValueError(f"No index to compare for table: {table}")
+
+        return diff_indexes(first_index, second_index, include_unchanged=include_unchanged)
+
+    def compare(
+        self,
+        other: ESE,
+        table: str,
+        index: str | None = None,
+        *,
+        include_unchanged: bool = True,
+    ) -> Any:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, table, index, include_unchanged=include_unchanged)
 
     def read_page(self, num: int) -> bytes:
         """Get the physical page data.
