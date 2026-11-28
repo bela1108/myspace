@@ -155,6 +155,33 @@ class MachO(object):
                 changed = True
         return changed
 
+    def public_interface(self, approved=None):
+        """Audit the public symbol interface of every architecture.
+
+        Returns a mapping of architecture name to
+        :class:`macholib.SymbolTable.PublicInterfaceAudit`.  A universal
+        binary therefore gets one acceptance result per slice instead of a
+        single mixed result.
+        """
+
+        from macholib.SymbolTable import SymbolTable
+
+        result = {}
+        for header in self.headers:
+            audit = SymbolTable(self, header).audit_public_interface(approved)
+            result[audit.architecture] = audit
+        return result
+
+    audit_public_interface = public_interface
+
+    def public_symbols(self, approved=None):
+        """Return verified public symbols for each architecture."""
+
+        return {
+            architecture: audit.public
+            for architecture, audit in self.public_interface(approved).items()
+        }
+
     def load_header(self, fh, offset, size):
         fh.seek(offset)
         header = struct.unpack(">I", fh.read(4))[0]
@@ -474,6 +501,18 @@ class MachOHeader(object):
             if lc.cmd == LC_DYSYMTAB:
                 return cmd
         return None
+
+    def public_interface(self, approved=None):
+        """Audit the public symbol interface of this architecture."""
+
+        from macholib.SymbolTable import SymbolTable
+
+        return SymbolTable(self.parent, self).audit_public_interface(approved)
+
+    audit_public_interface = public_interface
+
+    def public_symbols(self, approved=None):
+        return self.public_interface(approved).public
 
     def get_filetype_shortname(self, filetype):
         if filetype in MH_FILETYPE_SHORTNAMES:

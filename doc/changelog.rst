@@ -6,6 +6,11 @@ macholib 1.16.4
 
 * Update classifiers for Python 3.13 and 3.14
 
+* Add an architecture-level public interface audit to ``SymbolTable``.
+  Debug symbols, local symbols, private externals, and imports are no longer
+  mixed with linkable exports; aliases display the definition they share and
+  unverifiable entries are reported for review.
+
 macholib 1.16.3
 ---------------
 
