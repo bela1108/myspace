@@ -7,6 +7,13 @@ references in Mach-O headers to be @executable_path relative.
 Though this tool targets a platform specific file format, it is pure python
 code that is platform and endian independent.
 
+Release audits
+--------------
+
+``macholib.release`` can snapshot approved read-only section ranges and audit
+a candidate binary without executing it. See ``doc/release.rst`` for the
+layout/content/container split and the report format.
+
 CI Status
 ---------
 

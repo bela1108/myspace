@@ -33,6 +33,7 @@ Reference Guide
    dyld
    dylib
    framework
+   release
    macho_o
    ptypes
 
