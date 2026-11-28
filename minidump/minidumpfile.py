@@ -79,6 +79,16 @@ class MinidumpFile:
 	def get_reader(self):
 		return MinidumpFileReader(self)
 
+	def get_reference_manifest(self, module=None, include_content_digests=True, sample_label=None):
+		"""Return a reference-only manifest of the ranges covered by a module."""
+		from minidump.manifest import build_reference_manifest
+		return build_reference_manifest(
+			self,
+			module=module,
+			include_content_digests=include_content_digests,
+			sample_label=sample_label,
+		)
+
 	def _parse(self):
 		self.__parse_header()
 		self.__parse_directories()

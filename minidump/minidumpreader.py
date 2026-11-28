@@ -274,6 +274,7 @@ class MinidumpBufferedReader:
 
 class MinidumpFileReader:
 	def __init__(self, minidumpfile):
+		self.minidumpfile = minidumpfile
 		self.modules = minidumpfile.modules.modules
 		self.unloaded_modules = []
 		if minidumpfile.unloaded_modules is not None:
@@ -313,6 +314,16 @@ class MinidumpFileReader:
 
 	def get_buffered_reader(self, segment_chunk_size = 10*1024):
 		return MinidumpBufferedReader(self, segment_chunk_size = segment_chunk_size)
+
+	def get_reference_manifest(self, module=None, include_content_digests=True, sample_label=None):
+		"""Return a reference-only manifest using this reader's modules and ranges."""
+		from minidump.manifest import build_reference_manifest
+		return build_reference_manifest(
+			self,
+			module=module,
+			include_content_digests=include_content_digests,
+			sample_label=sample_label,
+		)
 
 	def get_module_by_name(self, module_name):
 		for mod in self.modules:

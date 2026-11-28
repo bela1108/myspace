@@ -1,0 +1,146 @@
+{
+  "accepted": [
+    {
+      "end": 6144,
+      "size": 2048,
+      "start": 4096
+    },
+    {
+      "end": 13824,
+      "size": 1536,
+      "start": 12288
+    }
+  ],
+  "accepted_size": 3584,
+  "contains_memory_content": false,
+  "decision_count": 3,
+  "decisions": [
+    {
+      "action": "accept",
+      "end": 6144,
+      "range_id": "r0000",
+      "sequence": 1,
+      "size": 2048,
+      "start": 4096
+    },
+    {
+      "action": "reject",
+      "end": 9216,
+      "range_id": "r0001",
+      "sequence": 2,
+      "size": 1024,
+      "start": 8192
+    },
+    {
+      "action": "accept",
+      "end": 13824,
+      "range_id": "r0002",
+      "sequence": 3,
+      "size": 1536,
+      "start": 12288
+    }
+  ],
+  "format": "minidump.reference-receipt",
+  "manifest_sha256": "79e7eeafac4e9c177e0d9c519bdcd47cd4f3249c79bb7e37aa79decf002c5e70",
+  "module": {
+    "base_address": 4096,
+    "checksum": 0,
+    "end_address": 14336,
+    "name": "demo.dll",
+    "size": 10240,
+    "timestamp": 1597463007
+  },
+  "pending": [
+    {
+      "end": 14336,
+      "size": 256,
+      "start": 14080
+    }
+  ],
+  "ranges": [
+    {
+      "accepted": [
+        {
+          "end": 6144,
+          "size": 2048,
+          "start": 4096
+        }
+      ],
+      "end": 6144,
+      "pending": [],
+      "range_id": "r0000",
+      "rejected": [],
+      "size": 2048,
+      "start": 4096,
+      "status": "accepted"
+    },
+    {
+      "accepted": [],
+      "end": 9216,
+      "pending": [],
+      "range_id": "r0001",
+      "rejected": [
+        {
+          "end": 9216,
+          "size": 1024,
+          "start": 8192
+        }
+      ],
+      "size": 1024,
+      "start": 8192,
+      "status": "rejected"
+    },
+    {
+      "accepted": [
+        {
+          "end": 13824,
+          "size": 1536,
+          "start": 12288
+        }
+      ],
+      "end": 13824,
+      "pending": [],
+      "range_id": "r0002",
+      "rejected": [],
+      "size": 1536,
+      "start": 12288,
+      "status": "accepted"
+    },
+    {
+      "accepted": [],
+      "end": 14336,
+      "pending": [
+        {
+          "end": 14336,
+          "size": 256,
+          "start": 14080
+        }
+      ],
+      "range_id": "r0003",
+      "rejected": [],
+      "size": 256,
+      "start": 14080,
+      "status": "pending"
+    }
+  ],
+  "receipt_sha256": "d8f534e4fa30393144e51e000baf6bba8a95776f24b6f4a4a9f87c1081e1b173",
+  "reference_only": true,
+  "rejected": [
+    {
+      "end": 9216,
+      "size": 1024,
+      "start": 8192
+    }
+  ],
+  "rejected_history": [
+    {
+      "end": 9216,
+      "size": 1024,
+      "start": 8192
+    }
+  ],
+  "rejected_size": 1024,
+  "sample_id": "sha256:41f64dd6201f59528771b3d7c78ebe80fd3e3fca4956be494a22843fde65d56b",
+  "sequence": 3,
+  "version": 1
+}

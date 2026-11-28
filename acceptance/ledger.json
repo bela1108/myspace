@@ -1,0 +1,32 @@
+{
+  "decisions": [
+    {
+      "action": "accept",
+      "end": 6144,
+      "range_id": "r0000",
+      "sequence": 1,
+      "size": 2048,
+      "start": 4096
+    },
+    {
+      "action": "reject",
+      "end": 9216,
+      "range_id": "r0001",
+      "sequence": 2,
+      "size": 1024,
+      "start": 8192
+    },
+    {
+      "action": "accept",
+      "end": 13824,
+      "range_id": "r0002",
+      "sequence": 3,
+      "size": 1536,
+      "start": 12288
+    }
+  ],
+  "format": "minidump.review-ledger",
+  "manifest_sha256": "79e7eeafac4e9c177e0d9c519bdcd47cd4f3249c79bb7e37aa79decf002c5e70",
+  "sample_id": "sha256:41f64dd6201f59528771b3d7c78ebe80fd3e3fca4956be494a22843fde65d56b",
+  "version": 1
+}

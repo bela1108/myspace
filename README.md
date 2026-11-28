@@ -28,6 +28,36 @@ Once in the shell, all commands are documented. Use the `?` command to see all o
 After parsing the minidump file, you can use the MinidumpFileReader and MinidumpBufferedReader objects to perform various searches/reads in the dumped process' address space.  
 Those objects will be able to read and search the VA of the dumped process and have a notion on integer sizes based on the CPU arch.
 
+# Reference manifests and review receipts
+When process memory must stay inside the forensic team, export only the memory
+address intervals covered by one module instead of the memory itself:
+
+```sh
+minidump-manifest build sample.dmp --module lsass.exe -o manifest.json
+minidump-manifest verify manifest.json --sample sample.dmp
+```
+
+The manifest records the module bounds, the stream-directory entries, each
+interval's file offset in the sample, the sample SHA-256/timestamp, and optional
+SHA-256 digests of the referenced bytes.  No memory content is embedded.
+
+A reviewer can accept or reject whole referenced ranges (or a sub-interval)
+without changing the manifest:
+
+```sh
+minidump-manifest accept manifest.json r0000 --ledger ledger.json
+minidump-manifest reject manifest.json r0001 --ledger ledger.json
+minidump-manifest accept manifest.json r0002 --ledger ledger.json
+minidump-manifest export manifest.json --ledger ledger.json -o receipt.json
+```
+
+The receipt is cumulative and replayable.  Accepted intervals, rejected holes,
+and still-pending intervals are reported separately; a rejection keeps its exact
+start/end positions in later exports, and `rejected_history` retains every
+rejected position even if a later decision explicitly revisits it.  A plain
+accept cannot silently turn a rejected interval into an acceptance; use an
+explicit `reinstate` decision for that.
+
 # Creating minidump file
 The ```createminidump.py``` script in the utils folder uses the Windows API to create minidump files. This script can also dump processes running on a different user context by enabling ```SeDebugPrivilege```.  
 Of course it only works if you are running it as administrator or a use that has ```SeDebugPrivilege```.
