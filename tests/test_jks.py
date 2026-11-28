@@ -301,6 +301,75 @@ class JksTests(AbstractTest):
         alias = list(keystore.private_keys.keys())[0]
         self.assertTrue(alias.islower())
 
+    def test_impact_inventory_keeps_region_approvals_independent(self):
+        shared_cert = expected.RSA2048_3certs.certs[0]
+        replacement_cert = expected.RSA2048_3certs.certs[1]
+
+        regional_stores = [
+            jks.KeyStore.new('jks', [jks.TrustedCertEntry.new('shared-cert', shared_cert)]),
+            jks.KeyStore.new('jks', [jks.TrustedCertEntry.new('shared-cert', shared_cert)]),
+        ]
+        batches = [
+            jks.DeploymentBatch('batch-east', 'east', regional_stores[0]),
+            jks.DeploymentBatch('batch-west', 'west', regional_stores[1]),
+        ]
+        approvals = {
+            'batch-east': {hashlib.sha256(shared_cert).hexdigest(): replacement_cert},
+        }
+
+        inventory = jks.build_impact_inventory(batches, approved_replacements=approvals)
+
+        self.assertEqual(len(inventory.impacts), 2)
+        self.assertEqual([impact.batch_id for impact in inventory.impacts], ['batch-east', 'batch-west'])
+        self.assertEqual([impact.region for impact in inventory.impacts], ['east', 'west'])
+        self.assertTrue(all(impact.public_digest == hashlib.sha256(shared_cert).hexdigest()
+                            for impact in inventory.impacts))
+        self.assertEqual(inventory.impacts[0].approved_replacement_digest,
+                         hashlib.sha256(replacement_cert).hexdigest())
+        self.assertIsNone(inventory.impacts[1].approved_replacement_digest)
+        self.assertEqual(inventory.by_batch('batch-west')[0].alias, 'shared-cert')
+
+        with self.assertRaises(AttributeError):
+            inventory.impacts.append(inventory.impacts[0])
+        with self.assertRaises(TypeError):
+            inventory.impacts[0] = inventory.impacts[0]
+        with self.assertRaises(AttributeError):
+            inventory.impacts[0].region = 'central'
+        with self.assertRaises(AttributeError):
+            batches[0].region = 'central'
+        with self.assertRaises(TypeError):
+            jks.build_impact_inventory([regional_stores[0]])
+        with self.assertRaises(TypeError):
+            jks.build_impact_inventory(batches, approved_replacements=[])
+
+    def test_impact_inventory_empty_and_input_snapshot(self):
+        shared_cert = expected.RSA2048_3certs.certs[0]
+        replacement_cert = expected.RSA2048_3certs.certs[1]
+        store = jks.KeyStore.new('jks', [jks.TrustedCertEntry.new('shared-cert', shared_cert)])
+        batch = jks.DeploymentBatch('batch-east', 'east', store)
+        digest = hashlib.sha256(shared_cert).hexdigest()
+        approvals = {'batch-east': {digest: replacement_cert}}
+
+        self.assertEqual(len(jks.build_impact_inventory([]).impacts), 0)
+
+        inventory = jks.build_impact_inventory([batch], approved_replacements=approvals)
+        approvals['batch-east'][digest] = expected.RSA2048_3certs.certs[2]
+
+        self.assertEqual(inventory.impacts[0].approved_replacement, replacement_cert)
+
+    def test_impact_inventory_requires_matching_public_digest(self):
+        shared_cert = expected.RSA2048_3certs.certs[0]
+        replacement_cert = expected.RSA2048_3certs.certs[1]
+        store = jks.KeyStore.new('jks', [jks.TrustedCertEntry.new('shared-cert', shared_cert)])
+        batch = jks.DeploymentBatch('batch-east', 'east', store)
+        approvals = {'batch-east': {hashlib.sha256(replacement_cert).hexdigest(): replacement_cert}}
+
+        impact = jks.build_impact_inventory([batch], approved_replacements=approvals).impacts[0]
+
+        self.assertEqual(impact.public_digest, hashlib.sha256(shared_cert).hexdigest())
+        self.assertIsNone(impact.approved_replacement)
+        self.assertIsNone(impact.approved_replacement_digest)
+
 class JceTests(AbstractTest):
     def test_empty_store(self):
         store = jks.KeyStore.load(KS_PATH + "/jceks/empty.jceks", "")

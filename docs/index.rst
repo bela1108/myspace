@@ -47,6 +47,7 @@ Contents:
    concepts
    jks
    bks
+   inventory
    exceptions
 
 

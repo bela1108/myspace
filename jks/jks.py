@@ -38,6 +38,7 @@ from pyasn1.type import univ, namedtype
 from . import rfc2898
 from . import sun_crypto
 from .util import *
+from .inventory import *
 
 try:
     from StringIO import StringIO as BytesIO  # python 2
