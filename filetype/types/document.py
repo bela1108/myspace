@@ -6,6 +6,8 @@ from .base import Type
 
 
 class ZippedDocumentBase(Type):
+    container = 'zip'
+
     def match(self, buf):
         # start by checking for ZIP local file header signature
         idx = self.search_signature(buf, 0, 6000)
@@ -106,6 +108,7 @@ class Doc(Type):
 
     MIME = "application/msword"
     EXTENSION = "doc"
+    container = 'ole2'
 
     def __init__(self):
         super(Doc, self).__init__(mime=Doc.MIME, extension=Doc.EXTENSION)
@@ -164,6 +167,7 @@ class Xls(Type):
 
     MIME = "application/vnd.ms-excel"
     EXTENSION = "xls"
+    container = 'ole2'
 
     def __init__(self):
         super(Xls, self).__init__(mime=Xls.MIME, extension=Xls.EXTENSION)
@@ -217,6 +221,7 @@ class Ppt(Type):
 
     MIME = "application/vnd.ms-powerpoint"
     EXTENSION = "ppt"
+    container = 'ole2'
 
     def __init__(self):
         super(Ppt, self).__init__(mime=Ppt.MIME, extension=Ppt.EXTENSION)

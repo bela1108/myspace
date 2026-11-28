@@ -46,6 +46,7 @@ class Zip(Type):
     """
     MIME = 'application/zip'
     EXTENSION = 'zip'
+    container = 'zip'
 
     def __init__(self):
         super(Zip, self).__init__(

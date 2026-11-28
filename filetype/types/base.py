@@ -7,6 +7,9 @@ class Type(object):
     specific file type matchers.
     Provides convenient accessor and helper methods.
     """
+    # Container format wrapping this type, if any. E.g: zip, isobmff, ole2.
+    container = None
+
     def __init__(self, mime, extension):
         self.__mime = mime
         self.__extension = extension

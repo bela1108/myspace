@@ -9,6 +9,8 @@ class IsoBmff(Type):
     """
     Implements the ISO-BMFF base type.
     """
+    container = 'isobmff'
+
     def __init__(self, mime, extension):
         super(IsoBmff, self).__init__(
             mime=mime,
