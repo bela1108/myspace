@@ -93,6 +93,45 @@ attribute of a dnPE object.
                     res_hash.add(hashlib.sha256(entry.data).hexdigest())
 
 
+Evidence reconciliation
+-----------------------
+
+Multiple ``AssemblyRef`` rows can describe the same managed assembly, and a
+receipt is not evidence of a new carrier just because another row mentions it.
+``dnfile.evidence`` joins handover claims with plain inventories and counts
+distinct, re-checkable carriers instead of rows::
+
+    from dnfile import dnPE, evidence
+
+    pe = dnPE(FILEPATH)
+
+    # The metadata File table and embedded ManifestResource table are used
+    # as two independent plain inventories when no others are supplied.
+    report = evidence.reconcile_pe(pe)
+
+    print(report.summary()["cumulative_carrier_count"])
+    print(report.shared_observation_groups)
+
+Callers may instead pass two externally produced ``PlainManifest`` objects
+(for example, a receiving inventory and a lab inventory):
+
+.. code-block:: python
+
+    left = evidence.PlainManifest.from_records(
+        "receiving",
+        [{"name": "Contoso.Util.dll", "sha256": "...", "identity": {"name": "Contoso.Util", "version": "1.0.0.0"}}],
+    )
+    right = evidence.PlainManifest.from_records("lab", [...])
+    report = evidence.reconcile(evidence.handovers_from_pe(pe), [left, right])
+
+``shared_observation_groups`` names the handovers that reused the exact same
+static observation.  Two observations of the same digest are still one carrier,
+but they are independent observations and therefore do not appear in that
+group.  ``report.retract_first_source()`` withdraws the first manifest and
+returns only the handovers whose conclusion actually changed; handovers with
+another independent observation remain verified.
+
+
 TODO
 ----
 
