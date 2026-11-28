@@ -112,6 +112,34 @@ Windows Shortcut Information:
 }
 ```
 
+## Target tree and investigator hypotheses
+
+For forensic reports, use the stable target-tree view instead of relying on a
+target item's position in a mutable list.  Every ItemID gets a stable
+`index`/`node_index`, including an `Unknown` placeholder when the class type is
+not implemented.  `offset`, `size`, `raw_sha256` and `raw_hex` point back to the
+original bytes.
+
+```python
+>>> lnk = LnkParse3.lnk_file(indata)
+>>> tree = lnk.target_tree
+>>> tree.get_node(2)["class"]
+'Unknown'
+>>> tree.original_bytes(2) == lnk.indata[78:85]
+True
+
+>>> hypothesis_id = lnk.add_hypothesis(node_index=2, attribution="USB volume from bag B")
+>>> report = lnk.export_report("case-001.json")
+>>> lnk.remove_hypothesis(hypothesis_id)
+True
+>>> lnk.import_report("case-001.json")
+```
+
+Hypotheses live under a separate top-level `hypotheses` key.  They are never
+mixed into the parsed target nodes, so a report can be reduced to ordinary
+nodes plus one unknown item and still round-trip without losing its manual
+attributions.
+
 # Extracted data
 
 List of data in LNK structure and their current status of implementation.

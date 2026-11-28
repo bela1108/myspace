@@ -14,11 +14,14 @@ from subprocess import list2cmdline
 import yaml
 
 from LnkParse3.extra_data import ExtraData
+from LnkParse3.hypotheses import HypothesisStore
 from LnkParse3.info_factory import InfoFactory
 from LnkParse3.lnk_header import LnkHeader
 from LnkParse3.lnk_info import LnkInfo
 from LnkParse3.lnk_targets import LnkTargets
+from LnkParse3.report import Report
 from LnkParse3.string_data import StringData
+from LnkParse3.target_tree import TargetTree
 
 
 class LnkFile:
@@ -63,6 +66,10 @@ class LnkFile:
     def process(self):
         index = 0
 
+        # Investigator input lives outside the parsed byte structures.
+        self._hypotheses = HypothesisStore()
+        self._target_tree = None
+
         # Parse header
         self.header = LnkHeader(indata=self.indata)
         index += self.header.size()
@@ -73,7 +80,7 @@ class LnkFile:
         # Parse ID List
         self.targets = None
         if self.has_target_id_list():
-            self.targets = LnkTargets(indata=self.indata[index:], cp=self.cp)
+            self.targets = LnkTargets(indata=self.indata[index:], cp=self.cp, base_offset=index)
             index += self.targets.size()
 
         # Parse Link Info
@@ -100,6 +107,140 @@ class LnkFile:
 
         # Final LNK size
         self.size = index
+
+    @property
+    def target_tree(self):
+        """Stable export view of the target ItemID list.
+
+        Accessing it as either ``lnk.target_tree`` or ``lnk.target_tree()`` is
+        supported.  The tree is built lazily so existing callers pay nothing.
+        """
+        if self._target_tree is None:
+            if self.targets is None:
+                self._target_tree = TargetTree()
+            else:
+                self._target_tree = TargetTree.from_targets(
+                    self.targets, base_offset=self.targets.base_offset
+                )
+        return self._target_tree
+
+    def get_target_tree(self):
+        return self.target_tree
+
+    get_tree = get_target_tree
+
+    @property
+    def tree(self):
+        return self.target_tree
+
+    def export_target_tree(self, path=None, **kwargs):
+        return self.target_tree.export(path=path, **kwargs)
+
+    def export_target_tree_dict(self, **kwargs):
+        return self.target_tree.as_dict(**kwargs)
+
+    def target_tree_dict(self, **kwargs):
+        return self.target_tree.as_dict(**kwargs)
+
+    @property
+    def extra_target_trees(self):
+        """Trees for ``SHELL_ITEM_IDENTIFIER_BLOCK`` extras, keyed by order."""
+        trees = {}
+        for extra in self.extras if self.extras is not None else []:
+            name = extra.name() if hasattr(extra, "name") else ""
+            if name != "SHELL_ITEM_IDENTIFIER_BLOCK":
+                continue
+            try:
+                trees[len(trees)] = TargetTree.from_shell_item_block(extra, cp=self.cp)
+            except Exception:
+                continue
+        return trees
+
+    shell_item_trees = extra_target_trees
+
+    @property
+    def hypotheses(self):
+        return self._hypotheses
+
+    @property
+    def hypothesis_store(self):
+        return self._hypotheses
+
+    def add_hypothesis(self, node_index=None, attribution=None, **fields):
+        """Record an investigator attribution without touching parsed data."""
+        return self._hypotheses.add(node_index=node_index, attribution=attribution, **fields)
+
+    def remove_hypothesis(self, hypothesis_id=None, node_index=None):
+        if hypothesis_id is not None and node_index is None:
+            known = self._hypotheses.get(hypothesis_id)
+            if known is None and isinstance(hypothesis_id, int):
+                node_index = hypothesis_id
+                hypothesis_id = None
+        return self._hypotheses.remove(hypothesis_id=hypothesis_id, node_index=node_index)
+
+    delete_hypothesis = remove_hypothesis
+
+    def import_hypotheses(self, data, replace=False):
+        if hasattr(data, "__fspath__"):
+            with open(data, encoding="utf-8") as handle:
+                data = handle.read()
+        if isinstance(data, str):
+            data = json.loads(data)
+        self._hypotheses.import_(data, replace=replace)
+        return self
+
+    def export_hypotheses(self, path=None):
+        return self._hypotheses.export(path=path)
+
+    def get_hypotheses(self, node_index=None):
+        if node_index is None:
+            return self._hypotheses.as_list()
+        return [entry.to_dict() for entry in self._hypotheses.find(node_index=node_index)]
+
+    @property
+    def manual_hypotheses(self):
+        return self._hypotheses.as_list()
+
+    @property
+    def attributions(self):
+        return self._hypotheses.as_list()
+
+    add_manual_hypothesis = add_hypothesis
+    remove_manual_hypothesis = remove_hypothesis
+    delete_manual_hypothesis = remove_hypothesis
+
+    def export_report(self, path=None):
+        report = Report(
+            target_tree=self.target_tree,
+            hypotheses=self._hypotheses.as_list(),
+        )
+        if path is not None:
+            report.save(path)
+        return report
+
+    def get_report(self, path=None):
+        return self.export_report(path=path)
+
+    @property
+    def report(self):
+        return self.export_report()
+
+    def import_report(self, report, replace=True):
+        if hasattr(report, "__fspath__"):
+            report = Report.load(report)
+        elif isinstance(report, str):
+            if report.lstrip().startswith(("{", "[")):
+                report = json.loads(report)
+            else:
+                report = Report.load(report)
+        imported = Report.from_dict(report)
+        if replace:
+            self._hypotheses = HypothesisStore(imported.export_hypotheses())
+        else:
+            self._hypotheses.import_(imported.export_hypotheses())
+        if len(imported.target_tree):
+            self._target_tree = imported.target_tree
+        return self
 
     def print_lnk_file(self, print_all=False):
         res = self.get_json(print_all)
@@ -196,7 +337,7 @@ class LnkFile:
             )
         )
 
-    def get_json(self, get_all=False):
+    def get_json(self, get_all=False, include_target_tree=False, include_hypotheses=False):
         res = {
             "size": self.size,
             "header": {
@@ -342,6 +483,11 @@ class LnkFile:
                         if item:
                             item.pop("modification_time", None)
 
+        if include_target_tree:
+            res["target_tree"] = self.target_tree.as_list(flat=False)
+        if include_hypotheses:
+            res["hypotheses"] = self.export_hypotheses()
+
         return res
 
 
@@ -370,11 +516,42 @@ def main():
         action="store_true",
         help="print all extracted data (i.e. offsets and sizes)",
     )
+    arg_parser.add_argument(
+        "--tree",
+        action="store_true",
+        help="print the stable target tree as JSON",
+    )
+    arg_parser.add_argument(
+        "--report",
+        nargs="?",
+        const="-",
+        metavar="FILE",
+        help="write a report with target tree and hypotheses ('-' for stdout)",
+    )
+    arg_parser.add_argument(
+        "--hypothesis",
+        action="append",
+        default=[],
+        metavar="NODE:ATTRIBUTION",
+        help="add an investigator hypothesis for a stable node index",
+    )
     args = arg_parser.parse_args()
 
     with open(args.file, "rb") as file:
         lnk = LnkFile(fhandle=file, cp=args.cp)
-        if args.target:
+        for hypothesis in args.hypothesis:
+            node_index, _, attribution = hypothesis.partition(":")
+            lnk.add_hypothesis(node_index=int(node_index), attribution=attribution)
+
+        if args.tree:
+            print(json.dumps(lnk.export_target_tree(), indent=4, sort_keys=True, default=str))
+        elif args.report is not None:
+            report = lnk.export_report()
+            if args.report == "-":
+                print(report.to_json())
+            else:
+                report.save(args.report)
+        elif args.target:
             lnk.print_shortcut_target(pjson=args.json)
         elif args.json:
             lnk.print_json(args.print_all)

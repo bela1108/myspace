@@ -9,5 +9,7 @@ class Unknown(LnkTargetBase):
 
     def as_item(self):
         item = super().as_item()
-        item["size"] = self.SIZE_OF_TARGET_SIZE + self.size()
+        # ItemIDSize already includes the two-byte size field.
+        item["size"] = self.size()
+        item["item_type"] = self.item_type()
         return item

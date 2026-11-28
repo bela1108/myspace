@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Add stable target-tree export with source offsets, sizes and digests for every ItemID.
+- Preserve unknown and only-partly parsed shell items in their original ID-list position.
+- Add independent investigator hypothesis storage and portable report import/export.
+
 ## [1.6.0] - 2026-02-27
 ### Added
 - Implement targets from `LinkTargetIDList`: `ControlPanelCategory`, `ControlPanelCPL`.

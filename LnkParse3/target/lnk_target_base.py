@@ -74,9 +74,17 @@ class LnkTargetBase:
         return size
 
     def class_type_indicator(self):
+        if len(self._raw_target) < 1:
+            return 0
         start, end = 0, 1
         flags = unpack("<B", self._raw_target[start:end])[0]
         return flags
+
+    def item_type(self):
+        """Class type indicator byte, even for only-partly parsed items."""
+        if len(self._raw_target) < 1:
+            return 0
+        return unpack("<B", self._raw_target[0:1])[0]
 
     def has_unicode_strings(self):
         inv = {v: k for k, v in self.SHELL_ITEM_SHEL_FS_FOLDER.items()}
