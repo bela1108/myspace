@@ -8,6 +8,7 @@ from pycose.keys.ec2 import EC2Key
 from pycose.keys.rsa import RSAKey
 from pycose.keys.keyops import VerifyOp, SignOp
 from pycose.messages.cosemessage import CoseMessage
+from pycose.proof import SignatureProof, build_signature_proof
 
 if TYPE_CHECKING:
     from pycose.keys.keyops import KEYOPS
@@ -47,6 +48,21 @@ class SignCommon(CoseMessage, metaclass=abc.ABCMeta):
         self._key_verification(alg, VerifyOp)
 
         return alg.verify(key=self.key, data=self._create_sig_structure(detached_payload), signature=self.signature)
+
+    def signature_proof(self, detached_payload: Optional[bytes] = None, *args, **kwargs) -> SignatureProof:
+        """
+        Build a comparable delivery proof for the signature already present on
+        this COSE message.
+
+        The existing signature is verified against the signed data; no new
+        signature is computed and existing sign/verify/encode interfaces keep
+        their original return values.
+
+        :returns: A :class:`~pycose.proof.SignatureProof` with algorithm,
+            key type, policy clause and verification result.
+        """
+
+        return build_signature_proof(self, detached_payload, *args, **kwargs)
 
     def compute_signature(self, detached_payload: Optional[bytes] = None, *args, **kwargs) -> bytes:
         """

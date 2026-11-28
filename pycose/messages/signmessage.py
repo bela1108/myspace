@@ -13,6 +13,7 @@ from pycose import utils
 from pycose.exceptions import CoseException
 from pycose.messages.cosemessage import CoseMessage
 from pycose.messages.signer import CoseSignature
+from pycose.proof import SignatureProof, build_signature_proof
 
 if TYPE_CHECKING:
     from pycose.messages.signer import Signer
@@ -85,6 +86,18 @@ class _SignMessage(CoseMessage, metaclass=abc.ABCMeta):
             message = cbor2.dumps(message, default=self._custom_cbor_encoder)
 
         return message
+
+    def signature_proofs(self, detached_payload: Optional[bytes] = None, *args, **kwargs) -> List[SignatureProof]:
+        """
+        Return one delivery proof per signature carried by this COSE_Sign
+        message.
+
+        Every proof links the signature algorithm, key type and policy clause
+        to a verification performed on the already signed data.
+        """
+
+        return [build_signature_proof(signer, detached_payload, *args, **kwargs)
+                for signer in self._signers]
 
     def __repr__(self) -> str:
         phdr, uhdr = self._hdr_repr()
