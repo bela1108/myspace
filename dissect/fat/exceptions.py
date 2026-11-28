@@ -43,3 +43,7 @@ class IsADirectoryError(Error, IsADirectoryError):
 
 class NotADirectoryError(Error, NotADirectoryError):
     pass
+
+
+class NotHandedOverError(Error):
+    pass
