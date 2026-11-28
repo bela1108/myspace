@@ -4,6 +4,7 @@ See `SignXML documentation <#synopsis>`_ for examples.
 """
 
 from .algorithms import CanonicalizationMethod, DigestAlgorithm, SignatureConstructionMethod, SignatureMethod
+from .delivery import DeliveryItem, DeliveryPlan, DeliveryReview, ItemConfirmation, review_delivery
 from .exceptions import InvalidCertificate, InvalidDigest, InvalidInput, InvalidSignature
 from .external import ExternalSigningKey, SigningRequest
 from .processor import XMLSignatureProcessor
