@@ -19,6 +19,8 @@ __email__ = "ryan@dfir.blog"
 import logging
 import sys
 from unfurl.core import run
+from unfurl.review import (
+    ExplanationStep, Observation, ReviewBranch, ReviewDecision, ReviewQueue)
 
 log = logging.getLogger(__name__)
 log.setLevel('WARNING')

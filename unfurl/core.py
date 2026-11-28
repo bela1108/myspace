@@ -22,6 +22,7 @@ import os
 import queue
 import re
 import unfurl.parsers
+from unfurl import review as branch_review
 
 from pymispwarninglists import WarningLists
 from unfurl import utils
@@ -154,7 +155,7 @@ def preload_reference_data():
 
 
 class Unfurl:
-    def __init__(self, remote_lookups=None):
+    def __init__(self, remote_lookups=None, parsers=None):
         self.graph = networkx.DiGraph()
         self.nodes = {}
         self.edges = []
@@ -173,6 +174,11 @@ class Unfurl:
         self.link_expansions_made = 0
         self.link_expansion_results = {}
         self.stash = {}
+        # None means the normal parser package order. A caller can pass module names or
+        # module objects to run an offline, explicitly ordered parser set instead.
+        self.parsers = tuple(parsers) if parsers is not None else None
+        self._current_parser = None
+        self.review_queue = branch_review.ReviewQueue(self)
 
         config = load_config()
         if config.has_section('API_KEYS'):
@@ -224,7 +230,8 @@ class Unfurl:
 
     class Node:
         def __init__(self, node_id, data_type, key, value, label=None, hover=None,
-                     parent_id=None, incoming_edge_config=None, extra_options=None):
+                     parent_id=None, incoming_edge_config=None, extra_options=None,
+                     parser=None):
             self.node_id = node_id
             self.data_type = data_type
             self.key = key
@@ -234,6 +241,7 @@ class Unfurl:
             self.parent_id = parent_id
             self.incoming_edge_config = incoming_edge_config
             self.extra_options = extra_options
+            self.parser = parser
 
             if self.label is None:
                 if self.key and self.value:
@@ -356,6 +364,76 @@ class Unfurl:
             Unfurl.get_predecessor_chain(self, predecessor[0], chain)
 
         return chain
+
+    def get_node(self, node_or_id):
+        """Return a node object whether the caller passed a node or its id."""
+        if isinstance(node_or_id, self.Node):
+            return node_or_id
+        return self.nodes.get(int(node_or_id))
+
+    def observation_for(self, node_or_id, parser=None, source=None):
+        """Capture a node's value, explanation path, and parent as an observation."""
+        return branch_review.Observation.from_node(
+            self, node_or_id, parser=parser, source=source)
+
+    def trace_to_input(self, node_or_id, parser=None):
+        """Return a branch that walks from a node back to the original input."""
+        return branch_review.ReviewBranch(self.observation_for(node_or_id, parser=parser))
+
+    def collect_review_candidates(
+            self, *, data_type=branch_review.UNSET, key=branch_review.UNSET,
+            value=branch_review.UNSET, parent_id=branch_review.UNSET,
+            conflicts_only=False):
+        """Build observations for matching nodes, without changing the queue.
+
+        ``conflicts_only`` keeps just the field names that have more than one
+        distinct branch.  The grouping key is ``(data_type, key)``; branches
+        are still distinguished by their value, explanation path, and parent.
+        """
+        observations = []
+        for node in self.nodes.values():
+            observation = self.observation_for(node)
+            if observation.matches(
+                    data_type=data_type, key=key, value=value, parent_id=parent_id):
+                observations.append(observation)
+
+        if conflicts_only:
+            groups = {}
+            for observation in observations:
+                group_key = (
+                    observation.data_type,
+                    type(observation.key).__name__,
+                    str(observation.key))
+                groups.setdefault(group_key, set()).add(observation.content_id)
+            conflicting_ids = {
+                content_id for content_ids in groups.values() if len(content_ids) > 1
+                for content_id in content_ids
+            }
+            observations = [
+                observation for observation in observations
+                if observation.content_id in conflicting_ids
+            ]
+
+        return tuple(observations)
+
+    def queue_for_review(self, node_or_id=None, *, conflicts_only=False, **filters):
+        """Submit one node, or all matching nodes, to this instance's review queue."""
+        if node_or_id is not None:
+            return self.review_queue.submit(self.observation_for(node_or_id))
+
+        observations = self.collect_review_candidates(
+            conflicts_only=conflicts_only, **filters)
+        for observation in observations:
+            self.review_queue.submit(observation)
+        return observations
+
+    def accept_review_branch(self, identifier=None, **kwargs):
+        """Accept a branch in the instance's review queue."""
+        return self.review_queue.accept(identifier, **kwargs)
+
+    def generate_review_json(self):
+        """Serialize candidates, decisions, and the accepted ancestry."""
+        return self.review_queue.to_dict()
 
     def find_repeated_ancestor(self, data_type, value, parent_id):
         """Return the ancestor that pushes this value over the repeat limit, or None.
@@ -560,12 +638,12 @@ class Unfurl:
 
     def create_node(
             self, data_type, key, value, label, hover, parent_id=None,
-            incoming_edge_config=None, extra_options=None):
+            incoming_edge_config=None, extra_options=None, parser=None):
         new_node = self.Node(
             self.get_id(), data_type=data_type, key=key, value=value,
             label=label, hover=hover, parent_id=parent_id,
             incoming_edge_config=incoming_edge_config,
-            extra_options=extra_options)
+            extra_options=extra_options, parser=parser)
         assert new_node.node_id not in self.nodes.keys()
         self.nodes[new_node.node_id] = new_node
         self.graph.add_node(new_node)
@@ -594,7 +672,8 @@ class Unfurl:
 
     def add_to_queue(
             self, data_type, key, value, label=None, hover=None,
-            parent_id=None, incoming_edge_config=None, extra_options=None):
+            parent_id=None, incoming_edge_config=None, extra_options=None,
+            parser=None):
         new_item = {
             'data_type': data_type,
             'key': key,
@@ -604,6 +683,10 @@ class Unfurl:
             'incoming_edge_config': incoming_edge_config,
             'extra_options': extra_options
         }
+
+        parser = parser or self._current_parser
+        if parser:
+            new_item['parser'] = parser
 
         if parent_id:
             new_item['parent_id'] = parent_id
@@ -618,17 +701,34 @@ class Unfurl:
 
     def run_plugins(self, node):
 
-        for unfurl_parser in unfurl.parsers.__all__:
-            try:
-                parser = importlib.import_module(f'unfurl.parsers.{unfurl_parser}')
-            except ImportError as e:
-                log.exception(f'Failed to import {unfurl_parser}: {e}')
-                continue
+        parser_specs = self.parsers if self.parsers is not None else unfurl.parsers.__all__
+        for parser_spec in parser_specs:
+            if isinstance(parser_spec, str):
+                try:
+                    parser = importlib.import_module(f'unfurl.parsers.{parser_spec}')
+                except ImportError as e:
+                    log.exception(f'Failed to import {parser_spec}: {e}')
+                    continue
+                parser_name = parser_spec
+            else:
+                parser = parser_spec
+                parser_name = getattr(parser, '__name__', parser.__class__.__name__)
+
+            parser_run = getattr(parser, 'run', None)
+            if parser_run is None:
+                if callable(parser):
+                    parser_run = parser
+                else:
+                    log.error(f'Parser {parser_name} has no run() function')
+                    continue
 
             try:
-                parser.run(self, node)
+                self._current_parser = parser_name
+                parser_run(self, node)
             except Exception as e:
-                log.exception(f'Exception in {unfurl_parser}: {e}')
+                log.exception(f'Exception in {parser_name}: {e}')
+            finally:
+                self._current_parser = None
 
     def parse(self, queued_item):
         item = queued_item
@@ -655,7 +755,8 @@ class Unfurl:
             label=item['label'], hover=hover,
             parent_id=item.get('parent_id', None),
             incoming_edge_config=item.get('incoming_edge_config', None),
-            extra_options=item.get('extra_options', None))
+            extra_options=item.get('extra_options', None),
+            parser=item.get('parser', None))
 
         if repeated_ancestor:
             log.info(
@@ -677,6 +778,7 @@ class Unfurl:
         self.next_id = 1
         self.link_expansions_made = 0
         self.link_expansion_results = {}
+        self._current_parser = None
 
     def take_link_expansion(self):
         """Claim one of this input's link-expansion requests; False if none are left.

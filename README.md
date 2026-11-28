@@ -18,6 +18,44 @@ Unfurl can help you get the most out of it.
 
 <img src="docs/unfurl-demo.gif"/>
 
+## Reviewing competing parser branches
+
+Several parsers may describe the same field differently; for example, two
+`url.query.pair` nodes can both be named `q` because one came from a search box
+and another was decoded from a redirect. `Unfurl.review_queue` keeps those as
+separate observations: each one records the value, its explanation path (input
+to field), and its parent identity.
+
+```python
+from unfurl.core import Unfurl
+
+unfurl = Unfurl(remote_lookups=False)
+unfurl.add_to_queue(data_type='url', key=None, value=browser_history_url)
+unfurl.parse_queue()
+
+unfurl.queue_for_review(
+    data_type='url.query.pair', key='q', conflicts_only=True)
+
+for candidate in unfurl.review_queue.candidates():
+    print(candidate.content_id, candidate.value, candidate.sources)
+
+unfurl.accept_review_branch(candidate.content_id, reviewer='analyst')
+branch = unfurl.review_queue.accepted_branch
+for step in branch.walk_to_input():
+    print(step.data_type, step.value, step.parser)
+```
+
+The content id is a digest of the value, explanation path, and parent identity.
+Node numbers are deliberately excluded because they change with parser order;
+swapping two offline parsers therefore produces the same selectable branch.
+Accepting a branch never deletes the others: `history()`, `get()`, and
+`decisions()` still return the superseded observations and every prior human
+decision. `generate_review_json()` serializes the candidates, decisions, and
+accepted ancestry for an offline report.
+
+For deterministic offline parser experiments, `Unfurl(parsers=[...])` accepts
+module names or imported parser modules instead of the package's default list.
+
 ## How to use Unfurl
 
 ### Online Version
