@@ -17,6 +17,14 @@ XAdES API documentation
    :imported-members:
    :undoc-members:
 
+Signature policy API documentation
+==================================
+
+.. automodule:: signxml.policy
+   :members:
+   :imported-members:
+   :undoc-members:
+
 Change log
 ==========
 

@@ -63,7 +63,7 @@ line-length = 120
 [tool.isort]
 profile = "black"
 line_length = 120
-skip = ["signxml/__init__.py", "signxml/xades/__init__.py"]
+skip = ["signxml/__init__.py", "signxml/xades/__init__.py", "signxml/policy/__init__.py"]
 skip_gitignore = true
 
 [tool.ruff]
@@ -74,4 +74,4 @@ ignore = [
     "SIM102",  # Allow nested if statements.
     "SIM117",  # Allow nested with statements.
 ]
-per-file-ignores = {"signxml/__init__.py" = ["F401"], "signxml/xades/__init__.py" = ["F401"], "signxml/verifier.py" = ["E721"]}
+per-file-ignores = {"signxml/__init__.py" = ["F401"], "signxml/xades/__init__.py" = ["F401"], "signxml/policy/__init__.py" = ["F401"], "signxml/verifier.py" = ["E721"]}

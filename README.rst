@@ -297,6 +297,52 @@ SignXML supports signing and verifying documents using `XAdES <https://en.wikipe
         if isinstance(verify_result, XAdESVerifyResult):
             verify_result.signed_properties  # use this to access parsed XAdES properties
 
+Signature policy evaluation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Verification and policy evaluation are separate concerns. :meth:`signxml.XMLVerifier.verify` establishes
+policy-neutral *facts*: the signature is cryptographically valid, the data that was signed, and the key that validated
+it. Whether those facts are accepted for a given contract is a *disposition* that changes when the contract is renewed
+and its terms (the policy) move to a new version. The :mod:`signxml.policy` module keeps the two artifacts apart:
+
+* :class:`signxml.policy.VerificationFacts` is built once from a verification result. It is immutable and identified
+  by a stable ``facts_id`` derived from the signature, so the same local signature always produces the same shared
+  facts, which can be re-used under any number of policies without re-verifying.
+* Each generation of contract terms is a versioned :class:`signxml.policy.SignaturePolicy` containing
+  :class:`signxml.policy.PolicyConstraint` rules. Register the versions in a
+  :class:`signxml.policy.PolicyRegistry` to re-check a historical signature against the actual contract version that
+  applies to it.
+* Evaluating the shared facts under a policy returns a :class:`signxml.policy.PolicyEvaluationResult` that is stored
+  separately, references the facts by ``facts_id``, and cites the contract identifier and policy version. When the
+  disposition is ``REQUIRE_RESIGN``, the result names the exact constraint that forces the signer to re-sign.
+
+.. code-block:: python
+
+    from signxml import XMLVerifier, SignatureMethod, DigestAlgorithm
+    from signxml.policy import (AllowedDigestAlgorithms, AllowedSignatureMethods, MinimumReferenceCount,
+                                PolicyRegistry, SignaturePolicy, VerificationFacts)
+
+    verify_result = XMLVerifier().verify(signed_document, x509_cert=certificate)
+    facts = VerificationFacts.from_verify_result(verify_result)  # shared, policy-neutral facts
+
+    registry = PolicyRegistry()
+    registry.register(SignaturePolicy(
+        contract_id="supplier-contract", version="v1",
+        constraints=(AllowedSignatureMethods(frozenset(SignatureMethod)),),
+    ))
+    registry.register(SignaturePolicy(
+        contract_id="supplier-contract", version="v2",
+        constraints=(AllowedSignatureMethods(frozenset({SignatureMethod.RSA_SHA384})),
+                     AllowedDigestAlgorithms(frozenset({DigestAlgorithm.SHA384})),
+                     MinimumReferenceCount(minimum=2)),
+    ))
+
+    # The same facts are evaluated independently under each contract version.
+    v1_result = registry.evaluate(facts, contract_id="supplier-contract", version="v1")
+    v2_result = registry.evaluate(facts, contract_id="supplier-contract", version="v2")
+    assert v1_result.facts_id == v2_result.facts_id == facts.facts_id
+    if v2_result.requires_resign:
+        print(v2_result.resign_reasons)  # the constraints that force re-signing
+
 Authors
 -------
 * `Andrey Kislyuk <https://github.com/kislyuk>`_ and SignXML contributors.
