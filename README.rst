@@ -52,6 +52,13 @@ Library
     print(c.scores())
     print(c.severities())
 
+    # Analyze partially confirmed environmental metrics offline
+    vector = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N'
+    analysis = CVSS3(vector).environmental_candidates({'MC': ['N', 'L', 'H']})
+    print(analysis.score_range)
+    print(analysis.severity_range)
+    print(analysis.severity_flips)
+
 Sample output:
 
 ::
@@ -70,6 +77,10 @@ Sample output:
    CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:N
    (9.9,)
    ('Critical',)
+
+For the environmental candidate example, the three hand-calculated environmental
+scores are ``0.0``, ``5.3`` and ``7.5``. If the additional context ``MS:C`` is
+known, the same candidates score ``0.0``, ``5.8`` and ``8.6``.
 
 Interactive calculator
 ~~~~~~~~~~~~~~~~~~~~~~

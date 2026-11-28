@@ -3,7 +3,11 @@
 # License: LGPLv3+
 
 from .cvss2 import CVSS2
-from .cvss3 import CVSS3
+from .cvss3 import (
+    CVSS3,
+    CVSS3EnvironmentalCandidateResult,
+    analyze_environmental_candidates,
+)
 from .cvss4 import CVSS4
 from .exceptions import CVSS2Error, CVSS3Error, CVSS4Error, CVSSError
 from .interactive import ask_interactively

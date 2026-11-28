@@ -8,7 +8,7 @@ sys.path.insert(0, path.dirname(path.dirname(path.abspath(__file__))))
 
 from cvss import parser
 from cvss.cvss2 import CVSS2
-from cvss.cvss3 import CVSS3
+from cvss.cvss3 import CVSS3, analyze_environmental_candidates
 from cvss.exceptions import (
     CVSS3MalformedError,
     CVSS3MandatoryError,
@@ -152,6 +152,97 @@ class TestCVSS3(unittest.TestCase):
 
         v = "CVSS:3.0/AV:P/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N/E:H/RC:U/CR:M/MAV:P/MAC:L/MUI:R/MC:N/MI:N"
         self.assertEqual(("Medium", "Low", "None"), CVSS3(v).severities(), v)
+
+    def test_environmental_candidates_hand_calculated(self):
+        vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N/MC:X"
+        result = CVSS3(vector).environmental_candidates({"MC": ["N", "L", "H"]})
+
+        self.assertEqual(0.0, result.baseline_score)
+        self.assertEqual("None", result.baseline_severity)
+        self.assertEqual((0.0, 7.5), result.score_range)
+        self.assertEqual(("None", "Medium", "High"), result.severity_range)
+        self.assertEqual(
+            [0.0, 5.3, 7.5],
+            [item["environmental_score"] for item in result.combinations],
+        )
+        self.assertEqual(
+            ["None", "Medium", "High"],
+            [item["environmental_severity"] for item in result.combinations],
+        )
+        self.assertEqual(2, len(result.severity_flips))
+        self.assertEqual({"MC": "L"}, result.severity_flips[0]["metrics"])
+        self.assertEqual({"MC": "H"}, result.severity_flips[1]["metrics"])
+
+    def test_environmental_candidates_with_known_context(self):
+        vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N/MS:C/MC:X"
+        result = analyze_environmental_candidates(vector, {"MC": ["N", "L", "H"]})
+
+        self.assertEqual((0.0, 8.6), result.score_range)
+        self.assertEqual(("None", "Medium", "High"), result.severity_range)
+        self.assertEqual(
+            [0.0, 5.8, 8.6],
+            [item["environmental_score"] for item in result.combinations],
+        )
+        self.assertEqual(
+            [
+                "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N/MS:C/MC:{0}".format(value)
+                for value in ("N", "L", "H")
+            ],
+            [item["vector"] for item in result.combinations],
+        )
+
+    def test_environmental_candidate_combinations(self):
+        vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"
+        result = CVSS3(vector).environmental_candidates(
+            {"MC": ["N", "H"], "CR": ["L", "H"]}
+        )
+
+        self.assertEqual(4, len(result.combinations))
+        self.assertEqual(
+            [
+                {"CR": "L", "MC": "N"},
+                {"CR": "H", "MC": "N"},
+                {"CR": "L", "MC": "H"},
+                {"CR": "H", "MC": "H"},
+            ],
+            [item["metrics"] for item in result.combinations],
+        )
+        self.assertEqual(result.as_dict()["combinations"], result.combinations)
+
+    def test_environmental_candidate_exceptions(self):
+        vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"
+
+        self.assertRaises(
+            CVSS3MalformedError,
+            analyze_environmental_candidates,
+            vector,
+            {"AV": ["N"]},
+        )
+        self.assertRaises(
+            CVSS3MalformedError,
+            analyze_environmental_candidates,
+            vector,
+            {"MC": ["X"]},
+        )
+        self.assertRaises(
+            CVSS3MalformedError,
+            analyze_environmental_candidates,
+            vector,
+            {"MC": []},
+        )
+        self.assertRaises(
+            CVSS3MalformedError,
+            analyze_environmental_candidates,
+            vector,
+            {"MC": "H"},
+        )
+
+    def test_single_value_interface_remains_unchanged(self):
+        vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"
+        cvss = CVSS3(vector)
+
+        self.assertEqual((0.0, 0.0, 0.0), cvss.scores())
+        self.assertEqual(("None", "None", "None"), cvss.severities())
 
     def test_exceptions(self):
         """

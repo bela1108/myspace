@@ -14,6 +14,12 @@ from __future__ import unicode_literals
 import copy
 from decimal import ROUND_CEILING
 from decimal import Decimal as D
+from itertools import product
+
+try:
+    text_type = unicode
+except NameError:
+    text_type = str
 
 from .constants3 import (
     ENVIRONMENTAL_METRICS,
@@ -39,6 +45,150 @@ def round_up(value):
     or higher than its input. For example, Round up (4.02) is 4.1; and Round up (4.00) is 4.0.
     """
     return value.quantize(D("0.1"), rounding=ROUND_CEILING)
+
+
+SEVERITY_ORDER = ("None", "Low", "Medium", "High", "Critical")
+
+
+class CVSS3EnvironmentalCandidateResult(object):
+    """
+    Holds results of offline environmental metric candidate analysis.
+    """
+
+    def __init__(
+        self,
+        baseline_vector,
+        baseline_score,
+        baseline_severity,
+        score_range,
+        severity_range,
+        combinations,
+        severity_flips,
+    ):
+        self.baseline_vector = baseline_vector
+        self.baseline_score = baseline_score
+        self.baseline_severity = baseline_severity
+        self.score_range = score_range
+        self.severity_range = severity_range
+        self.combinations = combinations
+        self.severity_flips = severity_flips
+
+    def as_dict(self):
+        return {
+            "baseline_vector": self.baseline_vector,
+            "baseline_score": self.baseline_score,
+            "baseline_severity": self.baseline_severity,
+            "score_range": self.score_range,
+            "severity_range": self.severity_range,
+            "combinations": self.combinations,
+            "severity_flips": self.severity_flips,
+        }
+
+
+def analyze_environmental_candidates(vector, candidates):
+    """
+    Computes environmental scores for all offline combinations of candidate metrics.
+
+    Args:
+        vector (str): CVSS3 vector containing known metrics
+        candidates (dict): environmental metric abbreviations mapped to candidate values
+
+    Returns:
+        CVSS3EnvironmentalCandidateResult: baseline, ranges, combinations, and severity flips
+
+    Raises:
+        CVSS3MalformedError: if candidate metric or value is not valid for CVSS3
+    """
+    baseline = CVSS3(vector)
+
+    if not candidates:
+        raise CVSS3MalformedError("No candidate metrics specified")
+
+    candidate_items = []
+    for metric in candidates:
+        if metric not in ENVIRONMENTAL_METRICS:
+            raise CVSS3MalformedError('Unknown environmental metric "{0}"'.format(metric))
+
+        values = candidates[metric]
+        if isinstance(values, text_type) or not hasattr(values, "__iter__"):
+            raise CVSS3MalformedError(
+                'Candidates for metric "{0}" must be a non-empty list'.format(metric)
+            )
+
+        unique_values = []
+        for value in values:
+            if value not in METRICS_VALUES[metric]:
+                raise CVSS3MalformedError(
+                    'Unknown value "{0}" for metric "{1}"'.format(value, metric)
+                )
+            if value == "X":
+                raise CVSS3MalformedError(
+                    'Candidate value "X" for metric "{0}" does not specify a value'.format(metric)
+                )
+            if value not in unique_values:
+                unique_values.append(value)
+
+        if not unique_values:
+            raise CVSS3MalformedError(
+                'Candidates for metric "{0}" must be a non-empty list'.format(metric)
+            )
+        candidate_items.append((metric, unique_values))
+
+    combinations = []
+    severity_flips = []
+    baseline_score = baseline.scores()[2]
+    baseline_severity = baseline.severities()[2]
+
+    for selected_values in product(*(values for metric, values in candidate_items)):
+        selected_metrics = dict(
+            (metric, value) for (metric, _), value in zip(candidate_items, selected_values)
+        )
+        candidate_cvss = CVSS3(_vector_with_metrics(vector, selected_metrics))
+        score = candidate_cvss.scores()[2]
+        severity = candidate_cvss.severities()[2]
+        result = {
+            "metrics": selected_metrics,
+            "vector": candidate_cvss.clean_vector(),
+            "environmental_score": score,
+            "environmental_severity": severity,
+            "severity_flipped": severity != baseline_severity,
+        }
+        combinations.append(result)
+        if result["severity_flipped"]:
+            severity_flips.append(result)
+
+    scores = [item["environmental_score"] for item in combinations]
+    severities = set(item["environmental_severity"] for item in combinations)
+    severity_range = tuple(severity for severity in SEVERITY_ORDER if severity in severities)
+
+    return CVSS3EnvironmentalCandidateResult(
+        baseline_vector=baseline.clean_vector(),
+        baseline_score=baseline_score,
+        baseline_severity=baseline_severity,
+        score_range=(min(scores), max(scores)),
+        severity_range=severity_range,
+        combinations=combinations,
+        severity_flips=severity_flips,
+    )
+
+
+def _vector_with_metrics(vector, metrics):
+    fields = vector.split("/")
+    updated_fields = []
+    seen = set()
+    for field in fields:
+        metric = field.split(":", 1)[0]
+        if metric in metrics:
+            updated_fields.append("{0}:{1}".format(metric, metrics[metric]))
+            seen.add(metric)
+        else:
+            updated_fields.append(field)
+
+    for metric, value in metrics.items():
+        if metric not in seen:
+            updated_fields.append("{0}:{1}".format(metric, value))
+
+    return "/".join(updated_fields)
 
 
 class CVSS3(object):
@@ -432,6 +582,12 @@ class CVSS3(object):
             else:
                 severities.append("Critical")
         return tuple(severities)
+
+    def environmental_candidates(self, candidates):
+        """
+        Analyzes possible environmental scores and severity changes for candidate metrics.
+        """
+        return analyze_environmental_candidates(self.vector, candidates)
 
     def rh_vector(self):
         """
