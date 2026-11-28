@@ -142,6 +142,9 @@ Tools to analyze malicious documents
    which is especially useful for malware analysis.
 -  `oleobj <https://github.com/decalage2/oletools/wiki/oleobj>`__: to
    extract embedded objects from OLE files.
+-  ``oleevidence``: to build a read-only map of embedded OOXML object
+   parts and the parts/relationships that reference them, without
+   extracting duplicate evidence.
 -  `rtfobj <https://github.com/decalage2/oletools/wiki/rtfobj>`__: to
    extract embedded objects from RTF files.
 

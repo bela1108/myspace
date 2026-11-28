@@ -50,6 +50,7 @@ import os
 import re
 import sys
 import io
+import json
 from zipfile import is_zipfile
 import random
 
@@ -70,7 +71,10 @@ if _parent_dir not in sys.path:
 from oletools.thirdparty import xglob
 from oletools.ppt_record_parser import (is_ppt, PptFile,
                                         PptRecordExOleVbaActiveXAtom)
-from oletools.ooxml import XmlParser
+from oletools.ooxml import (XmlParser, EvidenceList, EvidenceMap,
+                            EvidenceObject, EvidenceReference,
+                            build_evidence_map, evidence_map,
+                            get_evidence_map, map_evidence)
 from oletools.common.io_encoding import ensure_stdout_handles_unicode
 
 # -----------------------------------------------------------------------------
@@ -967,11 +971,15 @@ def main(cmd_line_args=None):
     """
     # print banner with version
     ensure_stdout_handles_unicode()
-    print('oleobj %s - http://decalage.info/oletools' % __version__)
-    print('THIS IS WORK IN PROGRESS - Check updates regularly!')
-    print('Please report any issue at '
-          'https://github.com/decalage2/oletools/issues')
-    print('')
+    raw_args = sys.argv[1:] if cmd_line_args is None else list(cmd_line_args)
+    map_mode = any(arg in ('-M', '--map', '--evidence-map', '--ooxml-map')
+                   for arg in raw_args)
+    if not map_mode:
+        print('oleobj %s - http://decalage.info/oletools' % __version__)
+        print('THIS IS WORK IN PROGRESS - Check updates regularly!')
+        print('Please report any issue at '
+              'https://github.com/decalage2/oletools/issues')
+        print('')
 
     usage = 'usage: %(prog)s [options] <filename> [filename2 ...]'
     parser = argparse.ArgumentParser(usage=usage)
@@ -997,6 +1005,14 @@ def main(cmd_line_args=None):
                         default=DEFAULT_LOG_LEVEL,
                         help='logging level debug/info/warning/error/critical '
                              '(default=%(default)s)')
+    parser.add_argument('-M', '--map', '--evidence-map', '--ooxml-map',
+                        dest='evidence_map',
+                        action='store_true',
+                        help='read-only mode: print a JSON map of embedded '
+                             'object parts and their references instead of '
+                             'extracting objects')
+    parser.add_argument('--pretty', action='store_true',
+                        help='indent JSON output in evidence-map mode')
     parser.add_argument('input', nargs='*', type=existing_file, metavar='FILE',
                         help='Office files to parse (same as -i)')
 
@@ -1022,7 +1038,8 @@ def main(cmd_line_args=None):
     # Setup logging to the console:
     # here we use stdout instead of stderr by default, so that the output
     # can be redirected properly.
-    logging.basicConfig(level=LOG_LEVELS[options.loglevel], stream=sys.stdout,
+    log_stream = sys.stderr if options.evidence_map else sys.stdout
+    logging.basicConfig(level=LOG_LEVELS[options.loglevel], stream=log_stream,
                         format='%(levelname)-8s %(message)s')
     # enable logging in the modules:
     log.setLevel(logging.NOTSET)
@@ -1033,6 +1050,22 @@ def main(cmd_line_args=None):
     any_err_stream = False
     any_err_dumping = False
     any_did_dump = False
+
+    if options.evidence_map:
+        maps = []
+        for container, filename, data in \
+                xglob.iter_files(options.input, recursive=options.recursive,
+                                 zip_password=options.zip_password,
+                                 zip_fname=options.zip_fname):
+            if container and filename.endswith('/'):
+                continue
+            mapped = build_evidence_map(filename, data=data,
+                                        container=container)
+            maps.append(mapped)
+        payload = maps[0] if len(maps) == 1 else maps
+        print(json.dumps(payload, indent=2 if options.pretty else None,
+                         sort_keys=True))
+        return RETURN_NO_DUMP
 
     for container, filename, data in \
             xglob.iter_files(options.input, recursive=options.recursive,

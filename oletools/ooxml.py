@@ -63,6 +63,12 @@ from zipfile import ZipFile, BadZipfile, is_zipfile
 from os.path import splitext
 import io
 import re
+import hashlib
+import posixpath
+try:
+    from urllib.parse import unquote
+except ImportError:      # Python 2
+    from urllib import unquote
 
 # import lxml or ElementTree for XML parsing:
 try:
@@ -689,6 +695,637 @@ class XmlParser(object):
                         content_type = content_defaults[extension]
                 with ZipSubFile(zipper, subfile) as handle:
                     yield subfile, content_type, handle
+
+
+###############################################################################
+# READ-ONLY EVIDENCE MAPPING
+###############################################################################
+
+#: local name of relationship elements (namespace may vary between producers)
+RELATIONSHIP_LOCAL_NAME = 'Relationship'
+OOXML_RELATIONSHIP_TAG = \
+    '{http://schemas.openxmlformats.org/package/2006/relationships}Relationship'
+
+#: relationship types pointing at embedded objects rather than package
+#: structure (worksheets, styles, themes, printer settings, ...).  Keep this
+#: list explicit so similar-looking parts (chartStyle, vmlDrawing, ...) are
+#: not mistaken for separate evidence objects.
+OBJECT_RELATIONSHIP_TYPES = frozenset((
+    'chart', 'chartex', 'embeddedchart', 'chartobject',
+    'oleobject', 'package', 'embeddedobject',
+    'object', 'control', 'activexcontrol', 'activex',
+    'image', 'video', 'audio', 'media',
+))
+
+MEDIA_RELATIONSHIP_TYPES = frozenset(('image', 'video', 'audio', 'media'))
+
+#: auxiliary chart parts that live under the chart directory but are not
+#: separate evidence objects
+CHART_AUX_RELATIONSHIP_TYPES = frozenset((
+    'chartstyle', 'chartcolorstyle', 'chartcolors', 'chartusershapes',
+))
+
+
+class _AttributeDict(dict):
+    """Read-only-ish convenience wrapper: keys are also attributes.
+
+    The mapping remains a plain ``dict`` for JSON serialization and for code
+    that expects the historical dict API.  Attribute access avoids forcing
+    callers to depend on an implementation-specific namedtuple.
+    """
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        self[name] = value
+
+    def to_dict(self):
+        """Return a plain dict copy (nested values remain dict subclasses)."""
+        return dict(self)
+
+    as_dict = to_dict
+
+
+class EvidenceReference(_AttributeDict):
+    """One relationship that points at an embedded object part."""
+
+    pass
+
+
+class EvidenceList(list):
+    """List that also supports lookup by object id/part/digest.
+
+    Keeping list semantics preserves JSON output and iteration order, while
+    ``mapping.objects['xl/charts/chart1.xml']`` works like a mapping lookup.
+    """
+
+    KEY_FIELDS = ('id', 'object_id', 'part', 'part_name', 'path',
+                  'sha256', 'digest', 'summary')
+
+    def __getitem__(self, index):
+        if isstr(index):
+            for item in self:
+                for field in self.KEY_FIELDS:
+                    if isinstance(item, dict) and item.get(field) == index:
+                        return item
+            raise KeyError(index)
+        return list.__getitem__(self, index)
+
+    def get(self, index, default=None):
+        """Dict-compatible getter for lookup by object id/part/digest."""
+        try:
+            return self[index]
+        except KeyError:
+            return default
+
+    def keys(self):
+        """Return object ids; convenient for mapping-style callers."""
+        return [item.get('id') for item in self]
+
+    def values(self):
+        """Return the object records."""
+        return list(self)
+
+    def items(self):
+        """Return (object id, object record) pairs."""
+        return [(item.get('id'), item) for item in self]
+
+    def __contains__(self, item):
+        if isstr(item):
+            return self.get(item, None) is not None
+        return list.__contains__(self, item)
+
+
+class EvidenceObject(_AttributeDict):
+    """Summary of one object part, including all references to it."""
+
+    pass
+
+
+class EvidenceMap(_AttributeDict):
+    """Read-only map of object summaries and referencing parts.
+
+    ``EvidenceMap(filename)`` parses the file immediately.  The result is a
+    normal dict, so it can be serialized with ``json.dumps`` directly.  The
+    object identity is the resolved part name inside the container, *not* the
+    content digest: two parts containing identical bytes remain two objects.
+    """
+
+    def __init__(self, filename=None, data=None, container=None,
+                 include_media=True):
+        dict.__init__(self)
+        if filename is not None or data is not None:
+            self.update(_build_evidence_map(filename, data=data,
+                                            container=container,
+                                            include_media=include_media))
+
+    def to_dict(self):
+        """Return a plain, recursively converted dict copy."""
+        def convert(value):
+            if isinstance(value, dict):
+                return dict((key, convert(item))
+                            for key, item in value.items())
+            if isinstance(value, (list, tuple)):
+                return [convert(item) for item in value]
+            return value
+        return convert(self)
+
+    def to_json(self, **kwargs):
+        """Serialize the map; accepts the usual json.dumps keyword args."""
+        import json
+        return json.dumps(self.to_dict(), **kwargs)
+
+    as_dict = to_dict
+    as_json = to_json
+
+    def write_json(self, path, **kwargs):
+        """Write the JSON map to ``path`` (the source file is never touched)."""
+        with open(path, 'w') as handle:
+            handle.write(self.to_json(**kwargs))
+            handle.write('\n')
+
+    @classmethod
+    def from_file(cls, filename, **kwargs):
+        """Build a map from a file; named constructor for callers."""
+        return cls(filename, **kwargs)
+
+
+def _local_xml_name(tag):
+    """Return the local part of a namespaced ElementTree tag."""
+    if not tag:
+        return ''
+    return tag.rsplit('}', 1)[-1]
+
+
+def _rels_source_part(rels_name):
+    """Map ``.../_rels/name.rels`` to the part owning the relationships.
+
+    ``_rels/.rels`` belongs to the package root and therefore has an empty
+    source part.  Invalid or non-``.rels`` names return ``None``.
+    """
+    rels_name = rels_name.replace('\\', '/').lstrip('/')
+    if not rels_name.lower().endswith('.rels'):
+        return None
+    dirname, base = posixpath.split(rels_name)
+    source_base = base[:-5]           # strip '.rels'
+    if dirname == '_rels' or dirname.endswith('/_rels'):
+        source_dir = dirname[:-5].rstrip('/') if dirname != '_rels' else ''
+        if source_base:
+            return posixpath.join(source_dir, source_base) \
+                if source_dir else source_base
+        return source_dir
+    # Be tolerant of producers that put relationship files outside _rels/.
+    return posixpath.normpath(rels_name[:-5])
+
+
+def _resolve_part_target(source_part, target):
+    """Resolve an OPC relationship target to a part name.
+
+    Targets are relative to the directory of the source part.  Absolute
+    package targets start with ``/``.  Fragments and backslashes are tolerated.
+    """
+    if not target:
+        return None
+    target = target.strip().replace('\\', '/')
+    if '#' in target:
+        target = target.split('#', 1)[0]
+    if target.startswith('/'):
+        part = target[1:]
+    else:
+        part = posixpath.join(posixpath.dirname(source_part or ''), target)
+    part = posixpath.normpath(part).lstrip('/')
+    if part in ('', '.', '..'):
+        return None
+    return part
+
+
+def _is_external_target(target, target_mode):
+    """Treat explicit external mode and URI schemes as package-external."""
+    if (target_mode or '').lower() == 'external':
+        return True
+    return bool(re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', target or ''))
+
+
+def _iter_relationship_elements(data):
+    """Yield Relationship elements from XML bytes, skipping invalid XML."""
+    try:
+        root = ET.fromstring(data)
+    except Exception as exc:
+        logger.warning('could not parse relationships XML: %s', exc)
+        return
+    for elem in root.iter():
+        if _local_xml_name(elem.tag) == RELATIONSHIP_LOCAL_NAME:
+            yield elem
+
+
+def _read_content_types_from_zip(zipper):
+    """Return (part overrides, extension defaults) from content types."""
+    files = {}
+    defaults = {}
+    try:
+        data = zipper.read(FILE_CONTENT_TYPES)
+    except (KeyError, RuntimeError):
+        return files, defaults
+    try:
+        root = ET.fromstring(data)
+    except Exception as exc:
+        logger.warning('could not parse %s: %s', FILE_CONTENT_TYPES, exc)
+        return files, defaults
+    for elem in root.iter():
+        local = _local_xml_name(elem.tag)
+        if local == 'Default':
+            extension = elem.get('Extension')
+            content_type = elem.get('ContentType')
+            if extension and content_type:
+                defaults[extension.lower().lstrip('.')] = content_type
+        elif local == 'Override':
+            part = elem.get('PartName')
+            content_type = elem.get('ContentType')
+            if part and content_type:
+                files[part.lstrip('/')] = content_type
+    return files, defaults
+
+
+def _part_content_type(part, files, defaults):
+    """Look up a part's content type from [Content_Types].xml."""
+    if part in files:
+        return files[part]
+    extension = splitext(part)[1].lower().lstrip('.')
+    return defaults.get(extension)
+
+
+def _zip_name_lookup(names):
+    """Build a case-insensitive lookup while retaining original names."""
+    lookup = {}
+    for name in names:
+        lookup.setdefault(name.lower(), name)
+    return lookup
+
+
+def _resolve_zip_name(part, names_set, lookup):
+    """Return the actual zip entry name for ``part``, or None."""
+    if part in names_set:
+        return part
+    found = lookup.get(part.lower())
+    if found is None:
+        unquoted = unquote(part)
+        if unquoted != part:
+            if unquoted in names_set:
+                return unquoted
+            found = lookup.get(unquoted.lower())
+    return found
+
+
+def _hash_zip_part(zipper, name):
+    """Read a zip part once and return (size, sha256, sha1, md5)."""
+    hashers = {
+        'sha256': hashlib.sha256(),
+        'sha1': hashlib.sha1(),
+        'md5': hashlib.md5(),
+    }
+    size = 0
+    with zipper.open(name, 'r') as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            size += len(chunk)
+            for hasher in hashers.values():
+                hasher.update(chunk)
+    return size, dict((key, hasher.hexdigest())
+                      for key, hasher in hashers.items())
+
+
+def _is_object_relationship(rel_type, target_part, include_media=True):
+    """Decide whether a relationship points at an embedded evidence object."""
+    local = rel_type.rsplit('/', 1)[-1].lower() if rel_type else ''
+    if local in OBJECT_RELATIONSHIP_TYPES:
+        if not include_media and local in MEDIA_RELATIONSHIP_TYPES:
+            return False
+        return True
+    if not target_part:
+        return False
+    path = '/' + target_part.replace('\\', '/').lower()
+    if '/embeddings/' in path:
+        return True
+    if include_media and '/media/' in path:
+        return True
+    if '/charts/' in path and local not in CHART_AUX_RELATIONSHIP_TYPES:
+        name = posixpath.basename(path)
+        if name.startswith('chart'):
+            return True
+    return False
+
+
+def _build_evidence_map(filename, data=None, container=None,
+                        include_media=True):
+    """Implementation behind build_evidence_map/EvidenceMap."""
+    if filename is None and data is None:
+        raise ValueError('need a filename or data')
+
+    if data is None:
+        zipper = ZipFile(filename, 'r')
+        label = str(filename)
+    else:
+        zipper = ZipFile(io.BytesIO(data), 'r')
+        label = str(filename) if filename is not None else \
+            (str(container) if container is not None else '<memory>')
+
+    container_label = str(container) if container is not None else label
+    source_label = label
+    if container_label != label:
+        source_label = '%s!%s' % (container_label, label)
+
+    try:
+        names = zipper.namelist()
+        names_set = set(names)
+        lookup = _zip_name_lookup(names)
+        content_files, content_defaults = _read_content_types_from_zip(zipper)
+
+        references = EvidenceList()
+        references_by_target = {}
+
+        for rels_name in sorted(names):
+            if not rels_name.lower().endswith('.rels'):
+                continue
+            source_part = _rels_source_part(rels_name)
+            if source_part is None:
+                continue
+            try:
+                rels_data = zipper.read(rels_name)
+            except Exception as exc:
+                logger.warning('could not read %s: %s', rels_name, exc)
+                continue
+            for elem in _iter_relationship_elements(rels_data):
+                rel_id = elem.get('Id') or elem.get('id') or ''
+                rel_type = elem.get('Type') or elem.get('type') or ''
+                rel_type_name = rel_type.rsplit('/', 1)[-1] \
+                    if rel_type else ''
+                target = elem.get('Target') or elem.get('target') or ''
+                target_mode = elem.get('TargetMode') or ''
+                if _is_external_target(target, target_mode):
+                    continue
+                target_part = _resolve_part_target(source_part, target)
+                if target_part is None or not _is_object_relationship(
+                        rel_type, target_part, include_media=include_media):
+                    continue
+                actual_part = _resolve_zip_name(target_part, names_set, lookup)
+                resolved = actual_part is not None
+                if actual_part is None:
+                    actual_part = target_part
+
+                reference = EvidenceReference(
+                    source_part=source_part,
+                    source=source_part,
+                    source_path=source_part,
+                    part=source_part,
+                    container_path=source_part,
+                    source_container_path=(
+                        '%s!%s' % (source_label, source_part)
+                        if source_part else source_label),
+                    relationship_id=rel_id,
+                    id=rel_id,
+                    Id=rel_id,
+                    relationship_type=rel_type,
+                    Type=rel_type,
+                    relationship_type_uri=rel_type,
+                    relationship_type_name=rel_type_name,
+                    type=rel_type_name,
+                    kind=rel_type_name.lower(),
+                    target=target,
+                    Target=target,
+                    TargetMode='Internal',
+                    target_part=actual_part,
+                    target_path=actual_part,
+                    target_container_path='%s!%s' % (source_label,
+                                                      actual_part),
+                    target_mode='Internal',
+                    external=False,
+                    is_external=False,
+                    resolved=resolved,
+                )
+                references.append(reference)
+                references_by_target.setdefault(actual_part, []).append(
+                    reference)
+
+        objects = EvidenceList()
+        for part, refs in sorted(references_by_target.items(),
+                                 key=lambda item: item[0]):
+            resolved = part in names_set
+            if resolved:
+                content_type = _part_content_type(part, content_files,
+                                                  content_defaults)
+                try:
+                    size, hashes = _hash_zip_part(zipper, part)
+                except Exception as exc:
+                    logger.warning('could not read object part %s: %s',
+                                   part, exc)
+                    size, hashes = None, {}
+            else:
+                content_type = _part_content_type(part, content_files,
+                                                  content_defaults)
+                size, hashes = None, {}
+
+            sha256 = hashes.get('sha256')
+            source_parts = sorted(set(ref.source_part for ref in refs))
+            rel_type_names = sorted(set(
+                ref.relationship_type_name for ref in refs
+                if ref.relationship_type_name))
+            object_type = rel_type_names[0] if len(rel_type_names) == 1 \
+                else ('mixed' if rel_type_names else None)
+            objects.append(EvidenceObject(
+                id=part,
+                object_id=part,
+                part=part,
+                part_name=part,
+                path=part,
+                object_path=part,
+                container_part=part,
+                container=container_label,
+                container_path=part,
+                full_path='%s!%s' % (source_label, part)
+                if source_label else part,
+                content_type=content_type,
+                type=object_type,
+                object_type=object_type,
+                relationship_types=rel_type_names,
+                size=size,
+                sha256=sha256,
+                sha1=hashes.get('sha1'),
+                md5=hashes.get('md5'),
+                digest=sha256,
+                summary=sha256,
+                hashes=hashes,
+                references=refs,
+                refs=refs,
+                referenced_by=source_parts,
+                reference_count=len(refs),
+                ref_count=len(refs),
+                referencing_part_count=len(source_parts),
+                multi_referenced=len(refs) > 1,
+                exists=resolved,
+            ))
+
+        referencing_parts = sorted(set(ref.source_part for ref in references))
+        references_by_source = {}
+        for ref in references:
+            references_by_source.setdefault(ref.source_part, []).append(ref)
+        digest_groups = {}
+        for obj in objects:
+            if obj.sha256:
+                digest_groups.setdefault(obj.sha256, []).append(obj.id)
+        result = EvidenceMap()
+        result.update(dict(
+            read_only=True,
+            container=container_label,
+            container_path=source_label,
+            filename=label,
+            outer_container=str(container) if container is not None else None,
+            objects=objects,
+            object_summaries=objects,
+            object_map=dict((obj.id, obj) for obj in objects),
+            objects_by_part=dict((obj.id, obj) for obj in objects),
+            object_digests=dict((obj.id, obj.sha256) for obj in objects),
+            digest_groups=digest_groups,
+            references=references,
+            refs=references,
+            reference_records=references,
+            reference_parts=references,
+            references_by_object=dict(
+                (obj.id, obj.references) for obj in objects),
+            references_by_source=references_by_source,
+            referencing_parts=referencing_parts,
+            object_count=len(objects),
+            objects_count=len(objects),
+            reference_count=len(references),
+            references_count=len(references),
+            ref_count=len(references),
+            referencing_part_count=len(referencing_parts),
+        ))
+        return result
+    finally:
+        zipper.close()
+
+
+def build_evidence_map(filename, data=None, container=None,
+                       include_media=True):
+    """Build a read-only OOXML evidence map.
+
+    The map separates one entry per embedded object part from the list of
+    parts/relationships that reference it.  Object identity is the container
+    part name, so multiple references to one part collapse to one object,
+    while distinct parts with identical bytes remain distinct objects.
+
+    ``filename`` is the report path.  ``data`` may be given instead of reading
+    the file (e.g. for files inside another container), and ``container``
+    optionally records that outer container.  No files are created or
+    modified.
+    """
+    return _build_evidence_map(filename, data=data, container=container,
+                               include_media=include_media)
+
+
+def get_evidence_map(filename, data=None, container=None, include_media=True):
+    """Alias for :func:`build_evidence_map`."""
+    return build_evidence_map(filename, data=data, container=container,
+                              include_media=include_media)
+
+
+def evidence_map(filename, data=None, container=None, include_media=True):
+    """Alias for :func:`build_evidence_map`."""
+    return build_evidence_map(filename, data=data, container=container,
+                              include_media=include_media)
+
+
+def map_evidence(filename, data=None, container=None, include_media=True):
+    """Alias for :func:`build_evidence_map`."""
+    return build_evidence_map(filename, data=data, container=container,
+                              include_media=include_media)
+
+
+def iter_relationships(filename, data=None):
+    """Yield all OOXML relationships, including non-object relationships.
+
+    This is useful for callers that need the raw relationship graph.  Object
+    selection and reference aggregation are provided by
+    :func:`build_evidence_map`.
+    """
+    if data is None:
+        zipper = ZipFile(filename, 'r')
+        label = str(filename)
+    else:
+        zipper = ZipFile(io.BytesIO(data), 'r')
+        label = str(filename) if filename is not None else '<memory>'
+    try:
+        names = zipper.namelist()
+        names_set = set(names)
+        lookup = _zip_name_lookup(names)
+        for rels_name in sorted(names):
+            if not rels_name.lower().endswith('.rels'):
+                continue
+            source_part = _rels_source_part(rels_name)
+            if source_part is None:
+                continue
+            try:
+                rels_data = zipper.read(rels_name)
+            except Exception as exc:
+                logger.warning('could not read %s: %s', rels_name, exc)
+                continue
+            for elem in _iter_relationship_elements(rels_data):
+                rel_id = elem.get('Id') or elem.get('id') or ''
+                rel_type = elem.get('Type') or elem.get('type') or ''
+                rel_type_name = rel_type.rsplit('/', 1)[-1] \
+                    if rel_type else ''
+                target = elem.get('Target') or elem.get('target') or ''
+                target_mode = elem.get('TargetMode') or ''
+                external = _is_external_target(target, target_mode)
+                target_part = None if external else _resolve_part_target(
+                    source_part, target)
+                actual_part = target_part
+                resolved = False
+                if target_part is not None:
+                    actual_part = _resolve_zip_name(target_part, names_set,
+                                                    lookup)
+                    resolved = actual_part is not None
+                    if actual_part is None:
+                        actual_part = target_part
+                yield EvidenceReference(
+                    source_part=source_part,
+                    source=source_part,
+                    source_path=source_part,
+                    part=source_part,
+                    container_path=source_part,
+                    source_container_path=(
+                        '%s!%s' % (label, source_part)
+                        if source_part else label),
+                    relationship_id=rel_id,
+                    id=rel_id,
+                    Id=rel_id,
+                    relationship_type=rel_type,
+                    Type=rel_type,
+                    relationship_type_uri=rel_type,
+                    relationship_type_name=rel_type_name,
+                    type=rel_type_name,
+                    kind=rel_type_name.lower(),
+                    target=target,
+                    Target=target,
+                    TargetMode='External' if external else 'Internal',
+                    target_part=actual_part,
+                    target_path=actual_part,
+                    target_container_path=(
+                        '%s!%s' % (label, actual_part)
+                        if actual_part else None),
+                    target_mode='External' if external else 'Internal',
+                    external=external,
+                    is_external=external,
+                    resolved=resolved,
+                )
+    finally:
+        zipper.close()
 
 
 def test():

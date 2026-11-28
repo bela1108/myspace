@@ -61,7 +61,7 @@ __version__ = '0.55'
 
 # === IMPORTS ================================================================
 
-import sys, os, optparse, binascii
+import sys, os, optparse, binascii, json
 
 # IMPORTANT: it should be possible to run oletools directly as scripts
 # in any directory without installing them with pip or setup.py.
@@ -79,6 +79,9 @@ import olefile
 from oletools.thirdparty.tablestream import tablestream
 from oletools.thirdparty.xglob import xglob
 from oletools.ezhexviewer import hexdump3
+from oletools.ooxml import (EvidenceList, EvidenceMap, EvidenceObject,
+                            EvidenceReference, build_evidence_map,
+                            evidence_map, get_evidence_map, map_evidence)
 
 # === CONSTANTS ==============================================================
 
@@ -220,7 +223,7 @@ def show_minifat(ole):
 
 # === MAIN ===================================================================
 
-def main():
+def main(cmd_line_args=None):
     usage = 'usage: olemap [options] <filename> [filename2 ...]'
     parser = optparse.OptionParser(usage=usage)
     parser.add_option("-r", action="store_true", dest="recursive",
@@ -239,10 +242,16 @@ def main():
                       help='Display the MiniFAT (default: no)')
     parser.add_option('-x', "--exdata", action="store_true", dest="extra_data",
                       help='Display a hex dump of extra data at end of file')
+    parser.add_option('--evidence-map', '--ooxml', action='store_true',
+                      dest='evidence_map',
+                      help='Read-only OOXML mode: print a JSON map of '
+                           'embedded object parts and their references')
+    parser.add_option('--pretty', action='store_true', dest='pretty',
+                      help='Indent JSON output in --evidence-map mode')
 
     # TODO: add logfile option
 
-    (options, args) = parser.parse_args()
+    (options, args) = parser.parse_args(cmd_line_args)
 
     # Print help if no arguments are passed
     if len(args) == 0:
@@ -250,6 +259,21 @@ def main():
         print(__doc__)
         parser.print_help()
         sys.exit()
+
+    if options.evidence_map:
+        maps = []
+        for container, filename, data in \
+                xglob.iter_files(args, recursive=options.recursive,
+                                 zip_password=options.zip_password,
+                                 zip_fname=options.zip_fname):
+            if container and filename.endswith('/'):
+                continue
+            maps.append(build_evidence_map(filename, data=data,
+                                           container=container))
+        payload = maps[0] if len(maps) == 1 else maps
+        print(json.dumps(payload, indent=2 if options.pretty else None,
+                         sort_keys=True))
+        return 0
 
     # if no display option is provided, set defaults:
     default_options = False

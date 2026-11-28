@@ -280,10 +280,13 @@ entry_points = {
         'msodde=oletools.msodde:main',
         'olebrowse=oletools.olebrowse:main',
         'oledir=oletools.oledir:main',
+        'oleevidence=oletools.oleevidence:main',
         'oleid=oletools.oleid:main',
         'olemap=oletools.olemap:main',
         'olemeta=oletools.olemeta:main',
         'oletimes=oletools.oletimes:main',
+        'ooxmlmap=oletools.ooxmlmap:main',
+        'ooxml_evidence=oletools.ooxml_evidence:main',
         'olevba=oletools.olevba:main',
         'pyxswf=oletools.pyxswf:main',
         'rtfobj=oletools.rtfobj:main',
@@ -352,4 +355,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

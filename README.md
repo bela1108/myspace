@@ -91,6 +91,7 @@ Tools:
   be embedded in files such as MS Office documents (e.g. Word, Excel) and RTF,
   which is especially useful for malware analysis.
 - [oleobj](https://github.com/decalage2/oletools/wiki/oleobj): to extract embedded objects from OLE files.
+- `oleevidence`: to build a read-only map of embedded OOXML object parts and the parts/relationships that reference them, without extracting duplicate evidence.
 - [rtfobj](https://github.com/decalage2/oletools/wiki/rtfobj): to extract embedded objects from RTF files.
 
 ### Tools to analyze the structure of OLE files
