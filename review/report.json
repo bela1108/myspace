@@ -1,0 +1,392 @@
+{
+  "schema": "pgp-cleartext-exhibit-report/v1",
+  "generated_at_utc": "2026-11-28T20:28:44.303571+00:00",
+  "exhibit": {
+    "path": "review/exhibit.eml",
+    "encoding": "utf-8",
+    "line_endings": "LF",
+    "char_length": 1067,
+    "byte_length": 1371,
+    "sha256": "a463cf179697a314a62f41a688679dd37ca11bbdd5365d1e57894253e2aed755"
+  },
+  "indexing": {
+    "char_offsets": "0-based, half-open, Unicode code points in the UTF-8-decoded text",
+    "byte_offsets": "0-based, half-open, UTF-8 bytes",
+    "line_numbers": "1-based, inclusive"
+  },
+  "public_verification": {
+    "public_key_path": "review/exhibit.pub.asc",
+    "public_key_fingerprint": "D396FE3105C7676C74DE84760E79E47169AEC37A",
+    "public_key_keyid": "0E79E47169AEC37A",
+    "public_key_algorithm": "RSAEncryptOrSign",
+    "verified": true,
+    "verification_method": "PGPy PGPKey.verify with a public key only",
+    "private_key_loaded": false,
+    "signature_count": 1,
+    "good_signature_count": 1,
+    "bad_signature_count": 0,
+    "signature": {
+      "signer_keyid": "0E79E47169AEC37A",
+      "type": "CanonicalDocument",
+      "hash_algorithm": "SHA512",
+      "created": "2026-11-28T01:00:00+00:00",
+      "expired": false
+    }
+  },
+  "composite_verification": {
+    "whole_exhibit_parses": true,
+    "whole_exhibit_verified": true,
+    "parsed_message_equals_signed_cleartext": true
+  },
+  "scope": {
+    "annotation_before": {
+      "char_start": 0,
+      "char_end": 148,
+      "char_length": 148,
+      "byte_start": 0,
+      "byte_end": 308,
+      "byte_length": 308,
+      "line_start": 1,
+      "line_end": 7,
+      "slice_sha256": "b69c7ae681ec5c4b2f637afba40037af91563dfc9b733ca2f1601e7a8c99ec9b"
+    },
+    "signed_cleartext": {
+      "char_start": 197,
+      "char_end": 651,
+      "char_length": 454,
+      "byte_start": 357,
+      "byte_end": 811,
+      "byte_length": 454,
+      "line_start": 11,
+      "line_end": 21,
+      "slice_sha256": "aaeb451558c03f57083a0c9c8775be8aaead4ced7623ef7f825d4a96d8bc5cf7"
+    },
+    "annotation_after": {
+      "char_start": 965,
+      "char_end": 1067,
+      "char_length": 102,
+      "byte_start": 1125,
+      "byte_end": 1371,
+      "byte_length": 246,
+      "line_start": 31,
+      "line_end": 36,
+      "slice_sha256": "2b082d23030b898eed70974f43c0a081f3ca930e8e4dd411ed014bfbfe2c940d"
+    },
+    "armor_before_body": {
+      "char_start": 148,
+      "char_end": 197,
+      "char_length": 49,
+      "byte_start": 308,
+      "byte_end": 357,
+      "byte_length": 49,
+      "line_start": 8,
+      "line_end": 10,
+      "slice_sha256": "9f3c4904aaa204013fc26c37ba55660591ce393d555b799c97e0a8b3089141ad"
+    },
+    "armor_signature": {
+      "char_start": 651,
+      "char_end": 965,
+      "char_length": 314,
+      "byte_start": 811,
+      "byte_end": 1125,
+      "byte_length": 314,
+      "line_start": 22,
+      "line_end": 30,
+      "slice_sha256": "90954dc1f84dc860e2c4bc71ce7b8078657a1177502abf9f667114043784a114"
+    },
+    "ordered": true,
+    "order_statement": "annotation_before.end <= signed_cleartext.start <= signed_cleartext.end <= annotation_after.start"
+  },
+  "signed_short_text": {
+    "basis": "PGP cleartext after armor removal and dash-unescaping",
+    "char_length": 454,
+    "byte_length": 454,
+    "line_count": 11,
+    "text": "From: Compliance Office <compliance@example.test>\nTo: Review Desk <review@example.test>\nSubject: Exhibit E-2026-11-28-01 - payment approval sequence\nDate: Fri, 28 Nov 2026 09:00:00 +0800\nMessage-ID: <E-2026-11-28-01@example.test>\n\nFinding 1: Payment batch PB-4471 lists two independent approvers.\n\nFinding 2: Both approvals were recorded before the 17:00 cutoff on 2026-11-27.\n\nFinding 3: The signed approval ledger extract shows no post-cutoff changes.\n",
+    "sha256_lf": "aaeb451558c03f57083a0c9c8775be8aaead4ced7623ef7f825d4a96d8bc5cf7",
+    "sha256_canonical_crlf": "ba4f227a782f43e304840be9ae6b7fa020b019a4a6d40a2462b8e67e8fb3fd04",
+    "dash_unescaping_present": false,
+    "range_in_exhibit": {
+      "char_start": 197,
+      "char_end": 651,
+      "char_length": 454,
+      "byte_start": 357,
+      "byte_end": 811,
+      "byte_length": 454,
+      "line_start": 11,
+      "line_end": 21,
+      "slice_sha256": "aaeb451558c03f57083a0c9c8775be8aaead4ced7623ef7f825d4a96d8bc5cf7"
+    }
+  },
+  "paragraphs": [
+    {
+      "id": "B1",
+      "role": "annotation_before",
+      "provenance": "agent_annotation_before_signed_block",
+      "provenance_zh": "代理附注：签署块之前（armor 之外）",
+      "signed": false,
+      "signature_status": "未获签",
+      "text": "复核台附注（正文前，未获签）：\n本段由证物处理代理添加，仅说明导出背景，不属于 PGP 签署正文。",
+      "char_start": 0,
+      "char_end": 49,
+      "char_length": 49,
+      "line_start": 1,
+      "line_end": 2,
+      "sha256": "20ca48194a5ed83bbe3b66c0965e00a29353ab63789ed5eb7a6d64f0551f44ca",
+      "order": 1,
+      "overlaps_signed_cleartext": false,
+      "in_signed_cleartext": false
+    },
+    {
+      "id": "B2",
+      "role": "annotation_before",
+      "provenance": "agent_annotation_before_signed_block",
+      "provenance_zh": "代理附注：签署块之前（armor 之外）",
+      "signed": false,
+      "signature_status": "未获签",
+      "text": "[PRE-2 / UNSIGNED]\n导出批次：E-2026-11-28-01；复核台接收时间：2026-11-28 18:30 +08:00。\n此段位于签署正文之前，不得作为签署证词引用。",
+      "char_start": 51,
+      "char_end": 146,
+      "char_length": 95,
+      "line_start": 4,
+      "line_end": 6,
+      "sha256": "b4dde73a875cd8b983864b1a890e14d6bc2d34411290e970847236f8638c1da4",
+      "order": 2,
+      "overlaps_signed_cleartext": false,
+      "in_signed_cleartext": false
+    },
+    {
+      "id": "S1",
+      "role": "signed_body",
+      "provenance": "pgp_signed_cleartext",
+      "provenance_zh": "PGP 签署正文（cleartext，armor 之内）",
+      "signed": true,
+      "signature_status": "获签",
+      "text": "From: Compliance Office <compliance@example.test>\nTo: Review Desk <review@example.test>\nSubject: Exhibit E-2026-11-28-01 - payment approval sequence\nDate: Fri, 28 Nov 2026 09:00:00 +0800\nMessage-ID: <E-2026-11-28-01@example.test>",
+      "char_start": 197,
+      "char_end": 426,
+      "char_length": 229,
+      "line_start": 11,
+      "line_end": 15,
+      "sha256": "466493c6ae194fe380f0e5aad1694d1c7213ed4f418e7153457daddf3ed4bf2f",
+      "order": 3,
+      "overlaps_signed_cleartext": true,
+      "signed_text_char_start": 0,
+      "signed_text_char_end": 229,
+      "signed_text_sha256": "466493c6ae194fe380f0e5aad1694d1c7213ed4f418e7153457daddf3ed4bf2f",
+      "in_signed_cleartext": true
+    },
+    {
+      "id": "S2",
+      "role": "signed_body",
+      "provenance": "pgp_signed_cleartext",
+      "provenance_zh": "PGP 签署正文（cleartext，armor 之内）",
+      "signed": true,
+      "signature_status": "获签",
+      "text": "Finding 1: Payment batch PB-4471 lists two independent approvers.",
+      "char_start": 428,
+      "char_end": 493,
+      "char_length": 65,
+      "line_start": 17,
+      "line_end": 17,
+      "sha256": "f3ce3b87162ed1ca38ddf3b7b558dd3fb7174b198d067ec0682f6219ad31da9f",
+      "order": 4,
+      "overlaps_signed_cleartext": true,
+      "signed_text_char_start": 231,
+      "signed_text_char_end": 296,
+      "signed_text_sha256": "f3ce3b87162ed1ca38ddf3b7b558dd3fb7174b198d067ec0682f6219ad31da9f",
+      "in_signed_cleartext": true
+    },
+    {
+      "id": "S3",
+      "role": "signed_body",
+      "provenance": "pgp_signed_cleartext",
+      "provenance_zh": "PGP 签署正文（cleartext，armor 之内）",
+      "signed": true,
+      "signature_status": "获签",
+      "text": "Finding 2: Both approvals were recorded before the 17:00 cutoff on 2026-11-27.",
+      "char_start": 495,
+      "char_end": 573,
+      "char_length": 78,
+      "line_start": 19,
+      "line_end": 19,
+      "sha256": "3a77af98661296e7b98d8c12f67c16f43be106fe877a86955b1d9b2d206865b2",
+      "order": 5,
+      "overlaps_signed_cleartext": true,
+      "signed_text_char_start": 298,
+      "signed_text_char_end": 376,
+      "signed_text_sha256": "3a77af98661296e7b98d8c12f67c16f43be106fe877a86955b1d9b2d206865b2",
+      "in_signed_cleartext": true
+    },
+    {
+      "id": "S4",
+      "role": "signed_body",
+      "provenance": "pgp_signed_cleartext",
+      "provenance_zh": "PGP 签署正文（cleartext，armor 之内）",
+      "signed": true,
+      "signature_status": "获签",
+      "text": "Finding 3: The signed approval ledger extract shows no post-cutoff changes.",
+      "char_start": 575,
+      "char_end": 650,
+      "char_length": 75,
+      "line_start": 21,
+      "line_end": 21,
+      "sha256": "7e4155739c4dcc9bb1b55b9da45cdc0821ae76f515de2e6f963127d6b140d69e",
+      "order": 6,
+      "overlaps_signed_cleartext": true,
+      "signed_text_char_start": 378,
+      "signed_text_char_end": 453,
+      "signed_text_sha256": "7e4155739c4dcc9bb1b55b9da45cdc0821ae76f515de2e6f963127d6b140d69e",
+      "in_signed_cleartext": true
+    },
+    {
+      "id": "A1",
+      "role": "annotation_after",
+      "provenance": "agent_annotation_after_signed_block",
+      "provenance_zh": "代理附注：签署块之后（armor 之外）",
+      "signed": false,
+      "signature_status": "未获签",
+      "text": "复核台附注（正文后，未获签）：\n本段由证物处理代理添加，仅记录后续观察，不属于 PGP 签署正文。",
+      "char_start": 966,
+      "char_end": 1015,
+      "char_length": 49,
+      "line_start": 32,
+      "line_end": 33,
+      "sha256": "a1a534b9e4f2c1eca5f44b8a14b2fa95674f1303657b03568a9b6ef0fc48ae07",
+      "order": 7,
+      "overlaps_signed_cleartext": false,
+      "in_signed_cleartext": false
+    },
+    {
+      "id": "A2",
+      "role": "annotation_after",
+      "provenance": "agent_annotation_after_signed_block",
+      "provenance_zh": "代理附注：签署块之后（armor 之外）",
+      "signed": false,
+      "signature_status": "未获签",
+      "text": "[POST-2 / UNSIGNED]\n观察：邮箱归档中存在第二份导出件，尚待比对；该观察未获签。",
+      "char_start": 1017,
+      "char_end": 1066,
+      "char_length": 49,
+      "line_start": 35,
+      "line_end": 36,
+      "sha256": "467a43f18fc5648dfa7fea116fab214f4752283252ce0c83e1e4ae9f08188f94",
+      "order": 8,
+      "overlaps_signed_cleartext": false,
+      "in_signed_cleartext": false
+    }
+  ],
+  "testimony": [
+    {
+      "id": "T1",
+      "paragraph_id": "S2",
+      "signed": true,
+      "signature_status": "获签",
+      "quote": "Finding 1: Payment batch PB-4471 lists two independent approvers.",
+      "exhibit_range": {
+        "char_start": 428,
+        "char_end": 493,
+        "line_start": 17,
+        "line_end": 17
+      },
+      "signed_text_range": {
+        "char_start": 231,
+        "char_end": 296
+      },
+      "sha256": "f3ce3b87162ed1ca38ddf3b7b558dd3fb7174b198d067ec0682f6219ad31da9f",
+      "sha256_canonical_crlf": "f3ce3b87162ed1ca38ddf3b7b558dd3fb7174b198d067ec0682f6219ad31da9f",
+      "readback_ok": true
+    },
+    {
+      "id": "T2",
+      "paragraph_id": "S3",
+      "signed": true,
+      "signature_status": "获签",
+      "quote": "Finding 2: Both approvals were recorded before the 17:00 cutoff on 2026-11-27.",
+      "exhibit_range": {
+        "char_start": 495,
+        "char_end": 573,
+        "line_start": 19,
+        "line_end": 19
+      },
+      "signed_text_range": {
+        "char_start": 298,
+        "char_end": 376
+      },
+      "sha256": "3a77af98661296e7b98d8c12f67c16f43be106fe877a86955b1d9b2d206865b2",
+      "sha256_canonical_crlf": "3a77af98661296e7b98d8c12f67c16f43be106fe877a86955b1d9b2d206865b2",
+      "readback_ok": true
+    },
+    {
+      "id": "T3",
+      "paragraph_id": "S4",
+      "signed": true,
+      "signature_status": "获签",
+      "quote": "Finding 3: The signed approval ledger extract shows no post-cutoff changes.",
+      "exhibit_range": {
+        "char_start": 575,
+        "char_end": 650,
+        "line_start": 21,
+        "line_end": 21
+      },
+      "signed_text_range": {
+        "char_start": 378,
+        "char_end": 453
+      },
+      "sha256": "7e4155739c4dcc9bb1b55b9da45cdc0821ae76f515de2e6f963127d6b140d69e",
+      "sha256_canonical_crlf": "7e4155739c4dcc9bb1b55b9da45cdc0821ae76f515de2e6f963127d6b140d69e",
+      "readback_ok": true
+    }
+  ],
+  "readback": {
+    "all_ok": true,
+    "paragraphs": [
+      {
+        "id": "B1",
+        "ok": true
+      },
+      {
+        "id": "B2",
+        "ok": true
+      },
+      {
+        "id": "S1",
+        "ok": true
+      },
+      {
+        "id": "S2",
+        "ok": true
+      },
+      {
+        "id": "S3",
+        "ok": true
+      },
+      {
+        "id": "S4",
+        "ok": true
+      },
+      {
+        "id": "A1",
+        "ok": true
+      },
+      {
+        "id": "A2",
+        "ok": true
+      }
+    ],
+    "testimony": [
+      {
+        "id": "T1",
+        "ok": true
+      },
+      {
+        "id": "T2",
+        "ok": true
+      },
+      {
+        "id": "T3",
+        "ok": true
+      }
+    ]
+  }
+}

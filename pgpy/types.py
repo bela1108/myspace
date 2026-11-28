@@ -111,19 +111,56 @@ class Armorable(metaclass=abc.ABCMeta):
         It can contain the following keys: ``magic``, ``headers``, ``hashes``, ``cleartext``, ``body``, ``crc``.
         """
         m = {'magic': None, 'headers': None, 'body': bytearray(), 'crc': None}
-        if not Armorable.is_ascii(text):
-            m['body'] = bytearray(text)
+
+        # The armored block itself is ASCII, but it may be embedded in text that is not
+        # (for example, an email exhibit with UTF-8 annotations before and after it).
+        # Search for the armor block first and only fall back to treating the input as
+        # binary data when no block is present.
+        if isinstance(text, (bytes, bytearray)):
+            raw = bytearray(text)
+            if b'-----BEGIN PGP ' not in raw:
+                if Armorable.is_ascii(raw):
+                    raise ValueError("Expected: ASCII-armored PGP data")
+                m['body'] = raw
+                return m
+
+            try:
+                text = bytes(raw).decode('utf-8')
+            except UnicodeDecodeError:
+                m['body'] = raw
+                return m
+
+        elif isinstance(text, str):
+            raw = None
+            if '-----BEGIN PGP ' not in text:
+                if Armorable.is_ascii(text):
+                    raise ValueError("Expected: ASCII-armored PGP data")
+                try:
+                    m['body'] = bytearray(text, 'latin-1')
+                except UnicodeEncodeError:
+                    m['body'] = bytearray(text, 'utf-8')
+                return m
+
+        else:
+            raise TypeError("Expected: ASCII input of type str, bytes, or bytearray")
+
+        match = Armorable.__armor_regex.search(text)
+
+        if match is None:
+            if raw is not None:
+                if Armorable.is_ascii(raw):
+                    raise ValueError("Expected: ASCII-armored PGP data")
+                m['body'] = raw
+            else:
+                if Armorable.is_ascii(text):
+                    raise ValueError("Expected: ASCII-armored PGP data")
+                try:
+                    m['body'] = bytearray(text, 'latin-1')
+                except UnicodeEncodeError:
+                    m['body'] = bytearray(text, 'utf-8')
             return m
 
-        if isinstance(text, (bytes, bytearray)):  # pragma: no cover
-            text = text.decode('latin-1')
-
-        m = Armorable.__armor_regex.search(text)
-
-        if m is None:  # pragma: no cover
-            raise ValueError("Expected: ASCII-armored PGP data")
-
-        m = m.groupdict()
+        m = match.groupdict()
 
         if m['hashes'] is not None:
             m['hashes'] = m['hashes'].split(',')
@@ -192,7 +229,13 @@ class Armorable(metaclass=abc.ABCMeta):
     def from_blob(cls, blob):
         obj = cls()
         if (not isinstance(blob, bytes)) and (not isinstance(blob, bytearray)):
-            po = obj.parse(bytearray(blob, 'latin-1'))
+            if '-----BEGIN PGP ' in blob and Armorable.is_armor(blob):
+                po = obj.parse(bytearray(blob, 'utf-8'))
+            else:
+                try:
+                    po = obj.parse(bytearray(blob, 'latin-1'))
+                except UnicodeEncodeError:
+                    po = obj.parse(bytearray(blob, 'utf-8'))
 
         else:
             po = obj.parse(bytearray(blob))

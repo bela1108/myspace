@@ -1,0 +1,36 @@
+复核台附注（正文前，未获签）：
+本段由证物处理代理添加，仅说明导出背景，不属于 PGP 签署正文。
+
+[PRE-2 / UNSIGNED]
+导出批次：E-2026-11-28-01；复核台接收时间：2026-11-28 18:30 +08:00。
+此段位于签署正文之前，不得作为签署证词引用。
+
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+From: Compliance Office <compliance@example.test>
+To: Review Desk <review@example.test>
+Subject: Exhibit E-2026-11-28-01 - payment approval sequence
+Date: Fri, 28 Nov 2026 09:00:00 +0800
+Message-ID: <E-2026-11-28-01@example.test>
+
+Finding 1: Payment batch PB-4471 lists two independent approvers.
+
+Finding 2: Both approvals were recorded before the 17:00 cutoff on 2026-11-27.
+
+Finding 3: The signed approval ledger extract shows no post-cutoff changes.
+
+-----BEGIN PGP SIGNATURE-----
+
+wrMEAQEKAB0FAmsKJ5AWIQTTlv4xBcdnbHTehHYOeeRxaa7DegAKCRAOeeRxaa7D
+eovjA/0Z2JHejUvI8i8a3+hA9AALmmfZVhzh95VyR+bmOQtcbd6lOlMxMtrZhzuA
+gSRg3MSs07KEQuKSLJZ6bBmPYXcGCpYZFiblMHSuWY5oiqgfCmxb1VhH56x4MOlH
+FPX1x2vd38KciOXwBO7rx36azZMPOefL6w0t9s4iTHE9WST2Rw==
+=fZd4
+-----END PGP SIGNATURE-----
+
+复核台附注（正文后，未获签）：
+本段由证物处理代理添加，仅记录后续观察，不属于 PGP 签署正文。
+
+[POST-2 / UNSIGNED]
+观察：邮箱归档中存在第二份导出件，尚待比对；该观察未获签。
