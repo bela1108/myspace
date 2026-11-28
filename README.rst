@@ -71,6 +71,35 @@ Sample output:
    (9.9,)
    ('Critical',)
 
+Versioned, zone-aware assessments
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An advisory can affect several deployments ("zones") with different
+environmental metrics and remediation thresholds. ``ZoneAssessment`` evaluates
+one zone at a time and ``AssessmentReport`` keeps an immutable, versioned
+snapshot per change instead of a single shared conclusion:
+
+.. code-block:: python
+
+    from cvss import AssessmentReport, ZoneAssessment
+
+    base = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
+    zone_a = base + "/E:H/RL:O/RC:C/CR:H/IR:H/AR:H/MAV:N/MAC:L/MPR:L/MUI:N/MS:U/MC:H/MI:H/MA:H"
+    zone_b = base + "/E:F/RL:T/RC:C/CR:L/IR:L/AR:M/MAV:A/MAC:H/MPR:H/MUI:R/MS:U/MC:L/MI:L/MA:L"
+
+    report = AssessmentReport("ADV-2026-0001")
+    report.add_zone(ZoneAssessment("zone-a", zone_a, "High", {"config": "a-doc"}))
+    report.add_zone(ZoneAssessment("zone-b", zone_b, "Medium", {"config": "b-doc"}))
+
+    # Re-evaluate zone A once; zone B's vector, score and rationale stay identical.
+    report.change_threshold("zone-a", "Critical")
+    export = report.export()              # current version, one result per zone
+    history = report.export(version=2)   # immutable historical snapshot
+
+Zones are isolated. A zone without explicitly defined environmental metrics (or
+without required evidence) raises ``AssessmentMissingEvidenceError`` and must be
+documented on its own; assumptions from another zone are never substituted in.
+
 Interactive calculator
 ~~~~~~~~~~~~~~~~~~~~~~
 

@@ -136,3 +136,37 @@ class CVSS4RHMalformedError(CVSS4Error):
     """
 
     pass
+
+
+class AssessmentError(CVSSError):
+    """
+    General exception for versioned, multi-zone security assessments.
+    """
+
+    pass
+
+
+class AssessmentMissingEvidenceError(AssessmentError):
+    """
+    Exception raised when a zone lacks the environmental evidence required for an
+    assessment. Missing evidence must be supplied explicitly for the affected zone;
+    assumptions from other zones are never used as a substitute.
+    """
+
+    pass
+
+
+class AssessmentZoneNotFoundError(AssessmentError):
+    """
+    Exception raised when an assessment is requested for an unknown zone.
+    """
+
+    pass
+
+
+class AssessmentDuplicateZoneError(AssessmentError):
+    """
+    Exception raised when more than one assessment is registered for the same zone.
+    """
+
+    pass
