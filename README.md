@@ -30,6 +30,7 @@ Some CLI tools related to specific databases exists. These tools allow you to du
 | `dissect-certlog`  | Windows [AD CS database](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/active-directory-certificate-services-overview) database.                |
 | `dissect-rpm`      | [Red Hat Package Manager](https://rpm.org/) database.                                                                                                             |
 | `dissect-impacket` | Impacket compatibility shim for `secretsdump.py`.                                                                                                                 |
+| `dissect-bbolt-diff` | Bucket-level diff between two bbolt snapshots, with content and page-graph references from both sides.                                                           |
 
 ### Impacket compatibility shim for secretsdump.py
 

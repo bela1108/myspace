@@ -73,6 +73,7 @@ dissect-sru = "dissect.database.ese.tools.sru:main"
 dissect-certlog = "dissect.database.ese.tools.certlog:main"
 dissect-rpm = "dissect.database.bsd.tools.rpm:main"
 dissect-impacket = "dissect.database.ese.tools.impacket:main"
+dissect-bbolt-diff = "dissect.database.bbolt.tools.bbolt_diff:main"
 
 [tool.ruff]
 line-length = 120

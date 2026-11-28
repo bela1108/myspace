@@ -8,6 +8,9 @@ from dissect.database.bbolt.c_bbolt import BucketLeafFlag, PageFlag, c_bbolt
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from dissect.database.bbolt.bucket import BucketCollection, BucketInfo, SnapshotInfo
+    from dissect.database.bbolt.diff import SnapshotDiff
+
 
 class Bbolt:
     """bbolt database implementation.
@@ -100,6 +103,82 @@ class Bbolt:
             return None
         return value.decode() if decode else value
 
+    def bucket_tree(self, *, sep: str = " ") -> BucketInfo:
+        """Read the complete bucket tree.
+
+        The returned object is a :class:`~dissect.database.bbolt.bucket.BucketInfo`.
+        """
+        from dissect.database.bbolt.bucket import build_bucket_tree
+
+        return build_bucket_tree(self, sep=sep)
+
+    def buckets(
+        self,
+        path: str | None = None,
+        *,
+        sep: str = " ",
+        recursive: bool = False,
+        include_root: bool = False,
+    ) -> BucketCollection:
+        """List buckets, optionally below ``path`` or recursively.
+
+        Returns a :class:`~dissect.database.bbolt.bucket.BucketCollection`.
+        """
+        from dissect.database.bbolt.bucket import BucketCollection, build_bucket_tree, flatten_buckets
+
+        root = build_bucket_tree(self, sep=sep)
+        if path:
+            wanted = tuple(path.split(sep))
+            node = next(
+                (bucket for bucket in flatten_buckets(root, include_root=include_root) if tuple(bucket.path) == wanted),
+                None,
+            )
+            if node is None:
+                return BucketCollection(sep=sep)
+            root = node
+        if recursive:
+            return BucketCollection(flatten_buckets(root, include_root=include_root), sep=sep)
+        return BucketCollection(root.children, sep=sep)
+
+    def bucket(self, path: str, *, sep: str = " ") -> BucketInfo | None:
+        """Return a single bucket by its path."""
+        from dissect.database.bbolt.bucket import build_bucket_tree, flatten_buckets
+
+        wanted = tuple(path.split(sep))
+        root = build_bucket_tree(self, sep=sep)
+        return next(
+            (bucket for bucket in flatten_buckets(root, include_root=True) if tuple(bucket.path) == wanted),
+            None,
+        )
+
+    @property
+    def snapshot(self) -> SnapshotInfo:
+        """Identity of this snapshot (path, txid, page size and page count)."""
+        from dissect.database.bbolt.bucket import snapshot_info
+
+        return snapshot_info(self)
+
+    def diff(self, other: Bbolt | Path | BinaryIO, **kwargs: object) -> SnapshotDiff:
+        """Compare this snapshot with another bbolt snapshot."""
+        from dissect.database.bbolt.diff import diff_snapshots
+
+        return diff_snapshots(self, other, **kwargs)
+
+    def diff_snapshots(self, other: Bbolt | Path | BinaryIO, **kwargs: object) -> SnapshotDiff:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, **kwargs)
+
+    def bucket_diff(self, other: Bbolt | Path | BinaryIO, **kwargs: object) -> SnapshotDiff:
+        """Alias for :meth:`diff`."""
+        return self.diff(other, **kwargs)
+
+    @staticmethod
+    def compare(left: Bbolt | Path | BinaryIO, right: Bbolt | Path | BinaryIO, **kwargs: object) -> SnapshotDiff:
+        """Compare two bbolt snapshots."""
+        from dissect.database.bbolt.diff import diff_snapshots
+
+        return diff_snapshots(left, right, **kwargs)
+
 
 class Page:
     """Represents a bbolt page (meta, freelist, branch or leaf)."""
@@ -185,7 +264,8 @@ class Inode:
         page.db.fh.seek(offset)
         page.db.fh.read(element.pos)
 
-        self.key = page.db.fh.read(element.ksize).decode()
+        self.key_bytes = page.db.fh.read(element.ksize)
+        self.key = self.key_bytes.decode("utf-8", "surrogateescape")
 
 
 class InodeLeaf(Inode):
