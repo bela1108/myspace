@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<invoice version="1">
+  <header><id>INV-0001</id><currency>CNY</currency></header>
+  <lines><line sku="A-1" qty="2"/></lines>
+</invoice>

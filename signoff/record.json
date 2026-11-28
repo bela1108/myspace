@@ -1,0 +1,255 @@
+{
+  "archive": [],
+  "conditions": {
+    "etree-invoice-v1": {
+      "fingerprint": "f68c626f7fda7d8bdd8761a47bec4bc82a5276e459ebc740d3796d2fb00a1599",
+      "sources": {
+        "backend": {
+          "fingerprint": "f68c626f7fda7d8bdd8761a47bec4bc82a5276e459ebc740d3796d2fb00a1599",
+          "probes": [
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_entity"
+            },
+            {
+              "expect": "DTDForbidden",
+              "observed": "DTDForbidden",
+              "pass": true,
+              "probe": "attack:attack_dtd"
+            },
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_external"
+            },
+            {
+              "expect": "ok",
+              "observed": "ok",
+              "pass": true,
+              "probe": "benign:doc_v1"
+            }
+          ],
+          "result": "pass"
+        },
+        "format": {
+          "fingerprint": "f68c626f7fda7d8bdd8761a47bec4bc82a5276e459ebc740d3796d2fb00a1599",
+          "probes": [
+            {
+              "expect": "invoice",
+              "observed": "invoice",
+              "pass": true,
+              "probe": "format:doc_v1:root"
+            },
+            {
+              "expect": "1",
+              "observed": "1",
+              "pass": true,
+              "probe": "format:doc_v1:version"
+            },
+            {
+              "expect": "header,lines",
+              "observed": "all-present",
+              "pass": true,
+              "probe": "format:doc_v1:requires"
+            }
+          ],
+          "result": "pass"
+        }
+      },
+      "status": "signed",
+      "superseded": [],
+      "updated_at": 1795902770
+    },
+    "etree-invoice-v2": {
+      "fingerprint": "71e2a54e400b979800bf7f5fb67bac8faa6f0efce39400ccaab3a203c8571c38",
+      "sources": {
+        "backend": {
+          "fingerprint": "71e2a54e400b979800bf7f5fb67bac8faa6f0efce39400ccaab3a203c8571c38",
+          "probes": [
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_entity"
+            },
+            {
+              "expect": "DTDForbidden",
+              "observed": "DTDForbidden",
+              "pass": true,
+              "probe": "attack:attack_dtd"
+            },
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_external"
+            },
+            {
+              "expect": "ok",
+              "observed": "ok",
+              "pass": true,
+              "probe": "benign:doc_v2"
+            }
+          ],
+          "result": "pass"
+        },
+        "format": {
+          "fingerprint": "71e2a54e400b979800bf7f5fb67bac8faa6f0efce39400ccaab3a203c8571c38",
+          "probes": [
+            {
+              "expect": "invoice",
+              "observed": "invoice",
+              "pass": true,
+              "probe": "format:doc_v2:root"
+            },
+            {
+              "expect": "2",
+              "observed": "2",
+              "pass": true,
+              "probe": "format:doc_v2:version"
+            },
+            {
+              "expect": "header,lines,meta",
+              "observed": "all-present",
+              "pass": true,
+              "probe": "format:doc_v2:requires"
+            }
+          ],
+          "result": "pass"
+        }
+      },
+      "status": "signed",
+      "superseded": [],
+      "updated_at": 1795902770
+    },
+    "minidom-invoice-v1": {
+      "fingerprint": "b9f0f66fd977d639b5c114ee761bd0665598865e50e571b15184a5e2ef40866a",
+      "sources": {
+        "backend": {
+          "fingerprint": "b9f0f66fd977d639b5c114ee761bd0665598865e50e571b15184a5e2ef40866a",
+          "probes": [
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_entity"
+            },
+            {
+              "expect": "DTDForbidden",
+              "observed": "DTDForbidden",
+              "pass": true,
+              "probe": "attack:attack_dtd"
+            },
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_external"
+            },
+            {
+              "expect": "ok",
+              "observed": "ok",
+              "pass": true,
+              "probe": "benign:doc_v1"
+            }
+          ],
+          "result": "pass"
+        },
+        "format": {
+          "fingerprint": "b9f0f66fd977d639b5c114ee761bd0665598865e50e571b15184a5e2ef40866a",
+          "probes": [
+            {
+              "expect": "invoice",
+              "observed": "invoice",
+              "pass": true,
+              "probe": "format:doc_v1:root"
+            },
+            {
+              "expect": "1",
+              "observed": "1",
+              "pass": true,
+              "probe": "format:doc_v1:version"
+            },
+            {
+              "expect": "header,lines",
+              "observed": "all-present",
+              "pass": true,
+              "probe": "format:doc_v1:requires"
+            }
+          ],
+          "result": "pass"
+        }
+      },
+      "status": "signed",
+      "superseded": [],
+      "updated_at": 1795902770
+    },
+    "minidom-invoice-v2": {
+      "fingerprint": "e0283f0459a117b0bdd02b1fc0eb9273b39bdb643b60c54d6984e3e2b6a55244",
+      "sources": {
+        "backend": {
+          "fingerprint": "e0283f0459a117b0bdd02b1fc0eb9273b39bdb643b60c54d6984e3e2b6a55244",
+          "probes": [
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_entity"
+            },
+            {
+              "expect": "DTDForbidden",
+              "observed": "DTDForbidden",
+              "pass": true,
+              "probe": "attack:attack_dtd"
+            },
+            {
+              "expect": "EntitiesForbidden",
+              "observed": "EntitiesForbidden",
+              "pass": true,
+              "probe": "attack:attack_external"
+            },
+            {
+              "expect": "ok",
+              "observed": "ok",
+              "pass": true,
+              "probe": "benign:doc_v2"
+            }
+          ],
+          "result": "pass"
+        },
+        "format": {
+          "fingerprint": "e0283f0459a117b0bdd02b1fc0eb9273b39bdb643b60c54d6984e3e2b6a55244",
+          "probes": [
+            {
+              "expect": "invoice",
+              "observed": "invoice",
+              "pass": true,
+              "probe": "format:doc_v2:root"
+            },
+            {
+              "expect": "2",
+              "observed": "2",
+              "pass": true,
+              "probe": "format:doc_v2:version"
+            },
+            {
+              "expect": "header,lines,meta",
+              "observed": "all-present",
+              "pass": true,
+              "probe": "format:doc_v2:requires"
+            }
+          ],
+          "result": "pass"
+        }
+      },
+      "status": "signed",
+      "superseded": [],
+      "updated_at": 1795902770
+    }
+  },
+  "config_sha256": "1fb6c02383a22e159f170f5fd3d73ae4f95c595eca8d559a69f0738001aeb0af",
+  "schema": 1
+}

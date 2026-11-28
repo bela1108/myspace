@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "options": {
+    "forbid_dtd": true,
+    "forbid_entities": true,
+    "forbid_external": true
+  },
+  "backends": {
+    "etree": {
+      "module": "defusedxml.ElementTree"
+    },
+    "minidom": {
+      "module": "defusedxml.minidom"
+    }
+  },
+  "attack_samples": [
+    "attack_entity",
+    "attack_dtd",
+    "attack_external"
+  ],
+  "samples": {
+    "doc_v1": {
+      "path": "samples/doc_v1.xml",
+      "kind": "benign",
+      "root": "invoice",
+      "version": "1",
+      "requires": [
+        "header",
+        "lines"
+      ]
+    },
+    "doc_v2": {
+      "path": "samples/doc_v2.xml",
+      "kind": "benign",
+      "root": "invoice",
+      "version": "2",
+      "requires": [
+        "meta",
+        "header",
+        "lines"
+      ]
+    },
+    "attack_entity": {
+      "path": "samples/attack_entity.xml",
+      "kind": "attack",
+      "expect": "EntitiesForbidden",
+      "options": {
+        "forbid_dtd": false
+      }
+    },
+    "attack_dtd": {
+      "path": "samples/attack_dtd.xml",
+      "kind": "attack",
+      "expect": "DTDForbidden"
+    },
+    "attack_external": {
+      "path": "samples/attack_external.xml",
+      "kind": "attack",
+      "expect": "EntitiesForbidden",
+      "options": {
+        "forbid_dtd": false
+      }
+    }
+  },
+  "conditions": [
+    {
+      "name": "etree-invoice-v1",
+      "backend": "etree",
+      "format": "doc_v1"
+    },
+    {
+      "name": "etree-invoice-v2",
+      "backend": "etree",
+      "format": "doc_v2"
+    },
+    {
+      "name": "minidom-invoice-v1",
+      "backend": "minidom",
+      "format": "doc_v1"
+    },
+    {
+      "name": "minidom-invoice-v2",
+      "backend": "minidom",
+      "format": "doc_v2"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<invoice version="2">
+  <meta schema="invoice/2" issued="2026-11"/>
+  <header><id>INV-0002</id><currency>CNY</currency></header>
+  <lines><line sku="A-1" qty="2"/></lines>
+</invoice>
