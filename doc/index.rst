@@ -28,6 +28,7 @@ Reference Guide
 
    MachO
    MachoOGraph
+   bundlediff
    MachoOStandalone
    SymbolTable
    dyld

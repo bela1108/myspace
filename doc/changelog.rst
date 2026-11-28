@@ -1,6 +1,13 @@
 Release history
 ===============
 
+Unreleased
+----------
+
+* Add ``macholib.bundlediff`` for package-relative comparison of Mach-O
+  dependency graphs, including retained items, true additions and unresolved
+  load-command evidence.
+
 macholib 1.16.4
 ---------------
 
