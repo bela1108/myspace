@@ -73,8 +73,10 @@ DATA_FIELD_HOVER = {
     2: 'Observed as an email address in every populated record, but often empty.',
     3: 'Suspected unique per-message identifier.',
     4: 'Suspected tenant GUID.',
-    7: 'Observed values decode to plausible scan or expiration timestamps for '
-       'most records, but meaning is unknown.',
+    7: 'A timestamp carried by the Safe Links wrapper layer, not by the '
+       'destination. Observed values decode to plausible scan, rewrite, or '
+       'expiration times, but Microsoft does not document which one it is. '
+       'The click time is not recorded here.',
     8: "Microsoft Defender's verdict on the destination URL at scan time. "
        'Observed values: <code>Unknown</code> and <code>Bad</code>.',
     9: 'Base64-encoded scan payload. When valid, the decoded value has the '
@@ -129,6 +131,12 @@ def run(unfurl, node):
             else:
                 label_text = f'Field {i}: {part}'
             hover = DATA_FIELD_HOVER.get(i, None)
+            if i == 7:
+                label_text = f'Wrapper time — {label_text}'
+                hover = (
+                    f'{hover} This value is wrapper-layer time and is kept '
+                    f'separate from any timestamp the destination URL carries. '
+                    f'Click time remains unknown.')
             common = dict(key=None, label=label_text,
                           parent_id=node.node_id,
                           incoming_edge_config=safelinks_edge)
@@ -191,6 +199,19 @@ def run(unfurl, node):
                 # bare flags / numeric codes / unknown — annotate only.
                 unfurl.add_to_queue(
                     data_type='descriptor', value=label_text, hover=hover, **common)
+
+        # The absence of a click record is itself evidence. Making it a node
+        # keeps the graph from implying that field 7 (or the scan-context
+        # fields) is a click time.
+        unfurl.add_to_queue(
+            data_type='evidence.click-time', key=None,
+            value='Click time: unknown',
+            label='Click time: unknown (not recorded in this URL)',
+            hover='The Safe Links wrapper records rewrite/scan metadata, not '
+                  'when a person clicked. A click time must come from another '
+                  'source (for example a mail gateway or browser log) and is '
+                  'not inferred here.',
+            parent_id=node.node_id, incoming_edge_config=safelinks_edge)
         return
 
     if node.key == 'sdata':

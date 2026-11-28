@@ -16,9 +16,75 @@
 
 import argparse
 import csv
+import json
 import os
 import sys
-from unfurl import core
+from unfurl import core, provenance
+
+
+def _split_source_and_url(value):
+    """Accept "label=URL", "label<TAB>URL", or a bare URL."""
+
+    value = value.strip()
+    if not value:
+        return None
+    if value.lower().startswith(('http://', 'https://')):
+        return value
+    for delimiter in ('\t', ' | '):
+        if delimiter in value:
+            source, url = value.split(delimiter, 1)
+            if url.strip().lower().startswith(('http://', 'https://')):
+                return {'source': source.strip(), 'url': url.strip()}
+    if '=' in value:
+        source, url = value.split('=', 1)
+        if url.strip().lower().startswith(('http://', 'https://')):
+            return {'source': source.strip(), 'url': url.strip()}
+    return value
+
+
+def _evidence_items(tokens):
+    """Expand files into one observation per line, preserving file order."""
+
+    items = []
+    for token in tokens:
+        if os.path.isfile(token):
+            with open(token, errors='ignore') as evidence_file:
+                for line_number, line in enumerate(evidence_file, start=1):
+                    line = line.strip()
+                    if not line or line.startswith('#'):
+                        continue
+                    try:
+                        parsed = json.loads(line)
+                    except json.JSONDecodeError:
+                        parsed = _split_source_and_url(line)
+                    if parsed is None:
+                        continue
+                    if isinstance(parsed, str):
+                        parsed = {'source': f'{os.path.basename(token)}:{line_number}',
+                                  'url': parsed}
+                    items.append(parsed)
+        else:
+            parsed = _split_source_and_url(token)
+            if parsed is not None:
+                items.append(parsed)
+    return items
+
+
+def _write_comparison(comparison, args):
+    if args.output:
+        with open(args.output, 'w', encoding='utf-8') as output_file:
+            if args.type == 'json':
+                json.dump(comparison.to_dict(), output_file, indent=2)
+                output_file.write('\n')
+            else:
+                output_file.write(comparison.render_side_by_side())
+                output_file.write('\n')
+        return
+
+    if args.type == 'json':
+        print(comparison.to_json(indent=2))
+    else:
+        print(comparison.render_side_by_side())
 
 
 def configure_output_encoding():
@@ -57,6 +123,7 @@ def command_line_interface():
                     'bit of information from the URL and exposing the obscured.')
     parser.add_argument(
         'what_to_unfurl',
+        nargs='?',
         help='what to unfurl. typically this is a URL, but it also supports integers (timestamps), '
              'encoded protobufs, and more. if this is instead a file path, unfurl will open '
              'that file and process each line in it as a separate input.')
@@ -72,11 +139,37 @@ def command_line_interface():
         help='file to save output (as CSV) to. if omitted, output is sent to '
              'stdout (typically this means displayed in the console).')
     parser.add_argument(
-        '-t', '--type', help='Type of output to produce', choices=['tree', 'json'], default='tree'
+        '-t', '--type', help='Type of output to produce',
+        choices=['tree', 'json', 'evidence', 'timeline'], default='tree'
     )
+    parser.add_argument(
+        '--compare', nargs='+', metavar='URL_OR_FILE',
+        help='compare two or more copies of a link offline. Each item may be a URL, '
+             'a file of URLs, or "source=URL". Repeated destination snapshots stay '
+             'separate observations.')
+    parser.add_argument(
+        '--evidence', '--timeline', '--side-by-side', dest='evidence',
+        action='store_true',
+        help='show the offline evidence timeline (same as "-t evidence").')
+    parser.add_argument(
+        '--offline', action='store_true',
+        help='never make remote lookups. Evidence comparison is always offline.')
     parser.add_argument(
         '-v', '-V', '--version', action='version', version=f'unfurl v{core.unfurl.__version__}')
     args = parser.parse_args()
+
+    if not args.what_to_unfurl and not args.compare:
+        parser.error('the following arguments are required: what_to_unfurl')
+
+    evidence_mode = bool(args.compare or args.evidence or args.type in ('evidence', 'timeline'))
+    if evidence_mode:
+        tokens = args.compare if args.compare else [args.what_to_unfurl]
+        items = _evidence_items(tokens)
+        if not items:
+            parser.error('no URLs found for evidence comparison')
+        comparison = provenance.compare_observations(items)
+        _write_comparison(comparison, args)
+        return
 
     items_to_unfurl = []
 
@@ -87,6 +180,9 @@ def command_line_interface():
 
     else:
         items_to_unfurl.append(args.what_to_unfurl)
+
+    if args.offline:
+        args.lookups = False
 
     if args.output:
         with open(args.output, 'w', newline='', encoding='utf-8') as csv_file:

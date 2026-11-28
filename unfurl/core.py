@@ -154,7 +154,7 @@ def preload_reference_data():
 
 
 class Unfurl:
-    def __init__(self, remote_lookups=None):
+    def __init__(self, remote_lookups=None, offline=None):
         self.graph = networkx.DiGraph()
         self.nodes = {}
         self.edges = []
@@ -173,11 +173,19 @@ class Unfurl:
         self.link_expansions_made = 0
         self.link_expansion_results = {}
         self.stash = {}
+        # Parsers label timestamp provenance with the evidence source. The
+        # single-URL API has one source; callers comparing email copies set a
+        # per-copy label before parsing (see unfurl.provenance).
+        self.observation_source = 'input-1'
+        self.observation_id = 'obs-1'
 
         config = load_config()
         if config.has_section('API_KEYS'):
             self.api_keys = config['API_KEYS']
 
+        if offline:
+            remote_lookups = False
+        self.offline = bool(offline)
         self.remote_lookups = resolve_remote_lookups(explicit=remote_lookups, config=config)
 
         if not self.known_domain_lists:
@@ -234,6 +242,9 @@ class Unfurl:
             self.parent_id = parent_id
             self.incoming_edge_config = incoming_edge_config
             self.extra_options = extra_options
+            # Filled in by parse_evidence for timestamps: which layer and
+            # observation supplied the value, and how certain its zone is.
+            self.provenance = None
 
             if self.label is None:
                 if self.key and self.value:
@@ -247,7 +258,10 @@ class Unfurl:
             return str(self.__dict__)
 
         def to_dict(self):
-            return self.__dict__
+            transformed = dict(self.__dict__)
+            if transformed.get('provenance') is None:
+                transformed.pop('provenance', None)
+            return transformed
 
     def add_to_stash(self, key: str, value: dict) -> None:
         if not self.stash.get(key):
@@ -716,6 +730,8 @@ class Unfurl:
         }
         if node.hover:
             transformed['title'] = node.hover
+        if node.provenance:
+            transformed['provenance'] = node.provenance
         if node.extra_options:
             transformed.update(node.extra_options)
         return transformed
@@ -884,8 +900,9 @@ class Unfurl:
         return text_output
 
 
-def run(url, data_type='url', return_type='json', remote_lookups=None, extra_options=None):
-    u = Unfurl(remote_lookups=remote_lookups)
+def run(url, data_type='url', return_type='json', remote_lookups=None,
+        extra_options=None, offline=None):
+    u = Unfurl(remote_lookups=remote_lookups, offline=offline)
     u.add_to_queue(
         data_type=data_type,
         key=None,

@@ -16,6 +16,7 @@ import datetime
 import re
 
 from unfurl import utils
+from unfurl.provenance import decode_iso8601, is_time_parameter
 
 timestamp_edge = {
     'color': {
@@ -550,6 +551,18 @@ def run(unfurl, node):
     elif node.data_type == 'epoch-hex-milliseconds':
         new_timestamp = decode_epoch_hex_milliseconds(node.value)
 
+    elif node.data_type == 'timestamp.iso8601':
+        # ISO values arrive here in two shapes: a parser may emit a raw
+        # timestamp.iso8601 node (for example Bluesky's createdAt), or this
+        # parser may be revisiting its own normalized child. Only the first
+        # shape needs converting.
+        if node.key is None and (node.hover or '').startswith('Converted as'):
+            return
+        predecessors = unfurl.get_predecessor_node(node)
+        if predecessors and predecessors[0].data_type == 'timestamp.iso8601':
+            return
+        new_timestamp = decode_iso8601(node.value)
+
     # Otherwise, examine the value of the node and see if we can detect a reasonable timestamp
     else:
         matches_digits = utils.digits_re.fullmatch(str(node.value))
@@ -634,8 +647,21 @@ def run(unfurl, node):
             elif 130645440000000000 <= int(timestamp, 16) <= 135379296000000000:  # 2015 <= ts <= 2030
                 new_timestamp = decode_windows_filetime_hex(timestamp)
 
+    sas_time = (
+        node.data_type == 'url.query.pair'
+        and node.key in ('se', 'skt', 'ske')
+        and unfurl.preceding_domain_matches(node, 'oaiusercontent.com'))
+    if new_timestamp == (None, 'unknown') \
+            and not node.data_type.startswith('timestamp.') and not sas_time:
+        iso_timestamp = decode_iso8601(str(node.value))
+        if iso_timestamp and (iso_timestamp['has_time'] or is_time_parameter(node.key)):
+            new_timestamp = iso_timestamp
+
     if new_timestamp != (None, 'unknown'):
+        hover = f'Converted as {new_timestamp["display_type"]}'
+        if new_timestamp.get('timezone_confidence_label'):
+            hover = f'{hover} ({new_timestamp["timezone_confidence_label"]})'
         unfurl.add_to_queue(
             data_type=new_timestamp['data_type'], key=None, value=new_timestamp['timestamp_value'],
-            hover=f'Converted as {new_timestamp["display_type"]}', parent_id=node.node_id,
+            hover=hover, parent_id=node.node_id,
             incoming_edge_config=timestamp_edge)

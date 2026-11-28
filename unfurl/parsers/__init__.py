@@ -12,6 +12,7 @@ __all__ = [
     "parse_domain",
     "parse_dropbox",
     "parse_etag",
+    "parse_evidence",
     "parse_facebook",
     "parse_duckduckgo",
     "parse_fernet",

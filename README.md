@@ -80,13 +80,51 @@ options:
   -o, --output OUTPUT   file to save output (as CSV) to. if omitted, output is
                         sent to stdout (typically this means displayed in the
                         console).
-  -t, --type {tree,json}
+  -t, --type {tree,json,evidence,timeline}
                         Type of output to produce
+  --compare URL_OR_FILE [URL_OR_FILE ...]
+                        compare copies of an emailed link offline
+  --evidence, --timeline, --side-by-side
+                        show the offline evidence timeline
+  --offline             never make remote lookups
   -v, -V, --version     show program's version number and exit
 ```
 
 `-l` enables remote lookups for a single run; see [Configuration](#configuration) to turn
 them on persistently.
+
+### Compare two copies of an emailed link
+
+The same link can reach an investigator twice: once rewritten by Microsoft Defender
+Safe Links, and once as the user saved it. `--compare` (or `-t evidence`) unwraps those
+copies locally, without following a redirect or making any other network request, and
+shows their evidence side by side:
+
+```
+unfurl --compare \
+  "Safe Links copy=https://nam04.safelinks.protection.outlook.com/?url=...&data=..." \
+  "Saved original=https://example.com/report?ts=2026-11-28T10:00:00%2B08:00"
+```
+
+The report keeps one row per observation, even when both copies resolve to the same
+original URL. That matters for provenance: two copies of one address are two pieces of
+testimony, not one. Each row shows:
+
+- the original URL snapshot, exactly as decoded from that copy;
+- the Safe Links wrapper's rewrite/scan time (from the `data` field), marked as wrapper
+  time rather than target time;
+- any timestamp carried by the target itself;
+- the click time, which remains `unknown` because a Safe Links wrapper does not record a
+  click;
+- a timezone-confidence label for each time. An explicit offset is high confidence, an
+  epoch/tick value is UTC by format, and a zone-less ISO value is shown as assumed UTC
+  with low confidence.
+
+`--compare` also accepts a file containing one URL per line. A line may be a bare URL or
+`source=URL`; `source<TAB>URL` is accepted too. Nested wrappers are kept as separate
+layers, so a repeated third-layer reference is never folded into an earlier observation.
+Use `-t json` for the same evidence as structured data (`unmerged` and `overlaps` are
+explicit fields).
 
 ### Docker 
 
