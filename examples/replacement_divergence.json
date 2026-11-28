@@ -1,0 +1,415 @@
+{
+  "ambiguous": {
+    "old_same": [
+      "approval_a",
+      "approval_b"
+    ],
+    "old_shared": [
+      "approval_a",
+      "approval_b"
+    ]
+  },
+  "candidates": [
+    "approval_a",
+    "approval_b"
+  ],
+  "conflicted": {
+    "old_contested": [
+      "approval_a"
+    ]
+  },
+  "conflicts": {
+    "old_contested": [
+      {
+        "candidate": "approval_a",
+        "definitions": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_2b41514049ebf5c87c5af79b89238828e37aba4bf3fb5c006d26ed65e5835adc",
+            "rule_name": "new_contested",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "contested-one"
+              }
+            ]
+          },
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_43094301af2076830ca2309c0ac15a8d29f055a1cc1f40b5439ad2cc761cbe32",
+            "rule_name": "new_contested",
+            "source": "secondary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "contested-two"
+              }
+            ]
+          }
+        ],
+        "hashes": [
+          "v1_sha256_2b41514049ebf5c87c5af79b89238828e37aba4bf3fb5c006d26ed65e5835adc",
+          "v1_sha256_43094301af2076830ca2309c0ac15a8d29f055a1cc1f40b5439ad2cc761cbe32"
+        ]
+      }
+    ]
+  },
+  "divergence": [
+    {
+      "diverged": true,
+      "left": "approval_a",
+      "left_hashes": [
+        "v1_sha256_277a8af45a283a1322a3b9ba405a6185194c1dbe11f02c3c1dcd09b39b68c95d"
+      ],
+      "right": "approval_b",
+      "right_hashes": [
+        "v1_sha256_820724b7db08da689752cacecc972c3acb1bc3f0b4b52667dad22121b4620e00"
+      ],
+      "task": "old_restricted"
+    },
+    {
+      "diverged": false,
+      "left": "approval_a",
+      "left_hashes": [
+        "v1_sha256_a9301043c2ad25d30d7cdc7e290bfcfbfb0289dcb7a7fba0ff77c3e60d7bfc88"
+      ],
+      "right": "approval_b",
+      "right_hashes": [
+        "v1_sha256_a9301043c2ad25d30d7cdc7e290bfcfbfb0289dcb7a7fba0ff77c3e60d7bfc88"
+      ],
+      "task": "old_same"
+    },
+    {
+      "diverged": true,
+      "left": "approval_a",
+      "left_hashes": [
+        "v1_sha256_996b3401181008b9b58c6f677a45601f29b2300ba67f67a1aa728e124a16c254"
+      ],
+      "right": "approval_b",
+      "right_hashes": [
+        "v1_sha256_cf9404424a6b7c4a2e796cc3af99182b19147a5b178465730e4cf8d8d8d987ca"
+      ],
+      "task": "old_shared"
+    }
+  ],
+  "tasks": {
+    "old_a_only": {
+      "allowed": [
+        "approval_a",
+        "approval_b"
+      ],
+      "applicable": [
+        "approval_a"
+      ],
+      "available": [
+        "approval_a"
+      ],
+      "classification": "unique",
+      "conflicted_candidates": [],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {
+        "approval_a": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_dc0a1d7412f33642a85c8f12c275eb1323b27a6b5bcaa1faafe885e2918a87d1",
+            "rule_name": "new_a_only",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "alpha-only"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "old_b_only": {
+      "allowed": [
+        "approval_a",
+        "approval_b"
+      ],
+      "applicable": [
+        "approval_b"
+      ],
+      "available": [
+        "approval_b"
+      ],
+      "classification": "unique",
+      "conflicted_candidates": [],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {
+        "approval_b": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_4d850ba057f995632e3ea8870331a445c92631989081087c80e26f9bdedcb8e5",
+            "rule_name": "new_b_only",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "beta-only"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "old_contested": {
+      "allowed": [
+        "approval_a",
+        "approval_b"
+      ],
+      "applicable": [
+        "approval_a"
+      ],
+      "available": [
+        "approval_a"
+      ],
+      "classification": "conflicted",
+      "conflicted_candidates": [
+        "approval_a"
+      ],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {
+        "approval_a": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_2b41514049ebf5c87c5af79b89238828e37aba4bf3fb5c006d26ed65e5835adc",
+            "rule_name": "new_contested",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "contested-one"
+              }
+            ]
+          },
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_43094301af2076830ca2309c0ac15a8d29f055a1cc1f40b5439ad2cc761cbe32",
+            "rule_name": "new_contested",
+            "source": "secondary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "contested-two"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "old_orphan": {
+      "allowed": [
+        "approval_a"
+      ],
+      "applicable": [],
+      "available": [],
+      "classification": "unmatched",
+      "conflicted_candidates": [],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {}
+    },
+    "old_restricted": {
+      "allowed": [
+        "approval_b"
+      ],
+      "applicable": [
+        "approval_b"
+      ],
+      "available": [
+        "approval_a",
+        "approval_b"
+      ],
+      "classification": "unique",
+      "conflicted_candidates": [],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {
+        "approval_a": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_277a8af45a283a1322a3b9ba405a6185194c1dbe11f02c3c1dcd09b39b68c95d",
+            "rule_name": "new_restricted_a",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "restricted-alpha"
+              }
+            ]
+          }
+        ],
+        "approval_b": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_820724b7db08da689752cacecc972c3acb1bc3f0b4b52667dad22121b4620e00",
+            "rule_name": "new_restricted_b",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "restricted-beta"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "old_same": {
+      "allowed": [
+        "approval_a",
+        "approval_b"
+      ],
+      "applicable": [
+        "approval_a",
+        "approval_b"
+      ],
+      "available": [
+        "approval_a",
+        "approval_b"
+      ],
+      "classification": "ambiguous",
+      "conflicted_candidates": [],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {
+        "approval_a": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_a9301043c2ad25d30d7cdc7e290bfcfbfb0289dcb7a7fba0ff77c3e60d7bfc88",
+            "rule_name": "new_same_a",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "same"
+              }
+            ]
+          }
+        ],
+        "approval_b": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_a9301043c2ad25d30d7cdc7e290bfcfbfb0289dcb7a7fba0ff77c3e60d7bfc88",
+            "rule_name": "new_same_b",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "same"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "old_shared": {
+      "allowed": [
+        "approval_a",
+        "approval_b"
+      ],
+      "applicable": [
+        "approval_a",
+        "approval_b"
+      ],
+      "available": [
+        "approval_a",
+        "approval_b"
+      ],
+      "classification": "ambiguous",
+      "conflicted_candidates": [],
+      "legacy_hashes": [
+        "v1_sha256_b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+      ],
+      "variants": {
+        "approval_a": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_996b3401181008b9b58c6f677a45601f29b2300ba67f67a1aa728e124a16c254",
+            "rule_name": "new_shared_a",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "alpha"
+              }
+            ]
+          }
+        ],
+        "approval_b": [
+          {
+            "condition_terms": [
+              "$a"
+            ],
+            "hash": "v1_sha256_cf9404424a6b7c4a2e796cc3af99182b19147a5b178465730e4cf8d8d8d987ca",
+            "rule_name": "new_shared_b",
+            "source": "primary.yar",
+            "strings": [
+              {
+                "name": "$a",
+                "type": "text",
+                "value": "beta"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "unique": {
+    "old_a_only": "approval_a",
+    "old_b_only": "approval_b",
+    "old_restricted": "approval_b"
+  },
+  "unknown_targets": {},
+  "unmatched": [
+    "old_orphan"
+  ],
+  "version": 1
+}

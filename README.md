@@ -134,6 +134,35 @@ JSON Output:
 ]
 ```
 
+## Replacement Divergence Proofs
+
+When a rules repository replaces one legacy rule with candidate rules from two
+new rule sets, `plyara.utils.build_replacement_proof()` reports which legacy
+tasks have a single applicable replacement, which must choose between two
+candidate approvals, which have an internal conflict, and which are unmatched.
+
+Candidate rules declare the task they supersede with `replaces` or `supersedes`
+metadata, or by reusing the task's rule name. A legacy task can restrict the
+candidates it accepts with `candidates`, `candidate`, `replacement`,
+`replacements`, `approval`, or `approvals` metadata. Every source is parsed by
+an independent parser, and definitions are grouped by task and candidate rather
+than by rule name, so loading the same conflicting file first cannot erase the
+conflict. The proof records the `generate_hash()` value of each definition as
+the divergence evidence.
+
+```sh
+python examples/replacement_divergence.py \
+    --legacy tests/data/replacement/legacy.yar \
+    --candidate approval_a=tests/data/replacement/approval_a \
+    --candidate approval_b=tests/data/replacement/approval_b
+```
+
+The checked-in `examples/replacement_divergence.json` and
+`examples/replacement_divergence.md` are the proof generated from those fixtures
+(`--format markdown` renders the report). `plyara.utils.detect_rule_conflicts()`
+exposes the same order-independent duplicate-name check without the
+task/candidate model.
+
 # Additional Information
 
 ## Reusing The Parser
