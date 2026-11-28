@@ -52,6 +52,7 @@ Table of Contents
 
    pycose/messages/index.rst
    pycose/keys/index.rst
+   pycose/approval.rst
    pycose/algorithms.rst
 
 .. toctree::
