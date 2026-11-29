@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from dissect.eventlog.evt.c_evt import c_evt
 from dissect.eventlog.exceptions import Error
+from dissect.eventlog.utils import ValueOrigin
 
 EVENTLOGRECORD_SIZE = len(c_evt.EVENTLOGRECORD)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
+    from typing import Any
 
 # Should be refactored to a NamedTuple, but this requires fix all typing in the project
 Record = namedtuple(  # noqa: PYI024
@@ -46,8 +48,11 @@ DIRTY_NEEDLE = b"\x28\x00\x00\x00" + (b"\x11" * 4) + (b"\x22" * 4) + (b"\x33" * 
 class Evt:
     """Windows Event files for WinOS up until Windows XP."""
 
-    def __init__(self, fh: BinaryIO):
+    origin = ValueOrigin.EVENT_FIELD
+
+    def __init__(self, fh: BinaryIO, *, compare: Iterable[Any] | None = None):
         self.fh = fh
+        self._comparison_source = compare
 
         if not hasattr(fh, "size"):
             pos = fh.tell()
@@ -91,7 +96,14 @@ class Evt:
         self.current_record_number = eof_record.CurrentRecordNumber
         self.oldest_record_number = eof_record.OldestRecordNumber
 
-    def __iter__(self) -> Iterator[Record]:
+    def __iter__(self) -> Iterator[Any]:
+        if self._comparison_source is not None:
+            yield from self.iter_comparison(self._comparison_source)
+            return
+
+        yield from self._iter_records()
+
+    def _iter_records(self) -> Iterator[Record]:
         fh = self.fh
         fh.seek(self.start_offset)
 
@@ -182,6 +194,26 @@ class Evt:
 
             last_pos = pos
             fh.seek(next_pos)
+
+    def iter_events(self, *, compare: Iterable[Any] | None = None) -> Iterator[Any]:
+        """Iterate events, optionally yielding identity-aligned comparison results."""
+        from dissect.eventlog.compare import EventView, compare_event_sets
+
+        views = (EventView.from_record(record, origin=self.origin) for record in self._iter_records())
+        if compare is None:
+            yield from views
+        else:
+            yield from compare_event_sets(views, compare).comparisons
+
+    def iter_comparison(self, other: Iterable[Any] | Any) -> Iterator[Any]:
+        """Iterate comparison results for this log against another event source."""
+        yield from self.iter_events(compare=other)
+
+    def compare(self, other: Iterable[Any] | Any) -> Any:
+        """Compare this log against another event source by verifiable identity."""
+        from dissect.eventlog.compare import compare_event_sets
+
+        return compare_event_sets(self.iter_events(), other)
 
 
 def find_needle(fh: BinaryIO, needle: bytes) -> Iterator[int]:

@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING, BinaryIO
 from dissect.eventlog.bxml import Bxml, BxmlSub, EvtxNameReader, parse_bxml
 from dissect.eventlog.evtx.c_evtx import c_evtx
 from dissect.eventlog.exceptions import MalformedElfChnkException
+from dissect.eventlog.utils import ValueOrigin
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
+    from typing import Any
 
     from dissect.eventlog.utils import KeyValueCollection
 
@@ -64,6 +66,8 @@ class ElfChnk:
                 bxml.template = None
                 bxml.set_name_reader(EvtxNameReader(bxml))
                 rec = parse_bxml(bxml)
+                rec.origin = ValueOrigin.TEMPLATE
+                rec.metadata["reader"] = "evtx"
 
                 # Validate record
                 if (
@@ -87,13 +91,23 @@ class ElfChnk:
 class Evtx:
     """Microsoft Event logs."""
 
-    def __init__(self, fh: BinaryIO, path: Path | None = None):
+    origin = ValueOrigin.TEMPLATE
+
+    def __init__(self, fh: BinaryIO, path: Path | None = None, *, compare: Iterable[Any] | None = None):
         self.path = path
         self.fh = fh
         self.header = c_evtx.EVTX_HEADER(self.fh)
         self.count = 0
+        self._comparison_source = compare
 
-    def __iter__(self) -> Iterator[KeyValueCollection]:
+    def __iter__(self) -> Iterator[Any]:
+        if self._comparison_source is not None:
+            yield from self.iter_comparison(self._comparison_source)
+            return
+
+        yield from self._iter_records()
+
+    def _iter_records(self) -> Iterator[KeyValueCollection]:
         chunk_offset = self.header.header_block_size
 
         skip = self.header.header_block_size - len(c_evtx.EVTX_HEADER)
@@ -114,3 +128,25 @@ class Evtx:
                 continue
 
             chunk_offset += 0x10000
+
+    def iter_events(self, *, compare: Iterable[Any] | None = None) -> Iterator[Any]:
+        """Iterate events, optionally yielding identity-aligned comparison results."""
+        from dissect.eventlog.compare import EventView, compare_event_sets
+
+        views = (
+            EventView.from_record(record, origin=self.origin, include_template=True) for record in self._iter_records()
+        )
+        if compare is None:
+            yield from views
+        else:
+            yield from compare_event_sets(views, compare).comparisons
+
+    def iter_comparison(self, other: Iterable[Any] | Any) -> Iterator[Any]:
+        """Iterate comparison results for this log against another event source."""
+        yield from self.iter_events(compare=other)
+
+    def compare(self, other: Iterable[Any] | Any) -> Any:
+        """Compare this log against another event source by verifiable identity."""
+        from dissect.eventlog.compare import compare_event_sets
+
+        return compare_event_sets(self.iter_events(), other)

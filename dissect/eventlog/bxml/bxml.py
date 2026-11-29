@@ -13,7 +13,7 @@ from dissect.util.ts import wintimestamp
 
 from dissect.eventlog.bxml.c_bxml import c_bxml
 from dissect.eventlog.exceptions import BxmlException
-from dissect.eventlog.utils import KeyValueCollection
+from dissect.eventlog.utils import KeyValueCollection, ValueOrigin
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -243,17 +243,21 @@ class Template:
         return key_value_pair
 
     def _get_map_recursive(
-        self, obj: Template | BxmlSub | BxmlTag | Any, path: list[BxmlTag | Any], collection: KeyValueCollection
+        self,
+        obj: Template | BxmlSub | BxmlTag | Any,
+        path: list[BxmlTag | Any],
+        collection: KeyValueCollection,
+        origin: ValueOrigin = ValueOrigin.TEMPLATE,
     ) -> None:
         if isinstance(obj, Template):
-            self._get_map_recursive(obj.element, path, collection)
+            self._get_map_recursive(obj.element, path, collection, origin)
 
         elif isinstance(obj, BxmlSub):
-            self._get_map_recursive(obj.get(), path, collection)
+            self._get_map_recursive(obj.get(), path, collection, ValueOrigin.EVENT_FIELD)
 
         elif isinstance(obj, BxmlTag):
             for child in obj.children:
-                self._get_map_recursive(child, [*path, obj], collection)
+                self._get_map_recursive(child, [*path, obj], collection, origin)
 
             if obj.name == "Event":
                 return
@@ -262,15 +266,16 @@ class Template:
                 if obj.name == "Data" and key == "Name":
                     continue
 
-                collection[obj.name + "_" + key] = value
+                value_origin = ValueOrigin.EVENT_FIELD if isinstance(value, BxmlSub) else origin
+                collection.add(obj.name + "_" + key, value, value_origin)
         elif isinstance(path[-1], BxmlTag):
             previous_tag: BxmlTag = path[-1]
             path_str = "_".join([val.name for val in path[2:]])
             if previous_tag.name == "Data" and "Name" in previous_tag.attributes:
-                collection[previous_tag.attributes["Name"]] = obj
+                collection.add(previous_tag.attributes["Name"], obj, origin)
                 return
 
-            collection[path_str] = obj
+            collection.add(path_str, obj, origin)
 
     def add_child_template(self, tpl: Template) -> None:
         self.child_templates.append(tpl)
