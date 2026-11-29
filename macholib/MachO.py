@@ -116,6 +116,7 @@ class MachO(object):
 
         # initialized by load
         self.fat = None
+        self.fat_archs = []
         self.headers = []
         self.allow_unknown_load_commands = allow_unknown_load_commands
         with open(filename, "rb") as fp:
@@ -126,6 +127,9 @@ class MachO(object):
 
     def load(self, fh):
         assert fh.tell() == 0
+        self.fat = None
+        self.fat_archs = []
+        self.headers = []
         header = struct.unpack(">I", fh.read(4))[0]
         fh.seek(0)
         if header in (FAT_MAGIC, FAT_MAGIC_64):
@@ -145,6 +149,7 @@ class MachO(object):
         else:
             raise ValueError("Unknown fat header magic: %r" % (self.fat.magic))
 
+        self.fat_archs = archs
         for arch in archs:
             self.load_header(fh, arch.offset, arch.size)
 
