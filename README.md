@@ -33,6 +33,10 @@ Note: python-oletools is not related to OLETools published by BeCubed Software.
 News
 ----
 
+- **unreleased**:
+    - ftguess: added `--crosscheck` to reconcile the outer container seen by
+      the recognizer, the inner type obtained from evidence, and the dispatch
+      version registered by the caller.
 - **2025-05-22 v0.60.3**:
     - olevba: 
       - fixed a security issue in the CLI display when ANSI escape codes are present (PR #873)
@@ -101,6 +105,21 @@ Tools:
 - [oletimes](https://github.com/decalage2/oletools/wiki/oletimes): to extract creation and modification timestamps of all streams and storages.
 - [oledir](https://github.com/decalage2/oletools/wiki/oledir): to display all the directory entries of an OLE file, including free and orphaned entries.
 - [olemap](https://github.com/decalage2/oletools/wiki/olemap): to display a map of all the sectors in an OLE file.
+
+### Offline classification cross-check
+
+`ftguess --crosscheck` compares three signals for the same file: the outer
+container seen by the recognizer, the inner type obtained from evidence inside
+that container, and the dispatch version registered by the caller. Results that
+infer the outer container from the inner type state their basis explicitly.
+When inner evidence is missing or not covered by the type registry, the result
+stays `pending` instead of guessing. A concrete inner type outside the
+registered dispatch coverage is reported as `needs_reclassification`, so a
+reviewer can see why another classification pass is required.
+
+Use `--dispatch-version`, `--declared-container`, `--declared-type` and
+`--json` to produce an auditable record; `--list-dispatch-versions` shows the
+built-in routing profiles.
 
 
 Projects using oletools:

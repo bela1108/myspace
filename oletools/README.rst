@@ -38,6 +38,12 @@ Software.
 News
 ----
 
+-  **unreleased**:
+
+   -  ftguess: added ``--crosscheck`` to reconcile the outer container seen
+      by the recognizer, the inner type obtained from evidence, and the
+      dispatch version registered by the caller.
+
 -  **2025-05-22 v0.60.3**:
 
    -  olevba:
@@ -161,6 +167,20 @@ Tools to analyze the structure of OLE files
    orphaned entries.
 -  `olemap <https://github.com/decalage2/oletools/wiki/olemap>`__: to
    display a map of all the sectors in an OLE file.
+
+Offline classification cross-check
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``ftguess --crosscheck`` compares three signals for the same file: the
+outer container seen by the recognizer, the inner type obtained from
+evidence inside that container, and the dispatch version registered by
+the caller. Results that infer the outer container from the inner type
+state their basis explicitly. When inner evidence is missing or not
+covered by the type registry, the result stays ``pending`` instead of
+guessing. A concrete inner type outside the registered dispatch coverage
+is reported as ``needs_reclassification``, so a reviewer can see why
+another classification pass is required.
+
 
 Projects using oletools:
 ------------------------
