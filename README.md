@@ -112,6 +112,32 @@ Windows Shortcut Information:
 }
 ```
 
+## Forensic annotation export
+
+Field notes can be bound to the real StringData structures and to the byte fragments that encode them.
+Source numbers follow the [MS-SHLLINK] StringData order:
+
+1. `NAME_STRING` — shortcut display text (`description`, role `display`)
+2. `RELATIVE_PATH` — referenced path (`relative_path`, role `reference`)
+3. `WORKING_DIR` — working directory (`working_directory`, role `reference`)
+4. `COMMAND_LINE_ARGUMENTS` — arguments (`command_line_arguments`, role `reference`)
+5. `ICON_LOCATION` — icon path (`icon_location`, role `reference`)
+
+```python
+from LnkParse3.forensics import forensic_export
+
+export = forensic_export(
+    lnk,
+    annotations=[{"text": "this name is verified", "source": 1}],
+    note_values={0: "invoice.pdf"},
+)
+```
+
+Each receipt records the confirmed field, absolute offsets, fragment size, and hex bytes.
+If a note has no source and the same value occurs in more than one field, every candidate is listed with
+`status: pending_verification` and `confirmation: ambiguous`. The `confirmation` value distinguishes a verified
+display string (`display`) from a verified reference target (`reference`).
+
 # Extracted data
 
 List of data in LNK structure and their current status of implementation.

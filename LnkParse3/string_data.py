@@ -25,6 +25,7 @@ class StringData:
     def __init__(self, lnk_file, indata=None, cp=None):
         self._raw = indata
         self._data = {}
+        self._locations = {}
 
         self._lnk_file = lnk_file
         self.text_processor = TextProcessor(cp=cp)
@@ -32,27 +33,27 @@ class StringData:
         start = 0
         try:
             if self._lnk_file.has_name():
-                text, length = self.read(self._raw[start:], limit_length=True)
+                text, length = self._record("description", start, limit_length=True)
                 self._data["description"] = text
                 start += length
 
             if self._lnk_file.has_relative_path():
-                text, length = self.read(self._raw[start:], limit_length=True)
+                text, length = self._record("relative_path", start, limit_length=True)
                 self._data["relative_path"] = text
                 start += length
 
             if self._lnk_file.has_working_dir():
-                text, length = self.read(self._raw[start:], limit_length=True)
+                text, length = self._record("working_directory", start, limit_length=True)
                 self._data["working_directory"] = text
                 start += length
 
             if self._lnk_file.has_arguments():
-                text, length = self.read(self._raw[start:])
+                text, length = self._record("command_line_arguments", start)
                 self._data["command_line_arguments"] = text
                 start += length
 
             if self._lnk_file.has_icon_location():
-                text, length = self.read(self._raw[start:])
+                text, length = self._record("icon_location", start)
                 self._data["icon_location"] = text
                 start += length
         except struct.error as e:
@@ -62,6 +63,12 @@ class StringData:
 
     def size(self):
         return self._size
+
+    def raw(self):
+        return self._raw
+
+    def value(self, key):
+        return self._data.get(key)
 
     def description(self):
         return self._data.get("description")
@@ -94,3 +101,21 @@ class StringData:
 
     def as_dict(self):
         return {k: v for k, v in self._data.items() if v is not None}
+
+    def locations(self):
+        """Local byte locations of every parsed StringData structure."""
+        return self._locations
+
+    def _record(self, key, start, limit_length=False):
+        text, length = self.read(self._raw[start:], limit_length=limit_length)
+        unicode = self._lnk_file.is_unicode()
+        value_size = length - 2
+        self._locations[key] = {
+            "offset": start,
+            "size": length,
+            "value_offset": start + 2,
+            "value_size": value_size,
+            "encoding": "utf-16le" if unicode else (self.text_processor.cp or "cp1252"),
+            "hex": self._raw[start : start + length].hex(),
+        }
+        return text, length
