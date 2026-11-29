@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import ntpath
+from collections.abc import Mapping
 from functools import cached_property, lru_cache
 from io import BytesIO
 from operator import itemgetter
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.ntfs.attr import Attribute, AttributeHeader
 from dissect.ntfs.c_ntfs import (
@@ -26,6 +27,47 @@ from dissect.ntfs.exceptions import (
     NotAReparsePointError,
 )
 from dissect.ntfs.index import Index
+from dissect.ntfs.review import (
+    AcceptanceDecision,
+    AcceptanceReceipt,
+    AcceptanceResult,
+    AcceptanceScope,
+    Claim,
+    ClaimEntry,
+    Deficiency,
+    EvidenceClaim,
+    FileClaim,
+    InternalReceipt,
+    InventoryClaim,
+    MftRecordReview,
+    MftReview,
+    MftReviewReceipt,
+    NameCollection,
+    NameEvidence,
+    ObservableName,
+    ObservableStream,
+    ObservedName,
+    ObservedStream,
+    Receipt,
+    RecordReview,
+    Review,
+    ReviewOutcome,
+    ReviewReceipt,
+    ReviewRequest,
+    ReviewResult,
+    ReviewScope,
+    Scope,
+    StreamCollection,
+    StreamEvidence,
+    accept_mft_record,
+    accept_record,
+    audit_record,
+    observe_record,
+    review_mft_record,
+    review_record,
+    verify_mft_record,
+    verify_record,
+)
 from dissect.ntfs.util import AttributeMap, apply_fixup, segment_reference
 
 if TYPE_CHECKING:
@@ -34,6 +76,51 @@ if TYPE_CHECKING:
     from dissect.ntfs.index import IndexEntry
     from dissect.ntfs.ntfs import NTFS
     from dissect.ntfs.util import AttributeCollection
+
+
+__all__ = [
+    "AcceptanceDecision",
+    "AcceptanceReceipt",
+    "AcceptanceResult",
+    "AcceptanceScope",
+    "Claim",
+    "ClaimEntry",
+    "Deficiency",
+    "EvidenceClaim",
+    "FileClaim",
+    "InternalReceipt",
+    "InventoryClaim",
+    "Mft",
+    "MftRecord",
+    "MftRecordReview",
+    "MftReview",
+    "MftReviewReceipt",
+    "NameCollection",
+    "NameEvidence",
+    "ObservableName",
+    "ObservableStream",
+    "ObservedName",
+    "ObservedStream",
+    "Receipt",
+    "RecordReview",
+    "Review",
+    "ReviewOutcome",
+    "ReviewReceipt",
+    "ReviewRequest",
+    "ReviewResult",
+    "ReviewScope",
+    "Scope",
+    "StreamCollection",
+    "StreamEvidence",
+    "accept_mft_record",
+    "accept_record",
+    "audit_record",
+    "observe_record",
+    "review_mft_record",
+    "review_record",
+    "verify_mft_record",
+    "verify_record",
+]
 
 
 class Mft:
@@ -134,7 +221,12 @@ class Mft:
         Supported references are:
             - ``_MFT_SEGMENT_REFERENCE`` cstruct structure
             - integer segment number
+            - a ``(segment, sequence)`` tuple
             - string file path
+
+        When the reference carries a sequence number it is retained on the
+        returned record as ``expected_sequence``. This allows a later
+        :meth:`MftRecord.review` to report record-number reuse explicitly.
 
         Args:
             ref: Reference to retrieve the record by.
@@ -143,14 +235,20 @@ class Mft:
         Raises:
             TypeError: If the reference is of an unsupported type.
         """
+        expected_sequence = None
         if isinstance(ref, c_ntfs._MFT_SEGMENT_REFERENCE):
+            expected_sequence = ref.SequenceNumber
             ref = segment_reference(ref)
+
+        if isinstance(ref, tuple) and len(ref) == 2:
+            ref, expected_sequence = ref
 
         if isinstance(ref, int):
             record_size = self.ntfs._record_size if self.ntfs else DEFAULT_RECORD_SIZE
 
             record = MftRecord.from_fh(self.fh, ref * record_size, ntfs=self.ntfs)
             record.segment = ref
+            record.expected_sequence = expected_sequence
             return record
 
         if isinstance(ref, str):
@@ -179,6 +277,118 @@ class Mft:
             except EOFError:
                 break
 
+    def _review_target(
+        self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord
+    ) -> tuple[MftRecord, int | None]:
+        """Resolve a review reference and the generation it claims, if any."""
+        if isinstance(ref, MftRecord):
+            return ref, ref.expected_sequence
+
+        if isinstance(ref, c_ntfs._MFT_SEGMENT_REFERENCE):
+            return self.get(segment_reference(ref)), ref.SequenceNumber
+
+        if hasattr(ref, "SegmentNumberLowPart") and hasattr(ref, "SequenceNumber"):
+            segment = ref.SegmentNumberLowPart | (getattr(ref, "SegmentNumberHighPart", 0) << 32)
+            return self.get(segment), ref.SequenceNumber
+
+        if hasattr(ref, "segment") and hasattr(ref, "sequence"):
+            return self.get(ref.segment), ref.sequence
+
+        if isinstance(ref, Mapping):
+            segment = ref.get("segment", ref.get("segment_number", ref.get("record_number", ref.get("index"))))
+            generation = ref.get("sequence", ref.get("sequence_number", ref.get("generation")))
+            if segment is None:
+                raise TypeError(f"Invalid MFT review reference: {ref!r}")
+            return self.get(segment), generation
+
+        if isinstance(ref, (tuple, list)) and len(ref) == 2:
+            segment, generation = ref
+            return self.get(segment), generation
+
+        return self.get(ref), None
+
+    def observe(
+        self,
+        ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord,
+        *,
+        expected_sequence: int | None = None,
+        expected_generation: int | None = None,
+        record_generation: int | None = None,
+        sequence: int | None = None,
+        generation: int | None = None,
+    ) -> RecordReview:
+        """Return the observed names, record generation and streams for ``ref``."""
+        record, claimed = self._review_target(ref)
+        if expected_sequence is None:
+            expected_sequence = (
+                expected_generation
+                if expected_generation is not None
+                else (
+                    record_generation
+                    if record_generation is not None
+                    else (sequence if sequence is not None else generation)
+                )
+            )
+        if expected_sequence is None:
+            expected_sequence = claimed
+        return observe_record(record, expected_sequence=expected_sequence)
+
+    def review(
+        self,
+        ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord,
+        scope: Any = None,
+        *,
+        expected_sequence: int | None = None,
+        expected_generation: int | None = None,
+        record_generation: int | None = None,
+        sequence: int | None = None,
+        generation: int | None = None,
+        **kwargs,
+    ) -> AcceptanceReceipt:
+        """Review an MFT record against a caller-approved acceptance scope."""
+        record, claimed = self._review_target(ref)
+        if expected_sequence is None:
+            expected_sequence = (
+                expected_generation
+                if expected_generation is not None
+                else (
+                    record_generation
+                    if record_generation is not None
+                    else (sequence if sequence is not None else generation)
+                )
+            )
+        if expected_sequence is None:
+            expected_sequence = claimed
+        return review_record(record, scope, expected_sequence=expected_sequence, **kwargs)
+
+    def accept(
+        self,
+        ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord,
+        scope: Any = None,
+        **kwargs,
+    ) -> AcceptanceReceipt:
+        return self.review(ref, scope, **kwargs)
+
+    audit = review
+    verify = review
+    check = review
+    reconcile = review
+    sign_off = review
+    review_record = review
+    audit_record = review
+    verify_record = review
+
+    def observable_names(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord, **kwargs) -> NameCollection:
+        return self.observe(ref, **kwargs).names
+
+    def observable_streams(
+        self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord, **kwargs
+    ) -> StreamCollection:
+        return self.observe(ref, **kwargs).streams
+
+    def record_generation(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE | MftRecord, **kwargs) -> int | None:
+        return self.observe(ref, **kwargs).sequence
+
 
 class MftRecord:
     """MFT record parsing and interaction.
@@ -192,6 +402,7 @@ class MftRecord:
         self.offset: int | None = None
         self.data: bytes | None = None
         self.header: c_ntfs._FILE_RECORD_SEGMENT_HEADER | None = None
+        self.expected_sequence: int | None = None
 
     def __repr__(self) -> str:
         return f"<MftRecord {self.segment}#{self.header.SequenceNumber}>"
@@ -202,6 +413,131 @@ class MftRecord:
         return False
 
     __hash__ = object.__hash__
+
+    @property
+    def record_number(self) -> int | None:
+        """Return the MFT record/segment number."""
+        return self.segment
+
+    @property
+    def segment_number(self) -> int | None:
+        return self.segment
+
+    @property
+    def mft_reference(self) -> int | None:
+        return self.segment
+
+    @property
+    def sequence_number(self) -> int | None:
+        """Return the file record generation (sequence number)."""
+        return self.header.SequenceNumber if self.header else None
+
+    @property
+    def sequence(self) -> int | None:
+        return self.sequence_number
+
+    @property
+    def generation(self) -> int | None:
+        return self.sequence_number
+
+    @property
+    def record_generation(self) -> int | None:
+        return self.sequence_number
+
+    @property
+    def reference(self) -> tuple[int | None, int | None]:
+        return self.segment, self.sequence_number
+
+    @property
+    def record_number_reused(self) -> bool:
+        return bool(
+            self.expected_sequence is not None
+            and self.sequence_number is not None
+            and self.expected_sequence != self.sequence_number
+        )
+
+    @property
+    def observable_names(self) -> NameCollection:
+        return self.observe().names
+
+    @property
+    def observed_names(self) -> NameCollection:
+        return self.observable_names
+
+    @property
+    def name_evidence(self) -> NameCollection:
+        return self.observable_names
+
+    @property
+    def observable_streams(self) -> StreamCollection:
+        return self.observe().streams
+
+    @property
+    def observed_streams(self) -> StreamCollection:
+        return self.observable_streams
+
+    @property
+    def stream_evidence(self) -> StreamCollection:
+        return self.observable_streams
+
+    @property
+    def names(self) -> NameCollection:
+        return self.observable_names
+
+    @property
+    def streams(self) -> StreamCollection:
+        return self.observable_streams
+
+    @property
+    def data_streams(self) -> StreamCollection:
+        return self.observable_streams
+
+    @property
+    def stream_names(self) -> list[str]:
+        return list(self.observable_streams)
+
+    def observe(
+        self,
+        *,
+        expected_sequence: int | None = None,
+        expected_generation: int | None = None,
+        record_generation: int | None = None,
+    ) -> RecordReview:
+        """Return the observable names, generation and streams of this record."""
+        if expected_sequence is None:
+            expected_sequence = (
+                expected_generation
+                if expected_generation is not None
+                else (record_generation if record_generation is not None else self.expected_sequence)
+            )
+        return observe_record(self, expected_sequence=expected_sequence)
+
+    def review(
+        self,
+        scope: Any = None,
+        *,
+        expected_sequence: int | None = None,
+        expected_generation: int | None = None,
+        record_generation: int | None = None,
+        **kwargs,
+    ) -> AcceptanceReceipt:
+        """Review this record against a caller-approved acceptance scope."""
+        if expected_sequence is None:
+            expected_sequence = (
+                expected_generation
+                if expected_generation is not None
+                else (record_generation if record_generation is not None else self.expected_sequence)
+            )
+        return review_record(self, scope, expected_sequence=expected_sequence, **kwargs)
+
+    def accept(self, scope: Any = None, **kwargs) -> AcceptanceReceipt:
+        return self.review(scope, **kwargs)
+
+    audit = review
+    verify = review
+    check = review
+    reconcile = review
+    sign_off = review
 
     @classmethod
     def from_fh(cls, fh: BinaryIO, offset: int, ntfs: NTFS | None = None) -> MftRecord:
