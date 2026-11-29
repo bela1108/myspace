@@ -19,6 +19,7 @@ __email__ = "ryan@dfir.blog"
 import logging
 import sys
 from unfurl.core import run
+from unfurl.chain_of_custody import reconcile_graph, checkin_graph, check_in_graph
 
 log = logging.getLogger(__name__)
 log.setLevel('WARNING')

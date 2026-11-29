@@ -697,6 +697,15 @@ class Unfurl:
         self.link_expansions_made += 1
         return True
 
+    def reconcile_checkin(self, previous_graph, attestations=None, approvals=None):
+        from unfurl.chain_of_custody import reconcile_graph
+        return reconcile_graph(self, previous_graph, attestations=attestations,
+                               approvals=approvals)
+
+    def check_in(self, previous_graph, attestations=None, approvals=None):
+        return self.reconcile_checkin(
+            previous_graph, attestations=attestations, approvals=approvals)
+
     @staticmethod
     def add_hover_note(node, note):
         """Append a note to a node that already exists, below whatever hover it has.
