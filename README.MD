@@ -67,6 +67,23 @@ Advanced users who wish to study the structure of the Windows
 Registry may find the `Registry.RegistryParse` module useful.
 This module implements all known structures of the Windows Registry.
 
+Blank-field review
+------------------
+
+The optional `Registry.Review` module records why a field is blank in an
+outgoing review table without changing normal registry parsing or output.
+Use `review_blank_field` with the collection layer's explicit status to create
+one of three handoff entries:
+
+- `blank_source`: the source value exists and its contents are genuinely blank.
+- `not_collected`: the collection layer did not obtain a value, so send it
+  back for recollection rather than copying a neighboring value.
+- `authorization_skipped`: collection was legally skipped pending authorization.
+
+Each entry stores the key path, value name, blank displayed value, and a
+screening action. Unauthorized values are not read by the review entry, so
+their contents are not emitted in JSON or error messages.
+
 Wanted
 ------
   - Bug reports.
