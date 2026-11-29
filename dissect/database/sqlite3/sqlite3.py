@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -172,6 +173,16 @@ class SQLite3:
                 return table
         return None
 
+    def review(self, table: str | Table | None = None, captures: Any = None, **kwargs: Any) -> Any:
+        """Review captures of a table in this database.
+
+        This is a convenience wrapper around
+        :func:`dissect.database.sqlite3.review.review`.
+        """
+        from dissect.database.sqlite3.review import review
+
+        return review(self, table=table, captures=captures, **kwargs)
+
     def tables(self) -> Iterator[Table]:
         # Page 1 contains sqlite_master table
         for cell in walk_tree(self, self.page(1)):
@@ -327,6 +338,26 @@ class Column:
         return f"<Column name={self.name} default_value={self.default_value}>"
 
 
+@dataclass(frozen=True)
+class RowLocation:
+    """The native location of a row in a SQLite table.
+
+    ``rowid`` is the native row identifier stored in the table b-tree. ``page``
+    and ``offset`` identify the leaf cell that holds the row. The page/offset
+    pair is useful when two database copies have to be compared even though the
+    copies were produced at different points in time.
+    """
+
+    table: str
+    rowid: int
+    page: int | None = None
+    offset: int | None = None
+
+    def as_tuple(self) -> tuple[str, int, int | None, int | None]:
+        """Return the location as ``(table, rowid, page, offset)``."""
+        return (self.table, self.rowid, self.page, self.offset)
+
+
 class Table:
     def __init__(self, sqlite: SQLite3, type_: str, name: str, table_name: str, page: int, sql: str):
         self.sqlite = sqlite
@@ -353,6 +384,36 @@ class Table:
     def rows(self) -> Iterator[Row]:
         for cell in walk_tree(self.sqlite, self.sqlite.page(self.page)):
             yield Row(self, cell)
+
+    def rows_between(self, start: int | None = None, end: int | None = None) -> Iterator[Row]:
+        """Yield rows whose native ``rowid`` falls inside the inclusive interval."""
+        for row in self.rows():
+            rowid = row.rowid
+            if (start is None or rowid >= start) and (end is None or rowid <= end):
+                yield row
+
+    def rows_with_locations(
+        self, start: int | None = None, end: int | None = None
+    ) -> Iterator[tuple[RowLocation, Row]]:
+        """Yield ``(native location, row)`` pairs for an inclusive rowid interval."""
+        for row in self.rows_between(start, end):
+            yield row.location, row
+
+    def row_by_rowid(self, rowid: int) -> Row:
+        """Return the row with the given native ``rowid``."""
+        for row in self.rows_between(rowid, rowid):
+            return row
+        raise KeyError(rowid)
+
+    def review(self, captures: Any, **kwargs: Any) -> Any:
+        """Review one or more captures of this table.
+
+        This is a convenience wrapper around
+        :func:`dissect.database.sqlite3.review.review`.
+        """
+        from dissect.database.sqlite3.review import review
+
+        return review(self, captures=captures, **kwargs)
 
 
 class Index:
@@ -418,6 +479,61 @@ class Row:
 
     def get(self, key: str, default: Any = None) -> Any:
         return self._values.get(key, default)
+
+    @property
+    def cell(self) -> Cell:
+        """Return the leaf cell that contains this row."""
+        return self._cell
+
+    @property
+    def rowid(self) -> int:
+        """Return the native row identifier of this row."""
+        return self._cell.key
+
+    @property
+    def native_rowid(self) -> int:
+        """Alias for :attr:`rowid`."""
+        return self.rowid
+
+    @property
+    def page(self) -> int:
+        """Return the page number that contains this row."""
+        return self._cell.page.num
+
+    @property
+    def page_number(self) -> int:
+        """Alias for :attr:`page`."""
+        return self.page
+
+    @property
+    def offset(self) -> int:
+        """Return the cell offset of this row inside its page."""
+        return self._cell.offset
+
+    @property
+    def cell_offset(self) -> int:
+        """Alias for :attr:`offset`."""
+        return self.offset
+
+    @property
+    def location(self) -> RowLocation:
+        """Return the native location of this row."""
+        return RowLocation(self._table.name, self.rowid, self.page, self.offset)
+
+    @property
+    def native_location(self) -> RowLocation:
+        """Alias for :attr:`location`."""
+        return self.location
+
+    @property
+    def position(self) -> RowLocation:
+        """Alias for :attr:`location`."""
+        return self.location
+
+    @property
+    def native_position(self) -> RowLocation:
+        """Alias for :attr:`location`."""
+        return self.location
 
 
 class Empty:
