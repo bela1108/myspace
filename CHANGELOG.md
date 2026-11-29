@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+* `securesystemslib.receipt` for offline reconciliation of signed file batches:
+  manifests are verified through `Key.verify_signature()` before observed
+  files are bound to caller-approved names and verified digests.  Unknown
+  files, equivalent duplicate names/content, physical mismatches, and stale
+  resumable receipts are reported separately.
+
 ## 1.6.0
 
 ### Changed
