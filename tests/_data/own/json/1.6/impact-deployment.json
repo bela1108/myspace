@@ -1,0 +1,174 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:0fb75c7a-2f7e-4a5c-bc4b-64b35d34b7d6",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-29T00:00:00Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "release-bundle",
+      "name": "shared-release-bundle",
+      "version": "2026.11"
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "west-entry",
+      "name": "west-service",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "west-core",
+      "name": "west-core",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "old-protocol",
+      "name": "old-protocol-plugin",
+      "version": "1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "vuln-west",
+      "name": "west-plugin-adapter",
+      "version": "1.0.0"
+    },
+    {
+      "type": "application",
+      "bom-ref": "central-entry",
+      "name": "central-service",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "central-core",
+      "name": "central-core",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "central-dup-a",
+      "name": "central-path-a",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "central-dup-b",
+      "name": "central-path-b",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "vuln-central",
+      "name": "modern-protocol-adapter",
+      "version": "2.0.0"
+    },
+    {
+      "type": "application",
+      "bom-ref": "batch-entry",
+      "name": "batch-service",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "batch-core",
+      "name": "batch-core",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "cycle-a",
+      "name": "reachable-cycle-a",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "cycle-b",
+      "name": "reachable-cycle-b",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "orphan-cycle-a",
+      "name": "orphan-cycle-a",
+      "version": "2026.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "orphan-cycle-b",
+      "name": "orphan-cycle-b",
+      "version": "2026.11"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "release-bundle",
+      "dependsOn": [
+        "west-entry",
+        "central-entry",
+        "batch-entry"
+      ]
+    },
+    {
+      "ref": "west-entry",
+      "dependsOn": [
+        "west-core"
+      ]
+    },
+    {
+      "ref": "west-core",
+      "dependsOn": [
+        "old-protocol"
+      ]
+    },
+    {
+      "ref": "central-entry",
+      "dependsOn": [
+        "central-core"
+      ]
+    },
+    {
+      "ref": "central-core",
+      "dependsOn": [
+        "central-dup-a",
+        "central-dup-b",
+        "cycle-a"
+      ]
+    },
+    {
+      "ref": "cycle-a",
+      "dependsOn": [
+        "cycle-b"
+      ]
+    },
+    {
+      "ref": "cycle-b",
+      "dependsOn": [
+        "cycle-a"
+      ]
+    },
+    {
+      "ref": "batch-entry",
+      "dependsOn": [
+        "batch-core"
+      ]
+    },
+    {
+      "ref": "orphan-cycle-a",
+      "dependsOn": [
+        "orphan-cycle-b"
+      ]
+    },
+    {
+      "ref": "orphan-cycle-b",
+      "dependsOn": [
+        "orphan-cycle-a"
+      ]
+    }
+  ]
+}

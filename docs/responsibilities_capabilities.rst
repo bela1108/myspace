@@ -66,6 +66,8 @@ Capabilities
 * Formal validators for JSON string and XML string.
   Requires optional dependencies as described in :ref:`install instructions <install extras>`.
 * Shipped data model are serializable to and deserializable from both, JSON and XML.
+* Offline deployment-aware impact analysis over a BOM dependency graph, including exact service-set union and
+  intersection, per-deployment minimum and maximum, and reconciliation paths.
 
 .. _CycloneDX: https://cyclonedx.org/
 .. _CycloneDX Specification: https://github.com/CycloneDX/specification/#readme
