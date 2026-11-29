@@ -11,6 +11,7 @@ installing
 command-line-tools/index
 api
 model
+omission-assessment
 configuration
 layout-creation-example
 Demo Supply Chain <https://github.com/in-toto/demo>

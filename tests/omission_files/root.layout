@@ -1,0 +1,82 @@
+{
+ "signatures": [
+  {
+   "keyid": "2f685fa7546f1856b123223ab086b3def14c89d24eef18f49c32508c2f60e241",
+   "sig": "ad77608f5b9fbea575aaca97d512b707216e24ea3eba5e2aa6e46eca53a817c2b16a4bb4a5a889d6935b00d0c4c851a5a08d8ffd515587d0def6b810722219de548482ff6714cd490d0ed1a0478011ddf626c2f671ad1b6c1c98cb7da6a45dc6d558ecc5dac586841546d966b48fec53aa238473260d9ab730d8a1cfd3b12c425bf696ec28c866a48fc677be5c81c38a4d97b2026f497419589826682a2df2617d9daaf7faa7f245c6cb4119c8b0a95fd48eb85094a905a62226f301f59ce5b6fac94deece493618ae637a7c28120918857534a0939b7a85561c90fe2a93bd5f388c637e8259dabe8ca834d3d88ae38fad67f2a7c9b9f4d47aea0b026a34cf56"
+  }
+ ],
+ "signed": {
+  "_type": "layout",
+  "expires": "2035-01-01T00:00:00Z",
+  "inspect": [],
+  "keys": {
+   "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc": {
+    "keyid": "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc",
+    "keytype": "ed25519",
+    "keyval": {
+     "public": "4f66dabebcf30628963786001984c0b75c175cdcf3bc4855933a2628f0cd0a0f"
+    },
+    "scheme": "ed25519"
+   }
+  },
+  "readme": "Read-only omission assessment fixture. full-release-audit is the only verified source for dist/pkg.whl signature and malware review. The license/provenance duties are duplicated by license-a, license-b, and baseline-review.",
+  "steps": [
+   {
+    "_type": "step",
+    "expected_command": [
+     "review",
+     "full-release-audit"
+    ],
+    "expected_materials": [],
+    "expected_products": [],
+    "name": "full-release-audit",
+    "pubkeys": [
+     "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc"
+    ],
+    "threshold": 1
+   },
+   {
+    "_type": "step",
+    "expected_command": [
+     "review",
+     "license-a"
+    ],
+    "expected_materials": [],
+    "expected_products": [],
+    "name": "license-a",
+    "pubkeys": [
+     "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc"
+    ],
+    "threshold": 1
+   },
+   {
+    "_type": "step",
+    "expected_command": [
+     "review",
+     "license-b"
+    ],
+    "expected_materials": [],
+    "expected_products": [],
+    "name": "license-b",
+    "pubkeys": [
+     "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc"
+    ],
+    "threshold": 1
+   },
+   {
+    "_type": "step",
+    "expected_command": [
+     "review",
+     "baseline-review"
+    ],
+    "expected_materials": [],
+    "expected_products": [],
+    "name": "baseline-review",
+    "pubkeys": [
+     "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc"
+    ],
+    "threshold": 1
+   }
+  ]
+ }
+}

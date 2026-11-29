@@ -1,0 +1,38 @@
+{
+ "signatures": [
+  {
+   "keyid": "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc",
+   "sig": "d20fab999219eae6150dd8efbc080db2c78ad6b4fc984fb04f8e403108a2361262f7d8280ef83c09a4f796cd13a61459469f83d32937110b4d0c71a53b851108"
+  }
+ ],
+ "signed": {
+  "_type": "link",
+  "byproducts": {
+   "return-value": 0,
+   "review_duties": [
+    {
+     "duty": "signature",
+     "material": "dist/pkg.whl"
+    },
+    {
+     "duty": "malware",
+     "material": "dist/pkg.whl"
+    }
+   ],
+   "stderr": "",
+   "stdout": ""
+  },
+  "command": [
+   "review",
+   "full-release-audit"
+  ],
+  "environment": {},
+  "materials": {
+   "dist/pkg.whl": {
+    "sha256": "c5a388be3179fdd91bd2a7ff2a71b83f75a81152e2770d7af00f8847a6351ab7"
+   }
+  },
+  "name": "full-release-audit",
+  "products": {}
+ }
+}

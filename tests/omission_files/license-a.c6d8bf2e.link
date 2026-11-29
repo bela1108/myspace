@@ -1,0 +1,41 @@
+{
+ "signatures": [
+  {
+   "keyid": "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc",
+   "sig": "05e6f77ec52f23c724b9902f600670db5dd876346051b50b544d84a73ebe84ca7591c285481a24258154276f0f3eb978af382796d51034648332b7ce67214300"
+  }
+ ],
+ "signed": {
+  "_type": "link",
+  "byproducts": {
+   "return-value": 0,
+   "review_duties": [
+    {
+     "duty": "approval",
+     "material": "dist/license.csv"
+    },
+    {
+     "duty": "review",
+     "material": "dist/provenance.json"
+    }
+   ],
+   "stderr": "",
+   "stdout": ""
+  },
+  "command": [
+   "review",
+   "license-a"
+  ],
+  "environment": {},
+  "materials": {
+   "dist/license.csv": {
+    "sha256": "de77998f79185ac03fdd0f0d36d112de7ad45c4a2f2804cb3650b59f8ddf7f80"
+   },
+   "dist/provenance.json": {
+    "sha256": "07c27663a81880e8110f091a840fc210de40942de4c21652048fcba6c6625ee4"
+   }
+  },
+  "name": "license-a",
+  "products": {}
+ }
+}

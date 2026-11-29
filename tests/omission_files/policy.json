@@ -1,0 +1,14 @@
+{
+  "omittable": {
+    "baseline-review": 2,
+    "full-release-audit": 90,
+    "license-a": 13,
+    "license-b": 11
+  },
+  "required_coverage": [
+    "dist/pkg.whl::signature",
+    "dist/pkg.whl::malware",
+    "dist/license.csv::approval",
+    "dist/provenance.json::review"
+  ]
+}

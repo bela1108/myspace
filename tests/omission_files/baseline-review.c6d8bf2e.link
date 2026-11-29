@@ -1,0 +1,41 @@
+{
+ "signatures": [
+  {
+   "keyid": "c6d8bf2e4f48b41ac2ce8eca21415ca8ef68c133b47fc33df03d4070a7e1e9cc",
+   "sig": "fc53c96b74d80bd6edc941a766a67d12978290a5a9706ba8f2c1e1b2b167a6c06a68dd11ce6ffc31a973790abc3d271467f7d5047310ea6d2b1fdf66979bee00"
+  }
+ ],
+ "signed": {
+  "_type": "link",
+  "byproducts": {
+   "return-value": 0,
+   "review_duties": [
+    {
+     "duty": "approval",
+     "material": "dist/license.csv"
+    },
+    {
+     "duty": "review",
+     "material": "dist/provenance.json"
+    }
+   ],
+   "stderr": "",
+   "stdout": ""
+  },
+  "command": [
+   "review",
+   "baseline-review"
+  ],
+  "environment": {},
+  "materials": {
+   "dist/license.csv": {
+    "sha256": "de77998f79185ac03fdd0f0d36d112de7ad45c4a2f2804cb3650b59f8ddf7f80"
+   },
+   "dist/provenance.json": {
+    "sha256": "07c27663a81880e8110f091a840fc210de40942de4c21652048fcba6c6625ee4"
+   }
+  },
+  "name": "baseline-review",
+  "products": {}
+ }
+}
