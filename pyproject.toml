@@ -125,6 +125,9 @@ strict = true
 
 [tool.ruff.lint.per-file-ignores]
 "tests/docs/**" = ["INP001"]
+"dissect/etl/testimony.py" = ["RUF001"]
+"tests/test_testimony.py" = ["RUF001"]
+"tools/**" = ["RUF001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["dissect.etl"]
@@ -133,5 +136,9 @@ required-imports = ["from __future__ import annotations"]
 
 [tool.setuptools.packages.find]
 include = ["dissect.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--confcutdir=tests"
 
 [tool.setuptools_scm]
