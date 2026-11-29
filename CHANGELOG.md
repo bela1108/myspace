@@ -3,6 +3,13 @@ Detailed CHANGELOG
 
 olefile.py
 ----------
+* 2026-11-30 v0.47.dev7:
+    - added olefile.forensic module and OleFileIO.forensic_report(): explicit
+      forensic output that distinguishes a legitimately zero-length stream
+      from a stream declared in the directory but never acquired, records the
+      actually accessible byte ranges without fabricating unseen content, and
+      binds every record and correlation conclusion to a stable stream
+      identity and collection provenance (display names excluded)
 * 2023-11-30 v0.47.dev6:
     - fixed issue #142: isOleFile has a new data parameter to handle files in memory properly
     - fixed issue #156: write_sect now correctly detects when data is larger than the sector size

@@ -2149,6 +2149,27 @@ class OleFileIO:
         """
         return self.root.name
 
+    def forensic_report(self, **kwargs):
+        """
+        Collect an explicit forensic report for this container.
+
+        Reads the directory and the actually accessible byte ranges of
+        every entry, without reading or fabricating stream content, and
+        binds each record to a stable stream identity and to the
+        collection provenance.  See olefile.forensic.collect for the
+        available keyword arguments (display_name, source_id, collector,
+        collected_at).
+
+        Requires Python 3.7+.
+
+        :returns: olefile.forensic.ForensicReport
+        """
+        try:
+            from . import forensic
+        except ImportError:
+            import forensic
+        return forensic.collect(self, **kwargs)
+
     def getproperties(self, filename, convert_time=False, no_conversion=None):
         """
         Return properties described in substream.
