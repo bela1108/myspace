@@ -12,6 +12,7 @@ from django.conf import settings
 from django.utils.deprecation import MiddlewareMixin
 from django.utils.functional import SimpleLazyObject, empty
 
+from csp.attribution import enforce_response_attribution
 from csp.constants import HEADER, HEADER_REPORT_ONLY
 from csp.exceptions import CSPNonceError
 from csp.utils import DIRECTIVES_T, build_policy
@@ -78,6 +79,10 @@ class CSPMiddleware(MiddlewareMixin):
         )
         if response.status_code in exempted_debug_codes and settings.DEBUG:
             return response
+
+        # Reconcile any temporary per-view config with the registered
+        # attribution policy before committing the headers.
+        enforce_response_attribution(request, response)
 
         policy_parts = self.get_policy_parts(request=request, response=response)
         csp = build_policy(**asdict(policy_parts))

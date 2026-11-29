@@ -321,6 +321,37 @@ The policy can be changed on a per-view (or even per-request) basis. See
 the :ref:`decorator documentation <decorator-chapter>` for more details.
 
 
+Response Attribution Checks
+===========================
+
+Per-view decorators such as ``@csp_update`` attach temporary config to the response a view
+returns. When a view is wrapped by a shared exception-handling layer, that temporary config
+can be committed onto the wrapper's error response instead of the page it was signed off for.
+
+The opt-in ``CSP_RESPONSE_ATTRIBUTION`` setting registers which response categories a view's
+temporary config may be committed to. ``CSPMiddleware`` consults the registry at the response
+commit point and strips temporary config that arrives on a disallowed category, logging a
+diagnostic that names the view which committed the declaration.
+
+.. code-block:: python
+
+    CSP_RESPONSE_ATTRIBUTION = {
+        # Dotted view path, class-based view path, or URL name.
+        "myapp.views.review_page": ["normal"],
+        # Wildcard fallback for views without a specific rule.
+        "*": ["normal", "error"],
+    }
+
+Responses are categorized as ``"error"`` when their status code is 400 or above (or when the
+response is marked with ``_csp_exception_response = True``), and as ``"normal"`` otherwise.
+Views without a matching rule are not restricted.
+
+The registry is read on every request, so revoking or relaxing a rule takes effect on the
+very next request without a restart or template reload. Decisions are reported through the
+``csp.attribution`` logger: kept config at ``DEBUG`` level and stripped config at ``WARNING``
+level, including the view scopes and who committed each declaration.
+
+
 .. _Content-Security-Policy: https://www.w3.org/TR/CSP/
 .. _Content-Security-Policy-L3: https://w3c.github.io/webappsec-csp/
 .. _spec: Content-Security-Policy_

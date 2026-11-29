@@ -11,6 +11,16 @@ if TYPE_CHECKING:
     _VIEW_DECORATOR_T = Callable[[_VIEW_T], _VIEW_T]
 
 
+def _commit(resp: HttpResponseBase, attr: str, value: Any, f: Callable[..., Any]) -> None:
+    """Attach temporary CSP config to a response and record who committed it."""
+    setattr(resp, attr, value)
+    committed_by = getattr(resp, "_csp_committed_by", None)
+    if committed_by is None:
+        committed_by = {}
+        setattr(resp, "_csp_committed_by", committed_by)
+    committed_by[attr] = f"{f.__module__}.{f.__qualname__}"
+
+
 def csp_exempt(REPORT_ONLY: bool | None = None) -> _VIEW_DECORATOR_T:
     if callable(REPORT_ONLY):
         raise RuntimeError(
@@ -51,9 +61,9 @@ def csp_update(config: dict[str, Any] | None = None, REPORT_ONLY: bool = False, 
         def _wrapped(*a: Any, **kw: Any) -> HttpResponseBase:
             resp = f(*a, **kw)
             if REPORT_ONLY:
-                setattr(resp, "_csp_update_ro", config)
+                _commit(resp, "_csp_update_ro", config, f)
             else:
-                setattr(resp, "_csp_update", config)
+                _commit(resp, "_csp_update", config, f)
             return resp
 
         return _wrapped
@@ -70,9 +80,9 @@ def csp_replace(config: dict[str, Any] | None = None, REPORT_ONLY: bool = False,
         def _wrapped(*a: Any, **kw: Any) -> HttpResponseBase:
             resp = f(*a, **kw)
             if REPORT_ONLY:
-                setattr(resp, "_csp_replace_ro", config)
+                _commit(resp, "_csp_replace_ro", config, f)
             else:
-                setattr(resp, "_csp_replace", config)
+                _commit(resp, "_csp_replace", config, f)
             return resp
 
         return _wrapped
@@ -94,9 +104,9 @@ def csp(config: dict[str, Any] | None = None, REPORT_ONLY: bool = False, **kwarg
         def _wrapped(*a: Any, **kw: Any) -> HttpResponseBase:
             resp = f(*a, **kw)
             if REPORT_ONLY:
-                setattr(resp, "_csp_config_ro", processed_config)
+                _commit(resp, "_csp_config_ro", processed_config, f)
             else:
-                setattr(resp, "_csp_config", processed_config)
+                _commit(resp, "_csp_config", processed_config, f)
             return resp
 
         return _wrapped

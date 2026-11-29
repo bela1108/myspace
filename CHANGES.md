@@ -98,6 +98,13 @@ separate list to using a sentinel `NONCE` value in the directive itself.
 
 ## New Features and Improvements
 
+- **Response Attribution Checks**: Added the opt-in `CSP_RESPONSE_ATTRIBUTION` setting to register
+which response categories (`"normal"`/`"error"`) a view's temporary CSP config may be committed to.
+`CSPMiddleware` enforces the registry at the response commit point, strips misapplied config from
+error responses, and logs a diagnostic via the `csp.attribution` logger naming the view that
+committed the declaration. The registry is read per-request, so rule revocation takes effect
+immediately.
+
 - **Dual Policy Support**: Added support for enforced and report-only policies simultaneously using
 the separate `CONTENT_SECURITY_POLICY` and `CONTENT_SECURITY_POLICY_REPORT_ONLY` settings.
 
