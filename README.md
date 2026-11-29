@@ -53,6 +53,38 @@ msoffcrypto-tool document.doc --test -v
 
 It returns `1` if the file is encrypted, `0` if not.
 
+#### Offline custody-chain review
+
+Use `--audit-chain` to review existing authorized opening/resealing receipts without loading a password or
+decrypting a file. Receipt paths are constrained to the selected test library (`tests/inputs` by default), and
+each receipt must explicitly name its previous version, next version, and review scope.
+
+```json
+{
+  "receipts": [
+    {
+      "version": "v1",
+      "previous_version": null,
+      "next_version": "v2",
+      "action": "authorized_open",
+      "authorization": "case-owner-authorization",
+      "document_path": "example_password.docx",
+      "review_scope": ["."],
+      "digest": {"type": "synthetic", "value": "fictional-reference-digest-v1"},
+      "password_reference": "Password1234_"
+    }
+  ]
+}
+```
+
+```bash
+msoffcrypto-tool --audit-chain receipts.json --current-sample example_password.docx
+```
+
+`digest.type` can be `sha256` for a real file digest or `synthetic` for a fictional reference digest. The report
+prints every receipt, the connected chain, the first broken link, and all candidate successors at that break.
+The command exits with status `2` when the chain cannot reach the current sample.
+
 #### Encryption (OOXML only, experimental)
 
 > [!IMPORTANT]
