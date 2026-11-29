@@ -34,6 +34,7 @@ from .bad_ssl_module_attribute_use import BadSSLModuleAttributeUseLinter
 from .bad_sys_use import BadSysUseLinter
 from .bad_tarfile_use import BadTarfileUseLinter
 from .bad_tempfile_use import BadTempfileUseLinter
+from .bad_unguarded_config_use import BadUnguardedConfigUseLinter
 from .bad_urllib3_module_attribute_use import BadUrllib3ModuleAttributeUseLinter
 from .bad_urllib3_kwarg_use import BadUrllib3KwargUseLinter
 from .bad_pickle_use import BadPickleUseLinter
@@ -75,6 +76,7 @@ ALL = (
     BadSubprocessUseLinter,
     BadTempfileUseLinter,
     BadTarfileUseLinter,
+    BadUnguardedConfigUseLinter,
     BadUrllib3ModuleAttributeUseLinter,
     BadUrllib3KwargUseLinter,
     BadPickleUseLinter,
