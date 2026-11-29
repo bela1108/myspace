@@ -933,3 +933,65 @@ class FunctionalTests(testtools.TestCase):
             "CONFIDENCE": {"UNDEFINED": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 15},
         }
         self.check_example("huggingface_unsafe_download.py", expect)
+
+    def test_compliance_return_evidence(self):
+        """B114 only fires for explicitly registered functions."""
+        expect = {
+            "SEVERITY": {"UNDEFINED": 0, "LOW": 1, "MEDIUM": 5, "HIGH": 2},
+            "CONFIDENCE": {"UNDEFINED": 0, "LOW": 1, "MEDIUM": 0, "HIGH": 7},
+        }
+        b_conf = b_config.BanditConfig()
+        b_conf.config["compliance_return_evidence"] = {
+            "registered_functions": [
+                "build_response",
+                "shadowed_response",
+                "plain_response",
+                "unknown_response",
+            ],
+            "evidence_calls": ["classify"],
+        }
+        with self.with_test_set(b_test_set.BanditTestSet(config=b_conf)):
+            self.check_example("compliance_return_evidence.py", expect)
+
+    def test_compliance_return_evidence_unregistered(self):
+        """B114 stays silent without explicit function registration."""
+        expect = {
+            "SEVERITY": {"UNDEFINED": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 0},
+            "CONFIDENCE": {"UNDEFINED": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 0},
+        }
+        self.check_example("compliance_return_evidence.py", expect)
+
+    def test_compliance_return_evidence_issue_locations(self):
+        """B114 diagnostics point back to the exact return element."""
+        b_conf = b_config.BanditConfig()
+        b_conf.config["compliance_return_evidence"] = {
+            "registered_functions": [
+                "build_response",
+                "shadowed_response",
+                "plain_response",
+                "unknown_response",
+            ],
+            "evidence_calls": ["classify"],
+        }
+        with self.with_test_set(b_test_set.BanditTestSet(config=b_conf)):
+            self.b_mgr.scores = []
+            self.run_example("compliance_return_evidence.py")
+        issues = [
+            i for i in self.b_mgr.get_issue_list() if i.test_id == "B114"
+        ]
+        locations = {(i.lineno, i.col_offset) for i in issues}
+        expected = {
+            (29, 12),  # build_response early exit, element 0 (data)
+            (34, 22),  # build_response export path, element 1 (200)
+            (35, 12),  # build_response fallthrough, element 0 (data)
+            (42, 16),  # shadowed_response, element 0 (overwritten)
+            (43, 31),  # shadowed_response, element 1 (200)
+            (49, 16),  # plain_response first return, element 0
+            (50, 12),  # plain_response second return, element 0
+            (55, 12),  # unknown_response, element 0 (undetermined)
+        }
+        self.assertEqual(expected, locations)
+        partial = [
+            i for i in issues if "2 of 3 return path(s)" in i.text
+        ]
+        self.assertEqual(3, len(partial))
