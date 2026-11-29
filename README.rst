@@ -86,6 +86,86 @@ For help on the calculator options run:
 
     $ cvss_calculator --help
 
+Offline compensating-control assessment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``evaluate_offline`` answers the question ``does this set of compensating
+controls really bring the environment score to the target?`` rather than adding
+up the score reduction each control claims on its own.  It applies all selected
+environmental rewrites together, re-scores the resulting CVSS 3.1 vector with
+the normal :class:`CVSS3` environmental calculation and rounding, and returns
+every inclusion-minimal combination which reaches the target.  Each combination
+keeps its vector so it can be re-scored when the remediation ticket is reviewed.
+
+.. code-block:: python
+
+    from cvss import Control, CVSS3, evaluate_offline
+
+    base = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+
+    # Neither control reaches 8.0 alone (8.4 and 9.4), but both together do (8.0).
+    report = evaluate_offline(
+        base,
+        8.0,
+        [
+            Control("restrict-vector", {"MAV": "L"}),
+            Control("limit-confidentiality", {"MC": "L"}),
+        ],
+    )
+    combination = report.minimal_combinations[0]
+    assert combination.control_ids == ("restrict-vector", "limit-confidentiality")
+    assert combination.environmental_score == 8.0
+    assert CVSS3(combination.vector).scores()[2] == combination.environmental_score
+
+Score reductions are not additive.  In this second example the individual
+reductions are 1.4 and 1.7, so ``9.8 - 1.4 - 1.7`` looks like 6.7.  Applying the
+controls together gives 7.4, which still misses the 7.0 target, so the report
+contains no qualifying combination.
+
+.. code-block:: python
+
+    assert CVSS3(base + "/MAV:L").scores()[2] == 8.4
+    assert CVSS3(base + "/MAC:H").scores()[2] == 8.1
+    assert CVSS3(base + "/MAV:L/MAC:H").scores()[2] == 7.4
+
+    report = evaluate_offline(
+        base,
+        7.0,
+        [
+            Control("restrict-vector", {"MAV": "L"}),
+            Control("raise-complexity", {"MAC": "H"}),
+        ],
+    )
+    assert report.minimal_combinations == []
+
+Two controls which rewrite the same environmental metric to different values
+cannot be combined.  They are reported separately from the combinations:
+
+.. code-block:: python
+
+    report = evaluate_offline(
+        base,
+        7.0,
+        [Control("a", {"MC": "L"}), Control("b", {"MC": "N"})],
+    )
+    assert report.conflicts[0].control_ids == ("a", "b")
+    assert report.conflicts[0].metrics == {"MC": {"a": "L", "b": "N"}}
+
+Controls may declare ``requires=`` and ``excludes=`` references to other control
+ids.  A prerequisite cycle, an unknown reference, a duplicate id, more than
+eight controls, or an attempt to rewrite a base or temporal metric raises a
+``CVSS3ControlValidationError`` (with more specific subclasses
+``CVSS3ControlCycleError``, ``CVSS3ControlReferenceError`` and
+``CVSS3ControlMetricError``).
+
+The same assessment is available from the command line.  ``controls.json`` may
+contain the list of control mappings directly.
+
+.. code-block:: console
+
+    $ cvss_offline --vector 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' \
+        --target 8.0 --controls controls.json --pretty
+
 Testing
 -------
 

@@ -523,6 +523,22 @@ class CVSS3(object):
             data = OrderedDict(sorted(data.items()))
         return data
 
+    def evaluate_controls(self, target_score, controls, **kwargs):
+        """Evaluate compensating controls against this vector's environment target.
+
+        This is a convenience wrapper around :func:`cvss.offline.evaluate_offline`.
+        """
+        from .offline import evaluate_offline
+
+        return evaluate_offline(self.vector, target_score, controls, **kwargs)
+
+    assess_controls = evaluate_controls
+    evaluate_offline = evaluate_controls
+    evaluate_compensating_controls = evaluate_controls
+    assess_compensating_controls = evaluate_controls
+    evaluate_environmental_controls = evaluate_controls
+    assess_environmental_controls = evaluate_controls
+
     def __hash__(self):
         return hash(self.clean_vector())
 
@@ -530,3 +546,18 @@ class CVSS3(object):
         if isinstance(o, CVSS3):
             return self.clean_vector() == o.clean_vector()
         return False
+
+
+def evaluate_controls(vector, target_score, controls, **kwargs):
+    """Evaluate control combinations with :func:`cvss.offline.evaluate_offline`."""
+    from .offline import evaluate_offline
+
+    return evaluate_offline(vector, target_score, controls, **kwargs)
+
+
+assess_controls = evaluate_controls
+evaluate_offline = evaluate_controls
+evaluate_compensating_controls = evaluate_controls
+assess_compensating_controls = evaluate_controls
+evaluate_environmental_controls = evaluate_controls
+assess_environmental_controls = evaluate_controls

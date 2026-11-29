@@ -97,6 +97,38 @@ class CVSS3RHMalformedError(CVSS3Error):
     pass
 
 
+class CVSS3ControlValidationError(CVSS3Error, ValueError):
+    """
+    Exception for invalid compensating-control declarations.
+    """
+
+    pass
+
+
+class CVSS3ControlCycleError(CVSS3ControlValidationError):
+    """
+    Exception for a cycle in control prerequisite relationships.
+    """
+
+    pass
+
+
+class CVSS3ControlReferenceError(CVSS3ControlValidationError):
+    """
+    Exception for a prerequisite or exclusion reference to an unknown control.
+    """
+
+    pass
+
+
+class CVSS3ControlMetricError(CVSS3ControlValidationError):
+    """
+    Exception for an invalid metric rewrite in a compensating control.
+    """
+
+    pass
+
+
 class CVSS4Error(CVSSError):
     """
     General CVSS4 exception.
