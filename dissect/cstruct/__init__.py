@@ -3,6 +3,7 @@ from __future__ import annotations
 from dissect.cstruct.bitbuffer import BitBuffer
 from dissect.cstruct.cstruct import cstruct, ctypes, ctypes_type
 from dissect.cstruct.dump import dumpstruct, hexdump
+from dissect.cstruct.evidence import byte_requirements
 from dissect.cstruct.exception import (
     Error,
     NullPointerDereference,
@@ -101,4 +102,5 @@ __all__ = [
     "u32",
     "u64",
     "unpack",
+    "byte_requirements",
 ]
