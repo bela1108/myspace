@@ -5,6 +5,8 @@ from collections import deque
 import lxml.html
 import lxml.html.clean
 
+from .template_review import review_template_fragments
+
 
 __all__ = ("Sanitizer",)
 
@@ -243,6 +245,32 @@ class Sanitizer:
         merged. This can be overriden to honouring distinct classes etc.
         """
         return True
+
+    def sanitize_and_review_template(
+        self, template, fragments, *, previous_receipt=None
+    ):
+        """Sanitize fragments once and review them against a trusted template."""
+
+        sanitized_fragments = {
+            slot_name: self.sanitize(fragment)
+            for slot_name, fragment in fragments.items()
+        }
+        return review_template_fragments(
+            template,
+            sanitized_fragments,
+            previous_receipt=previous_receipt,
+        )
+
+    def review_template_fragments(
+        self, template, fragments, *, previous_receipt=None
+    ):
+        """Review already-sanitized fragments without processing them again."""
+
+        return review_template_fragments(
+            template,
+            fragments,
+            previous_receipt=previous_receipt,
+        )
 
     def normalize_whitespace(self, element):
         inside = any(e.tag in self.preserve_whitespace for e in element.iterancestors())

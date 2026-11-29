@@ -37,6 +37,38 @@ Usage
     >>> sanitizer.sanitize('<span style="font-weight:bold">some text</span>')
     '<strong>some text</strong>'
 
+Template review
+===============
+
+When sanitized fragments are written back into trusted reply templates, the
+backend can review each fragment against the template's current slots:
+
+    >>> from html_sanitizer import ReplyTemplate, TemplateSlot
+    >>> template = ReplyTemplate(version="2026-11", slots=(
+    ...     TemplateSlot("body", 0),
+    ...     TemplateSlot("divider", 1),
+    ...     TemplateSlot("quote", 2),
+    ... ))
+    >>> receipt = sanitizer.sanitize_and_review_template(template, {
+    ...     "body": "Reply text",
+    ...     "divider": "<strong>Note</strong>",
+    ...     "quote": "",
+    ... })
+    >>> receipt.empty_slots
+    ('quote',)
+    >>> [write.status for write in receipt.writes]
+    ['allowed', 'allowed', 'empty']
+
+The receipt only contains writes derived from the current template and the
+current sanitized fragments. Empty fragments remain empty, and fragments for
+unknown slots are reported in ``unknown_fragments`` instead of being carried
+over. Pass the previous receipt when a template version changes to receive
+slot-level ``stale_permissions`` entries explaining whether a slot was moved,
+removed, or no longer matches its current fragment.
+
+Use ``Sanitizer.review_template_fragments`` when fragments have already been
+sanitized and must not be processed again.
+
 Settings
 ========
 

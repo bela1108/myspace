@@ -1,5 +1,14 @@
 from unittest import TestCase
 
+from html_sanitizer import (
+    EMPTY,
+    FRAGMENT_CHANGED,
+    SLOT_MOVED,
+    SLOT_REMOVED,
+    UNKNOWN_SLOT,
+    ReplyTemplate,
+    TemplateSlot,
+)
 from .sanitizer import Sanitizer
 
 
@@ -830,3 +839,204 @@ git commit
             ],
             sanitizer=sanitizer,
         )
+
+
+class TemplateReviewTestCase(TestCase):
+    def setUp(self):
+        self.sanitizer = Sanitizer(
+            {
+                "tags": {"strong", "em"},
+                "attributes": {},
+                "empty": set(),
+                "separate": set(),
+            }
+        )
+        self.template = ReplyTemplate(
+            version="v1",
+            slots=(
+                TemplateSlot(name="body", position=0),
+                TemplateSlot(name="divider", position=1),
+                TemplateSlot(name="quote", position=2),
+            ),
+        )
+
+    def test_consecutive_exports_keep_current_empty_and_unknown_slots(self):
+        first = self.sanitizer.sanitize_and_review_template(
+            self.template,
+            {
+                "body": "first body",
+                "divider": "<strong>first divider</strong>",
+                "quote": "<em>first quote</em>",
+                "legacy": "must not be reused",
+            },
+        )
+
+        self.assertEqual(
+            first.export(),
+            {
+                "template_version": "v1",
+                "writes": (
+                    {
+                        "slot_name": "body",
+                        "position": 0,
+                        "fragment": "first body",
+                        "status": "allowed",
+                    },
+                    {
+                        "slot_name": "divider",
+                        "position": 1,
+                        "fragment": "<strong>first divider</strong>",
+                        "status": "allowed",
+                    },
+                    {
+                        "slot_name": "quote",
+                        "position": 2,
+                        "fragment": "<em>first quote</em>",
+                        "status": "allowed",
+                    },
+                ),
+                "empty_slots": (),
+                "unknown_fragments": ("legacy",),
+                "stale_permissions": (),
+            },
+        )
+
+        second = self.sanitizer.sanitize_and_review_template(
+            self.template,
+            {
+                "body": "second body",
+                "divider": "<em>second divider</em>",
+                "quote": "<em></em>",
+            },
+            previous_receipt=first,
+        )
+
+        self.assertEqual(second.empty_slots, ("quote",))
+        self.assertEqual(
+            [write.fragment for write in second.writes],
+            [
+                "second body",
+                "<em>second divider</em>",
+                "",
+            ],
+        )
+        self.assertEqual(
+            [write.status for write in second.writes],
+            ["allowed", "allowed", EMPTY],
+        )
+        self.assertNotIn("first body", [write.fragment for write in second.writes])
+        self.assertNotIn("first quote", [write.fragment for write in second.writes])
+        self.assertEqual(second.unknown_fragments, ())
+        self.assertNotIn("legacy", second.export())
+
+        third = self.sanitizer.sanitize_and_review_template(
+            self.template,
+            {
+                "body": "third body",
+                "divider": "<strong>third divider</strong>",
+                "quote": "<em>third quote</em>",
+            },
+            previous_receipt=second,
+        )
+
+        self.assertEqual(third.empty_slots, ())
+        self.assertNotIn("", [write.fragment for write in third.writes])
+
+    def test_template_version_change_reports_where_permissions_lose_basis(self):
+        first = self.sanitizer.sanitize_and_review_template(
+            self.template,
+            {
+                "body": "first body",
+                "divider": "<strong>first divider</strong>",
+                "quote": "<em>first quote</em>",
+            },
+        )
+        changed_template = ReplyTemplate(
+            version="v2",
+            slots=(
+                TemplateSlot(name="body", position=0),
+                TemplateSlot(name="divider", position=2),
+            ),
+        )
+
+        changed = self.sanitizer.sanitize_and_review_template(
+            changed_template,
+            {
+                "body": "changed body",
+                "divider": "<strong>first divider</strong>",
+                "quote": "<em>first quote</em>",
+            },
+            previous_receipt=first,
+        )
+
+        self.assertEqual(
+            [
+                (
+                    permission.slot_name,
+                    permission.position,
+                    permission.reason,
+                    permission.current_position,
+                )
+                for permission in changed.stale_permissions
+            ],
+            [
+                ("body", 0, FRAGMENT_CHANGED, None),
+                ("divider", 1, SLOT_MOVED, 2),
+                ("quote", 2, SLOT_REMOVED, None),
+            ],
+        )
+        self.assertEqual(changed.empty_slots, ())
+        self.assertEqual(changed.unknown_fragments, ("quote",))
+
+    def test_empty_sanitized_fragment_is_an_explicit_empty_write(self):
+        receipt = self.sanitizer.sanitize_and_review_template(
+            self.template,
+            {
+                "body": "body",
+                "divider": "<strong></strong>",
+                "quote": "<em>quote</em>",
+            },
+        )
+
+        self.assertEqual(receipt.empty_slots, ("divider",))
+        divider = next(
+            decision
+            for decision in receipt.decisions
+            if decision.slot_name == "divider"
+        )
+        self.assertEqual(divider.status, EMPTY)
+        self.assertNotEqual(divider.status, UNKNOWN_SLOT)
+
+    def test_review_accepts_sanitized_fragments_without_sanitizing_again(self):
+        sanitized_fragments = {
+            "body": "body",
+            "divider": "",
+            "quote": "<em>quote</em>",
+        }
+
+        receipt = self.sanitizer.review_template_fragments(
+            self.template,
+            sanitized_fragments,
+        )
+
+        self.assertEqual(receipt.empty_slots, ("divider",))
+        self.assertEqual(
+            [write.fragment for write in receipt.writes],
+            ["body", "", "<em>quote</em>"],
+        )
+
+    def test_review_accepts_mapping_template(self):
+        receipt = self.sanitizer.review_template_fragments(
+            {
+                "version": "mapping-v1",
+                "slots": [
+                    {"name": "body", "position": 0},
+                    {"name": "divider", "position": 1},
+                    {"name": "quote", "position": 2},
+                ],
+            },
+            {"body": "body", "divider": "", "quote": "quote"},
+        )
+
+        self.assertEqual(receipt.template_version, "mapping-v1")
+        self.assertEqual(receipt.empty_slots, ("divider",))

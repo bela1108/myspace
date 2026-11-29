@@ -5,6 +5,10 @@ Change log
 Next version
 ============
 
+- Added template review receipts which map sanitized reply fragments to
+  trusted template slots, preserve explicitly empty slots, reject unknown
+  fragments from writes, and report where previous permissions lose their
+  basis after a template version change.
 - Dropped support for Python < 3.10.
 - Added Python 3.14 and 3.15 to the CI matrix.
 
