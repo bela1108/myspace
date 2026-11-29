@@ -69,6 +69,32 @@ class EventDescriptor:
         self.task = header.Task
         self.keywords = header.Keywords
 
+    @property
+    def value(self) -> int:
+        """Alias for the event id used by manifests."""
+        return self.id
+
+    @property
+    def event_id(self) -> int:
+        return self.id
+
+    @property
+    def task_field(self) -> int:
+        return self.task
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "value": self.id,
+            "version": self.version,
+            "channel": self.channel,
+            "level": self.level,
+            "opcode": self.opcode,
+            "task": self.task,
+            "task_field": self.task,
+            "keywords": self.keywords,
+        }
+
 
 class ExtType(IntEnum):
     RELATED_ACTIVITY_ID = 0x1

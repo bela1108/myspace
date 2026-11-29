@@ -11,6 +11,25 @@ from typing import TYPE_CHECKING, BinaryIO
 from defusedxml import ElementTree
 from dissect import cstruct
 
+from dissect.etl.compare import (
+    AttributionReport,
+    EventAttribution,
+    EventAttributionReport,
+    ManifestComparisonReport,
+    ManifestComparator,
+    RegressionEntry,
+    RegressionReport,
+    Testimony,
+    VersionBridge,
+    VersionLink,
+    build_regression_report,
+    compare_attribution,
+    compare_descriptor,
+    compare_descriptors,
+    compare_event_attribution,
+    compare_event_descriptors,
+    verify_event_attribution,
+)
 from dissect.etl.exceptions import ManifestNotFoundError
 
 if TYPE_CHECKING:
@@ -303,3 +322,31 @@ def _get_resource_path(path: str) -> Path:
         raise IOError(f"Can't find resource {path}")
 
     return fpath
+
+
+def compare(*args: object, **kwargs: object) -> object:
+    """Compare two manifests and return a traceable regression report."""
+    from dissect.etl.compare import compare_manifests
+
+    return compare_manifests(*args, **kwargs)
+
+
+def compare_manifests(*args: object, **kwargs: object) -> object:
+    """Compare two manifests and return a traceable regression report."""
+    from dissect.etl.compare import compare_manifests as _compare_manifests
+
+    return _compare_manifests(*args, **kwargs)
+
+
+def compare_files(*args: object, **kwargs: object) -> object:
+    """Compare two manifest files and return a traceable regression report."""
+    from dissect.etl.compare import compare_files as _compare_files
+
+    return _compare_files(*args, **kwargs)
+
+
+def compare_xml(*args: object, **kwargs: object) -> object:
+    """Compare two manifest XML documents and return a traceable regression report."""
+    from dissect.etl.compare import compare_xml as _compare_xml
+
+    return _compare_xml(*args, **kwargs)

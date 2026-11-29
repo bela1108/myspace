@@ -20,6 +20,30 @@ pip install dissect.etl
 
 This module is also automatically installed if you install the `dissect` package.
 
+## Comparing manifests
+
+Use `compare_manifests` to verify event attribution before and after an export or manifest conversion. The report
+keeps the old and new attribution, the caller-supplied source for each side, and the actual provider, version and task
+field used for every conversion.
+
+```python
+from dissect.etl import compare_manifests
+
+report = compare_manifests(
+    old_manifest,
+    new_manifest,
+    descriptors=event_descriptors,
+    accepted_name_changes={"Started": "ServiceStarted"},
+    device_sources={"Microsoft-Windows-Services": ("old-device", "new-device")},
+)
+
+for conversion in report:
+    print(conversion.provider, conversion.version, conversion.task, conversion.kind)
+```
+
+Events that share a value but belong to different tasks are reported with two independent testimonies instead of
+being merged. A display-name-only change gets a `version_link` that connects the old and new attribution.
+
 ## Build and test instructions
 
 This project uses `tox` to build source and wheel distributions. Run the following command from the root folder to build
