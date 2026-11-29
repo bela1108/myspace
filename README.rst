@@ -173,6 +173,49 @@ configurations will lead to ``ImproperlyConfigured`` exceptions.
 The ``get_sanitizer`` function caches sanitizer instances, so feel free
 to call it as often as you want to.
 
+Reconciling citations between two channels
+==========================================
+
+Sometimes the same citations have to be published through two channels (for
+example a help center and a reply system) which use two different, ordinary
+sanitizer configurations. The richer configuration must not simply be handed
+to both channels. ``html_sanitizer.reconcile`` applies the two existing
+configurations in turn and only keeps citation content which both channels are
+entitled to provide::
+
+    >>> from html_sanitizer import Citation, CitationReconciler
+    >>> reconciler = CitationReconciler(
+    ...     {
+    ...         "help_center": help_center_settings,
+    ...         "reply_system": reply_system_settings,
+    ...     },
+    ...     channel_order=("help_center", "reply_system"),
+    ...     explicit_prohibitions={"reply_system": {"forbidden-id"}},
+    ... )
+    >>> report = reconciler.reconcile([
+    ...     Citation(source_id="doc-1", content="<h2>Heading</h2><p>Body</p>"),
+    ... ])
+
+Three outcomes are recorded separately:
+
+- ``missing_evidence``: a channel's configuration removes all content, so the
+  source cannot be backed by that channel.
+- ``explicitly_prohibited``: a channel's policy forbids the source outright,
+  configured through ``explicit_prohibitions``.
+- ``equivalent_expression``: both channels keep the citation and produce the
+  same cleaned expression.
+
+Citations with different but permitted expressions are returned in
+``report.shared`` using the stricter channel's expression; equivalent
+citations are returned in ``report.equivalent``. The public result can finally
+be traced back to the same licensed source passage::
+
+    >>> verification = reconciler.verify_publication(
+    ...     report, citations, {"doc-1": "Heading<p>Body</p>"}
+    ... )
+    >>> verification.valid
+    True
+
 
 Security issues
 ===============

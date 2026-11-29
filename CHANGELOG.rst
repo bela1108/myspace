@@ -7,6 +7,11 @@ Next version
 
 - Dropped support for Python < 3.10.
 - Added Python 3.14 and 3.15 to the CI matrix.
+- Added ``html_sanitizer.reconcile``, a backend entry point which applies two
+  existing sanitizer configurations in turn, collects citation content both
+  channels are entitled to provide, records missing evidence, explicit channel
+  prohibitions and equivalent expressions separately, and verifies the public
+  result back against the same licensed source passage.
 
 2.7 (2026-10-25)
 ================
