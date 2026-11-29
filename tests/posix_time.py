@@ -144,6 +144,9 @@ class PosixTimeTest(unittest.TestCase):
             "__class_name__": "PosixTime",
             "__type__": "DateTimeValues",
             "timestamp": 1281643591,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591,
+            "timestamp_precision": "1s",
         }
         serializable_dict = posix_time_object.CopyToSerializableDict()
         self.assertEqual(serializable_dict, expected_serializable_dict)
@@ -314,6 +317,9 @@ class PosixTimeInMillisecondsTest(unittest.TestCase):
             "__class_name__": "PosixTimeInMilliseconds",
             "__type__": "DateTimeValues",
             "timestamp": 1281643591546,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591546,
+            "timestamp_precision": "1ms",
         }
         serializable_dict = posix_time_object.CopyToSerializableDict()
         self.assertEqual(serializable_dict, expected_serializable_dict)
@@ -498,6 +504,9 @@ class PosixTimeInMicrosecondsTest(unittest.TestCase):
             "__class_name__": "PosixTimeInMicroseconds",
             "__type__": "DateTimeValues",
             "timestamp": 1281643591546875,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591546875,
+            "timestamp_precision": "1us",
         }
         serializable_dict = posix_time_object.CopyToSerializableDict()
         self.assertEqual(serializable_dict, expected_serializable_dict)
@@ -672,6 +681,9 @@ class PosixTimeInNanoSecondsTest(unittest.TestCase):
             "__class_name__": "PosixTimeInNanoseconds",
             "__type__": "DateTimeValues",
             "timestamp": 1281643591987654321,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591987654321,
+            "timestamp_precision": "1ns",
         }
         serializable_dict = posix_time_object.CopyToSerializableDict()
         self.assertEqual(serializable_dict, expected_serializable_dict)

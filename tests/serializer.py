@@ -3,6 +3,8 @@
 
 import unittest
 
+from dfdatetime import apfs_time
+from dfdatetime import definitions
 from dfdatetime import dotnet_datetime
 from dfdatetime import fat_date_time
 from dfdatetime import golang_time
@@ -45,6 +47,9 @@ class SerializerTest(unittest.TestCase):
             "__class_name__": "PosixTime",
             "__type__": "DateTimeValues",
             "timestamp": 1281643591,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591,
+            "timestamp_precision": "1s",
         }
 
         json_dict = serializer.Serializer.ConvertDateTimeValuesToJSON(posix_time_object)
@@ -59,6 +64,9 @@ class SerializerTest(unittest.TestCase):
             "is_local_time": True,
             "time_zone_hint": "Europe/Amsterdam",
             "timestamp": 1281643591,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591,
+            "timestamp_precision": "1s",
         }
 
         json_dict = serializer.Serializer.ConvertDateTimeValuesToJSON(posix_time_object)
@@ -72,10 +80,27 @@ class SerializerTest(unittest.TestCase):
             "__class_name__": "PosixTime",
             "__type__": "DateTimeValues",
             "timestamp": 1281643591,
+            "timestamp_format": "posix",
+            "timestamp_value": 1281643591,
+            "timestamp_precision": "1s",
             "time_zone_offset": 60,
         }
 
         json_dict = serializer.Serializer.ConvertDateTimeValuesToJSON(posix_time_object)
+        self.assertEqual(json_dict, expected_json_dict)
+
+        apfs_time_object = apfs_time.APFSTime(timestamp=1281643591987654321)
+
+        expected_json_dict = {
+            "__class_name__": "APFSTime",
+            "__type__": "DateTimeValues",
+            "timestamp": 1281643591987654321,
+            "timestamp_format": "apfs",
+            "timestamp_value": 1281643591987654321,
+            "timestamp_precision": "1ns",
+        }
+
+        json_dict = serializer.Serializer.ConvertDateTimeValuesToJSON(apfs_time_object)
         self.assertEqual(json_dict, expected_json_dict)
 
         never_time_object = semantic_time.Never()
@@ -251,6 +276,40 @@ class SerializerTest(unittest.TestCase):
         self.assertEqual(date_time_object, expected_date_time_object)
 
         json_dict = {
+            "__class_name__": "APFSTime",
+            "__type__": "DateTimeValues",
+            "timestamp": 1234567890,
+            "timestamp_format": "apfs",
+            "timestamp_value": 1234567890,
+            "timestamp_precision": "1ns",
+        }
+
+        date_time_object = serializer.Serializer.ConvertJSONToDateTimeValues(json_dict)
+        self.assertIsInstance(date_time_object, apfs_time.APFSTime)
+        self.assertEqual(date_time_object.timestamp, 1234567890)
+        self.assertEqual(date_time_object.timestamp_format, "apfs")
+        self.assertEqual(date_time_object.timestamp_value, 1234567890)
+        self.assertEqual(date_time_object.timestamp_precision, "1ns")
+        self.assertEqual(
+            date_time_object.CopyToDateTimeString(),
+            "1970-01-01 00:00:01.234567890",
+        )
+
+        # The new fields are authoritative when the legacy timestamp conflicts.
+        json_dict = {
+            "__class_name__": "PosixTime",
+            "__type__": "DateTimeValues",
+            "timestamp": 1,
+            "timestamp_format": "posix",
+            "timestamp_value": 1234567890,
+            "timestamp_precision": "2s",
+        }
+
+        date_time_object = serializer.Serializer.ConvertJSONToDateTimeValues(json_dict)
+        self.assertEqual(date_time_object.timestamp, 1234567890)
+        self.assertEqual(date_time_object.precision, "2s")
+
+        json_dict = {
             "__class_name__": "PosixTime",
             "__type__": "DateTimeValues",
             "is_local_time": True,
@@ -424,6 +483,84 @@ class SerializerTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             json_dict = {"__class_name__": "UnknownType", "__type__": "DateTimeValues"}
             serializer.Serializer.ConvertJSONToDateTimeValues(json_dict)
+
+    def testTimestampFormatAndPrecisionRoundTrip(self):
+        """Tests timestamp format, raw value and precision round trip."""
+        raw_timestamp = 1234567890
+        apfs_time_object = apfs_time.APFSTime(timestamp=raw_timestamp)
+        posix_time_object = posix_time.PosixTime(timestamp=raw_timestamp)
+
+        self.assertEqual(apfs_time_object.timestamp, posix_time_object.timestamp)
+        self.assertEqual(apfs_time_object.timestamp_format, "apfs")
+        self.assertEqual(posix_time_object.timestamp_format, "posix")
+        self.assertEqual(
+            apfs_time_object.CopyToDateTimeString(),
+            "1970-01-01 00:00:01.234567890",
+        )
+        self.assertEqual(
+            posix_time_object.CopyToDateTimeString(), "2009-02-13 23:31:30"
+        )
+
+        for date_time_object, expected_format, expected_precision in (
+            (apfs_time_object, "apfs", definitions.PRECISION_1_NANOSECOND),
+            (posix_time_object, "posix", definitions.PRECISION_1_SECOND),
+        ):
+            json_dict = serializer.Serializer.ConvertDateTimeValuesToJSON(
+                date_time_object
+            )
+            self.assertEqual(json_dict["timestamp_format"], expected_format)
+            self.assertEqual(json_dict["timestamp_value"], raw_timestamp)
+            self.assertEqual(json_dict["timestamp_precision"], expected_precision)
+
+            restored_date_time = serializer.Serializer.ConvertJSONToDateTimeValues(
+                json_dict
+            )
+            self.assertEqual(restored_date_time.timestamp, raw_timestamp)
+            self.assertEqual(restored_date_time.timestamp_format, expected_format)
+            self.assertEqual(restored_date_time.precision, expected_precision)
+            self.assertEqual(
+                restored_date_time.CopyToDateTimeString(),
+                date_time_object.CopyToDateTimeString(),
+            )
+
+        posix_time_object = posix_time.PosixTime(
+            precision=definitions.PRECISION_2_SECONDS, timestamp=raw_timestamp
+        )
+        json_dict = serializer.Serializer.ConvertDateTimeValuesToJSON(posix_time_object)
+        self.assertEqual(
+            json_dict["timestamp_precision"], definitions.PRECISION_2_SECONDS
+        )
+
+        restored_date_time = serializer.Serializer.ConvertJSONToDateTimeValues(
+            json_dict
+        )
+        self.assertEqual(restored_date_time.precision, definitions.PRECISION_2_SECONDS)
+
+    def testConvertJSONToDateTimeValuesLegacyFormats(self):
+        """Tests that dictionaries without timestamp metadata remain supported."""
+        json_dict = {
+            "__class_name__": "APFSTime",
+            "__type__": "DateTimeValues",
+            "timestamp": 1234567890,
+        }
+
+        date_time_object = serializer.Serializer.ConvertJSONToDateTimeValues(json_dict)
+        self.assertIsInstance(date_time_object, apfs_time.APFSTime)
+        self.assertEqual(date_time_object.timestamp, 1234567890)
+        self.assertEqual(date_time_object.timestamp_format, "apfs")
+        self.assertEqual(date_time_object.precision, definitions.PRECISION_1_NANOSECOND)
+
+        json_dict = {
+            "__class_name__": "PosixTime",
+            "__type__": "DateTimeValues",
+            "timestamp": 1281643591,
+        }
+
+        date_time_object = serializer.Serializer.ConvertJSONToDateTimeValues(json_dict)
+        self.assertIsInstance(date_time_object, posix_time.PosixTime)
+        self.assertEqual(date_time_object.timestamp, 1281643591)
+        self.assertEqual(date_time_object.timestamp_format, "posix")
+        self.assertEqual(date_time_object.precision, definitions.PRECISION_1_SECOND)
 
 
 if __name__ == "__main__":

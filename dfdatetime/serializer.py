@@ -135,6 +135,16 @@ class Serializer:
         if time_zone_hint is not None:
             del json_dict["time_zone_hint"]
 
+        json_dict.pop("timestamp_format", None)
+
+        timestamp_value = json_dict.pop("timestamp_value", None)
+        if timestamp_value is not None:
+            json_dict["timestamp"] = timestamp_value
+
+        timestamp_precision = json_dict.pop("timestamp_precision", None)
+        if timestamp_precision is not None:
+            json_dict["precision"] = timestamp_precision
+
         if class_name in ("InvalidTime", "Never", "NotSet"):
             string = json_dict.get("string")
             if string is not None:

@@ -72,6 +72,29 @@ occurred during that specific hour.
 * [File Times](https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times)
 * [Precision and accuracy of DateTime](https://learn.microsoft.com/en-us/archive/blogs/ericlippert/precision-and-accuracy-of-datetime), by Eric Lippert, April 8, 2010
 
+## Serialized timestamp metadata
+
+Timestamp values that use the same JSON field but different time scales are
+exported with additional metadata so that the raw value remains auditable.
+For example, APFS timestamps and POSIX (Unix) timestamps both use a
+`timestamp` field, but an APFS value is expressed in nanoseconds while a POSIX
+value is expressed in seconds, milliseconds, microseconds or nanoseconds,
+depending on the type.
+
+The serialized dictionary contains:
+
+Field | Description
+--- | ---
+`timestamp_format` | time scale label, such as `apfs` or `posix`
+`timestamp_value` | original raw integer value, without conversion
+`timestamp_precision` | effective precision, such as `1s`, `1ms` or `1ns`
+`timestamp` | legacy raw value field, retained for compatibility
+
+When a serialized dictionary is imported, `timestamp_value` and
+`timestamp_precision`, if present, take precedence over `timestamp`. Older
+dictionaries that only contain `timestamp`, `__class_name__` and `__type__`
+remain supported and use the default precision of the corresponding type.
+
 ## .NET DateTime
 ### Characteristics
 

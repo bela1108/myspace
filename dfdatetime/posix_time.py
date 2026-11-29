@@ -15,7 +15,43 @@ class PosixTimeEpoch(interface.DateTimeEpoch):
         super().__init__(1970, 1, 1)
 
 
-class PosixTime(interface.DateTimeValues):
+class PosixTimestamp(interface.DateTimeValues):
+    """Shared functionality for POSIX-like timestamps."""
+
+    _TIMESTAMP_FORMAT = "posix"
+
+    @property
+    def timestamp_format(self):
+        """str: format of the timestamp."""
+        return self._TIMESTAMP_FORMAT
+
+    @property
+    def timestamp_precision(self):
+        """str: precision of the timestamp."""
+        return self._precision
+
+    @property
+    def timestamp_value(self):
+        """int: raw timestamp value."""
+        return self._timestamp
+
+    def CopyToSerializableDict(self):
+        """Copies the date time value to a serializable dictionary.
+
+        Returns:
+          dict[str, object]: serializable dictionary.
+        """
+        serializable_dict = self._CreateSerializableDict()
+
+        serializable_dict["timestamp"] = self._timestamp
+        serializable_dict["timestamp_format"] = self._TIMESTAMP_FORMAT
+        serializable_dict["timestamp_value"] = self._timestamp
+        serializable_dict["timestamp_precision"] = self._precision
+
+        return serializable_dict
+
+
+class PosixTime(PosixTimestamp):
     """POSIX timestamp.
 
     The POSIX timestamp is a signed integer that contains the number of
@@ -117,20 +153,8 @@ class PosixTime(interface.DateTimeValues):
             f"{hours:02d}:{minutes:02d}:{seconds:02d}"
         )
 
-    def CopyToSerializableDict(self):
-        """Copies the date time value to a serializable dictionary.
 
-        Returns:
-          dict[str, object]: serializable dictionary.
-        """
-        serializable_dict = self._CreateSerializableDict()
-
-        serializable_dict["timestamp"] = self._timestamp
-
-        return serializable_dict
-
-
-class PosixTimeInMilliseconds(interface.DateTimeValues):
+class PosixTimeInMilliseconds(PosixTimestamp):
     """POSIX timestamp in milliseconds.
 
     Variant of the POSIX timestamp in milliseconds.
@@ -239,20 +263,8 @@ class PosixTimeInMilliseconds(interface.DateTimeValues):
             f"{hours:02d}:{minutes:02d}:{seconds:02d}.{milliseconds:03d}"
         )
 
-    def CopyToSerializableDict(self):
-        """Copies the date time value to a serializable dictionary.
 
-        Returns:
-          dict[str, object]: serializable dictionary.
-        """
-        serializable_dict = self._CreateSerializableDict()
-
-        serializable_dict["timestamp"] = self._timestamp
-
-        return serializable_dict
-
-
-class PosixTimeInMicroseconds(interface.DateTimeValues):
+class PosixTimeInMicroseconds(PosixTimestamp):
     """POSIX timestamp in microseconds.
 
     Variant of the POSIX timestamp in microseconds.
@@ -361,20 +373,8 @@ class PosixTimeInMicroseconds(interface.DateTimeValues):
             f"{hours:02d}:{minutes:02d}:{seconds:02d}.{microseconds:06d}"
         )
 
-    def CopyToSerializableDict(self):
-        """Copies the date time value to a serializable dictionary.
 
-        Returns:
-          dict[str, object]: serializable dictionary.
-        """
-        serializable_dict = self._CreateSerializableDict()
-
-        serializable_dict["timestamp"] = self._timestamp
-
-        return serializable_dict
-
-
-class PosixTimeInNanoseconds(interface.DateTimeValues):
+class PosixTimeInNanoseconds(PosixTimestamp):
     """POSIX timestamp in nanoseconds.
 
     Variant of the POSIX timestamp in nanoseconds.
@@ -481,18 +481,6 @@ class PosixTimeInNanoseconds(interface.DateTimeValues):
             f"{year:04d}-{month:02d}-{day_of_month:02d} "
             f"{hours:02d}:{minutes:02d}:{seconds:02d}.{nanoseconds:09d}"
         )
-
-    def CopyToSerializableDict(self):
-        """Copies the date time value to a serializable dictionary.
-
-        Returns:
-          dict[str, object]: serializable dictionary.
-        """
-        serializable_dict = self._CreateSerializableDict()
-
-        serializable_dict["timestamp"] = self._timestamp
-
-        return serializable_dict
 
 
 factory.Factory.RegisterDateTimeValues(PosixTime)

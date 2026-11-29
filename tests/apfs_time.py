@@ -59,6 +59,22 @@ class APFSTimeTest(unittest.TestCase):
         date_time_string = apfs_time_object.CopyToDateTimeString()
         self.assertIsNone(date_time_string)
 
+    def testCopyToSerializableDict(self):
+        """Tests the CopyToSerializableDict function."""
+        apfs_time_object = apfs_time.APFSTime(timestamp=1281643591987654321)
+
+        expected_serializable_dict = {
+            "__class_name__": "APFSTime",
+            "__type__": "DateTimeValues",
+            "timestamp": 1281643591987654321,
+            "timestamp_format": "apfs",
+            "timestamp_value": 1281643591987654321,
+            "timestamp_precision": "1ns",
+        }
+
+        serializable_dict = apfs_time_object.CopyToSerializableDict()
+        self.assertEqual(serializable_dict, expected_serializable_dict)
+
         apfs_time_object = apfs_time.APFSTime()
 
         date_time_string = apfs_time_object.CopyToDateTimeString()

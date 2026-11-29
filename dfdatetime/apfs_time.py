@@ -17,6 +17,8 @@ class APFSTime(posix_time.PosixTimeInNanoseconds):
       is_local_time (bool): True if the date and time value is in local time.
     """
 
+    _TIMESTAMP_FORMAT = "apfs"
+
     def _GetNormalizedTimestamp(self):
         """Retrieves the normalized timestamp.
 
