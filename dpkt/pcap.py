@@ -389,14 +389,64 @@ class Reader(object):
     def loop(self, callback, *args):
         self.dispatch(0, callback, *args)
 
+    def _read_record(self):
+        """Read one pcap packet record, preserving its caplen/wire length."""
+        buf = self.__f.read(self.__ph.__hdr_len__)
+        if not buf:
+            return None
+        hdr = self.__ph(buf)
+        data = self.__f.read(hdr.caplen)
+        ts = hdr.tv_sec + (hdr.tv_usec / self._divisor)
+        from .testimony import RecordContext
+        return RecordContext(
+            data=data,
+            captured_len=hdr.caplen,
+            wire_len=hdr.len,
+            timestamp=ts,
+            linktype=self.__fh.linktype,
+            source='pcap packet record header',
+        )
+
+    def records(self):
+        """Iterate over records as :class:`dpkt.testimony.RecordContext` objects.
+
+        The normal packet iterator intentionally keeps its historic
+        ``(timestamp, bytes)`` shape.  This iterator additionally exposes the
+        captured length and the original record length so callers can tell a
+        truncated capture from a genuinely empty payload.
+        """
+        while 1:
+            record = self._read_record()
+            if record is None:
+                break
+            yield record
+
+    iter_records = records
+
+    def read_records(self):
+        return list(self.records())
+
+    def next_record(self):
+        return next(self.records())
+
+    def iter_testimonies(self):
+        """Yield a testimony view for each remaining packet record."""
+        from .testimony import explain
+        for record in self.records():
+            yield explain(record.data, record=record, linktype=record.linktype)
+
+    def read_testimonies(self):
+        return list(self.iter_testimonies())
+
+    def testimony(self):
+        return next(self.iter_testimonies())
+
     def __iter__(self):
         while 1:
-            buf = self.__f.read(self.__ph.__hdr_len__)
-            if not buf:
+            record = self._read_record()
+            if record is None:
                 break
-            hdr = self.__ph(buf)
-            buf = self.__f.read(hdr.caplen)
-            yield (hdr.tv_sec + (hdr.tv_usec / self._divisor), buf)
+            yield (record.timestamp, record.data)
 
 
 class UniversalReader(object):

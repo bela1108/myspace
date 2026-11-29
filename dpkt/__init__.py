@@ -76,6 +76,14 @@ from . import tpkt
 from . import udp
 from . import vrrp
 from . import yahoo
+from . import testimony
+from .testimony import (
+    Testimony, TestimonyView, PacketTestimony, LayerWitness, FieldWitness,
+    RecordContext, ReviewTable, PayloadStatus, Claim,
+    explain, testimony_view, review_table, read_testimony, read_testimonies,
+    PAYLOAD_ABSENT, PAYLOAD_NOT_CAPTURED, PAYLOAD_PARTIAL, PAYLOAD_PRESENT,
+    PAYLOAD_UNKNOWN, NO_PAYLOAD, PAYLOAD_MISSING, TRUNCATED_PAYLOAD,
+)
 
 # Note: list() is used to get a copy of the dict in order to avoid
 # "RuntimeError: dictionary changed size during iteration"

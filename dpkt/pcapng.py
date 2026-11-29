@@ -684,7 +684,9 @@ class Reader(object):
     def loop(self, callback, *args):
         self.dispatch(0, callback, *args)
 
-    def __iter__(self):
+    def records(self):
+        """Iterate over records with captured and original packet lengths."""
+        from .testimony import RecordContext
         while 1:
             buf = self.__f.read(8)
             if len(buf) < 8:
@@ -696,13 +698,50 @@ class Reader(object):
             if blk_type == PCAPNG_BT_EPB:
                 epb = EnhancedPacketBlockLE(buf) if self.__le else EnhancedPacketBlock(buf)
                 ts = self._tsoffset + (((epb.ts_high << 32) | epb.ts_low) / self._divisor)
-                yield (ts, epb.pkt_data)
+                yield RecordContext(
+                    data=epb.pkt_data,
+                    captured_len=epb.caplen,
+                    wire_len=epb.pkt_len,
+                    timestamp=ts,
+                    linktype=self.idb.linktype,
+                    source='pcapng Enhanced Packet Block',
+                )
             elif blk_type == PCAPNG_BT_PB:
                 pb = PacketBlockLE(buf) if self.__le else PacketBlock(buf)
                 ts = self._tsoffset + (((pb.ts_high << 32) | pb.ts_low) / self._divisor)
-                yield (ts, pb.pkt_data)
+                yield RecordContext(
+                    data=pb.pkt_data,
+                    captured_len=pb.caplen,
+                    wire_len=pb.pkt_len,
+                    timestamp=ts,
+                    linktype=self.idb.linktype,
+                    source='pcapng Packet Block',
+                )
 
             # just ignore other blocks
+
+    iter_records = records
+
+    def read_records(self):
+        return list(self.records())
+
+    def next_record(self):
+        return next(self.records())
+
+    def iter_testimonies(self):
+        from .testimony import explain
+        for record in self.records():
+            yield explain(record.data, record=record, linktype=record.linktype)
+
+    def read_testimonies(self):
+        return list(self.iter_testimonies())
+
+    def testimony(self):
+        return next(self.iter_testimonies())
+
+    def __iter__(self):
+        for record in self.records():
+            yield (record.timestamp, record.data)
 
 
 #########

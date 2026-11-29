@@ -312,6 +312,21 @@ class Packet(_MetaPacket("Temp", (object,), {})):
         print(' ' * (indent - 1), end='')
         print(')  # %s' % self.__class__.__name__)  # closing brace  # class name
 
+    def testimony(self, record=None, **kwargs):
+        """Return an evidence-oriented view of this packet and its record.
+
+        Unlike ``repr``, the view distinguishes a protocol-declared empty
+        payload from payload bytes that were not captured.
+        """
+        from .testimony import explain
+        return explain(self, record=record, **kwargs)
+
+    def testimony_view(self, record=None, **kwargs):
+        return self.testimony(record=record, **kwargs)
+
+    def explain(self, record=None, **kwargs):
+        return self.testimony(record=record, **kwargs)
+
     def __str__(self):
         return str(self.__bytes__())
 

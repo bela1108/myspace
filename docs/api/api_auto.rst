@@ -495,6 +495,14 @@ dpkt.tftp module
     :undoc-members:
     :show-inheritance:
 
+dpkt.testimony module
+---------------------
+
+.. automodule:: dpkt.testimony
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 dpkt.tns module
 ---------------
 
@@ -534,4 +542,3 @@ dpkt.yahoo module
     :members:
     :undoc-members:
     :show-inheritance:
-
