@@ -26,7 +26,7 @@ from .UnloadedModuleListStream import *
 __CommentStreamA__ = ['CommentStreamA']
 __CommentStreamW__ = ['CommentStreamW']
 __ContextStream__ = ['CONTEXT', 'CTX_DUMMYSTRUCTNAME', 'CTX_DUMMYUNIONNAME', 'M128A', 'NEON128', 'WOW64_CONTEXT', 'WOW64_FLOATING_SAVE_AREA', 'XMM_SAVE_AREA32']
-__ExceptionStream__ = ['ExceptionList']
+__ExceptionStream__ = ['ExceptionList', 'ExceptionReference', 'ExceptionReferenceReview']
 __FunctionTableStream__ = ['MINIDUMP_FUNCTION_TABLE_STREAM']
 __HandleDataStream__ = ['MinidumpHandleDataStream','MINIDUMP_HANDLE_DATA_STREAM']
 __HandleOperationListStream__ = ['MINIDUMP_HANDLE_OPERATION_LIST']

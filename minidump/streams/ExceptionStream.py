@@ -7,6 +7,7 @@
 
 import io
 import enum
+from types import MappingProxyType
 from typing import List
 from minidump.common_structs import *
 
@@ -175,6 +176,386 @@ class MINIDUMP_EXCEPTION:
 		]
 
 
+class ExceptionReference:
+	"""One caller-authorized nested exception reference and its evidence."""
+
+	__slots__ = ('source', 'target', 'evidence', 'label')
+
+	def __init__(self, source, target=None, evidence=None, label=None):
+		object.__setattr__(self, 'source', source)
+		object.__setattr__(self, 'target', target)
+		object.__setattr__(self, 'evidence', evidence)
+		object.__setattr__(self, 'label', label)
+
+	def __setattr__(self, key, value):
+		if key in self.__slots__:
+			raise AttributeError('ExceptionReference is read-only')
+		object.__setattr__(self, key, value)
+
+	def __delattr__(self, key):
+		raise AttributeError('ExceptionReference is read-only')
+
+	@staticmethod
+	def from_value(value):
+		if isinstance(value, ExceptionReference):
+			return value
+		if isinstance(value, dict):
+			source = _first_present(value, ('source', 'source_id', 'source_address', 'from', 'parent'), required=True)
+			target = _first_present(value, ('target', 'target_id', 'target_address', 'to', 'child', 'address'))
+			evidence = _first_present(value, ('evidence', 'evidence_id', 'exhibit', 'artifact', 'attachment', 'owner'))
+			label = _first_present(value, ('label', 'name', 'reference_id'))
+			return ExceptionReference(source, target, evidence, label)
+		if isinstance(value, (list, tuple)):
+			if len(value) < 2 or len(value) > 4:
+				raise ValueError('Tuple reference must contain (source, target, evidence[, label])')
+			return ExceptionReference(*value)
+		raise TypeError('Unsupported exception reference type: %s' % type(value).__name__)
+
+	def __repr__(self):
+		return 'ExceptionReference(source=%r, target=%r, evidence=%r)' % (self.source, self.target, self.evidence)
+
+
+class ExceptionReferenceReview:
+	"""Read-only graph built exclusively from caller-authorized references."""
+
+	__slots__ = (
+		'_nodes', '_references', '_edges_by_source', '_parents', '_evidence_by_node',
+		'_cycles', '_cycle_nodes', '_missing_locations', '_missing_references',
+		'_convergence_points', '_chain_ends', '_terminal_nodes', '_roots',
+		'_unreferenced_nodes', '_null_targets', '_shared_evidence', '_evidence_nodes',
+		'_evidence_convergence'
+	)
+
+	def __init__(self, nodes, references):
+		node_values = list(nodes or ())
+		normalized_nodes = []
+		seen_nodes = set()
+		for node in node_values:
+			node_id = _node_id(node)
+			if node_id in seen_nodes:
+				continue
+			seen_nodes.add(node_id)
+			normalized_nodes.append(node_id)
+
+		normalized_references = []
+		edge_keys = set()
+		for reference in references or ():
+			normalized = ExceptionReference.from_value(reference)
+			source_id = _node_id(normalized.source)
+			target_id = None if not hasattr(normalized, 'target') or normalized.target is None else _node_id(normalized.target)
+			evidence_id = None if normalized.evidence is None else _identity(normalized.evidence)
+			edge_key = (source_id, target_id, evidence_id, _identity(normalized.label))
+			if edge_key in edge_keys:
+				continue
+			edge_keys.add(edge_key)
+			normalized_references.append(ExceptionReference(source_id, target_id, evidence_id, normalized.label))
+
+		references_by_source = {}
+		parents = {}
+		evidence_by_node = {}
+		evidence_references = {}
+		missing_locations = []
+		missing_references = []
+		null_targets = []
+		referenced_nodes = set()
+		missing_edge_sources = set()
+
+		for reference in normalized_references:
+			referenced_nodes.add(reference.source)
+			references_by_source.setdefault(reference.source, []).append(reference)
+			if reference.evidence is not None:
+				evidence_by_node.setdefault(reference.source, set()).add(reference.evidence)
+				evidence_references.setdefault(reference.evidence, []).append(reference)
+			if reference.target is None:
+				null_targets.append(reference)
+				continue
+			referenced_nodes.add(reference.target)
+			parents.setdefault(reference.target, []).append(reference)
+			if reference.evidence is not None:
+				evidence_by_node.setdefault(reference.target, set()).add(reference.evidence)
+				evidence_references.setdefault(reference.evidence, []).append(reference)
+			if reference.target not in seen_nodes:
+				missing_locations.append(reference.target)
+				missing_references.append(reference)
+				if reference.source in seen_nodes:
+					missing_edge_sources.add(reference.source)
+			if reference.source not in seen_nodes:
+				missing_locations.append(reference.source)
+				missing_references.append(reference)
+
+		missing_locations = tuple(_deduplicate(missing_locations))
+		missing_references = tuple(_deduplicate(missing_references))
+		references_by_source = MappingProxyType({
+			source: tuple(refs) for source, refs in references_by_source.items()
+		})
+		parents = MappingProxyType({
+			target: tuple(refs) for target, refs in parents.items()
+		})
+
+		adjacency = {}
+		for source, refs in references_by_source.items():
+			adjacency[source] = [ref.target for ref in refs if ref.target is not None and ref.target in seen_nodes]
+		cycles, cycle_nodes = _find_cycles(adjacency)
+
+		convergence_points = tuple(
+			node_id for node_id in normalized_nodes
+			if len({ref.source for ref in parents.get(node_id, ())}) > 1
+		)
+		terminal_nodes = tuple(
+			node_id for node_id in normalized_nodes
+			if node_id not in cycle_nodes
+			and node_id in referenced_nodes
+			and node_id not in missing_edge_sources
+			and not adjacency.get(node_id)
+		)
+		chain_ends = frozenset(terminal_nodes)
+		roots = tuple(
+			node_id for node_id in normalized_nodes
+			if node_id not in parents and node_id not in cycle_nodes
+		)
+		unreferenced_nodes = tuple(node_id for node_id in normalized_nodes if node_id not in referenced_nodes)
+		evidence_nodes = {}
+		for node_id, evidence_ids in evidence_by_node.items():
+			for evidence_id in evidence_ids:
+				evidence_nodes.setdefault(evidence_id, set()).add(node_id)
+		shared_evidence = {
+			evidence_id: frozenset(node_ids)
+			for evidence_id, node_ids in evidence_nodes.items()
+			if len({(reference.source, reference.target, reference.label) for reference in evidence_references.get(evidence_id, ())}) > 1
+		}
+		evidence_convergence = {}
+		for evidence_id, refs in evidence_references.items():
+			targets = {reference.target for reference in refs if reference.target is not None}
+			sources = {reference.source for reference in refs}
+			if len(targets) == 1 and len(sources) > 1:
+				evidence_convergence[evidence_id] = next(iter(targets))
+
+		object.__setattr__(self, '_nodes', tuple(normalized_nodes))
+		object.__setattr__(self, '_references', tuple(normalized_references))
+		object.__setattr__(self, '_edges_by_source', MappingProxyType(references_by_source))
+		object.__setattr__(self, '_parents', MappingProxyType(parents))
+		object.__setattr__(self, '_evidence_by_node', MappingProxyType({
+			node_id: frozenset(evidence_ids) for node_id, evidence_ids in evidence_by_node.items()
+		}))
+		object.__setattr__(self, '_cycles', tuple(tuple(cycle) for cycle in cycles))
+		object.__setattr__(self, '_cycle_nodes', frozenset(cycle_nodes))
+		object.__setattr__(self, '_missing_locations', missing_locations)
+		object.__setattr__(self, '_missing_references', missing_references)
+		object.__setattr__(self, '_convergence_points', convergence_points)
+		object.__setattr__(self, '_chain_ends', chain_ends)
+		object.__setattr__(self, '_terminal_nodes', terminal_nodes)
+		object.__setattr__(self, '_roots', roots)
+		object.__setattr__(self, '_unreferenced_nodes', unreferenced_nodes)
+		object.__setattr__(self, '_null_targets', tuple(_deduplicate(null_targets)))
+		object.__setattr__(self, '_shared_evidence', MappingProxyType(shared_evidence))
+		object.__setattr__(self, '_evidence_nodes', MappingProxyType(evidence_nodes))
+		object.__setattr__(self, '_evidence_convergence', MappingProxyType(evidence_convergence))
+
+	def __setattr__(self, key, value):
+		raise AttributeError('ExceptionReferenceReview is read-only')
+
+	@property
+	def nodes(self):
+		return self._nodes
+
+	@property
+	def references(self):
+		return self._references
+
+	@property
+	def cycles(self):
+		return self._cycles
+
+	@property
+	def cycle_nodes(self):
+		return self._cycle_nodes
+
+	@property
+	def missing_locations(self):
+		return self._missing_locations
+
+	@property
+	def uncollected_locations(self):
+		return self._missing_locations
+
+	@property
+	def missing_references(self):
+		return self._missing_references
+
+	@property
+	def collection_gaps(self):
+		return self._missing_references
+
+	@property
+	def dependency_cycles(self):
+		return self._cycles
+
+	@property
+	def convergence_points(self):
+		return self._convergence_points
+
+	@property
+	def chain_ends(self):
+		return self._chain_ends
+
+	@property
+	def terminal_nodes(self):
+		return self._terminal_nodes
+
+	@property
+	def observed_chain_ends(self):
+		return self._chain_ends
+
+	@property
+	def roots(self):
+		return self._roots
+
+	@property
+	def unreferenced_nodes(self):
+		return self._unreferenced_nodes
+
+	@property
+	def null_targets(self):
+		return self._null_targets
+
+	@property
+	def shared_evidence(self):
+		return self._shared_evidence
+
+	@property
+	def evidence_convergence_points(self):
+		return self._evidence_convergence
+
+	def references_from(self, source):
+		return tuple(self._edges_by_source.get(_node_id(source), ()))
+
+	def references_to(self, target):
+		return tuple(self._parents.get(_node_id(target), ()))
+
+	def evidence_for(self, node):
+		return frozenset(self._evidence_by_node.get(_node_id(node), ()))
+
+	def nodes_for_evidence(self, evidence):
+		return frozenset(self._evidence_nodes.get(_identity(evidence), ()))
+
+	def references_for_evidence(self, evidence):
+		evidence_id = _identity(evidence)
+		return tuple(reference for reference in self._references if reference.evidence == evidence_id)
+
+	def is_chain_end(self, node):
+		return _node_id(node) in self._chain_ends
+
+	def is_cycle_member(self, node):
+		return _node_id(node) in self._cycle_nodes
+
+	def is_collection_gap(self, location):
+		return _node_id(location) in self._missing_locations
+
+	def review_reference(self, source, target=None, evidence=None, label=None):
+		source_id = _node_id(source)
+		target_id = None if target is None else _node_id(target)
+		evidence_id = None if evidence is None else _identity(evidence)
+		label_id = _identity(label)
+		for reference in self._edges_by_source.get(source_id, ()):
+			label_matches = label is None or reference.label == label_id
+			if reference.target == target_id and reference.evidence == evidence_id and label_matches:
+				return reference
+		raise KeyError('Authorized reference was not found')
+
+
+def _first_present(value, names, required=False):
+	for name in names:
+		if name in value:
+			return value[name]
+	if required:
+		raise ValueError('Reference source is required')
+	return None
+
+
+def _identity(value):
+	if isinstance(value, dict):
+		return ('dict', tuple(sorted((key, _identity(item)) for key, item in value.items())))
+	if isinstance(value, (list, tuple)):
+		return (type(value).__name__, tuple(_identity(item) for item in value))
+	if isinstance(value, set):
+		return ('set', tuple(sorted(_identity(item) for item in value)))
+	return value
+
+
+def _deduplicate(values):
+	seen = set()
+	result = []
+	for value in values:
+		try:
+			value_id = _identity(value)
+			if value_id in seen:
+				continue
+			seen.add(value_id)
+		except TypeError:
+			for existing in result:
+				if existing == value:
+					break
+			else:
+				result.append(value)
+			continue
+		result.append(value)
+	return result
+
+
+def _node_id(value):
+	if hasattr(value, 'ExceptionAddress'):
+		return value.ExceptionAddress
+	if isinstance(value, dict):
+		for name in ('id', 'node_id', 'address', 'virtual_address', 'ExceptionAddress'):
+			if name in value:
+				return value[name]
+	return _identity(value)
+
+
+def _find_cycles(adjacency):
+	index = 0
+	indices = {}
+	low_links = {}
+	stack = []
+	on_stack = set()
+	components = []
+
+	def visit(node):
+		nonlocal index
+		indices[node] = index
+		low_links[node] = index
+		index += 1
+		stack.append(node)
+		on_stack.add(node)
+
+		for neighbor in adjacency.get(node, ()):
+			if neighbor not in indices:
+				visit(neighbor)
+				low_links[node] = min(low_links[node], low_links[neighbor])
+			elif neighbor in on_stack:
+				low_links[node] = min(low_links[node], indices[neighbor])
+
+		if low_links[node] == indices[node]:
+			component = []
+			while True:
+				member = stack.pop()
+				on_stack.remove(member)
+				component.append(member)
+				if member == node:
+					break
+			if len(component) > 1 or node in adjacency.get(node, ()):
+				components.append(tuple(reversed(component)))
+
+	for node in adjacency:
+		if node not in indices:
+			visit(node)
+
+	cycle_nodes = []
+	for component in components:
+		cycle_nodes.extend(component)
+	return components, cycle_nodes
+
+
 class ExceptionList:
 	def __init__(self):
 		self.exception_records:List[MINIDUMP_EXCEPTION_STREAM] = []
@@ -236,6 +617,21 @@ class ExceptionList:
 		for ex_record in self.exception_records:
 			t.append(ex_record.to_row())
 		return t
+
+	def nested_references(self):
+		return [
+			(record.ExceptionRecord.ExceptionAddress, record.ExceptionRecord.ExceptionRecord)
+			for record in self.exception_records
+			if record.ExceptionRecord.ExceptionRecord != 0
+		]
+
+	def review_nested_references(self, nodes, references):
+		"""Review only the nested references explicitly authorized by the caller."""
+		return ExceptionReferenceReview(nodes, references)
+
+	def review_references(self, nodes, references):
+		"""Review only the references explicitly authorized by the caller."""
+		return ExceptionReferenceReview(nodes, references)
 
 	def __str__(self):
 		return '== ExceptionList ==\n' + construct_table(self.to_table())
