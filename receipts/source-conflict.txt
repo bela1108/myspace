@@ -1,0 +1,87 @@
+PE resource provenance review (offline, read-only)
+==============================================================================
+receipt      : source-conflict
+confirmed    : no
+summary      : source conflict: resource-source-carried-over; resource-source-digest-mismatch; same-name-different-file; stale-source-identity
+
+File identity
+------------------------------------------------------------------------------
+old          : old/widget.exe
+               sha256=df2509facd5ed202806ddb86e2771d5048410063f6cd8a5964ebdd034c519701 size=3072
+new          : new/widget.exe
+               sha256=84a76af018a1925f848d7520b81714b2c6fd7d22af45e17dff586ae7fac8de9f size=3072
+same identity: False; same name: True
+note         : same file name but different SHA-256; the name is not file identity and cannot carry an old approval
+
+Resource records
+------------------------------------------------------------------------------
+old RT_RCDATA/1/0x0409                 rva=0x20E8     off=0x6E8      size=38     sha256=efc9b7482edd7f622ffe581302610c2a10a5b50bfb52141e2a1460bbb5c3acd8
+    source: old/widget.exe@0x6E8 (RVA 0x20E8)
+old RT_VERSION/1/0x0409                rva=0x2110     off=0x710      size=620    sha256=7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43
+    source: old/widget.exe@0x710 (RVA 0x2110)
+old RT_MANIFEST/1/0x0409               rva=0x237C     off=0x97C      size=283    sha256=a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5
+    source: old/widget.exe@0x97C (RVA 0x237C)
+new RT_RCDATA/1/0x0409                 rva=0x20E8     off=0x6E8      size=38     sha256=6e7edce2e0b927852d0a330c6110ae11ec43fa0b7f492efe70094d40efc953d6
+    source: new/widget.exe@0x6E8 (RVA 0x20E8)
+new RT_VERSION/1/0x0409                rva=0x2110     off=0x710      size=620    sha256=7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43
+    source: new/widget.exe@0x710 (RVA 0x2110)
+new RT_MANIFEST/1/0x0409               rva=0x237C     off=0x97C      size=283    sha256=a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5
+    source: new/widget.exe@0x97C (RVA 0x237C)
+
+Resource changes
+------------------------------------------------------------------------------
+RT_RCDATA/1/0x0409                 content-changed  old=efc9b7482edd7f622ffe581302610c2a10a5b50bfb52141e2a1460bbb5c3acd8 new=6e7edce2e0b927852d0a330c6110ae11ec43fa0b7f492efe70094d40efc953d6
+
+Version information (bound to resource source)
+------------------------------------------------------------------------------
+all parsed version values and their sources are unchanged
+
+Source conflicts
+------------------------------------------------------------------------------
+same-name-different-file: Contoso.Widget
+  the public manifest names the same file but pins a different file identity; a shared name cannot carry the old approval
+  claimed : {"source_artifact": "widget.exe", "source_sha256": "df2509facd5ed202806ddb86e2771d5048410063f6cd8a5964ebdd034c519701"}
+  observed: {"artifact": "widget.exe", "sha256": "84a76af018a1925f848d7520b81714b2c6fd7d22af45e17dff586ae7fac8de9f"}
+stale-source-identity: Contoso.Widget
+  the public manifest still carries the previous artifact's identity as the component source
+  claimed : {"source_sha256": "df2509facd5ed202806ddb86e2771d5048410063f6cd8a5964ebdd034c519701"}
+  observed: {"new_sha256": "84a76af018a1925f848d7520b81714b2c6fd7d22af45e17dff586ae7fac8de9f"}
+resource-source-digest-mismatch: RT_RCDATA/1/0x0409
+  the same resource record key exists in the new artifact but its content digest is not the claimed source
+  claimed : {"resource_sha256": "efc9b7482edd7f622ffe581302610c2a10a5b50bfb52141e2a1460bbb5c3acd8"}
+  observed: {"sha256": "6e7edce2e0b927852d0a330c6110ae11ec43fa0b7f492efe70094d40efc953d6", "source": "new/widget.exe@0x6E8 (RVA 0x20E8)"}
+resource-source-carried-over: RT_RCDATA/1/0x0409
+  the public manifest carries the previous resource source, but the new record has different bytes
+  claimed : {"resource_sha256": "efc9b7482edd7f622ffe581302610c2a10a5b50bfb52141e2a1460bbb5c3acd8"}
+  observed: {"new_sha256": "6e7edce2e0b927852d0a330c6110ae11ec43fa0b7f492efe70094d40efc953d6", "old_sha256": "efc9b7482edd7f622ffe581302610c2a10a5b50bfb52141e2a1460bbb5c3acd8"}
+
+Approvals
+------------------------------------------------------------------------------
+transferred to new evidence (5)
+  ap-product-name [version:ProductName]
+    new evidence satisfies every check condition
+    evidence: 040904B0/ProductName = 'Widget' from RT_VERSION/1/0x0409
+  ap-company-name [version:CompanyName]
+    new evidence satisfies every check condition
+    evidence: 040904B0/CompanyName = 'Contoso' from RT_VERSION/1/0x0409
+  ap-version-resource [resource:RT_VERSION/1/0x0409]
+    new evidence satisfies every check condition
+    evidence: RT_VERSION/1/0x0409 at new/widget.exe@0x710 (RVA 0x2110)
+  ap-manifest-resource [resource:RT_MANIFEST/1/0x0409]
+    new evidence satisfies every check condition
+    evidence: RT_MANIFEST/1/0x0409 at new/widget.exe@0x97C (RVA 0x237C)
+  ap-file-description [version:FileDescription]
+    new evidence satisfies every check condition
+    evidence: 040904B0/FileDescription = 'Widget Setup' from RT_VERSION/1/0x0409
+retained with old evidence (2)
+  ap-file-identity [file]
+    new evidence does not satisfy the checks: no matching item
+    evidence: old/widget.exe sha256=df2509facd5ed202806ddb86e2771d5048410063f6cd8a5964ebdd034c519701
+  ap-component-source [resource:RT_RCDATA/1/0x0409]
+    new evidence does not satisfy the checks: no matching item
+    evidence: RT_RCDATA/1/0x0409 at old/widget.exe@0x6E8 (RVA 0x20E8)
+rejected (1)
+  ap-file-name-only [file]
+    checks use only a name or path, not identity-bearing evidence
+
+The source artifacts were read only; no bytes were written back.

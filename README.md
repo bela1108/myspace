@@ -83,6 +83,30 @@ CI checks out the corpus in the same location and runs this test module through
 tox. The corpus remains in its own repository so binary samples and expected
 dumps can be updated independently.
 
+### Offline resource provenance review
+
+`pe_provenance_review.py` compares two already-paired PE artifacts without
+starting them or writing to either file. It keeps resource records, version
+information and file identity separate, and binds every supplied approval to
+the evidence that satisfies its checks. A shared file name is never treated as
+file identity, so an approval cannot move to a different file merely because
+the name is unchanged.
+
+```shell
+python pe_provenance_review.py old/widget.exe new/widget.exe \
+    --approvals approvals.json \
+    --manifest public-components.json \
+    --json receipt.json
+```
+
+The two demonstration receipts live in `receipts/`:
+
+* `display-name-only.json` confirms one `FileDescription` change while the
+  product name and every non-display metadata item remain unchanged; and
+* `source-conflict.json` reports a public manifest that kept the previous
+  component source while the new artifact has the same file name, a different
+  file identity and different component-source resource bytes.
+
 ## Projects and products using _pefile_
 
   * Didier Stevens' [pecheck](https://blog.didierstevens.com/2018/06/12/update-pecheck-py-version-0-7-3/), a tool for displaying PE file info, handles PEiD files better then _pefile_ does.

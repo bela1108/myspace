@@ -1,0 +1,827 @@
+{
+  "approvals": {
+    "rejected": [
+      {
+        "id": "ap-file-name-only",
+        "item": "file",
+        "reason": "checks use only a name or path, not identity-bearing evidence",
+        "status": "rejected",
+        "value": "widget.exe"
+      }
+    ],
+    "retained_old": [
+      {
+        "evidence": {
+          "basename": "widget.exe",
+          "checksum": "0x00000000",
+          "kind": "file",
+          "machine": "0x8664",
+          "number_of_sections": 2,
+          "path": "old/widget.exe",
+          "pe_type": "PE32+",
+          "sha256": "f1ab0bf8d4170bec93921c07317b0a6b56f049d7ce5349c12f1b1695555bb9aa",
+          "size": 3072,
+          "size_of_image": "0x00003000",
+          "timestamp": 0
+        },
+        "id": "ap-file-identity",
+        "item": "file",
+        "reason": "new evidence does not satisfy the checks: no matching item",
+        "status": "retained-old",
+        "value": "f1ab0bf8d4170bec93921c07317b0a6b56f049d7ce5349c12f1b1695555bb9aa"
+      },
+      {
+        "evidence": {
+          "code_page": 1200,
+          "directory_source": "RT_VERSION/1/0x0409",
+          "file_offset": "0x700",
+          "key": "RT_VERSION/1/0x0409",
+          "kind": "resource",
+          "language": "0x0409",
+          "name": "1",
+          "name_id": 1,
+          "rva": "0x2100",
+          "sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+          "size": 620,
+          "source": "old/widget.exe@0x700 (RVA 0x2100)",
+          "type": "RT_VERSION",
+          "type_id": 16
+        },
+        "id": "ap-version-resource",
+        "item": "resource:RT_VERSION/1/0x0409",
+        "reason": "new evidence does not satisfy the checks: no matching item",
+        "status": "retained-old",
+        "value": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43"
+      },
+      {
+        "evidence": {
+          "artifact": "old/widget.exe",
+          "file_sha256": "f1ab0bf8d4170bec93921c07317b0a6b56f049d7ce5349c12f1b1695555bb9aa",
+          "full_key": "040904B0/FileDescription",
+          "key": "FileDescription",
+          "key_offset": 1998,
+          "kind": "version",
+          "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+          "source_resource": "RT_VERSION/1/0x0409",
+          "table": "040904B0",
+          "value": "Widget Setup",
+          "value_kind": "string",
+          "value_offset": 2032
+        },
+        "id": "ap-file-description",
+        "item": "version:FileDescription",
+        "reason": "new evidence does not satisfy the checks: no matching item",
+        "status": "retained-old",
+        "value": "Widget Setup"
+      }
+    ],
+    "transferred": [
+      {
+        "evidence": {
+          "artifact": "new/widget.exe",
+          "file_sha256": "2816ac193cf88c2c467f8280e3066df12a6c49c9cd3f0962ce455b525a72a6ca",
+          "full_key": "040904B0/ProductName",
+          "key": "ProductName",
+          "key_offset": 2330,
+          "kind": "version",
+          "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+          "source_resource": "RT_VERSION/1/0x0409",
+          "table": "040904B0",
+          "value": "Widget",
+          "value_kind": "string",
+          "value_offset": 2356
+        },
+        "id": "ap-product-name",
+        "item": "version:ProductName",
+        "reason": "new evidence satisfies every check condition",
+        "status": "transferred",
+        "value": "Widget"
+      },
+      {
+        "evidence": {
+          "artifact": "new/widget.exe",
+          "file_sha256": "2816ac193cf88c2c467f8280e3066df12a6c49c9cd3f0962ce455b525a72a6ca",
+          "full_key": "040904B0/CompanyName",
+          "key": "CompanyName",
+          "key_offset": 1950,
+          "kind": "version",
+          "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+          "source_resource": "RT_VERSION/1/0x0409",
+          "table": "040904B0",
+          "value": "Contoso",
+          "value_kind": "string",
+          "value_offset": 1976
+        },
+        "id": "ap-company-name",
+        "item": "version:CompanyName",
+        "reason": "new evidence satisfies every check condition",
+        "status": "transferred",
+        "value": "Contoso"
+      },
+      {
+        "evidence": {
+          "code_page": 1200,
+          "directory_source": "RT_MANIFEST/1/0x0409",
+          "file_offset": "0x978",
+          "key": "RT_MANIFEST/1/0x0409",
+          "kind": "resource",
+          "language": "0x0409",
+          "name": "1",
+          "name_id": 1,
+          "rva": "0x2378",
+          "sha256": "a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5",
+          "size": 283,
+          "source": "new/widget.exe@0x978 (RVA 0x2378)",
+          "type": "RT_MANIFEST",
+          "type_id": 24
+        },
+        "id": "ap-manifest-resource",
+        "item": "resource:RT_MANIFEST/1/0x0409",
+        "reason": "new evidence satisfies every check condition",
+        "status": "transferred",
+        "value": "a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5"
+      },
+      {
+        "evidence": {
+          "code_page": 1200,
+          "directory_source": "RT_RCDATA/1/0x0409",
+          "file_offset": "0x6E8",
+          "key": "RT_RCDATA/1/0x0409",
+          "kind": "resource",
+          "language": "0x0409",
+          "name": "1",
+          "name_id": 1,
+          "rva": "0x20E8",
+          "sha256": "50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a",
+          "size": 22,
+          "source": "new/widget.exe@0x6E8 (RVA 0x20E8)",
+          "type": "RT_RCDATA",
+          "type_id": 10
+        },
+        "id": "ap-component-source",
+        "item": "resource:RT_RCDATA/1/0x0409",
+        "reason": "new evidence satisfies every check condition",
+        "status": "transferred",
+        "value": "50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a"
+      }
+    ]
+  },
+  "confirmed": true,
+  "display_name_only": {
+    "changed_display_fields": [
+      "FileDescription"
+    ],
+    "changed_non_display_items": [],
+    "changed_non_version_resources": [],
+    "confirmed": true
+  },
+  "file_identity": {
+    "note": "same file name but different SHA-256; the name is not file identity and cannot carry an old approval",
+    "same_identity": false,
+    "same_name": true
+  },
+  "new": {
+    "identity": {
+      "basename": "widget.exe",
+      "checksum": "0x00000000",
+      "machine": "0x8664",
+      "number_of_sections": 2,
+      "path": "new/widget.exe",
+      "pe_type": "PE32+",
+      "sha256": "2816ac193cf88c2c467f8280e3066df12a6c49c9cd3f0962ce455b525a72a6ca",
+      "size": 3072,
+      "size_of_image": "0x00003000",
+      "timestamp": 0
+    },
+    "parser_warnings": [
+      "Byte 0x00 makes up 77.7669% of the file's contents. This may indicate truncation / malformation."
+    ],
+    "resources": [
+      {
+        "code_page": 1200,
+        "directory_source": "RT_RCDATA/1/0x0409",
+        "file_offset": "0x6E8",
+        "key": "RT_RCDATA/1/0x0409",
+        "language": "0x0409",
+        "name": "1",
+        "name_id": 1,
+        "rva": "0x20E8",
+        "sha256": "50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a",
+        "size": 22,
+        "source": "new/widget.exe@0x6E8 (RVA 0x20E8)",
+        "type": "RT_RCDATA",
+        "type_id": 10
+      },
+      {
+        "code_page": 1200,
+        "directory_source": "RT_VERSION/1/0x0409",
+        "file_offset": "0x700",
+        "key": "RT_VERSION/1/0x0409",
+        "language": "0x0409",
+        "name": "1",
+        "name_id": 1,
+        "rva": "0x2100",
+        "sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "size": 632,
+        "source": "new/widget.exe@0x700 (RVA 0x2100)",
+        "type": "RT_VERSION",
+        "type_id": 16
+      },
+      {
+        "code_page": 1200,
+        "directory_source": "RT_MANIFEST/1/0x0409",
+        "file_offset": "0x978",
+        "key": "RT_MANIFEST/1/0x0409",
+        "language": "0x0409",
+        "name": "1",
+        "name_id": 1,
+        "rva": "0x2378",
+        "sha256": "a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5",
+        "size": 283,
+        "source": "new/widget.exe@0x978 (RVA 0x2378)",
+        "type": "RT_MANIFEST",
+        "type_id": 24
+      }
+    ],
+    "version_information": [
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileVersion",
+        "key": "Fixed:FileVersion",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "1.2.0.0",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:ProductVersion",
+        "key": "Fixed:ProductVersion",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "1.2.0.0",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileFlags",
+        "key": "Fixed:FileFlags",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00000000",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileFlagsMask",
+        "key": "Fixed:FileFlagsMask",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x0000003F",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileOS",
+        "key": "Fixed:FileOS",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00040004",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileType",
+        "key": "Fixed:FileType",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00000001",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileSubtype",
+        "key": "Fixed:FileSubtype",
+        "key_offset": 1832,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00000000",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "040904B0/CompanyName",
+        "key": "CompanyName",
+        "key_offset": 1950,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Contoso",
+        "value_kind": "string",
+        "value_offset": 1976
+      },
+      {
+        "full_key": "040904B0/FileDescription",
+        "key": "FileDescription",
+        "key_offset": 1998,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Widget Setup Wizard",
+        "value_kind": "string",
+        "value_offset": 2032
+      },
+      {
+        "full_key": "040904B0/FileVersion",
+        "key": "FileVersion",
+        "key_offset": 2078,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "1.2.0.0",
+        "value_kind": "string",
+        "value_offset": 2104
+      },
+      {
+        "full_key": "040904B0/InternalName",
+        "key": "InternalName",
+        "key_offset": 2126,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "widget",
+        "value_kind": "string",
+        "value_offset": 2152
+      },
+      {
+        "full_key": "040904B0/LegalCopyright",
+        "key": "LegalCopyright",
+        "key_offset": 2174,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Copyright (C) 2026 Contoso",
+        "value_kind": "string",
+        "value_offset": 2204
+      },
+      {
+        "full_key": "040904B0/OriginalFilename",
+        "key": "OriginalFilename",
+        "key_offset": 2266,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "widget.exe",
+        "value_kind": "string",
+        "value_offset": 2300
+      },
+      {
+        "full_key": "040904B0/ProductName",
+        "key": "ProductName",
+        "key_offset": 2330,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Widget",
+        "value_kind": "string",
+        "value_offset": 2356
+      },
+      {
+        "full_key": "040904B0/ProductVersion",
+        "key": "ProductVersion",
+        "key_offset": 2378,
+        "resource_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "1.2.0.0",
+        "value_kind": "string",
+        "value_offset": 2408
+      }
+    ]
+  },
+  "old": {
+    "identity": {
+      "basename": "widget.exe",
+      "checksum": "0x00000000",
+      "machine": "0x8664",
+      "number_of_sections": 2,
+      "path": "old/widget.exe",
+      "pe_type": "PE32+",
+      "sha256": "f1ab0bf8d4170bec93921c07317b0a6b56f049d7ce5349c12f1b1695555bb9aa",
+      "size": 3072,
+      "size_of_image": "0x00003000",
+      "timestamp": 0
+    },
+    "parser_warnings": [
+      "Byte 0x00 makes up 77.9948% of the file's contents. This may indicate truncation / malformation."
+    ],
+    "resources": [
+      {
+        "code_page": 1200,
+        "directory_source": "RT_RCDATA/1/0x0409",
+        "file_offset": "0x6E8",
+        "key": "RT_RCDATA/1/0x0409",
+        "language": "0x0409",
+        "name": "1",
+        "name_id": 1,
+        "rva": "0x20E8",
+        "sha256": "50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a",
+        "size": 22,
+        "source": "old/widget.exe@0x6E8 (RVA 0x20E8)",
+        "type": "RT_RCDATA",
+        "type_id": 10
+      },
+      {
+        "code_page": 1200,
+        "directory_source": "RT_VERSION/1/0x0409",
+        "file_offset": "0x700",
+        "key": "RT_VERSION/1/0x0409",
+        "language": "0x0409",
+        "name": "1",
+        "name_id": 1,
+        "rva": "0x2100",
+        "sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "size": 620,
+        "source": "old/widget.exe@0x700 (RVA 0x2100)",
+        "type": "RT_VERSION",
+        "type_id": 16
+      },
+      {
+        "code_page": 1200,
+        "directory_source": "RT_MANIFEST/1/0x0409",
+        "file_offset": "0x96C",
+        "key": "RT_MANIFEST/1/0x0409",
+        "language": "0x0409",
+        "name": "1",
+        "name_id": 1,
+        "rva": "0x236C",
+        "sha256": "a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5",
+        "size": 283,
+        "source": "old/widget.exe@0x96C (RVA 0x236C)",
+        "type": "RT_MANIFEST",
+        "type_id": 24
+      }
+    ],
+    "version_information": [
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileVersion",
+        "key": "Fixed:FileVersion",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "1.2.0.0",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:ProductVersion",
+        "key": "Fixed:ProductVersion",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "1.2.0.0",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileFlags",
+        "key": "Fixed:FileFlags",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00000000",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileFlagsMask",
+        "key": "Fixed:FileFlagsMask",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x0000003F",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileOS",
+        "key": "Fixed:FileOS",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00040004",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileType",
+        "key": "Fixed:FileType",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00000001",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "VS_FIXEDFILEINFO/Fixed:FileSubtype",
+        "key": "Fixed:FileSubtype",
+        "key_offset": 1832,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "VS_FIXEDFILEINFO",
+        "value": "0x00000000",
+        "value_kind": "fixed",
+        "value_offset": 1832
+      },
+      {
+        "full_key": "040904B0/CompanyName",
+        "key": "CompanyName",
+        "key_offset": 1950,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Contoso",
+        "value_kind": "string",
+        "value_offset": 1976
+      },
+      {
+        "full_key": "040904B0/FileDescription",
+        "key": "FileDescription",
+        "key_offset": 1998,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Widget Setup",
+        "value_kind": "string",
+        "value_offset": 2032
+      },
+      {
+        "full_key": "040904B0/FileVersion",
+        "key": "FileVersion",
+        "key_offset": 2066,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "1.2.0.0",
+        "value_kind": "string",
+        "value_offset": 2092
+      },
+      {
+        "full_key": "040904B0/InternalName",
+        "key": "InternalName",
+        "key_offset": 2114,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "widget",
+        "value_kind": "string",
+        "value_offset": 2140
+      },
+      {
+        "full_key": "040904B0/LegalCopyright",
+        "key": "LegalCopyright",
+        "key_offset": 2162,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Copyright (C) 2026 Contoso",
+        "value_kind": "string",
+        "value_offset": 2192
+      },
+      {
+        "full_key": "040904B0/OriginalFilename",
+        "key": "OriginalFilename",
+        "key_offset": 2254,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "widget.exe",
+        "value_kind": "string",
+        "value_offset": 2288
+      },
+      {
+        "full_key": "040904B0/ProductName",
+        "key": "ProductName",
+        "key_offset": 2318,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "Widget",
+        "value_kind": "string",
+        "value_offset": 2344
+      },
+      {
+        "full_key": "040904B0/ProductVersion",
+        "key": "ProductVersion",
+        "key_offset": 2366,
+        "resource_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+        "source_resource": "RT_VERSION/1/0x0409",
+        "table": "040904B0",
+        "value": "1.2.0.0",
+        "value_kind": "string",
+        "value_offset": 2396
+      }
+    ]
+  },
+  "public_claims": [],
+  "receipt": "display-name-only",
+  "resource_changes": [
+    {
+      "change": "unchanged",
+      "key": "RT_MANIFEST/1/0x0409",
+      "new_sha256": "a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5",
+      "new_source": "new/widget.exe@0x978 (RVA 0x2378)",
+      "old_sha256": "a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5",
+      "old_source": "old/widget.exe@0x96C (RVA 0x236C)"
+    },
+    {
+      "change": "unchanged",
+      "key": "RT_RCDATA/1/0x0409",
+      "new_sha256": "50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a",
+      "new_source": "new/widget.exe@0x6E8 (RVA 0x20E8)",
+      "old_sha256": "50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a",
+      "old_source": "old/widget.exe@0x6E8 (RVA 0x20E8)"
+    },
+    {
+      "change": "content-changed",
+      "key": "RT_VERSION/1/0x0409",
+      "new_sha256": "acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358",
+      "new_source": "new/widget.exe@0x700 (RVA 0x2100)",
+      "old_sha256": "7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43",
+      "old_source": "old/widget.exe@0x700 (RVA 0x2100)"
+    }
+  ],
+  "source_conflicts": [],
+  "summary": "confirmed exactly one display-name-only change (FileDescription); product name and all non-display static metadata are unchanged",
+  "version_changes": [
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/CompanyName",
+      "key": "CompanyName",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "Contoso",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "Contoso"
+    },
+    {
+      "changed": true,
+      "display_field": true,
+      "full_key": "040904B0/FileDescription",
+      "key": "FileDescription",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "Widget Setup Wizard",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "Widget Setup"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/FileVersion",
+      "key": "FileVersion",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "1.2.0.0",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "1.2.0.0"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/InternalName",
+      "key": "InternalName",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "widget",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "widget"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/LegalCopyright",
+      "key": "LegalCopyright",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "Copyright (C) 2026 Contoso",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "Copyright (C) 2026 Contoso"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/OriginalFilename",
+      "key": "OriginalFilename",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "widget.exe",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "widget.exe"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/ProductName",
+      "key": "ProductName",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "Widget",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "Widget"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "040904B0/ProductVersion",
+      "key": "ProductVersion",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "1.2.0.0",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "1.2.0.0"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:FileFlags",
+      "key": "Fixed:FileFlags",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "0x00000000",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "0x00000000"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:FileFlagsMask",
+      "key": "Fixed:FileFlagsMask",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "0x0000003F",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "0x0000003F"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:FileOS",
+      "key": "Fixed:FileOS",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "0x00040004",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "0x00040004"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:FileSubtype",
+      "key": "Fixed:FileSubtype",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "0x00000000",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "0x00000000"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:FileType",
+      "key": "Fixed:FileType",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "0x00000001",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "0x00000001"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:FileVersion",
+      "key": "Fixed:FileVersion",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "1.2.0.0",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "1.2.0.0"
+    },
+    {
+      "changed": false,
+      "display_field": false,
+      "full_key": "VS_FIXEDFILEINFO/Fixed:ProductVersion",
+      "key": "Fixed:ProductVersion",
+      "new_source": "RT_VERSION/1/0x0409",
+      "new_value": "1.2.0.0",
+      "old_source": "RT_VERSION/1/0x0409",
+      "old_value": "1.2.0.0"
+    }
+  ]
+}

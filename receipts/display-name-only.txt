@@ -1,0 +1,73 @@
+PE resource provenance review (offline, read-only)
+==============================================================================
+receipt      : display-name-only
+confirmed    : yes
+summary      : confirmed exactly one display-name-only change (FileDescription); product name and all non-display static metadata are unchanged
+
+File identity
+------------------------------------------------------------------------------
+old          : old/widget.exe
+               sha256=f1ab0bf8d4170bec93921c07317b0a6b56f049d7ce5349c12f1b1695555bb9aa size=3072
+new          : new/widget.exe
+               sha256=2816ac193cf88c2c467f8280e3066df12a6c49c9cd3f0962ce455b525a72a6ca size=3072
+same identity: False; same name: True
+note         : same file name but different SHA-256; the name is not file identity and cannot carry an old approval
+
+Resource records
+------------------------------------------------------------------------------
+old RT_RCDATA/1/0x0409                 rva=0x20E8     off=0x6E8      size=22     sha256=50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a
+    source: old/widget.exe@0x6E8 (RVA 0x20E8)
+old RT_VERSION/1/0x0409                rva=0x2100     off=0x700      size=620    sha256=7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43
+    source: old/widget.exe@0x700 (RVA 0x2100)
+old RT_MANIFEST/1/0x0409               rva=0x236C     off=0x96C      size=283    sha256=a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5
+    source: old/widget.exe@0x96C (RVA 0x236C)
+new RT_RCDATA/1/0x0409                 rva=0x20E8     off=0x6E8      size=22     sha256=50a142429f19094476a37f2e271d2f2fa2e7d2aef76ac6729032e300d50c633a
+    source: new/widget.exe@0x6E8 (RVA 0x20E8)
+new RT_VERSION/1/0x0409                rva=0x2100     off=0x700      size=632    sha256=acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358
+    source: new/widget.exe@0x700 (RVA 0x2100)
+new RT_MANIFEST/1/0x0409               rva=0x2378     off=0x978      size=283    sha256=a1dfa3cee05e53ca30d85cc70c0116f8086c8b0f6b494b904e00557495e862b5
+    source: new/widget.exe@0x978 (RVA 0x2378)
+
+Resource changes
+------------------------------------------------------------------------------
+RT_VERSION/1/0x0409                content-changed  old=7d16ffc9670740f354629f205939edf3b20f823f490328696c65cd287b299e43 new=acc4c18d79331d86d6cc7fd2154eaffaba5ab04f5194074240f732b291a16358
+
+Version information (bound to resource source)
+------------------------------------------------------------------------------
+040904B0/FileDescription                   old='Widget Setup'       new='Widget Setup Wizard'
+    old source: RT_VERSION/1/0x0409    new source: RT_VERSION/1/0x0409
+
+Source conflicts
+------------------------------------------------------------------------------
+none
+
+Approvals
+------------------------------------------------------------------------------
+transferred to new evidence (4)
+  ap-product-name [version:ProductName]
+    new evidence satisfies every check condition
+    evidence: 040904B0/ProductName = 'Widget' from RT_VERSION/1/0x0409
+  ap-company-name [version:CompanyName]
+    new evidence satisfies every check condition
+    evidence: 040904B0/CompanyName = 'Contoso' from RT_VERSION/1/0x0409
+  ap-manifest-resource [resource:RT_MANIFEST/1/0x0409]
+    new evidence satisfies every check condition
+    evidence: RT_MANIFEST/1/0x0409 at new/widget.exe@0x978 (RVA 0x2378)
+  ap-component-source [resource:RT_RCDATA/1/0x0409]
+    new evidence satisfies every check condition
+    evidence: RT_RCDATA/1/0x0409 at new/widget.exe@0x6E8 (RVA 0x20E8)
+retained with old evidence (3)
+  ap-file-identity [file]
+    new evidence does not satisfy the checks: no matching item
+    evidence: old/widget.exe sha256=f1ab0bf8d4170bec93921c07317b0a6b56f049d7ce5349c12f1b1695555bb9aa
+  ap-version-resource [resource:RT_VERSION/1/0x0409]
+    new evidence does not satisfy the checks: no matching item
+    evidence: RT_VERSION/1/0x0409 at old/widget.exe@0x700 (RVA 0x2100)
+  ap-file-description [version:FileDescription]
+    new evidence does not satisfy the checks: no matching item
+    evidence: 040904B0/FileDescription = 'Widget Setup' from RT_VERSION/1/0x0409
+rejected (1)
+  ap-file-name-only [file]
+    checks use only a name or path, not identity-bearing evidence
+
+The source artifacts were read only; no bytes were written back.
