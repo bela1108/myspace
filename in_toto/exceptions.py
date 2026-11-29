@@ -31,6 +31,14 @@ class LinkNotFoundError(Error):
     """Indicates that a link file was not found."""
 
 
+class ReceiptVerificationError(Error):
+    """Indicates that delivered artifacts could not be traced to link products."""
+
+    def __init__(self, message, report=None):
+        super().__init__(message)
+        self.report = report
+
+
 class UnsupportedKeyTypeError(Error):
     """Indicates that the specified key type is not yet supported."""
 

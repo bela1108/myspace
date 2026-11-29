@@ -25,6 +25,7 @@
 """
 
 import argparse
+import json
 import logging
 import sys
 
@@ -42,6 +43,7 @@ from in_toto.common_args import (
     sort_action_groups,
     title_case_action_groups,
 )
+from in_toto.exceptions import ReceiptVerificationError
 from in_toto.models._signer import load_public_key_from_file
 from in_toto.models.metadata import Metadata
 from in_toto.settings import LINK_CMD_EXEC_TIMEOUT
@@ -75,6 +77,11 @@ The verification includes the following checks:
 
 Additionally, inspection commands defined in the layout are executed
 sequentially, followed by processing the inspections' artifact rules.
+
+If '--receipts' is passed, the delivered artifacts are cross-checked against
+the verified step links after all preceding checks. Each artifact must match a
+link product that was produced by its reported step. Artifacts that cannot be
+traced to such a step are reported separately and fail verification.
 
 If the layout includes sublayouts, the verification routine will recurse into a
 subdirectory named '<step name>.<keyid prefix>', where all the links relevant
@@ -186,6 +193,27 @@ for which the public part can be found in the GPG keyring at '~/.gnupg'.
         ),
     )
 
+    parser.add_argument(
+        "--receipts",
+        type=str,
+        metavar="<path>",
+        help=(
+            "path to a JSON artifact-to-digest mapping or receipt list. After"
+            " normal in-toto verification, each received artifact is traced to"
+            " the step link that actually produced it."
+        ),
+    )
+
+    parser.add_argument(
+        "--signoff",
+        type=str,
+        metavar="<path>",
+        help=(
+            "path to write the JSON receipt verification report. Requires"
+            " '--receipts'."
+        ),
+    )
+
     verbosity_args = parser.add_mutually_exclusive_group(required=False)
     verbosity_args.add_argument(*VERBOSE_ARGS, **VERBOSE_KWARGS)
     verbosity_args.add_argument(*QUIET_ARGS, **QUIET_KWARGS)
@@ -200,6 +228,60 @@ for which the public part can be found in the GPG keyring at '~/.gnupg'.
     sort_action_groups(parser)
 
     return parser
+
+
+def _load_receipts(path):
+    """Load a JSON receipt mapping or list."""
+    with open(path, encoding="utf8") as fp:
+        return json.load(fp)
+
+
+def _print_report(report):
+    """Print a compact artifact-to-step signoff table."""
+    if report["signoff"]:
+        print("Artifact | Step")
+        for row in report["signoff"]:
+            print(f"{row['artifact']} | {row['step']}")
+
+    if report["unresolved"]:
+        print("Unresolved artifacts")
+        for row in report["unresolved"]:
+            print(f"{row['artifact']} | {row['reason']}")
+
+
+def _write_report(report, path):
+    """Write a receipt verification report as JSON."""
+    with open(path, "w", encoding="utf8") as fp:
+        json.dump(report, fp, indent=2, sort_keys=True)
+        fp.write("\n")
+
+
+def _emit_report(report, quiet, path):
+    """Print and/or write a receipt report when one is available."""
+    if report is None:
+        return
+
+    if not quiet:
+        _print_report(report)
+    if path:
+        _write_report(report, path)
+
+
+def _load_layout_keys(args):
+    """Load layout verification keys from CLI arguments."""
+    layout_key_dict = {}
+    if args.gpg is not None:
+        LOG.info("Loading layout gpg key(s)...")
+        layout_key_dict.update(
+            gpg_interface.export_pubkeys(args.gpg, homedir=args.gpg_home)
+        )
+
+    if args.verification_keys:
+        for path in args.verification_keys:
+            key = load_public_key_from_file(path)
+            layout_key_dict[key["keyid"]] = key
+
+    return layout_key_dict
 
 
 def main():
@@ -217,28 +299,31 @@ def main():
             " '--verification-keys path [path ...]' and/or '--gpg id [id ...]'."
         )
 
+    if args.signoff and not args.receipts:
+        parser.error("wrong arguments: '--signoff' requires '--receipts'.")
+
     try:
         LOG.info("Loading layout...")
         layout = Metadata.load(args.layout)
 
-        layout_key_dict = {}
-        if args.gpg is not None:
-            LOG.info("Loading layout gpg key(s)...")
-            layout_key_dict.update(
-                gpg_interface.export_pubkeys(args.gpg, homedir=args.gpg_home)
-            )
+        layout_key_dict = _load_layout_keys(args)
 
-        if args.verification_keys:
-            for path in args.verification_keys:
-                key = load_public_key_from_file(path)
-                layout_key_dict[key["keyid"]] = key
-
-        verifylib.in_toto_verify(
+        receipts = _load_receipts(args.receipts) if args.receipts else None
+        summary = verifylib.in_toto_verify(
             layout,
             layout_key_dict,
             args.link_dir,
             inspect_timeout=args.inspect_timeout,
+            receipts=receipts,
         )
+
+        report = getattr(summary, "receipt_report", None)
+        _emit_report(report, args.quiet, args.signoff)
+
+    except ReceiptVerificationError as e:
+        _emit_report(e.report, args.quiet, args.signoff)
+        LOG.error("(in-toto-verify) %s: %s", type(e).__name__, e)
+        sys.exit(1)
 
     except Exception as e:  # noqa: BLE001
         LOG.error("(in-toto-verify) %s: %s", type(e).__name__, e)

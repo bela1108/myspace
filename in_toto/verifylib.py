@@ -45,11 +45,17 @@ import in_toto.settings
 from in_toto.exceptions import (
     BadReturnValueError,
     LayoutExpiredError,
+    ReceiptVerificationError,
     RuleVerificationError,
     SignatureVerificationError,
     ThresholdVerificationError,
 )
-from in_toto.formats import _check_parameter_dict, _check_public_keys
+from in_toto.formats import (
+    _check_hash_dict,
+    _check_parameter_dict,
+    _check_public_keys,
+    _check_str,
+)
 from in_toto.models.metadata import Metadata
 
 # Inherits from in_toto base logger (c.f. in_toto.log)
@@ -1323,6 +1329,418 @@ def reduce_chain_links(chain_link_dict):
     return reduced_chain_link_dict
 
 
+def _as_link_payload(value):
+    """Return a Link payload from link metadata or a link-like mapping."""
+    if isinstance(value, Metadata):
+        return value.get_payload()
+
+    if isinstance(value, in_toto.models.link.Link):
+        return value
+
+    if isinstance(value, dict):
+        if value.get("_type") == "link":
+            return in_toto.models.link.Link.read(value)
+
+        if "signed" in value or "payload" in value:
+            return Metadata.from_dict(value).get_payload()
+
+    raise securesystemslib.exceptions.FormatError(
+        "Expected a Link, Metadata, or link dictionary."
+    )
+
+
+def _iter_step_link_payloads(step_links):
+    """Yield Link payloads from one step's threshold metadata collection."""
+    if isinstance(step_links, (list, tuple)):
+        values = step_links
+    elif isinstance(step_links, dict) and not (
+        step_links.get("_type") == "link"
+        or "signed" in step_links
+        or "payload" in step_links
+    ):
+        values = step_links.values()
+    else:
+        values = [step_links]
+
+    for value in values:
+        yield _as_link_payload(value)
+
+
+def _iter_layout_links(layout, links):
+    """Yield ``(step_name, Link)`` pairs in layout order."""
+    if layout is None:
+        for step_name, step_links in links.items():
+            for link in _iter_step_link_payloads(step_links):
+                yield step_name, link
+        return
+
+    for step in layout.steps:
+        if step.name not in links:
+            continue
+
+        for link in _iter_step_link_payloads(links[step.name]):
+            yield step.name, link
+
+
+def _as_hash_dict(value):
+    """Normalize a SHA-256 string or hash dictionary."""
+    if value is None:
+        return None
+
+    if isinstance(value, str):
+        value = {"sha256": value}
+
+    _check_hash_dict(value)
+    return value
+
+
+def _hash_dict_matches(actual, required):
+    """Return True if all algorithms asserted by required match actual."""
+    if actual is None:
+        return False
+
+    if required is None:
+        return True
+
+    return all(
+        actual.get(algorithm) == digest
+        for algorithm, digest in required.items()
+    )
+
+
+def _normalize_material_requirements(materials):
+    """Normalize optional per-receipt material obligations."""
+    if materials is None:
+        return None
+
+    if isinstance(materials, (list, tuple, set)):
+        requirements = {}
+        for path in materials:
+            _check_str(path)
+            requirements[path] = None
+        return requirements
+
+    if not isinstance(materials, dict):
+        raise securesystemslib.exceptions.FormatError(
+            "Receipt materials must be a mapping or a list of paths."
+        )
+
+    requirements = {}
+    for path, value in materials.items():
+        _check_str(path)
+        requirements[path] = _as_hash_dict(value)
+
+    return requirements
+
+
+def _is_digest_mapping(value):
+    """Return True if value only contains string digest mappings."""
+    receipt_keys = {"path", "name", "digest", "hashes", "hash", "materials"}
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and all(
+            isinstance(key, str) and isinstance(digest, str)
+            for key, digest in value.items()
+        )
+        and not receipt_keys.intersection(value)
+    )
+
+
+def _normalize_receipt_item(path, value):
+    """Normalize one receipt value into path, digest and obligations."""
+    if value is None or isinstance(value, str) or _is_digest_mapping(value):
+        return {
+            "path": path,
+            "digest": _as_hash_dict(value),
+            "materials": None,
+        }
+
+    if not isinstance(value, dict):
+        raise securesystemslib.exceptions.FormatError(
+            f"Invalid receipt for '{path}'."
+        )
+
+    digest = value.get("digest")
+    if digest is None:
+        digest = value.get("hashes")
+    if digest is None:
+        digest = value.get("hash")
+    if digest is None:
+        digest = value.get("sha256")
+
+    item_path = value.get("path", value.get("name", path))
+    _check_str(item_path)
+
+    return {
+        "path": item_path,
+        "digest": _as_hash_dict(digest),
+        "materials": _normalize_material_requirements(value.get("materials")),
+    }
+
+
+def normalize_receipts(receipts):
+    """Normalize a receipt list or artifact-to-digest mapping.
+
+    A mapping maps artifact paths to a hash dictionary, a SHA-256 digest, or a
+    receipt dictionary. A list may contain receipt dictionaries or paths.
+    Receipt dictionaries support ``path`` (or ``name``), ``digest`` (or
+    ``hashes``/``hash``/``sha256``), and optional ``materials`` obligations.
+    """
+    if receipts is None:
+        return []
+
+    if isinstance(receipts, dict):
+        values = receipts.items()
+    elif isinstance(receipts, (list, tuple)):
+        values = []
+        for index, receipt in enumerate(receipts):
+            if isinstance(receipt, str):
+                values.append((receipt, None))
+            elif isinstance(receipt, dict):
+                path = receipt.get("path", receipt.get("name"))
+                if path is None:
+                    raise securesystemslib.exceptions.FormatError(
+                        f"Receipt at index {index} has no path or name."
+                    )
+                values.append((path, receipt))
+            else:
+                raise securesystemslib.exceptions.FormatError(
+                    f"Invalid receipt at index {index}."
+                )
+    else:
+        raise securesystemslib.exceptions.FormatError(
+            "Receipts must be a mapping or a list."
+        )
+
+    normalized = []
+    for path, value in values:
+        _check_str(path)
+        normalized.append(_normalize_receipt_item(path, value))
+
+    return normalized
+
+
+def _step_declares_production(step, artifact):
+    """Return True if a step's product rules declare artifact production."""
+    for rule in step.expected_products:
+        rule_data = in_toto.rulelib.unpack_rule(rule)
+        if rule_data["rule_type"] in {"create", "modify"} and fnmatch.fnmatch(
+            artifact, rule_data["pattern"]
+        ):
+            return True
+
+    return False
+
+
+def _link_produced_artifact(link, artifact):
+    """Return True if link output, rather than input, matches artifact."""
+    product = link.products[artifact]
+    material = link.materials.get(artifact)
+    return material != product
+
+
+def _matching_material_obligations(link, materials):
+    """Return satisfied and missing material obligations for one link."""
+    if not materials:
+        return [], []
+
+    satisfied = []
+    missing = []
+    for path, digest in materials.items():
+        if _hash_dict_matches(link.materials.get(path), digest):
+            satisfied.append(path)
+        else:
+            missing.append(path)
+
+    return satisfied, missing
+
+
+def _find_receipt_matches(
+    step_by_name, links_by_step, artifact, digest, obligations
+):
+    """Find links that produced an artifact and satisfy its obligations."""
+    matched = []
+    product_seen = False
+    digest_seen = False
+
+    for step_name, step_links in links_by_step.items():
+        step = step_by_name.get(step_name)
+        declares_production = bool(
+            step and _step_declares_production(step, artifact)
+        )
+
+        for link in step_links:
+            product = link.products.get(artifact)
+            if product is None:
+                continue
+
+            product_seen = True
+            if not _hash_dict_matches(product, digest):
+                continue
+
+            digest_seen = True
+            if not declares_production and not _link_produced_artifact(
+                link, artifact
+            ):
+                continue
+
+            satisfied, missing = _matching_material_obligations(
+                link, obligations
+            )
+            matched.append(
+                {
+                    "step": step_name,
+                    "link": link,
+                    "materials": satisfied,
+                    "missing_materials": missing,
+                }
+            )
+
+    return matched, product_seen, digest_seen
+
+
+def _add_signoff_rows(receipt, matched, signoff, shared_materials):
+    """Add one signoff row per producing step and return their names."""
+    eligible = [item for item in matched if not item["missing_materials"]]
+    steps = list(dict.fromkeys(item["step"] for item in eligible))
+    artifact = receipt["path"]
+    required_digest = receipt["digest"]
+
+    for step_name in steps:
+        step_item = next(item for item in eligible if item["step"] == step_name)
+        row = {
+            "artifact": artifact,
+            "step": step_name,
+            "digest": required_digest or step_item["link"].products[artifact],
+            "materials": sorted(step_item["link"].materials),
+            "material_obligations": sorted(step_item["materials"]),
+        }
+        signoff.append(row)
+
+        for material in row["materials"]:
+            shared_materials.setdefault(material, set()).add(artifact)
+
+    return steps
+
+
+def _unresolved_reason(product_seen, digest_seen, matched):
+    """Classify why a receipt did not resolve to a producer."""
+    if not product_seen:
+        return "not-in-products"
+    if not digest_seen:
+        return "digest-mismatch"
+    if matched:
+        return "material-mismatch"
+    return "not-produced"
+
+
+def verify_offline_receipts(layout, links, receipts):
+    """Cross-check delivered artifact receipts against fixed link metadata.
+
+    This function is intended to run after :func:`in_toto_verify` has checked
+    layout signatures, link metadata and artifact rules. It performs no file
+    hashing and does not trust an overall summary link as a complete product
+    list. Instead, it searches all step links for an artifact that was reported
+    as a product and was actually produced by that step.
+
+    Materials recorded by a producing link may be shared by any number of
+    delivered artifacts. Each receipt is checked independently, including its
+    optional material obligations, so a material satisfying one receipt cannot
+    satisfy another receipt implicitly.
+
+    Arguments:
+      layout: A Layout object, or Metadata containing a Layout. If None, all
+          link collections passed in ``links`` are searched.
+
+      links: A mapping from step names to Link/Metadata objects, or to
+          threshold mappings of functionary keyids to those objects.
+
+      receipts: A mapping or list accepted by :func:`normalize_receipts`.
+
+    Returns:
+      A report dictionary containing ``ok``, ``signoff``, ``receipts``,
+      ``unresolved`` and ``shared_materials``. Every signoff row traces one
+      delivered artifact to a step that reported producing it.
+    """
+    if isinstance(layout, Metadata):
+        layout = layout.get_payload()
+
+    if layout is not None and not hasattr(layout, "steps"):
+        raise securesystemslib.exceptions.FormatError(
+            "Layout must be a Layout or Metadata object containing a Layout."
+        )
+
+    if not isinstance(links, dict):
+        raise securesystemslib.exceptions.FormatError(
+            "Links must be a mapping from step names to link metadata."
+        )
+
+    normalized = normalize_receipts(receipts)
+    links_by_step = {}
+    for step_name, link in _iter_layout_links(layout, links):
+        links_by_step.setdefault(step_name, []).append(link)
+
+    step_by_name = {}
+    if layout is not None:
+        step_by_name = {step.name: step for step in layout.steps}
+
+    signoff = []
+    receipt_rows = []
+    unresolved = []
+    shared_materials = {}
+
+    for receipt in normalized:
+        matched, product_seen, digest_seen = _find_receipt_matches(
+            step_by_name,
+            links_by_step,
+            receipt["path"],
+            receipt["digest"],
+            receipt["materials"],
+        )
+        steps = _add_signoff_rows(receipt, matched, signoff, shared_materials)
+
+        receipt_row = {
+            "artifact": receipt["path"],
+            "digest": receipt["digest"] or {},
+            "steps": steps,
+            "status": "verified" if steps else "unresolved",
+        }
+        receipt_rows.append(receipt_row)
+
+        if steps:
+            continue
+
+        unresolved.append(
+            {
+                "artifact": receipt["path"],
+                "digest": receipt["digest"] or {},
+                "reason": _unresolved_reason(
+                    product_seen, digest_seen, matched
+                ),
+                "candidates": sorted({item["step"] for item in matched}),
+            }
+        )
+
+    shared_materials = {
+        material: sorted(artifacts)
+        for material, artifacts in shared_materials.items()
+        if len(artifacts) > 1
+    }
+
+    return {
+        "ok": not unresolved,
+        "signoff": signoff,
+        "receipts": receipt_rows,
+        "unresolved": unresolved,
+        "shared_materials": shared_materials,
+    }
+
+
+verify_offline_products = verify_offline_receipts
+verify_product_receipts = verify_offline_receipts
+
+
 def verify_sublayouts(
     layout, steps_metadata, superlayout_link_dir_path, inspect_timeout
 ):
@@ -1489,6 +1907,7 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     step_name="",
     persist_inspection_links=True,
     inspect_timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+    receipts=None,
 ):
     """Performs complete in-toto supply chain verification for a final product.
 
@@ -1547,6 +1966,10 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
           in_toto.settings.LINK_CMD_EXEC_TIMEOUT in seconds which ends up timing
           out the run command subprocess if it runs over.
 
+      receipts (optional): A mapping or list of delivered artifacts to check
+          against the verified step links after all normal in-toto checks have
+          passed. See :func:`verify_offline_receipts`.
+
     Raises:
       securesystemslib.exceptions.FormatError: Passed parameters are malformed.
 
@@ -1569,6 +1992,9 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
 
       BadReturnValueError: An inspection command returns a non-zero value.
 
+      ReceiptVerificationError: A delivered artifact cannot be traced to a
+          producing step, or does not satisfy its material obligations.
+
     Side Effects:
       Reads link metadata files from disk.
       Runs inspection commands in subprocess.
@@ -1576,7 +2002,8 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     Returns:
       A Link object, which summarizes the materials and products of the overall
       software supply chain. This is mostly useful during recursive sublayout
-      verification.
+      verification. If ``receipts`` is passed, the Link also has a
+      ``receipt_report`` attribute containing the offline cross-check report.
 
     """
 
@@ -1633,10 +2060,35 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     combined_links.update(inspection_link_dict)
     verify_all_item_rules(layout.inspect, combined_links)
 
+    receipt_report = None
+    if receipts is not None:
+        LOG.info("Verifying delivered artifact receipts...")
+        receipt_report = verify_offline_receipts(
+            layout, reduced_chain_link_dict, receipts
+        )
+
+        for row in receipt_report["signoff"]:
+            LOG.info(
+                "Signed off '%s' from step '%s'.",
+                row["artifact"],
+                row["step"],
+            )
+
+        if not receipt_report["ok"]:
+            raise ReceiptVerificationError(
+                "Offline receipt verification found artifacts that could not be "
+                "traced to a producing step.",
+                report=receipt_report,
+            )
+
     # We made it this far without exception that means, verification passed
     LOG.info("The software product passed all verification.")
 
     # Return a link file which summarizes the entire software supply chain
     # This is mostly relevant if the currently verified supply chain is embedded
     # in another supply chain
-    return get_summary_link(layout, reduced_chain_link_dict, step_name)
+    summary_link = get_summary_link(layout, reduced_chain_link_dict, step_name)
+    if receipt_report is not None:
+        summary_link.receipt_report = receipt_report
+
+    return summary_link

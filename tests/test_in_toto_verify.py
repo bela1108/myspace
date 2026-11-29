@@ -19,6 +19,7 @@
 
 """
 
+import json
 import os
 import shutil
 import unittest
@@ -184,6 +185,118 @@ class TestInTotoVerifySubjectPublicKeyInfoKeys(CliTestCase, TmpDirMixin):
             "--verification-keys",
         ] + self.public_key_paths
         self.assert_cli_sys_exit(args, 1)
+
+    def test_main_offline_receipts_and_signoff(self):
+        """Test receipt cross-check and JSON signoff output."""
+        receipts_path = "receipts.json"
+        signoff_path = "signoff.json"
+        with open(receipts_path, "w", encoding="utf8") as fp:
+            json.dump(
+                {
+                    "foo.tar.gz": {
+                        "sha256": (
+                            "52947cb78b91ad01fe81cd6aef42d1f6817e92b9e6936c1"
+                            "e5aabb7c98514f355"
+                        )
+                    }
+                },
+                fp,
+            )
+
+        args = (
+            [
+                "--layout",
+                "demo.layout",
+                "--link-dir",
+                ".",
+                "--verification-keys",
+            ]
+            + self.public_key_paths
+            + [
+                "--receipts",
+                receipts_path,
+                "--signoff",
+                signoff_path,
+            ]
+        )
+        self.assert_cli_sys_exit(args, 0)
+
+        with open(signoff_path, encoding="utf8") as fp:
+            report = json.load(fp)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["signoff"][0]["step"], "package")
+
+    def test_main_unresolved_receipt_lists_artifact(self):
+        """Test unresolved receipts fail and remain in the report."""
+        receipts_path = "unresolved-receipts.json"
+        signoff_path = "unresolved-signoff.json"
+        with open(receipts_path, "w", encoding="utf8") as fp:
+            json.dump(["not-delivered.tar.gz"], fp)
+
+        args = (
+            [
+                "--layout",
+                "demo.layout",
+                "--link-dir",
+                ".",
+                "--verification-keys",
+            ]
+            + self.public_key_paths
+            + [
+                "--receipts",
+                receipts_path,
+                "--signoff",
+                signoff_path,
+            ]
+        )
+        self.assert_cli_sys_exit(args, 1)
+
+        with open(signoff_path, encoding="utf8") as fp:
+            report = json.load(fp)
+        self.assertEqual(
+            report["unresolved"][0]["artifact"], "not-delivered.tar.gz"
+        )
+
+    def test_main_quiet_receipts_still_write_signoff(self):
+        """Test quiet mode suppresses the table but keeps report output."""
+        receipts_path = "quiet-receipts.json"
+        signoff_path = "quiet-signoff.json"
+        with open(receipts_path, "w", encoding="utf8") as fp:
+            json.dump(["foo.tar.gz"], fp)
+
+        args = (
+            [
+                "--layout",
+                "demo.layout",
+                "--verification-keys",
+            ]
+            + self.public_key_paths
+            + [
+                "--receipts",
+                receipts_path,
+                "--signoff",
+                signoff_path,
+                "--quiet",
+            ]
+        )
+        self.assert_cli_sys_exit(args, 0)
+
+        with open(signoff_path, encoding="utf8") as fp:
+            report = json.load(fp)
+        self.assertTrue(report["ok"])
+
+    def test_main_signoff_requires_receipts(self):
+        """Test parser rejects a report path without receipt input."""
+        args = (
+            [
+                "--layout",
+                "demo.layout",
+                "--verification-keys",
+            ]
+            + self.public_key_paths
+            + ["--signoff", "signoff.json"]
+        )
+        self.assert_cli_sys_exit(args, 2)
 
 
 class TestInTotoVerifySubjectPublicKeyInfoKeysAndUseDSSE(
