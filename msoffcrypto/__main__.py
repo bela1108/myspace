@@ -54,6 +54,8 @@ group.add_argument("-p", "--password", nargs="?", const="", dest="password", hel
 group.add_argument("-t", "--test", dest="test_encrypted", action="store_true", help="test if the file is encrypted")
 parser.add_argument("-e", dest="encrypt", action="store_true", help="encryption mode (default is false)")
 parser.add_argument("-v", dest="verbose", action="store_true", help="print verbose information")
+parser.add_argument("--receipt", metavar="PATH", help="write a forensic receipt (JSON) of the decryption to PATH; implies attestation of authorized key use")
+parser.add_argument("--handover", metavar="RANGES", help="comma-separated start:end plaintext byte ranges actually handed over (default: complete output)")
 parser.add_argument("infile", nargs="?", type=argparse.FileType("rb"), help="input file")
 parser.add_argument("outfile", nargs="?", type=argparse.FileType("wb"), help="output file (if blank, stdout is used)")
 
@@ -99,10 +101,24 @@ def main():
         if not olefile.isOleFile(args.infile):
             raise exceptions.FileFormatError("Not an OLE file")
 
-        file = OfficeFile(args.infile)
-        file.load_key(password=password)
+        if args.receipt:
+            from msoffcrypto.forensics import decrypt_with_receipt, parse_ranges
 
-        file.decrypt(args.outfile)
+            handover_ranges = parse_ranges(args.handover) if args.handover else None
+            plaintext, receipt = decrypt_with_receipt(args.infile, password=password, authorized=True, handover_ranges=handover_ranges)
+            receipt.write_json(args.receipt)
+            if plaintext is None:
+                print("{}: key verification failed; receipt written to {}".format(args.infile.name, args.receipt), file=sys.stderr)
+                sys.exit(1)
+            for start, end in receipt.output.delivered_ranges:
+                args.outfile.write(plaintext[start:end])
+            if not receipt.output.complete_copy_delivered:
+                print("{}: incomplete handover recorded in {}".format(args.infile.name, args.receipt), file=sys.stderr)
+        else:
+            file = OfficeFile(args.infile)
+            file.load_key(password=password)
+
+            file.decrypt(args.outfile)
 
 
 if __name__ == "__main__":
