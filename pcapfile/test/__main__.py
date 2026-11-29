@@ -13,9 +13,11 @@ from pcapfile.test.protocols_linklayer_ethernet import TestCase as EthernetTest
 from pcapfile.test.protocols_linklayer_wifi import TestCase as WifiTest
 from pcapfile.test.protocols_network_ip import TestCase as IpTest
 from pcapfile.test.protocols_transport_tcp import TestCase as TcpTest
+from pcapfile.test.compare_test import TestCase as CompareTest
 
 if __name__ == '__main__':
-    TEST_CLASSES = [SavefileTest, LinklayerTest, EthernetTest, WifiTest, IpTest, TcpTest]
+    TEST_CLASSES = [SavefileTest, LinklayerTest, EthernetTest, WifiTest, IpTest, TcpTest,
+                    CompareTest]
     SUITE = unittest.TestSuite()
     LOADER = unittest.TestLoader()
     for test_class in TEST_CLASSES:

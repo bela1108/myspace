@@ -160,6 +160,29 @@ Run Unit Tests
 * ``cp pcapfile/test/__main__.py .``
 * ``python __main__.py``
 
+Comparing two captures offline
+------------------------------
+
+``pcapfile.compare`` reconciles two captures without guessing which records
+belong together.  The examiner supplies every pairing and payload alignment::
+
+    >>> from pcapfile import compare, savefile
+    >>> external = savefile.load_savefile(open('external.pcap', 'rb'))
+    >>> inside = savefile.load_savefile(open('inside.pcap', 'rb'))
+    >>> report = compare.compare_savefiles(
+    ...     external, inside,
+    ...     [{'left_index': 3, 'right_index': 8,
+    ...       'left_offset': 42, 'right_offset': 42, 'length': 200}],
+    ...     left_source='external.pcap', right_source='inside.pcap')
+    >>> report.summary()['shared'], report.summary()['missing_right']
+
+Every returned segment carries ``left`` and ``right`` evidence recording the
+``source``, ``packet_index``, ``offset`` and ``end`` in the original record.  A
+``shared`` segment with ``matched=False`` is a conflict and keeps both byte
+strings.  A ``missing`` segment has no bytes for the side whose own pcap header
+declares more data than was captured.  Bytes are never copied from one side to
+the other, so ``bytes_for`` returns ``None`` rather than a borrowed value.
+
 Future planned improvements
 ---------------------------
 
