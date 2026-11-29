@@ -1,0 +1,81 @@
+{
+  "description": "Offline reconstruction of the handover review. The receipt records are synthetic; the certificates are the existing test fixtures and are used without private keys.",
+  "cases": [
+    {
+      "name": "handover-2015-06-01-codex",
+      "receipt": {
+        "receipt_id": "RCPT-2015-0601-001",
+        "synthetic": true,
+        "signed_at": "2015-06-01T10:00:00Z",
+        "certificate": "tests/fixtures/geotrust_certs/codex.crt",
+        "issuer_chain": [
+          "tests/fixtures/geotrust_certs/GeoTrust_EV_SSL_CA_-_G4.crt",
+          "tests/fixtures/geotrust_certs/GeoTrust_Primary_CA.crt"
+        ],
+        "trust_anchor_sha256": "37d51006c512eaab626421f1ec8c92013fc5f82ae98ee533eb4619b8deb4d06c",
+        "required_key_usage": [
+          "digital_signature"
+        ],
+        "required_extended_key_usage": [
+          "client_auth"
+        ],
+        "confirmed_signer": {
+          "display_name": "Codex Non Sufficit LC / codexns.io",
+          "dns_names": [
+            "codexns.io"
+          ],
+          "organization": "Codex Non Sufficit LC",
+          "sha256_fingerprint": "e56d973a227755e4856f7178da4d69930ce287f8855ebe1a8cf7fe7880eba5f0"
+        }
+      }
+    },
+    {
+      "name": "handover-2015-06-01-admin-ch-reviewed-against-same-signer",
+      "receipt": {
+        "receipt_id": "RCPT-2015-0601-001",
+        "synthetic": true,
+        "signed_at": "2015-06-01T10:00:00Z",
+        "certificate": "tests/fixtures/admin.ch.crt",
+        "issuer_chain": [],
+        "required_key_usage": [
+          "digital_signature"
+        ],
+        "required_extended_key_usage": [
+          "client_auth"
+        ],
+        "confirmed_signer": {
+          "display_name": "Codex Non Sufficit LC / codexns.io",
+          "dns_names": [
+            "codexns.io"
+          ],
+          "organization": "Codex Non Sufficit LC",
+          "sha256_fingerprint": "e56d973a227755e4856f7178da4d69930ce287f8855ebe1a8cf7fe7880eba5f0"
+        }
+      }
+    },
+    {
+      "name": "demo-2016-01-15-admin-ch-time-valid-no-purpose",
+      "receipt": {
+        "receipt_id": "RCPT-DEMO-2016-0115-001",
+        "synthetic": true,
+        "signed_at": "2016-01-15T09:30:00Z",
+        "certificate": "tests/fixtures/admin.ch.crt",
+        "issuer_chain": [],
+        "required_key_usage": [
+          "digital_signature"
+        ],
+        "required_extended_key_usage": [
+          "client_auth"
+        ],
+        "confirmed_signer": {
+          "display_name": "Swiss Government PKI / www.admin.ch",
+          "dns_names": [
+            "www.admin.ch"
+          ],
+          "organization": "Swiss Government PKI",
+          "sha256_fingerprint": "efc5f63c504bd56ae82cb1a658d1ec6dea28ad4e188955654275b18026e8c3cb"
+        }
+      }
+    }
+  ]
+}
