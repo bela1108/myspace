@@ -32,6 +32,7 @@ with support from Google, and is currently maintained under the
   * [Environment variables](#environment-variables)
   * [Exit codes](#exit-codes)
   * [Dry runs](#dry-runs)
+  * [Handover reconciliation](#handover-reconciliation)
 * [Examples](#examples)
 * [Troubleshooting](#troubleshooting)
 * [Tips and Tricks](#tips-and-tricks)
@@ -50,6 +51,8 @@ with support from Google, and is currently maintained under the
   [SBOMs](https://en.wikipedia.org/wiki/Software_bill_of_materials) in
   [CycloneDX](https://cyclonedx.org/) XML or JSON
 * Support for automatically fixing vulnerable dependencies (`--fix`)
+* Support for reconciling remediation handovers across named dependency
+  groups (`--handover` and `--group`)
 * Human and machine-readable output formats (columnar, Markdown, JSON)
 * Seamlessly reuses your existing local `pip` caches
 
@@ -139,10 +142,11 @@ usage: pip-audit [-h] [-V] [-l] [-r REQUIREMENT] [--locked] [-f FORMAT]
                  [-s SERVICE] [--osv-url OSV_URL] [-d] [-S]
                  [--desc [{on,off,auto}]] [--aliases [{on,off,auto}]]
                  [--cache-dir CACHE_DIR] [--progress-spinner {on,off}]
-                 [--timeout TIMEOUT] [--path PATH] [-v] [--fix]
-                 [--require-hashes] [--index-url INDEX_URL]
-                 [--extra-index-url URL] [--skip-editable] [--no-deps]
-                 [-o FILE] [--ignore-vuln ID] [--disable-pip]
+                 [--timeout TIMEOUT] [--path PATH] [--group NAME=PATH]
+                 [--handover RECORD] [-v] [--fix] [--require-hashes]
+                 [--index-url INDEX_URL] [--extra-index-url URL]
+                 [--skip-editable] [--no-deps] [-o FILE] [--ignore-vuln ID]
+                 [--disable-pip]
                  [project_path]
 
 audit the Python environment for dependencies with known vulnerabilities
@@ -196,6 +200,13 @@ options:
   --path PATH           restrict to the specified installation path for
                         auditing packages; this option can be used multiple
                         times (default: [])
+  --group NAME=PATH     audit the given requirements or pylock file as a named
+                        dependency group; this option can be used multiple
+                        times and requires --handover (default: [])
+  --handover RECORD     perform a remediation handover reconciliation across
+                        the dependency groups given with --group, using the
+                        given JSON responsibility transfer record (default:
+                        None)
   -v, --verbose         run with additional debug logging; supply multiple
                         times to increase verbosity (default: 0)
   --fix                 automatically upgrade dependencies with known
@@ -266,6 +277,48 @@ an audit (or fix) step is actually performed.
 * In fix mode, `pip-audit --fix --dry-run` performs the auditing step and prints
   out the fix behavior (i.e., which dependencies would be upgraded or skipped)
   that *would have been performed*.
+
+### Handover reconciliation
+
+When two teams split maintenance of shared dependencies, `pip-audit` can
+reconcile their remediation handover with `--handover RECORD` and two or more
+named dependency groups (`--group NAME=PATH`, where `PATH` is a requirements
+file or a `pylock` TOML lockfile):
+
+```console
+$ pip-audit --handover transfers.json \
+    --group team-a=requirements-a.txt --group team-b=pylock.team-b.toml
+```
+
+The record is a JSON file describing who each historical remediation item was
+transferred to:
+
+```json
+{
+  "transfers": [
+    {
+      "package": "foo",
+      "vulnerability": "PYSEC-0000-0000",
+      "from": "team-a",
+      "to": "team-b",
+      "scope": ["team-a", "team-b"]
+    }
+  ]
+}
+```
+
+`vulnerability` and `from` are optional; `scope` limits the historical
+disposition's effective range to the listed groups and is preserved as-is.
+Each item is reconciled into one of three states:
+
+* `shared`: the affected version is still present in multiple groups;
+* `outstanding`: exactly one group still carries the affected version;
+* `migrated`: the affected version is no longer present in any group.
+
+The report attributes every item to the owner responsible for each runtime
+environment, so a supervisor can see at a glance who owns which group's
+remaining work. `--ignore-vuln` suppressions remain in effect during
+reconciliation, and `--format json` emits a machine-readable report.
 
 ## Examples
 

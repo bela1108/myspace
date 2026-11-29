@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import enum
+import json
 import logging
 import os
 import sys
@@ -32,6 +33,7 @@ from pip_audit._format import (
     MarkdownFormat,
     VulnerabilityFormat,
 )
+from pip_audit._handover import HandoverError, load_transfer_records, reconcile, render_text
 from pip_audit._service import EcosystemsService, OsvService, PyPIService
 from pip_audit._service.interface import ConnectionError as VulnServiceConnectionError
 from pip_audit._service.interface import (
@@ -319,6 +321,24 @@ def _parser() -> argparse.ArgumentParser:  # pragma: no cover
         help="restrict to the specified installation path for auditing packages; "
         "this option can be used multiple times",
     )
+    dep_source_args.add_argument(
+        "--group",
+        type=str,
+        metavar="NAME=PATH",
+        action="append",
+        dest="groups",
+        default=[],
+        help="audit the given requirements or pylock file as a named dependency group; "
+        "this option can be used multiple times and requires --handover",
+    )
+    parser.add_argument(
+        "--handover",
+        type=Path,
+        metavar="RECORD",
+        dest="handover_record",
+        help="perform a remediation handover reconciliation across the dependency groups "
+        "given with --group, using the given JSON responsibility transfer record",
+    )
     parser.add_argument(
         "-v",
         "--verbose",
@@ -438,6 +458,108 @@ def _dep_source_from_project_path(
     _fatal(f"couldn't find a supported project file in {project_path}")
 
 
+def _parse_group_specs(specs: list[str]) -> list[tuple[str, Path]]:
+    """
+    Parse `NAME=PATH` dependency group specifications for handover reconciliation.
+    """
+    groups: list[tuple[str, Path]] = []
+    for spec in specs:
+        name, sep, path = spec.partition("=")
+        if not sep or not name:
+            _fatal(f"invalid dependency group: {spec} (expected NAME=PATH)")
+        groups.append((name, Path(path)))
+    return groups
+
+
+def _dep_source_for_group(
+    path: Path, args: argparse.Namespace, state: AuditState
+) -> DependencySource:  # pragma: no cover
+    """
+    Return the dependency source for a single handover dependency group.
+    """
+    if path.suffix == ".toml":
+        return PyLockSource([path])
+
+    return RequirementSource(
+        [path],
+        require_hashes=args.require_hashes,
+        no_deps=args.no_deps,
+        disable_pip=args.disable_pip,
+        skip_editable=args.skip_editable,
+        index_url=args.index_url,
+        extra_index_urls=args.extra_index_urls,
+        state=state,
+    )
+
+
+def _audit_handover(
+    args: argparse.Namespace, service: VulnerabilityService, state: AuditState
+) -> None:  # pragma: no cover
+    """
+    Perform a remediation handover reconciliation across the dependency groups
+    given on the command line, attributing each item to the owner responsible
+    for the corresponding runtime environment.
+    """
+    try:
+        records = load_transfer_records(args.handover_record)
+    except HandoverError as e:
+        _fatal(str(e))
+
+    groups = _parse_group_specs(args.groups)
+    auditor = Auditor(service, options=AuditOptions(dry_run=args.dry_run))
+
+    audits: dict[str, dict[Dependency, list[VulnerabilityResult]]] = {}
+    for name, path in groups:
+        if not path.exists():
+            _fatal(f"invalid dependency group input: {path}")
+
+        source = _dep_source_for_group(path, args, state)
+        result: dict[Dependency, list[VulnerabilityResult]] = {}
+        try:
+            for spec, vulns in auditor.audit(source):
+                if spec.is_skipped():
+                    spec = cast(SkippedDependency, spec)
+                    if args.strict:
+                        _fatal(f"{spec.name}: {spec.skip_reason}")
+                    else:
+                        state.update_state(f"Skipping {spec.name}: {spec.skip_reason}")
+                else:
+                    spec = cast(ResolvedDependency, spec)
+                    logger.debug(f"Auditing {spec.name} ({spec.version}) in group {name}")
+                    state.update_state(f"Auditing {spec.name} ({spec.version}) in group {name}")
+                result[spec] = vulns
+        except DependencySourceError as e:
+            _fatal(str(e))
+        except VulnServiceConnectionError as e:
+            # The most common source of connection errors is corporate blocking,
+            # so we offer a bit of advice.
+            logger.error(str(e))
+            _fatal(
+                "Tip: your network may be blocking this service. "
+                "Try another service with `-s SERVICE`"
+            )
+        audits[name] = result
+
+    report = reconcile(audits, records, set(args.ignore_vulns))
+
+    summary_msg = (
+        f"Handover reconciliation: {len(report.shared)} shared, "
+        f"{len(report.outstanding)} outstanding, {len(report.migrated)} migrated"
+    )
+    if report.ignored:
+        summary_msg += f", {report.ignored} ignored"
+    print(summary_msg, file=sys.stderr)
+
+    with _output_io(args.output) as io:
+        if args.format is OutputFormatChoice.Json:
+            print(json.dumps(report.to_json(), indent=2), file=io)
+        else:
+            print(render_text(report), file=io)
+
+    if report.unresolved:
+        sys.exit(1)
+
+
 def audit() -> None:  # pragma: no cover
     """
     The primary entrypoint for `pip-audit`.
@@ -465,7 +587,7 @@ def audit() -> None:  # pragma: no cover
             parser.error("The --locked flag can only be used with a project path")
 
     # Check for flags that are only valid with requirements files
-    if args.requirements is None:
+    if args.requirements is None and not args.groups:
         if args.require_hashes:
             parser.error("The --require-hashes flag can only be used with --requirement (-r)")
         elif args.index_url:
@@ -476,6 +598,16 @@ def audit() -> None:  # pragma: no cover
             parser.error("The --no-deps flag can only be used with --requirement (-r)")
         elif args.disable_pip:
             parser.error("The --disable-pip flag can only be used with --requirement (-r)")
+
+    # Check for flags that are only valid in handover reconciliation mode
+    if args.handover_record is None:
+        if args.groups:
+            parser.error("The --group flag can only be used with --handover")
+    else:
+        if len(args.groups) < 2:
+            parser.error("The --handover flag requires at least two --group NAME=PATH inputs")
+        if args.fix:
+            parser.error("The --fix flag cannot be used with --handover")
 
     # Nudge users to consider alternate workflows.
     if args.require_hashes and args.no_deps:
@@ -502,6 +634,12 @@ def audit() -> None:  # pragma: no cover
         if args.progress_spinner:
             actors.append(AuditSpinner("Collecting inputs"))
         state = stack.enter_context(AuditState(members=actors))
+
+        # Handover reconciliation mode audits each dependency group separately
+        # and reconciles the results against the responsibility transfer record.
+        if args.handover_record is not None:
+            _audit_handover(args, service, state)
+            return
 
         source: DependencySource
         if args.requirements is not None:

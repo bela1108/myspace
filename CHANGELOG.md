@@ -8,6 +8,13 @@ All versions prior to 0.0.9 are untracked.
 
 ## [Unreleased]
 
+### Added
+
+* `pip-audit` now supports remediation handover reconciliation across named
+  dependency groups with `--handover RECORD` and `--group NAME=PATH`,
+  classifying each item as `shared`, `outstanding`, or `migrated` and
+  attributing it to the owner responsible for each runtime environment
+
 ### Fixed
 
 * Editable requirements skipped with `--skip-editable` no longer require a hash
