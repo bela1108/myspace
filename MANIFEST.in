@@ -9,6 +9,7 @@ include oletools/DocVarDump.vba
 recursive-include oletools/thirdparty *.*
 prune oletools/thirdparty/oledump/old
 recursive-include cheatsheet *.pdf
+recursive-include doc *.md
 global-exclude *.pyc
 
 recursive-include tests *.py

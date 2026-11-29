@@ -93,6 +93,10 @@ Tools:
 - [oleobj](https://github.com/decalage2/oletools/wiki/oleobj): to extract embedded objects from OLE files.
 - [rtfobj](https://github.com/decalage2/oletools/wiki/rtfobj): to extract embedded objects from RTF files.
 
+### Tools for evidence replay
+
+- [olereplay](doc/replay.md): replay signed-off oletools conclusions from a sealed summary and the member bytes still readable today, without upgrading historical facts to current passes.
+
 ### Tools to analyze the structure of OLE files
 
 - [olebrowse](https://github.com/decalage2/oletools/wiki/olebrowse): A simple GUI to browse OLE files (e.g. MS Word, Excel, Powerpoint documents), to

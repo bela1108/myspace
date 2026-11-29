@@ -288,6 +288,7 @@ entry_points = {
         'pyxswf=oletools.pyxswf:main',
         'rtfobj=oletools.rtfobj:main',
         'oleobj=oletools.oleobj:main',
+        'olereplay=oletools.replay:main',
         'olefile=olefile.olefile:main',
     ],
 }
@@ -352,4 +353,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
