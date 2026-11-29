@@ -301,6 +301,42 @@ Note also that event interception
 is currently not supported
 by the ``async`` functions.
 
+Privacy-preserving object counts
+--------------------------------
+
+When some records must be omitted from an external result,
+``ijson.EventStats`` can consume the same parse event stream
+and count only objects that reach their matching ``end_map`` event.
+Objects that are still being read are never included,
+so an interrupted stream does not overstate the total.
+
+Objects are grouped by a caller-selected purpose field.
+Groups below ``minimum_group_size`` are combined into a redacted bucket
+instead of being disclosed by name.
+An optional association key is kept only in memory for duplicate detection;
+it is not included in the generated report.
+
+.. code-block:: python
+
+  import ijson
+
+  events = ijson.parse(open('records.json', 'rb'))
+  stats = ijson.EventStats(
+      prefix='records.item',
+      purpose_field='purpose',
+      key_field='internal_person_id',
+      minimum_group_size=5,
+  )
+  for event in events:
+      stats.send(event)
+  report = stats.report()
+
+The reported total can be recomputed from the public buckets:
+the sum of ``completed_objects`` in ``groups`` and ``redacted``
+equals ``total_completed_objects``.
+Within each group,
+``unique_members + duplicate_objects`` also equals ``completed_objects``.
+
 
 Push interfaces
 ---------------
