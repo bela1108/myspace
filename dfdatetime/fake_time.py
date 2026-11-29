@@ -52,10 +52,13 @@ class FakeTime(interface.DateTimeValues):
         """
         if self._normalized_timestamp is None:
             if self._number_of_seconds is not None:
-                self._normalized_timestamp = (
-                    decimal.Decimal(self._microseconds)
-                    / definitions.MICROSECONDS_PER_SECOND
-                )
+                if self._microseconds is None:
+                    self._normalized_timestamp = decimal.Decimal(0)
+                else:
+                    self._normalized_timestamp = (
+                        decimal.Decimal(self._microseconds)
+                        / definitions.MICROSECONDS_PER_SECOND
+                    )
                 self._normalized_timestamp += decimal.Decimal(self._number_of_seconds)
 
                 if self._time_zone_offset:

@@ -92,6 +92,14 @@ dfdatetime.golang\_time module
    :show-inheritance:
    :undoc-members:
 
+dfdatetime.handover\_audit module
+---------------------------------
+
+.. automodule:: dfdatetime.handover_audit
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 dfdatetime.hfs\_time module
 ---------------------------
 
@@ -168,6 +176,14 @@ dfdatetime.systemtime module
 ----------------------------
 
 .. automodule:: dfdatetime.systemtime
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+dfdatetime.time\_interval module
+---------------------------------
+
+.. automodule:: dfdatetime.time_interval
    :members:
    :show-inheritance:
    :undoc-members:
