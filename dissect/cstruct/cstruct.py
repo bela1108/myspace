@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
     from typing import TypeAlias
 
+    from dissect.cstruct.archive import ArchiveComparison
     from dissect.cstruct.types import (
         Array,
         Field,
@@ -438,6 +439,26 @@ class cstruct:
             The parsed data.
         """
         return self.resolve(name).read(stream)
+
+    def compare_archives(
+        self,
+        old_definition: str,
+        new_definition: str,
+        data: bytes | bytearray | memoryview | str,
+        struct: str | tuple[str, str] | type[Structure] | None = None,
+        **kwargs: Any,
+    ) -> ArchiveComparison:
+        """Compare two definitions against the same raw record, preserving byte provenance.
+
+        This is a convenience wrapper around :func:`dissect.cstruct.archive.compare_archives` that uses this
+        instance's endianness by default.
+        """
+        from dissect.cstruct.archive import compare_archives
+
+        kwargs.setdefault("endian", self.endian)
+        return compare_archives(old_definition, new_definition, data, struct, **kwargs)
+
+    compare_definitions = compare_archives
 
     def resolve(self, name: type[BaseType] | str) -> type[BaseType]:
         """Resolve a type name to get the actual type object.

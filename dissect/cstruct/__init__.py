@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+from dissect.cstruct.archive import (
+    ArchiveComparison,
+    FieldComparison,
+    FieldStatus,
+    Interpretation,
+    archive_compare,
+    compare_archives,
+    compare_definitions,
+)
 from dissect.cstruct.bitbuffer import BitBuffer
 from dissect.cstruct.cstruct import cstruct, ctypes, ctypes_type
 from dissect.cstruct.dump import dumpstruct, hexdump
@@ -54,6 +63,7 @@ from dissect.cstruct.util import (
 
 __all__ = [
     "LEB128",
+    "ArchiveComparison",
     "Array",
     "BaseType",
     "BitBuffer",
@@ -63,8 +73,11 @@ __all__ = [
     "Error",
     "Expression",
     "Field",
+    "FieldComparison",
+    "FieldStatus",
     "Flag",
     "Int",
+    "Interpretation",
     "MetaType",
     "NullPointerDereference",
     "Packed",
@@ -76,6 +89,9 @@ __all__ = [
     "Void",
     "Wchar",
     "WcharArray",
+    "archive_compare",
+    "compare_archives",
+    "compare_definitions",
     "cstruct",
     "ctypes",
     "ctypes_type",

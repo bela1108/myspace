@@ -105,6 +105,45 @@ By default, all structures are compiled into classes that provide optimised perf
 
 More examples can be found in the `examples` directory.
 
+### Archive comparison
+Two definitions of the same record can be compared without losing where bytes came from. The report keeps each
+field's byte position, size, raw bytes, numeric value and the interpretation from both definitions.
+
+```python
+from dissect.cstruct import compare_archives
+
+old_definition = """
+enum Kind : uint8 { A = 1 };
+struct record { uint8 prefix; Kind kind; };
+"""
+new_definition = """
+enum Kind : uint8 { A = 1, B = 2 };
+struct record { uint8 prefix; Kind kind; };
+"""
+
+report = compare_archives(
+    old_definition,
+    new_definition,
+    b"\x09\x02",
+    old_source="forensic-v1",
+    new_source="vendor-v2",
+)
+
+field = report["kind"]
+assert field.status == "interpretation_supplement"
+assert field.new.interpretation == "B"
+assert field.new.previous_unknown_reason == "unknown enum value 2: no member in Kind"
+
+print(report.render())
+print(report.to_json())
+```
+
+An enum value that was unknown before and gained a member later is only an `interpretation_supplement`; it does not
+become a confirmed change. A field that moves to another byte position is marked `moved`, and any approval supplied
+for the old field is not carried over. Unchanged fields at the same byte span can carry their old approval
+(`old_approvals={"field_name": "approved"}`). From the latest interpretation, `report.explain("kind")` and
+`report.unknown_origins` trace back to why the old version could not interpret the value.
+
 ## Features
 ### Structure parsing
 Write simple C-like structures and use them to parse binary data, as can be seen in the examples.

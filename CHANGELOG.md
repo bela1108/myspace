@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Declarative syntax for structures and unions in `dissect.cstruct.declarative`, using classes with type annotations.
+- `compare_archives` (also available as `cstruct.compare_archives`) to compare two definitions against the same raw
+  record while preserving byte offsets, raw values and per-version interpretation provenance. Added enum meanings are
+  reported as interpretation supplements, and approvals are only carried over for unchanged fields at the same byte
+  span.
 
 ### Changed
 
