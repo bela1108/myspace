@@ -65,4 +65,29 @@ __all__ = [
     "EntitiesForbidden",
     "ExternalReferenceForbidden",
     "NotSupportedError",
+    "ArchiveEvent",
+    "ArchiveReader",
+    "ArchiveResult",
+    "BatchReader",
+    "BatchResult",
+    "CallerCancelled",
+    "Frame",
+    "FrameBudget",
+    "FrameReader",
+    "IncompleteFrame",
+    "ItemStatus",
+    "MaterialResult",
+    "ParseRejected",
+    "iter_frames",
+    "iterparse_batch",
+    "parse_batch",
+    "read_batch",
 ]
+
+
+def __getattr__(name):
+    if name in __all__ and name not in globals():
+        from . import archive
+
+        return getattr(archive, name)
+    raise AttributeError("module {!r} has no attribute {!r}".format(__name__, name))

@@ -174,6 +174,59 @@ def fromstringlist(sequence, forbid_dtd=False, forbid_entities=True, forbid_exte
     return parser.close()
 
 
+def parse_batch(*args, **kwargs):
+    """Parse length-framed XML materials with defused defaults."""
+    from .archive import parse_batch as _parse_batch
+
+    return _parse_batch(*args, **kwargs)
+
+
+def iterparse_batch(*args, **kwargs):
+    """Iterate events from length-framed XML materials on demand."""
+    from .archive import iterparse_batch as _iterparse_batch
+
+    return _iterparse_batch(*args, **kwargs)
+
+
+def iter_frames(*args, **kwargs):
+    """Iterate complete length frames from one source stream."""
+    from .archive import iter_frames as _iter_frames
+
+    return _iter_frames(*args, **kwargs)
+
+
+read_batch = parse_batch
+parse_archive = parse_batch
+iter_archive = iterparse_batch
+
+
+_ARCHIVE_NAMES = {
+    "ArchiveEvent",
+    "ArchiveReader",
+    "ArchiveResult",
+    "BatchParser",
+    "BatchReader",
+    "BatchResult",
+    "CallerCancelled",
+    "Frame",
+    "FrameBudget",
+    "FrameBudgetExceeded",
+    "FrameReader",
+    "IncompleteFrame",
+    "ItemStatus",
+    "MaterialResult",
+    "ParseRejected",
+}
+
+
+def __getattr__(name):
+    if name in _ARCHIVE_NAMES:
+        from . import archive
+
+        return getattr(archive, name)
+    raise AttributeError("module {!r} has no attribute {!r}".format(__name__, name))
+
+
 __all__ = [
     "ParseError",
     "XML",
@@ -182,7 +235,13 @@ __all__ = [
     "XMLTreeBuilder",
     "fromstring",
     "fromstringlist",
+    "iter_archive",
+    "iter_frames",
     "iterparse",
+    "iterparse_batch",
     "parse",
+    "parse_archive",
+    "parse_batch",
+    "read_batch",
     "tostring",
 ]

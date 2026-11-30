@@ -431,6 +431,30 @@ parse(), fromstring()
 RestrictedElement, GlobalParserTLS, getDefaultParser(), check_docinfo()
 
 
+defusedxml.archive
+------------------
+
+The ``archive`` module reads a batch of ordinary XML documents from
+length-framed streams. Each frame is an unsigned length field followed by
+exactly that many bytes. The default field is four bytes, big endian; pass
+``header_size=8`` or ``byteorder="little"`` for another layout.
+
+``parse_batch()`` returns one isolated result per material.
+``iterparse_batch()`` exposes ``(event, element)`` tuples on demand, with the
+material identity and index attached. A material is ``committed`` only after
+its complete frame has been parsed. Events emitted before a parse error, an
+exhausted budget, or a caller cancellation remain as partial evidence and
+never make the material look complete. Truncated frames are reported as
+``incomplete``, parser refusals as ``rejected``, and early consumer stops as
+``cancelled``. Batch identity is preserved, so a result committed before a
+later failure can still be looked up by its original key.
+
+Materials can also be passed as ``(identity, source)`` pairs, a mapping, or a
+list of sources. All reads loop over short reads and stop exactly at the
+declared frame boundary, so bytes that were never read are not charged to a
+later material.
+
+
 defusedexpat
 ============
 
