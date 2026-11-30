@@ -1,0 +1,4 @@
+{
+  "allowed_css_properties": ["background-color", "font-size", "text-align", "text-align", "WIDTH"],
+  "allowed_svg_properties": ["fill", "fill", "stroke"]
+}
