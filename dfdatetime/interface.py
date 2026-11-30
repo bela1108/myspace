@@ -7,6 +7,19 @@ import math
 from dfdatetime import definitions
 
 
+_PRECISION_FRACTION_DIGITS = {
+    definitions.PRECISION_100_MILLISECONDS: 1,
+    definitions.PRECISION_10_MILLISECONDS: 2,
+    definitions.PRECISION_1_MILLISECOND: 3,
+    definitions.PRECISION_100_MICROSECONDS: 4,
+    definitions.PRECISION_10_MICROSECONDS: 5,
+    definitions.PRECISION_1_MICROSECOND: 6,
+    definitions.PRECISION_100_NANOSECONDS: 7,
+    definitions.PRECISION_10_NANOSECONDS: 8,
+    definitions.PRECISION_1_NANOSECOND: 9,
+}
+
+
 class DateTimeEpoch:
     """Date and time epoch interface.
 
@@ -352,9 +365,9 @@ class DateTimeValues:
               YYYY-MM-DD hh:mm:ss.######[+-]##:##
 
               Where # are numeric digits ranging from 0 to 9 and the seconds
-              fraction can be either 3, 6 or 9 digits. The time of day, seconds
-              fraction and time zone offset are optional. The default time zone
-              is UTC.
+              fraction can be either 3, 6 or 9 digits or the number of digits of
+              the precision. The time of day, seconds fraction and time zone
+              offset are optional. The default time zone is UTC.
 
         Returns:
           dict[str, int]: date and time values, such as year, month, day of month,
@@ -381,7 +394,7 @@ class DateTimeValues:
             )
 
         hours, minutes, seconds, nanoseconds, time_zone_offset = (
-            self._CopyTimeFromString(time_string[11:])
+            self._CopyTimeFromString(time_string[11:], precision=self._precision)
         )
 
         date_time_values = {
@@ -400,7 +413,7 @@ class DateTimeValues:
 
         return date_time_values
 
-    def _CopyTimeFromString(self, time_string):
+    def _CopyTimeFromString(self, time_string, precision=None):
         """Copies a time from a string.
 
         Args:
@@ -408,8 +421,11 @@ class DateTimeValues:
               hh:mm:ss.######[+-]##:##
 
               Where # are numeric digits ranging from 0 to 9 and the seconds
-              fraction can be either 3, 6 or 9 digits. The seconds fraction and
-              time zone offset are optional.
+              fraction can be either 3, 6 or 9 digits or the number of digits of
+              the precision. The seconds fraction and time zone offset are
+              optional.
+          precision (Optional[str]): precision of the date and time value, which
+              should be one of the PRECISION_VALUES in definitions.
 
         Returns:
           tuple[int, int, int, int, int]: hours, minutes, seconds, nanoseconds,
@@ -469,7 +485,14 @@ class DateTimeValues:
 
         if time_string_length > 8 and time_string[8] == ".":
             time_fraction_length = time_zone_string_index - 9
-            if time_fraction_length not in (3, 6, 9):
+            time_fraction_lengths = {3, 6, 9}
+            if precision is None:
+                precision = self._precision
+            precision_fraction_digits = _PRECISION_FRACTION_DIGITS.get(precision)
+            if precision_fraction_digits:
+                time_fraction_lengths.add(precision_fraction_digits)
+
+            if time_fraction_length not in time_fraction_lengths:
                 raise ValueError("Invalid time string.")
 
             try:
@@ -478,12 +501,7 @@ class DateTimeValues:
             except ValueError:
                 raise ValueError("Unable to parse time fraction.")
 
-            if time_fraction_length == 3:
-                time_fraction *= 1000000
-            elif time_fraction_length == 6:
-                time_fraction *= 1000
-
-            nanoseconds = time_fraction
+            nanoseconds = time_fraction * (10 ** (9 - time_fraction_length))
 
         if time_zone_string_index < time_string_length:
             if (

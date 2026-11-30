@@ -1,0 +1,18 @@
+{
+  "cards": [
+    {
+      "card_id": "CARD-FAT-17",
+      "column": "fs.last_write",
+      "encoding": "FATDateTime",
+      "source": "FAT",
+      "claim": "original column was a 32-bit FAT date and time value"
+    },
+    {
+      "card_id": "CARD-NTFS-42",
+      "column": "fs.last_write",
+      "encoding": "Filetime",
+      "source": "FILETIME",
+      "claim": "original column was a 64-bit FILETIME timestamp"
+    }
+  ]
+}

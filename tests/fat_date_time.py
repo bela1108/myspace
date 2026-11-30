@@ -57,6 +57,14 @@ class FATDateTime(unittest.TestCase):
         fat_date_time_object.CopyFromDateTimeString("2010-08-12 21:06:31")
         self.assertEqual(fat_date_time_object._number_of_seconds, 966114391)
         self.assertEqual(fat_date_time_object._time_zone_offset, None)
+        self.assertIsNone(fat_date_time_object.fat_date_time)
+
+        fat_date_time_object.CopyFromDateTimeString("2010-08-12 21:06:32")
+        self.assertEqual(fat_date_time_object._number_of_seconds, 966114392)
+        self.assertEqual(fat_date_time_object.fat_date_time, 0xA8D03D0C)
+        self.assertEqual(
+            fat_date_time_object.CopyToDateTimeString(), "2010-08-12 21:06:32"
+        )
 
         fat_date_time_object.CopyFromDateTimeString("2010-08-12 21:06:31.546875")
         self.assertEqual(fat_date_time_object._number_of_seconds, 966114391)
@@ -223,6 +231,10 @@ class FATTimestampTest(unittest.TestCase):
         self.assertEqual(fat_timestamp_object._time_zone_offset, None)
 
         fat_timestamp_object.CopyFromDateTimeString("2021-07-09 22:11:30.246875")
+        self.assertEqual(fat_timestamp_object._timestamp, 131033589024)
+        self.assertEqual(fat_timestamp_object._time_zone_offset, None)
+
+        fat_timestamp_object.CopyFromDateTimeString("2021-07-09 22:11:30.24")
         self.assertEqual(fat_timestamp_object._timestamp, 131033589024)
         self.assertEqual(fat_timestamp_object._time_zone_offset, None)
 

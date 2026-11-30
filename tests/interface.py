@@ -320,6 +320,18 @@ class DateTimeValuesTest(unittest.TestCase):
         time_tuple = date_time_values._CopyTimeFromString("20:23:56.327124-05:00")
         self.assertEqual(time_tuple, expected_time_tuple)
 
+        expected_time_tuple = (20, 23, 56, 240000000, None)
+        time_tuple = date_time_values._CopyTimeFromString(
+            "20:23:56.24", precision=definitions.PRECISION_10_MILLISECONDS
+        )
+        self.assertEqual(time_tuple, expected_time_tuple)
+
+        expected_time_tuple = (20, 23, 56, 546875000, None)
+        time_tuple = date_time_values._CopyTimeFromString(
+            "20:23:56.5468750", precision=definitions.PRECISION_100_NANOSECONDS
+        )
+        self.assertEqual(time_tuple, expected_time_tuple)
+
         with self.assertRaises(ValueError):
             date_time_values._CopyTimeFromString("")
 

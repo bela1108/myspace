@@ -84,6 +84,14 @@ class FiletimeTest(unittest.TestCase):
         self.assertEqual(filetime_object._timestamp, 0x01CB3A623D0A17CE)
         self.assertEqual(filetime_object._time_zone_offset, None)
 
+        filetime_object.CopyFromDateTimeString("2010-08-12 21:06:31.5468750")
+        self.assertEqual(filetime_object._timestamp, 0x01CB3A623D0A17CE)
+        self.assertEqual(filetime_object._time_zone_offset, None)
+
+        filetime_object.CopyFromDateTimeString("2010-08-12 21:06:31.5468750-01:00")
+        self.assertEqual(filetime_object._timestamp, 0x01CB3A623D0A17CE)
+        self.assertEqual(filetime_object._time_zone_offset, -60)
+
         filetime_object.CopyFromDateTimeString("2010-08-12 21:06:31.546875-01:00")
         self.assertEqual(filetime_object._timestamp, 0x01CB3A623D0A17CE)
         self.assertEqual(filetime_object._time_zone_offset, -60)

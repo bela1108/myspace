@@ -16,6 +16,7 @@ from dfdatetime import golang_time
 from dfdatetime import java_time
 from dfdatetime import ole_automation_date
 from dfdatetime import posix_time
+from dfdatetime import recovery
 from dfdatetime import rfc2579_date_time
 from dfdatetime import semantic_time
 from dfdatetime import systemtime

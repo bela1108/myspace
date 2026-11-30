@@ -140,9 +140,9 @@ class FATDateTime(interface.DateTimeValues):
               YYYY-MM-DD hh:mm:ss.######[+-]##:##
 
               Where # are numeric digits ranging from 0 to 9 and the seconds
-              fraction can be either 3, 6 or 9 digits. The time of day, seconds
-              fraction and time zone offset are optional. The default time zone
-              is UTC.
+              fraction can be either 3, 6 or 9 digits or the number of digits of
+              the precision. The time of day, seconds fraction and time zone
+              offset are optional. The default time zone is UTC.
 
         Raises:
           ValueError: if the time string is invalid or not supported.
@@ -166,6 +166,12 @@ class FATDateTime(interface.DateTimeValues):
         )
         self._number_of_seconds -= self._FAT_DATE_TO_POSIX_BASE
         self._time_zone_offset = time_zone_offset
+
+        self._fat_date_time = None
+        if seconds % 2 == 0:
+            date_value = ((year - 1980) << 9) | (month << 5) | day_of_month
+            time_value = (hours << 11) | (minutes << 5) | (seconds // 2)
+            self._fat_date_time = date_value | (time_value << 16)
 
     def CopyToDateTimeString(self):
         """Copies the FAT date time to a date and time string.
@@ -266,9 +272,9 @@ class FATTimestamp(interface.DateTimeValues):
               YYYY-MM-DD hh:mm:ss.######[+-]##:##
 
               Where # are numeric digits ranging from 0 to 9 and the seconds
-              fraction can be either 3, 6 or 9 digits. The time of day, seconds
-              fraction and time zone offset are optional. The default time zone
-              is UTC.
+              fraction can be either 3, 6 or 9 digits or the number of digits of
+              the precision. The time of day, seconds fraction and time zone
+              offset are optional. The default time zone is UTC.
 
         Raises:
           ValueError: if the time string is invalid or not supported.

@@ -87,9 +87,9 @@ class Filetime(interface.DateTimeValues):
               YYYY-MM-DD hh:mm:ss.######[+-]##:##
 
               Where # are numeric digits ranging from 0 to 9 and the seconds
-              fraction can be either 3, 6 or 9 digits. The time of day, seconds
-              fraction and time zone offset are optional. The default time zone
-              is UTC.
+              fraction can be either 3, 6 or 9 digits or the number of digits of
+              the precision. The time of day, seconds fraction and time zone
+              offset are optional. The default time zone is UTC.
 
         Raises:
           ValueError: if the time string is invalid or not supported.

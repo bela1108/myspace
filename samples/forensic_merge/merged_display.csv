@@ -1,0 +1,8 @@
+evidence_id,column,display,display_resolution,rounding,note
+EV-001,fs.last_write,2010-08-12 21:06:31.5468750,100ns,truncate,exact FILETIME display from the library; FAT cannot represent the fraction
+EV-002,fs.last_write,1979-12-31 23:59:58.0000000,100ns,truncate,unique FILETIME value while the FAT card is before its epoch
+EV-003,fs.last_write,2010-08-12 21:06:32,1s,truncate,FAT is unique but FILETIME still has one second of candidates
+EV-004,fs.last_write,1980-01-01 00:00:00,2s,truncate,FAT epoch lower boundary; FILETIME remains ambiguous
+EV-005,fs.last_write,2010-08-13 00:00:00,1s,round,cross-midnight sample: FILETIME candidates span two dates
+EV-006,fs.last_write,1600-12-31 23:59:59.9999999,100ns,truncate,display precedes both encoding epochs
+EV-007,fs.last_write,1979-12-31 23:59:58,2s,truncate,FAT is before range while FILETIME remains ambiguous

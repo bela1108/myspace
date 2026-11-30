@@ -1,0 +1,401 @@
+{
+  "results": [
+    {
+      "candidate_count": 1,
+      "candidate_sets": [
+        {
+          "count": 0,
+          "date_span": [],
+          "displays": [],
+          "encoding": "FATDateTime",
+          "first_display": null,
+          "first_raw": null,
+          "first_tick": null,
+          "last_display": null,
+          "last_raw": null,
+          "last_tick": null,
+          "range_status": "within",
+          "raw_values": [],
+          "reason": "display interval does not contain an encoded quantum",
+          "status": "no_candidate",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 1,
+          "date_span": [],
+          "displays": [
+            "2010-08-12 21:06:31.5468750"
+          ],
+          "encoding": "Filetime",
+          "first_display": "2010-08-12 21:06:31.5468750",
+          "first_raw": 129261207915468750,
+          "first_tick": 129261207915468750,
+          "last_display": "2010-08-12 21:06:31.5468750",
+          "last_raw": 129261207915468750,
+          "last_tick": 129261207915468750,
+          "range_status": "within",
+          "raw_values": [
+            129261207915468750
+          ],
+          "reason": "one encoded value is consistent with the display",
+          "status": "unique",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": false,
+      "date_span": [],
+      "display": "2010-08-12 21:06:31.5468750",
+      "display_resolution": "100ns",
+      "evidence_id": "EV-001",
+      "note": "exact FILETIME display from the library; FAT cannot represent the fraction",
+      "original_fingerprint": "sha256:fc899af9b01eb112a62a5dff40a3c8a610370da4cf31b138c002105f39dcec61",
+      "reason": "exactly one encoded value is consistent with the display",
+      "recheck_column": "",
+      "recheck_reason": "",
+      "rounding": "truncate",
+      "status": "unique",
+      "time_zone_offset": null
+    },
+    {
+      "candidate_count": 1,
+      "candidate_sets": [
+        {
+          "count": 0,
+          "date_span": [],
+          "displays": [],
+          "encoding": "FATDateTime",
+          "first_display": null,
+          "first_raw": null,
+          "first_tick": null,
+          "last_display": null,
+          "last_raw": null,
+          "last_tick": null,
+          "range_status": "before_range",
+          "raw_values": [],
+          "reason": "display interval precedes the encoding epoch",
+          "status": "before_range",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 1,
+          "date_span": [],
+          "displays": [
+            "1979-12-31 23:59:58.0000000"
+          ],
+          "encoding": "Filetime",
+          "first_display": "1979-12-31 23:59:58.0000000",
+          "first_raw": 119600063980000000,
+          "first_tick": 119600063980000000,
+          "last_display": "1979-12-31 23:59:58.0000000",
+          "last_raw": 119600063980000000,
+          "last_tick": 119600063980000000,
+          "range_status": "within",
+          "raw_values": [
+            119600063980000000
+          ],
+          "reason": "one encoded value is consistent with the display",
+          "status": "unique",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": false,
+      "date_span": [],
+      "display": "1979-12-31 23:59:58.0000000",
+      "display_resolution": "100ns",
+      "evidence_id": "EV-002",
+      "note": "unique FILETIME value while the FAT card is before its epoch",
+      "original_fingerprint": "sha256:7ba331eb6e6f31a8b08f694b11a3144e59b8ca7cd8ebe3b5d1e6b293eb891c10",
+      "reason": "exactly one encoded value is consistent with the display",
+      "recheck_column": "",
+      "recheck_reason": "",
+      "rounding": "truncate",
+      "status": "unique",
+      "time_zone_offset": null
+    },
+    {
+      "candidate_count": 10000001,
+      "candidate_sets": [
+        {
+          "count": 1,
+          "date_span": [],
+          "displays": [
+            "2010-08-12 21:06:32"
+          ],
+          "encoding": "FATDateTime",
+          "first_display": "2010-08-12 21:06:32",
+          "first_raw": 2832219404,
+          "first_tick": 483057196,
+          "last_display": "2010-08-12 21:06:32",
+          "last_raw": 2832219404,
+          "last_tick": 483057196,
+          "range_status": "within",
+          "raw_values": [
+            2832219404
+          ],
+          "reason": "one encoded value is consistent with the display",
+          "status": "unique",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 10000000,
+          "date_span": [],
+          "displays": [],
+          "encoding": "Filetime",
+          "first_display": "2010-08-12 21:06:32.0000000",
+          "first_raw": 129261207920000000,
+          "first_tick": 129261207920000000,
+          "last_display": "2010-08-12 21:06:32.9999999",
+          "last_raw": 129261207929999999,
+          "last_tick": 129261207929999999,
+          "range_status": "within",
+          "raw_values": [],
+          "reason": "10000000 encoded values are consistent with the display",
+          "status": "multiple",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": false,
+      "date_span": [],
+      "display": "2010-08-12 21:06:32",
+      "display_resolution": "1s",
+      "evidence_id": "EV-003",
+      "note": "FAT is unique but FILETIME still has one second of candidates",
+      "original_fingerprint": null,
+      "reason": "10000001 encoded values are consistent with the display",
+      "recheck_column": "fs.last_write",
+      "recheck_reason": "multiple candidates",
+      "rounding": "truncate",
+      "status": "multiple",
+      "time_zone_offset": null
+    },
+    {
+      "candidate_count": 20000001,
+      "candidate_sets": [
+        {
+          "count": 1,
+          "date_span": [],
+          "displays": [
+            "1980-01-01 00:00:00"
+          ],
+          "encoding": "FATDateTime",
+          "first_display": "1980-01-01 00:00:00",
+          "first_raw": 33,
+          "first_tick": 0,
+          "last_display": "1980-01-01 00:00:00",
+          "last_raw": 33,
+          "last_tick": 0,
+          "range_status": "within",
+          "raw_values": [
+            33
+          ],
+          "reason": "one encoded value is consistent with the display",
+          "status": "unique",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 20000000,
+          "date_span": [],
+          "displays": [],
+          "encoding": "Filetime",
+          "first_display": "1980-01-01 00:00:00.0000000",
+          "first_raw": 119600064000000000,
+          "first_tick": 119600064000000000,
+          "last_display": "1980-01-01 00:00:01.9999999",
+          "last_raw": 119600064019999999,
+          "last_tick": 119600064019999999,
+          "range_status": "within",
+          "raw_values": [],
+          "reason": "20000000 encoded values are consistent with the display",
+          "status": "multiple",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": false,
+      "date_span": [],
+      "display": "1980-01-01 00:00:00",
+      "display_resolution": "2s",
+      "evidence_id": "EV-004",
+      "note": "FAT epoch lower boundary; FILETIME remains ambiguous",
+      "original_fingerprint": null,
+      "reason": "20000001 encoded values are consistent with the display",
+      "recheck_column": "fs.last_write",
+      "recheck_reason": "multiple candidates",
+      "rounding": "truncate",
+      "status": "multiple",
+      "time_zone_offset": null
+    },
+    {
+      "candidate_count": 10000001,
+      "candidate_sets": [
+        {
+          "count": 1,
+          "date_span": [],
+          "displays": [
+            "2010-08-13 00:00:00"
+          ],
+          "encoding": "FATDateTime",
+          "first_display": "2010-08-13 00:00:00",
+          "first_raw": 15629,
+          "first_tick": 483062400,
+          "last_display": "2010-08-13 00:00:00",
+          "last_raw": 15629,
+          "last_tick": 483062400,
+          "range_status": "within",
+          "raw_values": [
+            15629
+          ],
+          "reason": "one encoded value is consistent with the display",
+          "status": "unique",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 10000000,
+          "date_span": [
+            "2010-08-12",
+            "2010-08-13"
+          ],
+          "displays": [],
+          "encoding": "Filetime",
+          "first_display": "2010-08-12 23:59:59.5000000",
+          "first_raw": 129261311995000000,
+          "first_tick": 129261311995000000,
+          "last_display": "2010-08-13 00:00:00.4999999",
+          "last_raw": 129261312004999999,
+          "last_tick": 129261312004999999,
+          "range_status": "within",
+          "raw_values": [],
+          "reason": "10000000 encoded values are consistent with the display",
+          "status": "multiple",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": true,
+      "date_span": [
+        "2010-08-12",
+        "2010-08-13"
+      ],
+      "display": "2010-08-13 00:00:00",
+      "display_resolution": "1s",
+      "evidence_id": "EV-005",
+      "note": "cross-midnight sample: FILETIME candidates span two dates",
+      "original_fingerprint": null,
+      "reason": "10000001 encoded values are consistent with the display",
+      "recheck_column": "fs.last_write",
+      "recheck_reason": "multiple candidates",
+      "rounding": "round",
+      "status": "multiple",
+      "time_zone_offset": null
+    },
+    {
+      "candidate_count": 0,
+      "candidate_sets": [
+        {
+          "count": 0,
+          "date_span": [],
+          "displays": [],
+          "encoding": "FATDateTime",
+          "first_display": null,
+          "first_raw": null,
+          "first_tick": null,
+          "last_display": null,
+          "last_raw": null,
+          "last_tick": null,
+          "range_status": "before_range",
+          "raw_values": [],
+          "reason": "display interval precedes the encoding epoch",
+          "status": "before_range",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 0,
+          "date_span": [],
+          "displays": [],
+          "encoding": "Filetime",
+          "first_display": null,
+          "first_raw": null,
+          "first_tick": null,
+          "last_display": null,
+          "last_raw": null,
+          "last_tick": null,
+          "range_status": "before_range",
+          "raw_values": [],
+          "reason": "display interval precedes the encoding epoch",
+          "status": "before_range",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": false,
+      "date_span": [],
+      "display": "1600-12-31 23:59:59.9999999",
+      "display_resolution": "100ns",
+      "evidence_id": "EV-006",
+      "note": "display precedes both encoding epochs",
+      "original_fingerprint": null,
+      "reason": "display interval precedes the representable range of at least one encoding",
+      "recheck_column": "fs.last_write",
+      "recheck_reason": "display precedes a representable range; range conflict: FATDateTime:before_range;Filetime:before_range",
+      "rounding": "truncate",
+      "status": "before_range",
+      "time_zone_offset": null
+    },
+    {
+      "candidate_count": 20000000,
+      "candidate_sets": [
+        {
+          "count": 0,
+          "date_span": [],
+          "displays": [],
+          "encoding": "FATDateTime",
+          "first_display": null,
+          "first_raw": null,
+          "first_tick": null,
+          "last_display": null,
+          "last_raw": null,
+          "last_tick": null,
+          "range_status": "before_range",
+          "raw_values": [],
+          "reason": "display interval precedes the encoding epoch",
+          "status": "before_range",
+          "tick_nanoseconds": 2000000000
+        },
+        {
+          "count": 20000000,
+          "date_span": [],
+          "displays": [],
+          "encoding": "Filetime",
+          "first_display": "1979-12-31 23:59:58.0000000",
+          "first_raw": 119600063980000000,
+          "first_tick": 119600063980000000,
+          "last_display": "1979-12-31 23:59:59.9999999",
+          "last_raw": 119600063999999999,
+          "last_tick": 119600063999999999,
+          "range_status": "within",
+          "raw_values": [],
+          "reason": "20000000 encoded values are consistent with the display",
+          "status": "multiple",
+          "tick_nanoseconds": 100
+        }
+      ],
+      "column": "fs.last_write",
+      "crosses_midnight": false,
+      "date_span": [],
+      "display": "1979-12-31 23:59:58",
+      "display_resolution": "2s",
+      "evidence_id": "EV-007",
+      "note": "FAT is before range while FILETIME remains ambiguous",
+      "original_fingerprint": null,
+      "reason": "20000000 encoded values are consistent with the display",
+      "recheck_column": "fs.last_write",
+      "recheck_reason": "multiple candidates; range conflict: FATDateTime:before_range",
+      "rounding": "truncate",
+      "status": "multiple",
+      "time_zone_offset": null
+    }
+  ]
+}

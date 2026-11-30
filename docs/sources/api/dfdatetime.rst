@@ -140,6 +140,14 @@ dfdatetime.precisions module
    :show-inheritance:
    :undoc-members:
 
+dfdatetime.recovery module
+--------------------------
+
+.. automodule:: dfdatetime.recovery
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 dfdatetime.rfc2579\_date\_time module
 -------------------------------------
 
