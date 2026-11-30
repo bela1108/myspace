@@ -1,0 +1,81 @@
+{
+  "payload": {
+    "schema": "evtx-sampling-sheet/v1",
+    "sheet_id": "AUDIT-B-SEALED-001",
+    "group": "B",
+    "auditor": "bob",
+    "sampling_rule": {
+      "id": "SAME-PERIOD-SECURITY-20160708",
+      "version": 1,
+      "period": {
+        "start": "2016-07-08T18:12:51Z",
+        "end": "2016-07-08T18:15:51Z"
+      },
+      "selector": "Security/4624,4672,4738",
+      "description": "Same-period Security log sampling rule used by both audit groups."
+    },
+    "source": "../security.evtx",
+    "selections": [
+      {
+        "selection_id": "B-001",
+        "source": "../security.evtx",
+        "record_number": 22,
+        "chunk": {
+          "index": 0,
+          "offset": 4096,
+          "first_record_number": 1,
+          "last_record_number": 91,
+          "header_checksum": 978805790,
+          "data_checksum": 4252479141,
+          "confirmed": true
+        },
+        "record": {
+          "number": 22,
+          "offset": 19416,
+          "relative_offset": 15320,
+          "size": 664,
+          "sha256": "f5387001cf9db03067b2b2e4f80101092cdd9464cbcc6ad07f886ad21b94b643",
+          "timestamp": "2016-07-08T18:12:53.990444+00:00",
+          "structure_confirmed": true
+        },
+        "responsibility": {
+          "group": "B",
+          "auditor": "bob",
+          "selected_at": "2026-07-08T11:00:00Z"
+        }
+      },
+      {
+        "selection_id": "B-002",
+        "source": "../security.evtx",
+        "record_number": 122,
+        "chunk": {
+          "index": 1,
+          "offset": 69632,
+          "first_record_number": 92,
+          "last_record_number": 177,
+          "header_checksum": 2209212275,
+          "data_checksum": 1529696135,
+          "confirmed": true
+        },
+        "record": {
+          "number": 122,
+          "offset": 89096,
+          "relative_offset": 19464,
+          "size": 760,
+          "sha256": "089aeebda5793c153c9ed9a6ed0c7b04f06a4784709d90c29c86e020683610f7",
+          "timestamp": "2016-07-08T18:15:50.689631+00:00",
+          "structure_confirmed": true
+        },
+        "responsibility": {
+          "group": "B",
+          "auditor": "bob",
+          "selected_at": "2026-07-08T11:04:00Z"
+        }
+      }
+    ]
+  },
+  "seal": {
+    "algorithm": "sha256",
+    "digest": "dcb491cd4f4072a08cff666c6b4abed44733458cbdfc9b6f99ae59beddd02956"
+  }
+}

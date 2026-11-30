@@ -50,6 +50,69 @@ Updates to python-evtx are pushed to PyPi, so you can install the module using `
 
 The source code for python-evtx is hosted at Github, and you may download, fork, and review it from this repository (http://www.github.com/williballenthin/python-evtx).  Please report issues or feature requests through Github's bug tracker associated with the project.
 
+Merged evidence views
+---------------------
+Two audit groups can sample the same EVTX period with the same rule without
+landing on the same original record.  `Evtx.evidence` merges independent
+sampling sheets into a queryable view that keeps selection responsibility and
+record provenance attached to every result.
+
+Record identity is the SHA-256 digest of the raw EVTX record bytes.  Paths and
+record numbers are provenance, not identity, so byte-identical records from two
+copies resolve to one original.  The merge report separates:
+
+- `reliable_intersection`: two or more groups selected the same record, and
+  every contributing chunk and record passed checksum verification.
+- `unconfirmed_intersection`: the record digests match, but chunk verification
+  or a sheet's claimed provenance does not.
+- `potential_duplicates`: different groups selected different record identities
+  whose normalized event content is identical or highly similar.
+- `within_group_repeats` and `unique_selections`: the remaining single-group
+  cases.
+
+Sealed sampling JSON looks like this (the seal is SHA-256 over the canonical
+payload, excluding the seal itself):
+
+```json
+{
+  "payload": {
+    "schema": "evtx-sampling-sheet/v1",
+    "sheet_id": "AUDIT-A-001",
+    "group": "A",
+    "sampling_rule": {"id": "same-period-rule"},
+    "source": "../security.evtx",
+    "selections": [
+      {"selection_id": "A-001", "source": "../security.evtx", "record_number": 22}
+    ]
+  },
+  "seal": {"algorithm": "sha256", "digest": "..."}
+}
+```
+
+Use the CLI to produce a text or JSON report, query a section, write SQLite,
+or restore records while retaining every sheet/group reference:
+
+```sh
+evtx_merge_evidence --require-sealed \
+    tests/data/evidence/audit-a.sampling.json \
+    tests/data/evidence/audit-b.sampling.json
+
+evtx_merge_evidence --require-sealed --format json --json-out view.json \
+    tests/data/evidence/audit-a.sampling.json \
+    tests/data/evidence/audit-b.sampling.json
+
+evtx_merge_evidence --require-sealed --classification potential \
+    tests/data/evidence/audit-a.sampling.json \
+    tests/data/evidence/audit-b.sampling.json
+
+evtx_merge_evidence --require-sealed --restore-dir restored \
+    tests/data/evidence/audit-a.sampling.json \
+    tests/data/evidence/audit-b.sampling.json
+```
+
+The equivalent API is `build_merged_evidence_view()`, or
+`MergedEvidenceView.from_sheets()` for an object with `.query()`.
+
 Development
 -----------
 For formatting, use isort:
@@ -71,4 +134,3 @@ Or use [just](https://github.com/casey/just) to run the linters:
 License
 -------
 python-evtx is licensed under the Apache License, Version 2.0.  This means it is freely available for use and modification in a personal and professional capacity.  
-

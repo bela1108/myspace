@@ -17,6 +17,8 @@
 __all__ = [
     "Evtx",
     "BinaryParser",
+    "evidence",
+    "merge",
     "Nodes",
     "Views",
 ]
