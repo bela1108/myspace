@@ -1,0 +1,405 @@
+{
+  "byte_order": {
+    "bytes_differ": true,
+    "timestamps_equal": true
+  },
+  "files": {
+    "boundary_ns_le.pcap": {
+      "header": {
+        "byteorder": "little",
+        "resolution": "ns",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:00.000000000Z",
+          "index": 0,
+          "payload": "BND-0",
+          "ts_frac": 0,
+          "ts_ns": 0,
+          "ts_sec": 0
+        },
+        {
+          "display": "1970-01-01T00:00:00.999999999Z",
+          "index": 1,
+          "payload": "BND-1",
+          "ts_frac": 999999999,
+          "ts_ns": 999999999,
+          "ts_sec": 0
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000000Z",
+          "index": 2,
+          "payload": "BND-2",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000000Z",
+          "index": 3,
+          "payload": "BND-3",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000001Z",
+          "index": 4,
+          "payload": "BND-4",
+          "ts_frac": 1,
+          "ts_ns": 1000000001,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "637b44dd4e4511905a417bf1df98446a947d178a6d3df2b25f72e321b5e62921"
+    },
+    "boundary_us_le.pcap": {
+      "header": {
+        "byteorder": "little",
+        "resolution": "us",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:00.000000Z",
+          "index": 0,
+          "payload": "BND-0",
+          "ts_frac": 0,
+          "ts_ns": 0,
+          "ts_sec": 0
+        },
+        {
+          "display": "1970-01-01T00:00:00.999999Z",
+          "index": 1,
+          "payload": "BND-1",
+          "ts_frac": 999999,
+          "ts_ns": 999999000,
+          "ts_sec": 0
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 2,
+          "payload": "BND-2",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 3,
+          "payload": "BND-3",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 4,
+          "payload": "BND-4",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "853b8ab2dafdc3f042de54ec9e3e33db36c3459b93a931f6502ddd295844bba1"
+    },
+    "seq_a_ns_le.pcap": {
+      "header": {
+        "byteorder": "little",
+        "resolution": "ns",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:01.000000400Z",
+          "index": 0,
+          "payload": "PKT-1",
+          "ts_frac": 400,
+          "ts_ns": 1000000400,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000900Z",
+          "index": 1,
+          "payload": "PKT-2",
+          "ts_frac": 900,
+          "ts_ns": 1000000900,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "a4593b26abd0d957ec51bded5a16b7fd2280e64319cd3f05e36ab7272acc6db4"
+    },
+    "seq_a_us_be.pcap": {
+      "header": {
+        "byteorder": "big",
+        "resolution": "us",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 0,
+          "payload": "PKT-1",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 1,
+          "payload": "PKT-2",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "7dad2045014d4421efa4d5d4e35f8c20c3229aa03e129e5b5f03686373477504"
+    },
+    "seq_a_us_le.pcap": {
+      "header": {
+        "byteorder": "little",
+        "resolution": "us",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 0,
+          "payload": "PKT-1",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 1,
+          "payload": "PKT-2",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "d25cedd640e069b1d2817446d2f3a83d902cf4333afb91057f6e29356e4680e1"
+    },
+    "seq_b_ns_le.pcap": {
+      "header": {
+        "byteorder": "little",
+        "resolution": "ns",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:01.000000900Z",
+          "index": 0,
+          "payload": "PKT-1",
+          "ts_frac": 900,
+          "ts_ns": 1000000900,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000400Z",
+          "index": 1,
+          "payload": "PKT-2",
+          "ts_frac": 400,
+          "ts_ns": 1000000400,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "022c7a1f9c45deacfc99728ab609ce538db53adc32fcb75d47c8c6227636e5c8"
+    },
+    "seq_b_us_le.pcap": {
+      "header": {
+        "byteorder": "little",
+        "resolution": "us",
+        "snaplen": 65535,
+        "version": "2.4"
+      },
+      "records": [
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 0,
+          "payload": "PKT-1",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        },
+        {
+          "display": "1970-01-01T00:00:01.000000Z",
+          "index": 1,
+          "payload": "PKT-2",
+          "ts_frac": 0,
+          "ts_ns": 1000000000,
+          "ts_sec": 1
+        }
+      ],
+      "sha256": "d25cedd640e069b1d2817446d2f3a83d902cf4333afb91057f6e29356e4680e1"
+    }
+  },
+  "minimal_pair": {
+    "seq_a_true_order_ns": [
+      1000000400,
+      1000000900
+    ],
+    "seq_b_true_ns": [
+      1000000900,
+      1000000400
+    ],
+    "us_exports_byte_identical": true
+  },
+  "pairs": {
+    "boundary_ns_le.pcap": [
+      {
+        "buckets": [
+          0,
+          999999999
+        ],
+        "order": "first < second",
+        "pair": "BND-0(1970-01-01T00:00:00.000000000Z) vs BND-1(1970-01-01T00:00:00.999999999Z)",
+        "relation": "guaranteed"
+      },
+      {
+        "buckets": [
+          999999999,
+          1000000000
+        ],
+        "order": "first < second",
+        "pair": "BND-1(1970-01-01T00:00:00.999999999Z) vs BND-2(1970-01-01T00:00:01.000000000Z)",
+        "relation": "guaranteed"
+      },
+      {
+        "detail": "same bucket; order not provable at this scale",
+        "interval_ns": [
+          1000000000,
+          1000000001
+        ],
+        "pair": "BND-2(1970-01-01T00:00:01.000000000Z) vs BND-3(1970-01-01T00:00:01.000000000Z)",
+        "relation": "equivalent_interval"
+      },
+      {
+        "buckets": [
+          1000000000,
+          1000000001
+        ],
+        "order": "first < second",
+        "pair": "BND-3(1970-01-01T00:00:01.000000000Z) vs BND-4(1970-01-01T00:00:01.000000001Z)",
+        "relation": "guaranteed"
+      }
+    ],
+    "boundary_us_le.pcap": [
+      {
+        "buckets": [
+          0,
+          999999
+        ],
+        "order": "first < second",
+        "pair": "BND-0(1970-01-01T00:00:00.000000Z) vs BND-1(1970-01-01T00:00:00.999999Z)",
+        "relation": "guaranteed"
+      },
+      {
+        "buckets": [
+          999999,
+          1000000
+        ],
+        "order": "first < second",
+        "pair": "BND-1(1970-01-01T00:00:00.999999Z) vs BND-2(1970-01-01T00:00:01.000000Z)",
+        "relation": "guaranteed"
+      },
+      {
+        "detail": "same bucket; order not provable at this scale",
+        "interval_ns": [
+          1000000000,
+          1000001000
+        ],
+        "pair": "BND-2(1970-01-01T00:00:01.000000Z) vs BND-3(1970-01-01T00:00:01.000000Z)",
+        "relation": "equivalent_interval"
+      },
+      {
+        "detail": "same bucket; order not provable at this scale",
+        "interval_ns": [
+          1000000000,
+          1000001000
+        ],
+        "pair": "BND-3(1970-01-01T00:00:01.000000Z) vs BND-4(1970-01-01T00:00:01.000000Z)",
+        "relation": "equivalent_interval"
+      }
+    ],
+    "seq_a_ns_le.pcap": [
+      {
+        "buckets": [
+          1000000400,
+          1000000900
+        ],
+        "order": "first < second",
+        "pair": "PKT-1(1970-01-01T00:00:01.000000400Z) vs PKT-2(1970-01-01T00:00:01.000000900Z)",
+        "relation": "guaranteed"
+      }
+    ],
+    "seq_a_us_be.pcap": [
+      {
+        "detail": "same bucket; order not provable at this scale",
+        "interval_ns": [
+          1000000000,
+          1000001000
+        ],
+        "pair": "PKT-1(1970-01-01T00:00:01.000000Z) vs PKT-2(1970-01-01T00:00:01.000000Z)",
+        "relation": "equivalent_interval"
+      }
+    ],
+    "seq_a_us_le.pcap": [
+      {
+        "detail": "same bucket; order not provable at this scale",
+        "interval_ns": [
+          1000000000,
+          1000001000
+        ],
+        "pair": "PKT-1(1970-01-01T00:00:01.000000Z) vs PKT-2(1970-01-01T00:00:01.000000Z)",
+        "relation": "equivalent_interval"
+      }
+    ],
+    "seq_b_ns_le.pcap": [
+      {
+        "buckets": [
+          1000000900,
+          1000000400
+        ],
+        "order": "first > second",
+        "pair": "PKT-1(1970-01-01T00:00:01.000000900Z) vs PKT-2(1970-01-01T00:00:01.000000400Z)",
+        "relation": "guaranteed"
+      }
+    ],
+    "seq_b_us_le.pcap": [
+      {
+        "detail": "same bucket; order not provable at this scale",
+        "interval_ns": [
+          1000000000,
+          1000001000
+        ],
+        "pair": "PKT-1(1970-01-01T00:00:01.000000Z) vs PKT-2(1970-01-01T00:00:01.000000Z)",
+        "relation": "equivalent_interval"
+      }
+    ]
+  },
+  "policy": {
+    "endianness": "magic number selects byte order; transform is exact",
+    "guarantee": "floor is monotone: distinct quantized buckets prove order, equal buckets yield only an equivalent interval",
+    "quantization": "floor toward zero; timestamps are non-negative"
+  },
+  "resolution": {
+    "after_us_ns": [
+      1000000000,
+      1000000000
+    ],
+    "round_trips": false,
+    "true_ns": [
+      1000000400,
+      1000000900
+    ]
+  }
+}
