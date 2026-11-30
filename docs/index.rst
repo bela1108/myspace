@@ -22,6 +22,7 @@ Contents:
    migration-guide
    decorators
    nonce
+   integrity
    trusted_types
    reports
    contributing
