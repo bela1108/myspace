@@ -8,6 +8,31 @@ from bleach.sanitizer import (
     ALLOWED_TAGS,
     Cleaner,
 )
+from bleach.splitter import (
+    BudgetProjection,
+    Projection,
+    Segment,
+    SplitResult,
+    budgeted_split,
+    clean_and_split,
+    clean_segments,
+    clean_split,
+    fit,
+    fit_to_budget,
+    html_split,
+    project,
+    project_segments,
+    split,
+    split_budget,
+    split_clean,
+    split_comment,
+    split_html,
+    split_sanitized,
+    split_with_remainder,
+    truncate,
+    truncate_html,
+    visible_text,
+)
 
 
 # yyyymmdd
@@ -16,7 +41,33 @@ __releasedate__ = "20260605"
 __version__ = "6.4.0"
 
 
-__all__ = ["clean", "linkify"]
+__all__ = [
+    "BudgetProjection",
+    "Projection",
+    "Segment",
+    "SplitResult",
+    "budgeted_split",
+    "clean_and_split",
+    "clean",
+    "clean_segments",
+    "clean_split",
+    "fit",
+    "fit_to_budget",
+    "html_split",
+    "linkify",
+    "project",
+    "project_segments",
+    "split",
+    "split_budget",
+    "split_clean",
+    "split_comment",
+    "split_html",
+    "split_sanitized",
+    "split_with_remainder",
+    "truncate",
+    "truncate_html",
+    "visible_text",
+]
 
 
 def clean(

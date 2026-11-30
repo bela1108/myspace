@@ -290,6 +290,42 @@ By default, Bleach will strip out HTML comments. To disable this behavior, set
    'my<!-- commented --> html'
 
 
+Splitting sanitized HTML
+========================
+
+Notification services often limit the size of a body in UTF-8 bytes.  A long
+comment can be shown in several parts, but each part has to be valid on its
+own.  :py:func:`bleach.split_clean` cleans the input and projects it onto a
+byte budget:
+
+.. code-block:: python
+
+   result = bleach.split_clean(
+       '<p>你好世界</p>',
+       10,
+       tags={'p'},
+       attributes={},
+   )
+
+   list(result)          # ['<p>你</p>', '<p>好</p>']
+   result.remaining      # '<p>世界</p>'
+   result.remaining_range  # range(2, 4)
+
+Boundaries are selected between visible characters.  The budget includes the
+closing tags that are added to every part, so ``<p>你</p>`` is measured as ten
+UTF-8 bytes, not as one visible character.  Entities are atomic, and the
+splitter prefers boundaries outside anchors so anchor text is kept whole.  If
+an anchor does have to be split, each part closes it and reopens it from a
+clean parse; no open element or cut attribute crosses a part boundary.
+
+Every part is passed through the same ``Cleaner`` again before it is returned.
+If the budget is too small for any structured part, the result exposes
+``minimum``, ``minimum_bytes``, and ``remaining_range``.  When plain text still
+fits, a clean, tag-free degraded part can be returned instead.
+
+.. autofunction:: bleach.split_clean
+
+
 .. _clean-chapter-sanitizing-css:
 
 Sanitizing CSS

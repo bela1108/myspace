@@ -205,6 +205,39 @@ class Cleaner:
 
         return self.serializer.render(filtered)
 
+    def split(self, text, budget=None, parts=2, **kwargs):
+        """Clean text and split it into budgeted, independently safe parts.
+
+        The same cleaner instance (and therefore the same tag, attribute,
+        protocol, and filter policy) is used for the initial clean and for
+        every returned part.
+
+        See :func:`bleach.splitter.split_clean` for the full argument list.
+        """
+        from bleach.splitter import split_clean
+
+        return split_clean(text, budget, parts=parts, cleaner=self, **kwargs)
+
+    def clean_split(self, text, budget=None, parts=2, **kwargs):
+        """Alias for :meth:`split`."""
+        return self.split(text, budget, parts=parts, **kwargs)
+
+    def project(self, text, budget=None, parts=2, **kwargs):
+        """Alias for :meth:`split` using projection terminology."""
+        return self.split(text, budget, parts=parts, **kwargs)
+
+    def split_clean(self, text, budget=None, parts=2, **kwargs):
+        """Alias for :meth:`split`."""
+        return self.split(text, budget, parts=parts, **kwargs)
+
+    def split_html(self, text, budget=None, parts=2, **kwargs):
+        """Alias for :meth:`split`."""
+        return self.split(text, budget, parts=parts, **kwargs)
+
+    def split_comment(self, text, budget=None, parts=2, **kwargs):
+        """Alias for :meth:`split`."""
+        return self.split(text, budget, parts=parts, **kwargs)
+
 
 def attribute_filter_factory(attributes):
     """Generates attribute filter function for the given attributes value
@@ -637,3 +670,41 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
 
         del token["name"]
         return token
+
+
+_SPLITTER_NAMES = frozenset(
+    (
+        "BudgetProjection",
+        "Projection",
+        "Segment",
+        "SplitResult",
+        "budgeted_split",
+        "clean_and_split",
+        "clean_segments",
+        "clean_split",
+        "fit",
+        "fit_to_budget",
+        "html_split",
+        "project",
+        "project_segments",
+        "split",
+        "split_budget",
+        "split_clean",
+        "split_comment",
+        "split_html",
+        "split_sanitized",
+        "split_with_remainder",
+        "truncate",
+        "truncate_html",
+        "visible_text",
+    )
+)
+
+
+def __getattr__(name):
+    """Expose splitter helpers from ``bleach.sanitizer`` for convenience."""
+    if name in _SPLITTER_NAMES:
+        from bleach import splitter
+
+        return getattr(splitter, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
