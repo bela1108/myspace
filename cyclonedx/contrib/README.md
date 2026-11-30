@@ -8,6 +8,9 @@ Unlike the modules in `../`, these features are not part of the official Cyclone
 - Optional add-ons that may facilitate or enhance use of the CycloneDX core library
 - Code that evolves independently of the CycloneDX specification
 
+## Contrib modules
+- `redacted_bom`: redacted BOM disclosure with group-bound, recomputable license witnesses
+
 ## Notes
 - Contrib modules are optional and not required for strict compliance with the CycloneDX standard.
 - They may change more frequently than the core and are not guaranteed to follow the same versioning rules.

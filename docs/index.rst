@@ -45,6 +45,7 @@ If you're looking for a CycloneDX tool to run to generate (SBOM) software bill-o
    install
    architecture
    examples
+   redacted-witness
    contributing
    support
    changelog
