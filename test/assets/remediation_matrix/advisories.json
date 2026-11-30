@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "id": "ADV-APP",
+      "package": "app",
+      "affected": "<2.0.0",
+      "fixed": ["2.0.0"],
+      "description": "demo root package issue"
+    },
+    {
+      "id": "ADV-SHARED",
+      "package": "sharedlib",
+      "affected": "<2.0.0",
+      "fixed": ["2.0.0"],
+      "description": "demo shared library issue"
+    },
+    {
+      "id": "ADV-VULN",
+      "package": "vulnlib",
+      "affected": "<2.0.0",
+      "fixed": ["2.0.0"],
+      "description": "demo extra-only dependency issue"
+    }
+  ]
+}

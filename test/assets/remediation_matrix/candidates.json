@@ -1,0 +1,56 @@
+{
+  "roots": [
+    { "name": "app", "specifier": ">=1,<3" }
+  ],
+  "extras": {
+    "plugin": [
+      { "name": "plugin", "specifier": ">=1,<2" }
+    ]
+  },
+  "packages": [
+    {
+      "name": "app",
+      "version": "1.0.0",
+      "requires_python": ">=3.10",
+      "dependencies": [
+        { "name": "sharedlib", "specifier": ">=1,<2" }
+      ]
+    },
+    {
+      "name": "app",
+      "version": "2.0.0",
+      "requires_python": ">=3.10",
+      "dependencies": [
+        { "name": "sharedlib", "specifier": ">=2,<3" }
+      ]
+    },
+    {
+      "name": "sharedlib",
+      "version": "1.0.0",
+      "requires_python": ">=3.10"
+    },
+    {
+      "name": "sharedlib",
+      "version": "2.0.0",
+      "requires_python": ">=3.10"
+    },
+    {
+      "name": "plugin",
+      "version": "1.0.0",
+      "requires_python": ">=3.10",
+      "dependencies": [
+        { "name": "vulnlib", "specifier": ">=1,<2" }
+      ]
+    },
+    {
+      "name": "vulnlib",
+      "version": "1.0.0",
+      "requires_python": ">=3.10"
+    },
+    {
+      "name": "vulnlib",
+      "version": "2.0.0",
+      "requires_python": ">=3.10"
+    }
+  ]
+}

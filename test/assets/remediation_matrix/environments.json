@@ -1,0 +1,24 @@
+{
+  "environments": [
+    {
+      "name": "py312-base",
+      "python_version": "3.12.8"
+    },
+    {
+      "name": "py312-plugin",
+      "python_version": "3.12.8",
+      "extras": ["plugin"]
+    },
+    {
+      "name": "py311-plugin",
+      "python_version": "3.11.9",
+      "extras": ["plugin"]
+    },
+    {
+      "name": "py310-req",
+      "python_version": "3.10.14",
+      "extras": ["plugin"],
+      "markers": { "sys_platform": "linux" }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+app==1.0.0
+plugin==1.0.0
+sharedlib==1.0.0
+vulnlib==1.0.0

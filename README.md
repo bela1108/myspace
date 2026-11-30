@@ -307,6 +307,35 @@ No known vulnerabilities found
 `pip-audit` searches the provided path for various Python "project" files.
 At the moment, only `pyproject.toml` and `pylock.*.toml` are supported.
 
+### Offline remediation matrix
+
+`pip-audit-matrix` checks a remediation plan across explicit Python versions,
+optional extras, and dependency parsers without installing anything or
+contacting an advisory service. It reads a local candidate graph, local
+advisory records, an environment matrix, and one or more already-resolved
+lock branches (PEP 751 `pylock.*.toml` or a fully pinned requirements file).
+
+```console
+$ pip-audit-matrix \
+    --graph candidates.json \
+    --advisories advisories.json \
+    --environments environments.json \
+    --before-pyproject pyproject.before.toml \
+    --after-pyproject pyproject.after.toml \
+    --before-branch locked=pylock.locked.toml \
+    --after-branch fixed=pylock.fixed.toml \
+    --after-branch locked=pylock.locked.toml \
+    --priority fixed,locked
+```
+
+The report answers two separate questions for every environment: whether the
+after plan actually closes local advisories, and whether a changed declaration
+was followed by a matching change in the selected lock branch. A branch whose
+priority wins is the only branch treated as the implementation for that
+environment; changing `--priority` recomputes the matrix rather than reusing a
+previous verdict. `--format json` emits the per-environment chains, closed and
+still-open advisory IDs, and the responsible dependency for each closed item.
+
 Audit dependencies when there are vulnerabilities present:
 
 ```console

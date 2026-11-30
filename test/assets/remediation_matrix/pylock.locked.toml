@@ -1,0 +1,26 @@
+lock-version = "1.0"
+environments = ["python_version >= '3.11'"]
+requires-python = ">=3.11"
+created-by = "pip-audit-matrix fixture"
+
+[[packages]]
+name = "app"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [{ name = "sharedlib", specifier = ">=1,<2" }]
+
+[[packages]]
+name = "sharedlib"
+version = "1.0.0"
+requires-python = ">=3.10"
+
+[[packages]]
+name = "plugin"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [{ name = "vulnlib", specifier = ">=1,<2" }]
+
+[[packages]]
+name = "vulnlib"
+version = "1.0.0"
+requires-python = ">=3.10"

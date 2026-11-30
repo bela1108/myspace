@@ -8,6 +8,13 @@ All versions prior to 0.0.9 are untracked.
 
 ## [Unreleased]
 
+### Added
+
+* `pip-audit-matrix` provides an offline remediation matrix over local
+  candidate graphs, advisories, optional extras, Python versions, and PEP 751
+  lock branches. It distinguishes environments where the selected lock branch
+  really closes risks from environments where only a declaration changed.
+
 ### Fixed
 
 * Editable requirements skipped with `--skip-editable` no longer require a hash
