@@ -1,0 +1,426 @@
+{
+  "alignment": 8,
+  "frames": {
+    "frame_a": {
+      "buffer_count": 2,
+      "buffer_size": 616,
+      "file_size": 1232,
+      "layout": [
+        [],
+        [
+          {
+            "aligned_size": 96,
+            "raw_size": 92,
+            "record_offset": 0,
+            "seq": 1
+          },
+          {
+            "aligned_size": 72,
+            "raw_size": 66,
+            "record_offset": 96,
+            "seq": 2
+          },
+          {
+            "aligned_size": 96,
+            "raw_size": 94,
+            "record_offset": 168,
+            "seq": 3
+          },
+          {
+            "aligned_size": 72,
+            "raw_size": 67,
+            "record_offset": 264,
+            "seq": 4
+          },
+          {
+            "aligned_size": 112,
+            "raw_size": 105,
+            "record_offset": 336,
+            "seq": 5
+          }
+        ]
+      ],
+      "observations": [
+        {
+          "buffer_file_offset": 616,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ActivityId": "52800e04-cc30-f4a3-0939-f9e21ac3c909",
+              "Extensions": [],
+              "ProcessId": 12659,
+              "ThreadId": 15311
+            },
+            "event_id": 610,
+            "header_type": 18,
+            "marker": 3222405212,
+            "opcode": 4,
+            "payload_hex": "0100000074f427e485fec5ed",
+            "provider_id": "3fcb4b70-f79a-4ffc-a71b-9592244ececa",
+            "seq": 1,
+            "size": 92,
+            "timestamp": "2021-02-24T14:04:40.624950+00:00",
+            "version": 1
+          },
+          "payload_file_offset": 768,
+          "record_file_offset": 688,
+          "record_offset": 0,
+          "seq": 1
+        },
+        {
+          "buffer_file_offset": 616,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ProcessId": 6338,
+              "ThreadId": 43335
+            },
+            "event_id": null,
+            "header_type": 10,
+            "marker": 3221880898,
+            "opcode": null,
+            "payload_hex": "0200000087e23fdc0618fb893e39049b828e",
+            "provider_id": "2cc9d354-d76f-4970-b440-6663d3e1ec74",
+            "seq": 2,
+            "size": 66,
+            "timestamp": "2021-02-24T14:04:40.624964+00:00",
+            "version": 2
+          },
+          "payload_file_offset": 832,
+          "record_file_offset": 784,
+          "record_offset": 96,
+          "seq": 2
+        },
+        {
+          "buffer_file_offset": 616,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ActivityId": "bb156634-f08b-4408-386b-c04fe15694f4",
+              "Extensions": [],
+              "ProcessId": 60375,
+              "ThreadId": 25905
+            },
+            "event_id": 1033,
+            "header_type": 18,
+            "marker": 3222405214,
+            "opcode": 1,
+            "payload_hex": "0300000038b1da82b328545def8c",
+            "provider_id": "b802c47f-d7a8-48c1-9755-df988d8960a3",
+            "seq": 3,
+            "size": 94,
+            "timestamp": "2021-02-24T14:04:40.624989+00:00",
+            "version": 1
+          },
+          "payload_file_offset": 936,
+          "record_file_offset": 856,
+          "record_offset": 168,
+          "seq": 3
+        },
+        {
+          "buffer_file_offset": 616,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ProcessId": 40757,
+              "ThreadId": 26218
+            },
+            "event_id": null,
+            "header_type": 10,
+            "marker": 3221880899,
+            "opcode": null,
+            "payload_hex": "04000000d3bd634e2c93217d652fcf1ed0eb27",
+            "provider_id": "6c903f6b-e38b-41e7-ae89-e9f2dd288687",
+            "seq": 4,
+            "size": 67,
+            "timestamp": "2021-02-24T14:04:40.625006+00:00",
+            "version": 2
+          },
+          "payload_file_offset": 1000,
+          "record_file_offset": 952,
+          "record_offset": 264,
+          "seq": 4
+        },
+        {
+          "buffer_file_offset": 616,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ActivityId": "e92564b2-b1bc-76e4-9514-8dfb2cb2ac0b",
+              "Extensions": [],
+              "ProcessId": 33481,
+              "ThreadId": 13768
+            },
+            "event_id": 740,
+            "header_type": 18,
+            "marker": 3222405225,
+            "opcode": 9,
+            "payload_hex": "050000009d2b05a70c60116719e228dd33969269e20668d83b",
+            "provider_id": "de8d2e69-65b0-4fce-a822-44d1ad1215bd",
+            "seq": 5,
+            "size": 105,
+            "timestamp": "2021-02-24T14:04:40.625015+00:00",
+            "version": 1
+          },
+          "payload_file_offset": 1104,
+          "record_file_offset": 1024,
+          "record_offset": 336,
+          "seq": 5
+        }
+      ],
+      "sha256": "c7b3ea9cb737ce96d005aa3e7390fa966fef42f1ce88149057b52b3c7887cdd6"
+    },
+    "frame_b": {
+      "buffer_count": 2,
+      "buffer_size": 624,
+      "file_size": 1248,
+      "layout": [
+        [
+          {
+            "aligned_size": 96,
+            "raw_size": 92,
+            "record_offset": 456,
+            "seq": 1
+          }
+        ],
+        [
+          {
+            "aligned_size": 72,
+            "raw_size": 66,
+            "record_offset": 0,
+            "seq": 2
+          },
+          {
+            "aligned_size": 96,
+            "raw_size": 94,
+            "record_offset": 72,
+            "seq": 3
+          },
+          {
+            "aligned_size": 72,
+            "raw_size": 67,
+            "record_offset": 168,
+            "seq": 4
+          },
+          {
+            "aligned_size": 112,
+            "raw_size": 105,
+            "record_offset": 240,
+            "seq": 5
+          }
+        ]
+      ],
+      "observations": [
+        {
+          "buffer_file_offset": 0,
+          "buffer_index": 0,
+          "fields": {
+            "additional": {
+              "ActivityId": "52800e04-cc30-f4a3-0939-f9e21ac3c909",
+              "Extensions": [],
+              "ProcessId": 12659,
+              "ThreadId": 15311
+            },
+            "event_id": 610,
+            "header_type": 18,
+            "marker": 3222405212,
+            "opcode": 4,
+            "payload_hex": "0100000074f427e485fec5ed",
+            "provider_id": "3fcb4b70-f79a-4ffc-a71b-9592244ececa",
+            "seq": 1,
+            "size": 92,
+            "timestamp": "2021-02-24T14:04:40.624950+00:00",
+            "version": 1
+          },
+          "payload_file_offset": 608,
+          "record_file_offset": 528,
+          "record_offset": 456,
+          "seq": 1
+        },
+        {
+          "buffer_file_offset": 624,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ProcessId": 6338,
+              "ThreadId": 43335
+            },
+            "event_id": null,
+            "header_type": 10,
+            "marker": 3221880898,
+            "opcode": null,
+            "payload_hex": "0200000087e23fdc0618fb893e39049b828e",
+            "provider_id": "2cc9d354-d76f-4970-b440-6663d3e1ec74",
+            "seq": 2,
+            "size": 66,
+            "timestamp": "2021-02-24T14:04:40.624964+00:00",
+            "version": 2
+          },
+          "payload_file_offset": 744,
+          "record_file_offset": 696,
+          "record_offset": 0,
+          "seq": 2
+        },
+        {
+          "buffer_file_offset": 624,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ActivityId": "bb156634-f08b-4408-386b-c04fe15694f4",
+              "Extensions": [],
+              "ProcessId": 60375,
+              "ThreadId": 25905
+            },
+            "event_id": 1033,
+            "header_type": 18,
+            "marker": 3222405214,
+            "opcode": 1,
+            "payload_hex": "0300000038b1da82b328545def8c",
+            "provider_id": "b802c47f-d7a8-48c1-9755-df988d8960a3",
+            "seq": 3,
+            "size": 94,
+            "timestamp": "2021-02-24T14:04:40.624989+00:00",
+            "version": 1
+          },
+          "payload_file_offset": 848,
+          "record_file_offset": 768,
+          "record_offset": 72,
+          "seq": 3
+        },
+        {
+          "buffer_file_offset": 624,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ProcessId": 40757,
+              "ThreadId": 26218
+            },
+            "event_id": null,
+            "header_type": 10,
+            "marker": 3221880899,
+            "opcode": null,
+            "payload_hex": "04000000d3bd634e2c93217d652fcf1ed0eb27",
+            "provider_id": "6c903f6b-e38b-41e7-ae89-e9f2dd288687",
+            "seq": 4,
+            "size": 67,
+            "timestamp": "2021-02-24T14:04:40.625006+00:00",
+            "version": 2
+          },
+          "payload_file_offset": 912,
+          "record_file_offset": 864,
+          "record_offset": 168,
+          "seq": 4
+        },
+        {
+          "buffer_file_offset": 624,
+          "buffer_index": 1,
+          "fields": {
+            "additional": {
+              "ActivityId": "e92564b2-b1bc-76e4-9514-8dfb2cb2ac0b",
+              "Extensions": [],
+              "ProcessId": 33481,
+              "ThreadId": 13768
+            },
+            "event_id": 740,
+            "header_type": 18,
+            "marker": 3222405225,
+            "opcode": 9,
+            "payload_hex": "050000009d2b05a70c60116719e228dd33969269e20668d83b",
+            "provider_id": "de8d2e69-65b0-4fce-a822-44d1ad1215bd",
+            "seq": 5,
+            "size": 105,
+            "timestamp": "2021-02-24T14:04:40.625015+00:00",
+            "version": 1
+          },
+          "payload_file_offset": 1016,
+          "record_file_offset": 936,
+          "record_offset": 240,
+          "seq": 5
+        }
+      ],
+      "sha256": "c8f0efab59a40ef4e42023dbe75119930886f0b0e716e6cba8f03bde175d45cd"
+    }
+  },
+  "logical_records": [
+    {
+      "aligned_size": 96,
+      "event_id": 610,
+      "kind": "event",
+      "payload_hex": "0100000074f427e485fec5ed",
+      "process_id": 12659,
+      "provider_id": "3fcb4b70-f79a-4ffc-a71b-9592244ececa",
+      "raw_size": 92,
+      "seq": 1,
+      "thread_id": 15311,
+      "time_delta": 2723044
+    },
+    {
+      "aligned_size": 72,
+      "event_id": 2560,
+      "kind": "trace",
+      "payload_hex": "0200000087e23fdc0618fb893e39049b828e",
+      "process_id": 6338,
+      "provider_id": "2cc9d354-d76f-4970-b440-6663d3e1ec74",
+      "raw_size": 66,
+      "seq": 2,
+      "thread_id": 43335,
+      "time_delta": 2723200
+    },
+    {
+      "aligned_size": 96,
+      "event_id": 1033,
+      "kind": "event",
+      "payload_hex": "0300000038b1da82b328545def8c",
+      "process_id": 60375,
+      "provider_id": "b802c47f-d7a8-48c1-9755-df988d8960a3",
+      "raw_size": 94,
+      "seq": 3,
+      "thread_id": 25905,
+      "time_delta": 2723440
+    },
+    {
+      "aligned_size": 72,
+      "event_id": 142,
+      "kind": "trace",
+      "payload_hex": "04000000d3bd634e2c93217d652fcf1ed0eb27",
+      "process_id": 40757,
+      "provider_id": "6c903f6b-e38b-41e7-ae89-e9f2dd288687",
+      "raw_size": 67,
+      "seq": 4,
+      "thread_id": 26218,
+      "time_delta": 2723615
+    },
+    {
+      "aligned_size": 112,
+      "event_id": 740,
+      "kind": "event",
+      "payload_hex": "050000009d2b05a70c60116719e228dd33969269e20668d83b",
+      "process_id": 33481,
+      "provider_id": "de8d2e69-65b0-4fce-a822-44d1ad1215bd",
+      "raw_size": 105,
+      "seq": 5,
+      "thread_id": 13768,
+      "time_delta": 2723704
+    }
+  ],
+  "pair_difference": {
+    "buffer_size": [
+      616,
+      624
+    ],
+    "buffer_size_delta": 8,
+    "changed_coordinates": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "minimality": "smallest buffer-size delta with a different record-to-buffer layout"
+  },
+  "record_count": 5,
+  "replay": "python tests/data/rebuffer/replay.py",
+  "schema": "dissect.etl/rebuffer-regression/v1",
+  "seed": 20261201,
+  "trailing_fill": 255
+}
