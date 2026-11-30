@@ -12,9 +12,14 @@ from msoffcrypto.format import base
 from msoffcrypto.format.common import _parse_encryptionheader, _parse_encryptionverifier
 from msoffcrypto.method.ecma376_agile import ECMA376Agile
 from msoffcrypto.method.ecma376_standard import ECMA376Standard
+from msoffcrypto.recovery_audit import ProtectionDescription, Protector
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
+
+CERTIFICATE_KEY_ENCRYPTOR_NAMESPACE = (
+    "http://schemas.microsoft.com/office/2006/keyEncryptor/certificate"
+)
 
 
 def _is_ooxml(file):
@@ -112,15 +117,32 @@ def _parseinfo_agile(ole):
         "passwordHashAlgorithm": passwordHashAlgorithm,
         "passwordKeyBits": passwordKeyBits,
     }
-    return info
+    return info, _parse_recovery_protectors(xml)
+
+
+def _parse_recovery_protectors(xml):
+    protectors = []
+    nodes = xml.getElementsByTagNameNS(
+        CERTIFICATE_KEY_ENCRYPTOR_NAMESPACE, "encryptedKey"
+    )
+    for index, node in enumerate(nodes):
+        protector_id = "certificate-{}".format(index + 1)
+        protectors.append(
+            Protector(
+                protector_id=protector_id,
+                protector_type="certificate",
+            )
+        )
+    return tuple(protectors)
 
 
 def _parseinfo(ole):
     versionMajor, versionMinor = unpack("<HH", ole.read(4))
     if versionMajor == 4 and versionMinor == 4:  # Agile
-        return "agile", _parseinfo_agile(ole)
+        info, recovery_protectors = _parseinfo_agile(ole)
+        return "agile", info, recovery_protectors
     elif versionMajor in [2, 3, 4] and versionMinor == 2:  # Standard
-        return "standard", _parseinfo_standard(ole)
+        return "standard", _parseinfo_standard(ole), ()
     elif versionMajor in [3, 4] and versionMinor == 3:  # Extensible
         raise exceptions.DecryptionError(
             "Unsupported EncryptionInfo version (Extensible Encryption)"
@@ -159,7 +181,7 @@ class OOXMLFile(base.BaseOfficeFile):
 
             try:
                 with self.file.openstream("EncryptionInfo") as stream:
-                    self.type, self.info = _parseinfo(stream)
+                    self.type, self.info, self.recovery_protectors = _parseinfo(stream)
             except IOError:
                 raise exceptions.FileFormatError(
                     "Supposed to be an encrypted OOXML file, but no EncryptionInfo stream found"
@@ -179,6 +201,7 @@ class OOXMLFile(base.BaseOfficeFile):
         elif _is_ooxml(file):
             self.type = "plain"
             self.file = file
+            self.recovery_protectors = ()
         else:
             raise exceptions.FileFormatError("Unsupported file format")
 
@@ -336,3 +359,10 @@ class OOXMLFile(base.BaseOfficeFile):
             return True
         else:
             return False
+
+    def protection_description(self, container_id):
+        """Return public protector metadata suitable for offline recovery audits."""
+        return ProtectionDescription(
+            container_id=container_id,
+            protectors=self.recovery_protectors,
+        )

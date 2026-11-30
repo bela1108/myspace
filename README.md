@@ -131,6 +131,29 @@ Supported key types are
 
 See also ["Backdooring MS Office documents with secret master keys"](https://web.archive.org/web/20171008075059/http://secuinside.com/archive/2015/2015-1-9.pdf) for more information on the key types.
 
+#### Offline recovery coverage audit
+
+For migration planning, public protection metadata can be checked against an external recovery roster without loading a password or decrypting a package.
+Each certificate protector must have its own responsible recovery subject, and that subject's verifiable capability must cover the full calendar year:
+
+```python
+from datetime import date
+from msoffcrypto.recovery_audit import RecoveryRosterEntry
+
+roster = [
+    RecoveryRosterEntry(
+        subject_id="unit-a",
+        protector_id="certificate-1",
+        maintains_protector=True,
+        capability_valid_from=date(2026, 1, 1),
+        capability_valid_to=date(2030, 12, 31),
+    )
+]
+
+report = file.protection_description("archive-2026").audit(roster, start_year=2026)
+report.first_interruption_year  # First year without complete independent recovery coverage
+```
+
 #### Encryption (OOXML only, experimental)
 
 > [!IMPORTANT]
