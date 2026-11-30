@@ -1,0 +1,284 @@
+{
+  "evtx": {
+    "file": "/Users/bill/领域专项项目/state/myspace-queue-20261201.UAJqJtfr/workspaces/ds20261130-myspace-py150-015/tests/_data/TestLogX.evtx",
+    "format": "EVTX",
+    "meta": {
+      "chunk_offset": "0x1000",
+      "next_record_id": 6,
+      "chunk_first_record_nr": 1,
+      "chunk_last_record_nr": 5,
+      "free_space_offset": "0xcb0",
+      "last_record_offset": "0xb80"
+    },
+    "records": [
+      {
+        "record_id": 1,
+        "time": "2021-07-22T15:44:21.416718+00:00",
+        "provider": "TestAppX",
+        "channel": "TestLogX",
+        "computer": "DESKTOP-PJOQLJS",
+        "event_id": 1,
+        "level": 4,
+        "task": 1,
+        "opcode": 0,
+        "keywords": "0x80000000000000",
+        "delta_from_previous": null,
+        "anchor": {
+          "file_offset": "0x1200",
+          "size": 1616,
+          "header_time_written": "2021-07-22T15:44:21.416718+00:00"
+        }
+      },
+      {
+        "record_id": 2,
+        "time": "2021-07-22T15:45:44.663879+00:00",
+        "provider": "TestAppX",
+        "channel": "TestLogX",
+        "computer": "DESKTOP-PJOQLJS",
+        "event_id": 2,
+        "level": 2,
+        "task": 1,
+        "opcode": 0,
+        "keywords": "0x80000000000000",
+        "delta_from_previous": 83.247161,
+        "anchor": {
+          "file_offset": "0x1850",
+          "size": 256,
+          "header_time_written": "2021-07-22T15:45:44.663880+00:00"
+        }
+      },
+      {
+        "record_id": 3,
+        "time": "2021-07-22T15:46:15.976278+00:00",
+        "provider": "TestAppX",
+        "channel": "TestLogX",
+        "computer": "DESKTOP-PJOQLJS",
+        "event_id": 3,
+        "level": 3,
+        "task": 1,
+        "opcode": 0,
+        "keywords": "0x80000000000000",
+        "delta_from_previous": 31.312399,
+        "anchor": {
+          "file_offset": "0x1950",
+          "size": 256,
+          "header_time_written": "2021-07-22T15:46:15.976280+00:00"
+        }
+      },
+      {
+        "record_id": 4,
+        "time": "2021-07-22T15:50:23.212521+00:00",
+        "provider": "TestAppX",
+        "channel": "TestLogX",
+        "computer": "DESKTOP-PJOQLJS",
+        "event_id": 65534,
+        "level": 0,
+        "task": 99,
+        "opcode": 0,
+        "keywords": "0x90000000000000",
+        "delta_from_previous": 247.236243,
+        "anchor": {
+          "file_offset": "0x1a50",
+          "size": 304,
+          "header_time_written": "2021-07-22T15:50:23.212522+00:00"
+        }
+      },
+      {
+        "record_id": 5,
+        "time": "2021-07-22T15:50:23.212521+00:00",
+        "provider": "TestAppX",
+        "channel": "TestLogX",
+        "computer": "DESKTOP-PJOQLJS",
+        "event_id": 5,
+        "level": 0,
+        "task": 1,
+        "opcode": 0,
+        "keywords": "0xa0000000000000",
+        "delta_from_previous": 0.0,
+        "anchor": {
+          "file_offset": "0x1b80",
+          "size": 304,
+          "header_time_written": "2021-07-22T15:50:23.212522+00:00"
+        }
+      }
+    ]
+  },
+  "evt_clean": {
+    "file": "/Users/bill/领域专项项目/state/myspace-queue-20261201.UAJqJtfr/workspaces/ds20261130-myspace-py150-015/tests/_data/TestLog.evt",
+    "format": "EVT",
+    "meta": {
+      "dirty": false,
+      "header_start_offset": 48,
+      "header_end_offset": 944,
+      "header_current_record_number": 6,
+      "header_oldest_record_number": 1,
+      "effective_start_offset": 48,
+      "effective_end_offset": 944,
+      "floating_eof": null
+    },
+    "records": [
+      {
+        "record_id": 1,
+        "time": "2021-07-21T02:40:16+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 1,
+        "event_type": 4,
+        "category": 1,
+        "delta_from_previous": null,
+        "anchor": {
+          "file_offset": "0x30",
+          "size": 168
+        }
+      },
+      {
+        "record_id": 2,
+        "time": "2021-07-21T02:40:46+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 2,
+        "event_type": 1,
+        "category": 1,
+        "delta_from_previous": 30.0,
+        "anchor": {
+          "file_offset": "0xd8",
+          "size": 156
+        }
+      },
+      {
+        "record_id": 3,
+        "time": "2021-07-21T02:41:00+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 3,
+        "event_type": 2,
+        "category": 1,
+        "delta_from_previous": 14.0,
+        "anchor": {
+          "file_offset": "0x174",
+          "size": 160
+        }
+      },
+      {
+        "record_id": 4,
+        "time": "2021-07-21T03:11:38+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 65534,
+        "event_type": 16,
+        "category": 99,
+        "delta_from_previous": 1838.0,
+        "anchor": {
+          "file_offset": "0x214",
+          "size": 204
+        }
+      },
+      {
+        "record_id": 5,
+        "time": "2021-07-21T03:16:51+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 5,
+        "event_type": 8,
+        "category": 1,
+        "delta_from_previous": 313.0,
+        "anchor": {
+          "file_offset": "0x2e0",
+          "size": 208
+        }
+      }
+    ]
+  },
+  "evt_dirty": {
+    "file": "/Users/bill/领域专项项目/state/myspace-queue-20261201.UAJqJtfr/workspaces/ds20261130-myspace-py150-015/tests/_data/TestLog-dirty.evt",
+    "format": "EVT",
+    "meta": {
+      "dirty": true,
+      "header_start_offset": 48,
+      "header_end_offset": 48,
+      "header_current_record_number": 1,
+      "header_oldest_record_number": 0,
+      "effective_start_offset": 48,
+      "effective_end_offset": 944,
+      "floating_eof": {
+        "offset": "0x3b0",
+        "begin_record": 48,
+        "end_record": 944,
+        "current_record_number": 6,
+        "oldest_record_number": 1
+      }
+    },
+    "records": [
+      {
+        "record_id": 1,
+        "time": "2021-07-21T02:40:16+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 1,
+        "event_type": 4,
+        "category": 1,
+        "delta_from_previous": null,
+        "anchor": {
+          "file_offset": "0x30",
+          "size": 168
+        }
+      },
+      {
+        "record_id": 2,
+        "time": "2021-07-21T02:40:46+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 2,
+        "event_type": 1,
+        "category": 1,
+        "delta_from_previous": 30.0,
+        "anchor": {
+          "file_offset": "0xd8",
+          "size": 156
+        }
+      },
+      {
+        "record_id": 3,
+        "time": "2021-07-21T02:41:00+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 3,
+        "event_type": 2,
+        "category": 1,
+        "delta_from_previous": 14.0,
+        "anchor": {
+          "file_offset": "0x174",
+          "size": 160
+        }
+      },
+      {
+        "record_id": 4,
+        "time": "2021-07-21T03:11:38+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 65534,
+        "event_type": 16,
+        "category": 99,
+        "delta_from_previous": 1838.0,
+        "anchor": {
+          "file_offset": "0x214",
+          "size": 204
+        }
+      },
+      {
+        "record_id": 5,
+        "time": "2021-07-21T03:16:51+00:00",
+        "provider": "TestApp",
+        "computer": "POPSICKL-79ADD4",
+        "event_id": 5,
+        "event_type": 8,
+        "category": 1,
+        "delta_from_previous": 313.0,
+        "anchor": {
+          "file_offset": "0x2e0",
+          "size": 208
+        }
+      }
+    ]
+  }
+}
