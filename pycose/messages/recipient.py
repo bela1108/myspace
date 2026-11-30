@@ -46,6 +46,22 @@ class CoseRecipient(CoseMessage, metaclass=abc.ABCMeta):
     _RCPT_CLASSES = {}
 
     @classmethod
+    def from_cose_obj(cls, cose_obj: list, allow_unknown_attributes: bool, *args, **kwargs) -> 'CoseRecipient':
+        msg = super().from_cose_obj(cose_obj, allow_unknown_attributes)
+
+        if len(cose_obj):
+            nested = cose_obj.pop(0)
+            if not isinstance(nested, list):
+                raise CoseMalformedMessage("COSE recipient nesting must be encoded as a list")
+
+            msg.recipients = [
+                CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient')
+                for r in nested
+            ]
+
+        return msg
+
+    @classmethod
     def record_rc(cls, supported_algorithms: List[Type['CoseAlgorithm']]):
         """ Decorator to record all recipient classes dynamically. """
 
@@ -260,9 +276,6 @@ class KeyWrap(CoseRecipient):
 
         if msg.payload == b'':
             raise CoseMalformedMessage(f'Recipient class KEY_WRAP must carry the encrypted CEK in its payload')
-
-        msg.recipients = [CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient') for r in
-                          msg.recipients]
 
         return msg
 
@@ -480,9 +493,6 @@ class KeyAgreementWithKeyWrap(CoseRecipient):
         if msg.payload == b'':
             raise CoseMalformedMessage(
                 f'Recipient class KEY_AGREEMENT_WITH_KEY_WRAP must carry the encrypted CEK in its payload')
-
-        msg.recipients = [CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient') for r in
-                          msg.recipients]
 
         return msg
 

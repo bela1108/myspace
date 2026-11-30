@@ -79,6 +79,33 @@ b'a secret message'
 ### More examples
 More examples can be found [here](https://pycose.readthedocs.io/en/latest/examples.html)
 
+### Recipient approval evidence
+
+`build_approval_evidence` checks an external approval table against the recipient tree of a COSE message without
+decrypting or changing the message. Each recipient path is a separate protection boundary. Approval IDs are
+single-use across branches, duplicate registrations are rejected, and conflicting purposes can be supplied by policy:
+
+```python
+from pycose import build_approval_evidence
+
+evidence = build_approval_evidence(
+    cose_message_bytes,
+    [
+        {"approval_id": "AP-1", "path": [0], "purpose": "retention"},
+        {"approval_id": "AP-2", "path": [0, 0], "department": "records", "purpose": "audit"},
+        {"approval_id": "AP-3", "path": [1], "kid": "legal", "purpose": "disclosure"},
+    ],
+    conflicting_purposes={("retention", "destruction")},
+)
+
+assert evidence.branch((0,)).sources_of("KID") == ("unprotected",)
+evidence.assert_valid()
+```
+
+Header evidence keeps both the parsed value and the encoded protected-header bytes. The `source` (or `bucket`) field
+records whether each header parameter came from `protected` or `unprotected`; a parameter present in both buckets is
+reported instead of being merged.
+
 ## Testing
 
 To run the test suite you need `pytest`:
@@ -98,4 +125,3 @@ The project depends on [pyca/cryptography](https://github.com/pyca/cryptography)
 ## Documentation
 
 More documentation on COSE and the `cose` API can be found at: https://pycose.readthedocs.io
-
