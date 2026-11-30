@@ -33,6 +33,7 @@ from __future__ import unicode_literals
 from datetime import datetime, timedelta
 import binascii
 import struct
+from collections import namedtuple
 
 REG_COMPOSITE_TYPE = 0x100 
 # When used in registry to denote value type, the REG_COMPOSITE_TYPE is or'd with one of the 
@@ -69,6 +70,67 @@ RegDoubleArray = 0x01C
 RegUnicodeCharArray = 0x01D
 RegBooleanArray = 0x01E
 RegUnicodeStringArray = 0x01F
+
+CompositeEntry = namedtuple("CompositeEntry", ("name", "value", "offset"))
+
+
+class CompositeValue(object):
+    def __init__(self, entries=None):
+        self._entries = list(entries or [])
+
+    def entries(self):
+        return list(self._entries)
+
+    def names(self):
+        return [entry.name for entry in self._entries]
+
+    def values(self):
+        return [entry.value for entry in self._entries]
+
+    def items(self):
+        return [(entry.name, entry.value) for entry in self._entries]
+
+    def get(self, name, default=None):
+        matches = [entry.value for entry in self._entries if entry.name == name]
+        if matches:
+            return matches[-1]
+        return default
+
+    def __contains__(self, name):
+        return any(entry.name == name for entry in self._entries)
+
+    def __getitem__(self, name):
+        if name not in self:
+            raise KeyError(name)
+        return self.get(name)
+
+    def __iter__(self):
+        return iter(self.names())
+
+    def __len__(self):
+        return len(self._entries)
+
+    def __eq__(self, other):
+        if isinstance(other, CompositeValue):
+            return self._entries == other._entries
+        if isinstance(other, dict):
+            return dict(self.items()) == other
+        return NotImplemented
+
+    def __ne__(self, other):
+        result = self.__eq__(other)
+        if result is NotImplemented:
+            return result
+        return not result
+
+    def __hash__(self):
+        return None
+
+    def __repr__(self):
+        return "CompositeValue({0!r})".format(self._entries)
+
+    def __str__(self):
+        return self.__repr__()
 
 def parse_windows_timestamp(qword):
     # see http://integriography.wordpress.com/2010/01/16/using-phython-to-parse-and-present-windows-64-bit-timestamps/
@@ -143,11 +205,11 @@ def ParseAppDataCompositeValue(item_type, data, data_size):
 def ParseAppDataCompositeStream(buf):
     """
     Read a buffer containing an ApplicationDataCompositeData binary object 
-    and returns a dictionary of items present.
+    and returns the ordered items present, including duplicate names.
     Arguments:
         - `buf`: Byte string containing the serialized ApplicationDataCompositeData object
     """
-    composite_data = {}
+    composite_entries = []
     buf_len = len(buf)
     pos = 0
     item_pos = 0
@@ -160,10 +222,10 @@ def ParseAppDataCompositeStream(buf):
         data_size = item_byte_len - 12 - (item_name_len + 1) * 2
         data = buf[pos:pos+data_size]
         value = ParseAppDataCompositeValue(item_type, data, data_size)
-        composite_data[item_name] = value
+        composite_entries.append(CompositeEntry(item_name, value, item_pos))
 
         pos = item_pos + item_byte_len
         if pos % 8: # alignment to 8 byte boundary
             pos += (8 - (pos % 8))
         
-    return composite_data
+    return CompositeValue(composite_entries)
