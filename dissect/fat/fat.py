@@ -39,9 +39,11 @@ from dissect.fat.exceptions import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from dissect.fat.names import NameIndex, VolumeNameRules
+
 
 class FATFS:
-    def __init__(self, fh: BinaryIO, encoding: str = "ibm437"):
+    def __init__(self, fh: BinaryIO, encoding: str | None = "ibm437"):
         self.fh = fh
         self.encoding = encoding
 
@@ -87,12 +89,41 @@ class FATFS:
         self.data_stream = RangeStream(fh, self.first_data_sector * self.sector_size, data_sec * self.sector_size)
 
         # volume label with stripped padding
-        self.volume_label = bytes(self.bpb_ext.BS_VolLab).strip(b"\x20").decode(encoding)
+        self.volume_label = self._decode_oem(bytes(self.bpb_ext.BS_VolLab).strip(b"\x20"))
 
         # volume serial number, hex encoded
         self.volume_id = f"{self.bpb_ext.BS_VolID:x}"
 
         self.root = RootDirectory(self)
+
+    def _decode_oem(self, data: bytes) -> str:
+        """Decode OEM bytes without guessing when the code page is unknown."""
+        encoding = self.encoding or "ascii"
+        try:
+            return data.decode(encoding, "backslashreplace")
+        except LookupError:
+            return data.decode("ascii", "backslashreplace")
+
+    @property
+    def name_rules(self) -> VolumeNameRules:
+        """Return the volume-specific name comparison rules."""
+        from dissect.fat.names import VolumeNameRules
+
+        warnings = ()
+        if not self.encoding:
+            warnings = ("FAT OEM code page is unknown; short names compare byte-exact",)
+        return VolumeNameRules(
+            fs_type="fat",
+            encoding=self.encoding,
+            volume_id=self.volume_id,
+            warnings=warnings,
+        )
+
+    def name_index(self) -> NameIndex:
+        """Build a name equivalence index for this volume."""
+        from dissect.fat.names import NameIndex
+
+        return NameIndex.from_fat(self)
 
     def get(self, path: str, dirent: DirectoryEntry | RootDirectory | None = None) -> DirectoryEntry | RootDirectory:
         dirent = dirent if dirent else self.root
@@ -247,6 +278,7 @@ class DirectoryEntry:
 
         self.name = None
         self.short_name = None
+        self.long_name_raw = None
 
         buf = fh.read(32)
         dirent = c_fat.Dirent(buf)
@@ -275,7 +307,8 @@ class DirectoryEntry:
             self.ldirents.sort(key=lambda e: e.LDIR_Ord & 0x3F)
             name_map = (e.LDIR_Name1 + e.LDIR_Name2 + e.LDIR_Name3 for e in self.ldirents)
             name_reduce = bytes(reduce(lambda a, b: a + b, name_map))
-            self.name = c_fat.wchar[None](name_reduce + b"\x00\x00")
+            self.long_name_raw = name_reduce
+            self.name = c_fat.wchar[None](name_reduce + b"\x00\x00").rstrip("\x00\uffff")
         else:
             self.dirent = dirent
 
@@ -283,8 +316,8 @@ class DirectoryEntry:
         if dir_name[0] == 0x05:
             dir_name[0] = 0xE5
 
-        base = dir_name[:8].decode(self.fs.encoding).rstrip("\x00").rstrip()
-        ext = dir_name[8:].decode(self.fs.encoding).rstrip("\x00").rstrip()
+        base = self.fs._decode_oem(dir_name[:8]).rstrip("\x00").rstrip()
+        ext = self.fs._decode_oem(dir_name[8:]).rstrip("\x00").rstrip()
 
         self.short_name = f"{base}.{ext}" if ext else base
         if not self.name:
@@ -292,6 +325,11 @@ class DirectoryEntry:
 
         self._runlist = None
         self._entries = None
+
+    @property
+    def short_name_raw(self) -> bytes:
+        """The raw 11-byte 8.3 name field."""
+        return bytes(self.dirent.DIR_Name)
 
     def __repr__(self) -> str:
         return f"<DirectoryEntry name={self.name}>"

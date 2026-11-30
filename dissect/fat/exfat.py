@@ -6,7 +6,7 @@ import struct
 from collections import OrderedDict
 from itertools import groupby
 from operator import itemgetter
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 from dissect.util.stream import RangeStream, RunlistStream
 
@@ -22,6 +22,10 @@ from dissect.fat.c_exfat import (
     c_exfat,
 )
 from dissect.fat.exceptions import InvalidHeaderMagic
+from dissect.fat.names import UpcaseTable
+
+if TYPE_CHECKING:
+    from dissect.fat.names import NameIndex, VolumeNameRules
 
 __all__ = ["ExFAT"]
 
@@ -56,8 +60,53 @@ class ExFAT:
         self.files = self.root_directory.dict  # maybe linked list to be able to traverse sub directories easier?
 
         self.alloc_bitmap = self.root_directory.bitmap_entry
-        self.upcase_table = self.root_directory.upcase_entry
+        self.upcase_entry = self.root_directory.upcase_entry
+        self.upcase_table = self._load_upcase_table()
         self.volume_label = self.root_directory.volume_entry.volume_label.strip("\x00")
+
+    def _load_upcase_table(self) -> UpcaseTable | None:
+        """Read the volume's own up-case table and verify its checksum."""
+        entry = self.upcase_entry
+        if entry is None or not entry.upcase_length:
+            return None
+
+        length = min(int(entry.upcase_length), 2 * 0x10000)
+        try:
+            runlist = self.runlist(int(entry.upcase_start_cluster), not_fragmented=False)
+            stream = RunlistStream(self.filesystem, runlist, length, self.sector_size)
+            data = stream.read(length)
+        except Exception as error:
+            log.warning("Unable to read the exFAT up-case table: %s", error)
+            return None
+        return UpcaseTable.from_bytes(data, checksum=int(entry.upcase_checksum), source="exfat-volume")
+
+    @property
+    def name_rules(self) -> VolumeNameRules:
+        """Return the volume-specific exFAT name comparison rules."""
+        from dissect.fat.names import VolumeNameRules
+
+        warnings = []
+        table = self.upcase_table
+        if table is None:
+            warnings.append("No exFAT up-case table found; only raw UTF-16 equality can be proven")
+        elif table.valid is False:
+            warnings.append("exFAT up-case table checksum mismatch; folding was disabled")
+            table = None
+        return VolumeNameRules(
+            fs_type="exfat",
+            encoding=None,
+            upcase=table,
+            volume_id=f"{self.vbr.volume_serial:08x}",
+            upcase_checksum=None if self.upcase_entry is None else int(self.upcase_entry.upcase_checksum),
+            upcase_checksum_valid=None if self.upcase_table is None else self.upcase_table.valid,
+            warnings=tuple(warnings),
+        )
+
+    def name_index(self) -> NameIndex:
+        """Build a name equivalence index for this volume."""
+        from dissect.fat.names import NameIndex
+
+        return NameIndex.from_exfat(self)
 
     def cluster_to_sector(self, cluster: int) -> int | None:
         """Returns the clusters' corresponding sector address.
