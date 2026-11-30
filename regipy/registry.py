@@ -1,5 +1,6 @@
 import binascii
 import datetime as dt
+import hashlib
 import logging
 from dataclasses import asdict, dataclass, field
 from io import BytesIO
@@ -144,7 +145,10 @@ class RegistryHive:
         self.hive_type = None
 
         with open(hive_path, "rb") as f:
-            self._stream = BytesIO(f.read())
+            hive_bytes = f.read()
+        self.source_path = str(hive_path)
+        self.source_sha256 = hashlib.sha256(hive_bytes).hexdigest()
+        self._stream = BytesIO(hive_bytes)
 
         with boomerang_stream(self._stream) as s:
             self.header = REGF_HEADER.parse_stream(s)  # type: ignore[union-attr]

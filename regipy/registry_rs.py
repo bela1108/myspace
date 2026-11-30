@@ -23,6 +23,7 @@ integers the Rust core returns, so timestamp arithmetic is bit-identical
 between backends.
 """
 
+import hashlib
 import logging
 
 try:
@@ -173,6 +174,10 @@ class RegistryHive:
         """
         self.partial_hive_path = None
         self.hive_type = None
+
+        self.source_path = str(hive_path)
+        with open(hive_path, "rb") as f:
+            self.source_sha256 = hashlib.sha256(f.read()).hexdigest()
 
         try:
             self._hive = regipy_rs.RegistryHive(str(hive_path))
