@@ -2,6 +2,8 @@
 
 ## Development
 
+* Asynchronous iterables now yield events that were dispatched before a
+  parsing error, matching the behavior of the synchronous generators.
 * Fixed handling of integers longer than `sys.get_int_max_str_digits()`:
   the `yajl2_c` backend no longer crashes on them, and all backends
   now raise the `ValueError` produced by `int()` (#188).

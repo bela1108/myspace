@@ -36,6 +36,7 @@ class async_iterable:
         self.events = sendable_deque()
         self.coro = utils.chain(self.events, *coro_pipeline)
         self.coro_finished = False
+        self.exception = None
         self.f = f
         self.buf_size = buf_size
         self.read = None
@@ -44,23 +45,36 @@ class async_iterable:
         return self
 
     async def __anext__(self):
-        if not self.read:
+        if self.read is None:
             self.read = await _get_read(self.f)
         if self.events:
             return self.events.popleft()
+        if self.exception is not None:
+            exception = self.exception
+            self.exception = None
+            raise exception
         if self.coro_finished:
             raise StopAsyncIteration
-        while True:
+        while not self.coro_finished:
             data = await self.read(self.buf_size)
             try:
                 self.coro.send(data)
-                if self.events:
-                    return self.events.popleft()
             except StopIteration:
                 self.coro_finished = True
-                if self.events:
-                    return self.events.popleft()
-                raise StopAsyncIteration
+            except Exception as exc:
+                # Even if the parser failed, it might have dispatched a final
+                # batch of complete events before doing so. Expose those events
+                # before propagating the error, just like the synchronous
+                # iterator does.
+                self.exception = exc
+                self.coro_finished = True
+            if self.events:
+                return self.events.popleft()
+        if self.exception is not None:
+            exception = self.exception
+            self.exception = None
+            raise exception
+        raise StopAsyncIteration
 
 
 def _make_basic_parse_async(backend):
