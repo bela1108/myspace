@@ -1,0 +1,29 @@
+{
+  "description": "Small offline CVSS matrix: six alerts across three approved deployment contexts.",
+  "contexts": {
+    "prod": {
+      "auth-api": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:H/AR:H/MC:H/MI:H/MA:H",
+      "billing-worker": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:M/AR:M/MC:H/MI:H/MA:L",
+      "edge-gateway": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:L/AR:M/MC:H/MI:H/MA:L",
+      "mirror-worker": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:M/AR:M/MC:H/MI:L/MA:H",
+      "legacy-agent": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:N/E:A",
+      "report-sink": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:H/AR:H/MC:L/MI:N/MA:N"
+    },
+    "staging": {
+      "auth-api": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:L/AR:M/MC:H/MI:H/MA:L",
+      "billing-worker": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:H/AR:H/MC:H/MI:H/MA:H",
+      "edge-gateway": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:M/AR:M/MC:H/MI:H/MA:L",
+      "mirror-worker": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:M/AR:M/MC:H/MI:H/MA:H",
+      "legacy-agent": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:N/E:A",
+      "report-sink": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:M/AR:M/MC:L/MI:N/MA:N"
+    },
+    "dr": {
+      "auth-api": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:M/AR:M/MC:H/MI:H/MA:L",
+      "billing-worker": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:L/AR:M/MC:H/MI:H/MA:L",
+      "edge-gateway": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:H/AR:H/MC:H/MI:H/MA:H",
+      "mirror-worker": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:M/IR:M/AR:L/MC:H/MI:L/MA:H",
+      "legacy-agent": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:N/E:A",
+      "report-sink": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/IR:L/AR:L/MC:L/MI:N/MA:N"
+    }
+  }
+}

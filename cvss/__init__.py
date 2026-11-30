@@ -5,7 +5,7 @@
 from .cvss2 import CVSS2
 from .cvss3 import CVSS3
 from .cvss4 import CVSS4
-from .exceptions import CVSS2Error, CVSS3Error, CVSS4Error, CVSSError
+from .exceptions import CVSS2Error, CVSS3Error, CVSS4Error, CVSSError, PriorityMatrixError
 from .interactive import ask_interactively
 
 __version__ = "3.6"

@@ -15,6 +15,14 @@ class CVSSError(Exception):
     pass
 
 
+class PriorityMatrixError(CVSSError):
+    """
+    Exception for malformed or incomplete priority matrices.
+    """
+
+    pass
+
+
 class CVSS2Error(CVSSError):
     """
     General CVSS2 exception.
