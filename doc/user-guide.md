@@ -193,3 +193,12 @@ interpreted in a special manner. **pyelftools** attempts to provide a
 convenient Pythonic API for this information whenever possible. There\'s
 no way around it - to even understand the API one must have some grasp
 of the [DWARF standard](https://dwarfstd.org/).
+
+### DWARF line-table evidence index
+
+When debug information is archived across different build roots, use
+`elftools/dwarf/lineindex.py` to build an immutable index of line-table
+file evidence. It keeps original paths, externally approved root mappings,
+and archive identities in separate documents, and records reused file
+numbers, unknown directories, and cross-CU conflicts explicitly. See the
+[line-table evidence index guide](line-table-evidence-index.md).
