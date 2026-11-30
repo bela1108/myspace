@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "missing-service-before",
+  "observed_at": "2026-11-30T00:00:00Z",
+  "services": {
+    "pypi": {"status": "missing", "reason": "PyPI advisory feed timed out"},
+    "osv": {"status": "ok"}
+  },
+  "dependencies": [
+    {"name": "app-core", "version": "1.0.0", "direct": true, "vulns": []}
+  ]
+}

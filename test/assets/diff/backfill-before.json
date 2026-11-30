@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "backfill-before",
+  "observed_at": "2026-11-30T00:00:00Z",
+  "services": {
+    "pypi": {"status": "ok"},
+    "osv": {"status": "ok"}
+  },
+  "dependencies": [
+    {"name": "app-core", "version": "1.0.0", "direct": true, "vulns": []}
+  ]
+}

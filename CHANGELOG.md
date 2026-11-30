@@ -8,6 +8,16 @@ All versions prior to 0.0.9 are untracked.
 
 ## [Unreleased]
 
+### Added
+
+* `pip-audit-diff` reconciles two fixed audit observations into an auditable
+  risk ledger. Every added or removed advisory is attributed to a new direct
+  or transitive dependency, new advisory evidence for an existing package, a
+  version moving into an affected range, or a vulnerability-service coverage
+  gap. The ledger includes alias-aware matching, package-rename evidence,
+  observation-window bounds, affected-version ranges, and source references
+  for each item.
+
 ### Fixed
 
 * Editable requirements skipped with `--skip-editable` no longer require a hash

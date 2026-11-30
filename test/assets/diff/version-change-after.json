@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "version-change-after",
+  "observed_at": "2026-12-01T00:00:00Z",
+  "services": {
+    "pypi": {"status": "ok"},
+    "osv": {"status": "ok"}
+  },
+  "dependencies": [
+    {
+      "name": "app-core",
+      "version": "2.2.0",
+      "direct": true,
+      "vulns": [
+        {
+          "id": "GHSA-range-0001",
+          "aliases": ["CVE-2026-5001"],
+          "fix_versions": ["2.5.0"],
+          "affected": [{"introduced": "2.1", "fixed": "2.5"}],
+          "published": "2026-10-01T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

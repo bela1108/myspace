@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "rename-after",
+  "observed_at": "2026-12-01T00:00:00Z",
+  "services": {
+    "pypi": {"status": "ok"},
+    "osv": {"status": "ok"}
+  },
+  "dependencies": [
+    {
+      "name": "modern-name",
+      "version": "1.0.0",
+      "direct": true,
+      "vulns": [
+        {
+          "id": "GHSA-shared-0001",
+          "aliases": ["CVE-2026-3001"],
+          "fix_versions": ["2.0.0"],
+          "affected": [{"introduced": "0", "fixed": "2.0.0"}],
+          "published": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": "GHSA-extra-0001",
+          "aliases": ["CVE-2026-3002"],
+          "fix_versions": ["2.0.0"],
+          "affected": [{"introduced": "0", "fixed": "2.0.0"}],
+          "published": "2026-11-30T12:00:00Z"
+        }
+      ]
+    }
+  ]
+}

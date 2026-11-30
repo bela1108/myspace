@@ -32,6 +32,7 @@ with support from Google, and is currently maintained under the
   * [Environment variables](#environment-variables)
   * [Exit codes](#exit-codes)
   * [Dry runs](#dry-runs)
+  * [Comparing two audit observations](#comparing-two-audit-observations)
 * [Examples](#examples)
 * [Troubleshooting](#troubleshooting)
 * [Tips and Tricks](#tips-and-tricks)
@@ -51,6 +52,7 @@ with support from Google, and is currently maintained under the
   [CycloneDX](https://cyclonedx.org/) XML or JSON
 * Support for automatically fixing vulnerable dependencies (`--fix`)
 * Human and machine-readable output formats (columnar, Markdown, JSON)
+* Cause-attributed reconciliation of two audit observations (`pip-audit-diff`)
 * Seamlessly reuses your existing local `pip` caches
 
 ## Installation
@@ -266,6 +268,60 @@ an audit (or fix) step is actually performed.
 * In fix mode, `pip-audit --fix --dry-run` performs the auditing step and prints
   out the fix behavior (i.e., which dependencies would be upgraded or skipped)
   that *would have been performed*.
+
+### Comparing two audit observations
+
+When a gate reports more risks than it did in its previous run, comparing only
+the totals cannot tell an on-call responder whether a dependency was added or
+whether an advisory service published new evidence for a package that was
+already present. `pip-audit-diff` turns two fixed observations into a
+reconcilable ledger:
+
+```console
+$ pip-audit-diff before.json after.json
+$ pip-audit-diff before.json after.json --format markdown --fail-on-new
+$ python -m pip_audit.diff before.json after.json
+```
+
+Each input can be `pip-audit --format=json` output. Add the following optional
+annotations when they are available; they make the attribution auditable rather
+than inferential:
+
+| Field | Meaning |
+| --- | --- |
+| `observed_at` | Observation timestamp, used as the comparison window start/end |
+| `services` / `missing_services` | Per-service coverage, including failed or skipped feeds |
+| `direct` / `via` | Whether a dependency is direct or transitive, and its parent path |
+| `renamed_from` / `renames` | Package-rename metadata and its supporting identifiers |
+| `affected` / `target_range` | Affected-version interval, with `introduced` and `fixed` bounds |
+
+The ledger matches aliases before comparing totals, so a report moving from a
+`GHSA-` identifier to an equivalent `CVE-` identifier is not a new risk. It then
+emits exactly one item for each added or removed package/advisory pair. Every
+item records its cause, both package versions, the affected range start/end,
+missing services, and separate references into the before and after inputs.
+The `origin` field names the concrete source of the difference:
+`dependency-set`, `advisory-publication`, `advisory-backfill`,
+`dependency-version`, or `coverage-gap`.
+
+Added risks are attributed to one of:
+
+* `new_dependency`, with a `direct`, `transitive`, or `unknown` dependency kind;
+* `new_advisory`, with `backfilled: true` when the advisory predates the before
+  observation and the package version did not change;
+* `version_change`, when an existing advisory's affected range starts to cover
+  the package after a version change;
+* `service_gap`, when the before observation had incomplete service coverage
+  and the difference cannot be attributed with confidence.
+
+A renamed package is paired using explicit rename metadata or shared advisory
+identifiers and is recorded in `renames` instead of being counted as both an
+added and a removed dependency. The `checks` object asserts the central
+invariant: `after - before == added - removed`.
+
+`pip-audit-diff` exits with `0` after writing a report, `1` when
+`--fail-on-new` is supplied and the ledger contains added risks, and `2` when
+an input cannot be read or reconciled.
 
 ## Examples
 

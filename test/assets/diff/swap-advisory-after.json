@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "swap-advisory-after",
+  "observed_at": "2026-12-01T00:00:00Z",
+  "services": {
+    "pypi": {"status": "ok"},
+    "osv": {"status": "ok"}
+  },
+  "dependencies": [
+    {
+      "name": "app-core",
+      "version": "1.0.0",
+      "direct": true,
+      "vulns": [
+        {
+          "id": "GHSA-existing-0001",
+          "aliases": ["CVE-2026-2001"],
+          "fix_versions": ["1.1.0"],
+          "affected": [{"introduced": "0", "fixed": "1.1.0"}],
+          "published": "2026-11-30T12:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "util-lib",
+      "version": "2.0.0",
+      "direct": false,
+      "via": ["app-core"],
+      "vulns": [
+        {
+          "id": "GHSA-existing-0002",
+          "aliases": ["CVE-2026-2002"],
+          "fix_versions": ["3.0.0"],
+          "affected": [{"introduced": "0", "fixed": "3.0.0"}],
+          "published": "2026-11-30T13:00:00Z"
+        }
+      ]
+    }
+  ]
+}
