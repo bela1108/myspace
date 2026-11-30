@@ -1,0 +1,54 @@
+{
+  "counterexample": {
+    "domains": [
+      "A",
+      "B"
+    ],
+    "pcap": "counterexample.pcap",
+    "split": [
+      1,
+      1
+    ]
+  },
+  "domains": {
+    "A": {
+      "mapping": {
+        "ip": {
+          "192.168.10.10": "10.1.1.1",
+          "192.168.10.20": "10.1.1.2"
+        },
+        "mac": {
+          "02:00:00:00:aa:01": "02:01:00:00:00:00",
+          "02:00:00:00:aa:02": "02:01:00:00:00:01"
+        }
+      },
+      "original": "domain-a.pcap",
+      "packets": 4,
+      "rewritten": "rewritten-a.pcap"
+    },
+    "B": {
+      "mapping": {
+        "ip": {
+          "192.168.10.10": "10.2.1.1",
+          "192.168.10.20": "10.2.1.2"
+        },
+        "mac": {
+          "02:00:00:00:aa:01": "02:02:00:00:00:00",
+          "02:00:00:00:aa:02": "02:02:00:00:00:01"
+        }
+      },
+      "original": "domain-b.pcap",
+      "packets": 4,
+      "rewritten": "rewritten-b.pcap"
+    }
+  },
+  "format": "plain Ethernet II + ARP request/reply; no VLAN tags",
+  "merged": {
+    "legit": "merged-legit.pcap",
+    "naive": "merged-naive.pcap",
+    "order": [
+      "A",
+      "B"
+    ]
+  }
+}

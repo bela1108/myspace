@@ -1,0 +1,825 @@
+{
+  "counterexample": {
+    "actual_counts": {
+      "answer": 1,
+      "binds": 1,
+      "interface": 2,
+      "packets": 2,
+      "reply": 1,
+      "request": 1
+    },
+    "contaminated_evidence": [
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          [
+            0,
+            1
+          ]
+        ],
+        "key": [
+          "answer",
+          "merged",
+          [
+            "request",
+            "merged",
+            "02:00:00:00:00:00",
+            "10.0.1.1",
+            "00:00:00:00:00:00",
+            "10.0.1.2"
+          ],
+          [
+            "reply",
+            "merged",
+            "02:00:00:00:00:01",
+            "10.0.1.2",
+            "02:00:00:00:00:00",
+            "10.0.1.1"
+          ]
+        ],
+        "kind": "answer"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          0,
+          1
+        ],
+        "key": [
+          "interface",
+          "merged",
+          "02:00:00:00:00:00",
+          "10.0.1.1"
+        ],
+        "kind": "interface"
+      }
+    ],
+    "cross_answer_edges": [
+      {
+        "reply": 1,
+        "reply_domain": "B",
+        "request": 0,
+        "request_domain": "A"
+      }
+    ],
+    "domains": {
+      "A": {
+        "bijection": true,
+        "counts": {
+          "interface": 1,
+          "packets": 1,
+          "request": 1
+        },
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.0.1.1",
+            "192.168.10.20": "10.0.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:00:00:00:00:00",
+            "02:00:00:00:aa:02": "02:00:00:00:00:01"
+          }
+        },
+        "offset": 0,
+        "packets": 1
+      },
+      "B": {
+        "bijection": true,
+        "counts": {
+          "binds": 1,
+          "interface": 2,
+          "packets": 1,
+          "reply": 1
+        },
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.0.1.1",
+            "192.168.10.20": "10.0.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:00:00:00:00:00",
+            "02:00:00:00:aa:02": "02:00:00:00:00:01"
+          }
+        },
+        "offset": 1,
+        "packets": 1
+      }
+    },
+    "evidence": false,
+    "images": {
+      "A": {
+        "ip": [
+          "10.0.1.1",
+          "10.0.1.2"
+        ],
+        "mac": [
+          "02:00:00:00:00:00"
+        ]
+      },
+      "B": {
+        "ip": [
+          "10.0.1.1",
+          "10.0.1.2"
+        ],
+        "mac": [
+          "02:00:00:00:00:00",
+          "02:00:00:00:00:01"
+        ]
+      }
+    },
+    "issues": [
+      {
+        "actual": [
+          [
+            0,
+            1
+          ]
+        ],
+        "key": [
+          "answer",
+          "merged",
+          [
+            "request",
+            "merged",
+            "02:00:00:00:00:00",
+            "10.0.1.1",
+            "00:00:00:00:00:00",
+            "10.0.1.2"
+          ],
+          [
+            "reply",
+            "merged",
+            "02:00:00:00:00:01",
+            "10.0.1.2",
+            "02:00:00:00:00:00",
+            "10.0.1.1"
+          ]
+        ],
+        "kind": "answer",
+        "type": "extra"
+      }
+    ],
+    "mode": "merged",
+    "overlap": {
+      "ip": {
+        "10.0.1.1": [
+          "A",
+          "B"
+        ],
+        "10.0.1.2": [
+          "A",
+          "B"
+        ]
+      },
+      "mac": {
+        "02:00:00:00:00:00": [
+          "A",
+          "B"
+        ]
+      }
+    },
+    "reason": "overlapping images collapse two broadcast domains into one address space",
+    "relations": false,
+    "verdict": "domain_merge"
+  },
+  "merged_legit": {
+    "actual_counts": {
+      "answer": 4,
+      "binds": 4,
+      "interface": 4,
+      "packets": 8,
+      "reply": 4,
+      "request": 4
+    },
+    "contaminated_evidence": [],
+    "cross_answer_edges": [],
+    "domains": {
+      "A": {
+        "bijection": true,
+        "counts": {
+          "answer": 2,
+          "binds": 2,
+          "interface": 2,
+          "packets": 4,
+          "reply": 2,
+          "request": 2
+        },
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.1.1.1",
+            "192.168.10.20": "10.1.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:01:00:00:00:00",
+            "02:00:00:00:aa:02": "02:01:00:00:00:01"
+          }
+        },
+        "offset": 0,
+        "packets": 4
+      },
+      "B": {
+        "bijection": true,
+        "counts": {
+          "answer": 2,
+          "binds": 2,
+          "interface": 2,
+          "packets": 4,
+          "reply": 2,
+          "request": 2
+        },
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.2.1.1",
+            "192.168.10.20": "10.2.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:02:00:00:00:00",
+            "02:00:00:00:aa:02": "02:02:00:00:00:01"
+          }
+        },
+        "offset": 4,
+        "packets": 4
+      }
+    },
+    "evidence": true,
+    "images": {
+      "A": {
+        "ip": [
+          "10.1.1.1",
+          "10.1.1.2"
+        ],
+        "mac": [
+          "02:01:00:00:00:00",
+          "02:01:00:00:00:01"
+        ]
+      },
+      "B": {
+        "ip": [
+          "10.2.1.1",
+          "10.2.1.2"
+        ],
+        "mac": [
+          "02:02:00:00:00:00",
+          "02:02:00:00:00:01"
+        ]
+      }
+    },
+    "issues": [],
+    "mode": "merged",
+    "overlap": {
+      "ip": {},
+      "mac": {}
+    },
+    "reason": "disjoint images keep both domains recoverable from addresses alone",
+    "relations": true,
+    "verdict": "legitimate_rename"
+  },
+  "merged_naive": {
+    "actual_counts": {
+      "answer": 2,
+      "binds": 2,
+      "interface": 2,
+      "packets": 8,
+      "reply": 2,
+      "request": 2
+    },
+    "contaminated_evidence": [
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            6,
+            7
+          ]
+        ],
+        "key": [
+          "answer",
+          "merged",
+          [
+            "request",
+            "merged",
+            "02:00:00:00:00:00",
+            "10.0.1.1",
+            "00:00:00:00:00:00",
+            "10.0.1.2"
+          ],
+          [
+            "reply",
+            "merged",
+            "02:00:00:00:00:01",
+            "10.0.1.2",
+            "02:00:00:00:00:00",
+            "10.0.1.1"
+          ]
+        ],
+        "kind": "answer"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          [
+            2,
+            3
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            4,
+            5
+          ]
+        ],
+        "key": [
+          "answer",
+          "merged",
+          [
+            "request",
+            "merged",
+            "02:00:00:00:00:01",
+            "10.0.1.2",
+            "00:00:00:00:00:00",
+            "10.0.1.1"
+          ],
+          [
+            "reply",
+            "merged",
+            "02:00:00:00:00:00",
+            "10.0.1.1",
+            "02:00:00:00:00:01",
+            "10.0.1.2"
+          ]
+        ],
+        "kind": "answer"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          3,
+          5
+        ],
+        "key": [
+          "binds",
+          "merged",
+          "10.0.1.1",
+          "02:00:00:00:00:00"
+        ],
+        "kind": "binds"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          1,
+          7
+        ],
+        "key": [
+          "binds",
+          "merged",
+          "10.0.1.2",
+          "02:00:00:00:00:01"
+        ],
+        "kind": "binds"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          0,
+          1,
+          3,
+          5,
+          6,
+          7
+        ],
+        "key": [
+          "interface",
+          "merged",
+          "02:00:00:00:00:00",
+          "10.0.1.1"
+        ],
+        "kind": "interface"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          7
+        ],
+        "key": [
+          "interface",
+          "merged",
+          "02:00:00:00:00:01",
+          "10.0.1.2"
+        ],
+        "kind": "interface"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          3,
+          5
+        ],
+        "key": [
+          "reply",
+          "merged",
+          "02:00:00:00:00:00",
+          "10.0.1.1",
+          "02:00:00:00:00:01",
+          "10.0.1.2"
+        ],
+        "kind": "reply"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          1,
+          7
+        ],
+        "key": [
+          "reply",
+          "merged",
+          "02:00:00:00:00:01",
+          "10.0.1.2",
+          "02:00:00:00:00:00",
+          "10.0.1.1"
+        ],
+        "kind": "reply"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          0,
+          6
+        ],
+        "key": [
+          "request",
+          "merged",
+          "02:00:00:00:00:00",
+          "10.0.1.1",
+          "00:00:00:00:00:00",
+          "10.0.1.2"
+        ],
+        "kind": "request"
+      },
+      {
+        "domains": [
+          "A",
+          "B"
+        ],
+        "evidence": [
+          2,
+          4
+        ],
+        "key": [
+          "request",
+          "merged",
+          "02:00:00:00:00:01",
+          "10.0.1.2",
+          "00:00:00:00:00:00",
+          "10.0.1.1"
+        ],
+        "kind": "request"
+      }
+    ],
+    "cross_answer_edges": [
+      {
+        "reply": 5,
+        "reply_domain": "B",
+        "request": 2,
+        "request_domain": "A"
+      },
+      {
+        "reply": 7,
+        "reply_domain": "B",
+        "request": 0,
+        "request_domain": "A"
+      }
+    ],
+    "domains": {
+      "A": {
+        "bijection": true,
+        "counts": {
+          "answer": 2,
+          "binds": 2,
+          "interface": 2,
+          "packets": 4,
+          "reply": 2,
+          "request": 2
+        },
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.0.1.1",
+            "192.168.10.20": "10.0.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:00:00:00:00:00",
+            "02:00:00:00:aa:02": "02:00:00:00:00:01"
+          }
+        },
+        "offset": 0,
+        "packets": 4
+      },
+      "B": {
+        "bijection": true,
+        "counts": {
+          "answer": 2,
+          "binds": 2,
+          "interface": 2,
+          "packets": 4,
+          "reply": 2,
+          "request": 2
+        },
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.0.1.1",
+            "192.168.10.20": "10.0.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:00:00:00:00:00",
+            "02:00:00:00:aa:02": "02:00:00:00:00:01"
+          }
+        },
+        "offset": 4,
+        "packets": 4
+      }
+    },
+    "evidence": false,
+    "images": {
+      "A": {
+        "ip": [
+          "10.0.1.1",
+          "10.0.1.2"
+        ],
+        "mac": [
+          "02:00:00:00:00:00",
+          "02:00:00:00:00:01"
+        ]
+      },
+      "B": {
+        "ip": [
+          "10.0.1.1",
+          "10.0.1.2"
+        ],
+        "mac": [
+          "02:00:00:00:00:00",
+          "02:00:00:00:00:01"
+        ]
+      }
+    },
+    "issues": [
+      {
+        "actual": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            6,
+            7
+          ]
+        ],
+        "expected": [
+          [
+            0,
+            1
+          ],
+          [
+            6,
+            7
+          ]
+        ],
+        "key": [
+          "answer",
+          "merged",
+          [
+            "request",
+            "merged",
+            "02:00:00:00:00:00",
+            "10.0.1.1",
+            "00:00:00:00:00:00",
+            "10.0.1.2"
+          ],
+          [
+            "reply",
+            "merged",
+            "02:00:00:00:00:01",
+            "10.0.1.2",
+            "02:00:00:00:00:00",
+            "10.0.1.1"
+          ]
+        ],
+        "kind": "answer",
+        "type": "evidence"
+      },
+      {
+        "actual": [
+          [
+            2,
+            3
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            4,
+            5
+          ]
+        ],
+        "expected": [
+          [
+            2,
+            3
+          ],
+          [
+            4,
+            5
+          ]
+        ],
+        "key": [
+          "answer",
+          "merged",
+          [
+            "request",
+            "merged",
+            "02:00:00:00:00:01",
+            "10.0.1.2",
+            "00:00:00:00:00:00",
+            "10.0.1.1"
+          ],
+          [
+            "reply",
+            "merged",
+            "02:00:00:00:00:00",
+            "10.0.1.1",
+            "02:00:00:00:00:01",
+            "10.0.1.2"
+          ]
+        ],
+        "kind": "answer",
+        "type": "evidence"
+      }
+    ],
+    "mode": "merged",
+    "overlap": {
+      "ip": {
+        "10.0.1.1": [
+          "A",
+          "B"
+        ],
+        "10.0.1.2": [
+          "A",
+          "B"
+        ]
+      },
+      "mac": {
+        "02:00:00:00:00:00": [
+          "A",
+          "B"
+        ],
+        "02:00:00:00:00:01": [
+          "A",
+          "B"
+        ]
+      }
+    },
+    "reason": "overlapping images collapse two broadcast domains into one address space",
+    "relations": false,
+    "verdict": "domain_merge"
+  },
+  "per_domain": {
+    "domains": {
+      "A": {
+        "bijection": true,
+        "counts": {
+          "answer": 2,
+          "binds": 2,
+          "interface": 2,
+          "packets": 4,
+          "reply": 2,
+          "request": 2
+        },
+        "evidence": true,
+        "ips": 2,
+        "issues": [],
+        "macs": 2,
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.1.1.1",
+            "192.168.10.20": "10.1.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:01:00:00:00:00",
+            "02:00:00:00:aa:02": "02:01:00:00:00:01"
+          }
+        },
+        "packets": 4,
+        "relations": true
+      },
+      "B": {
+        "bijection": true,
+        "counts": {
+          "answer": 2,
+          "binds": 2,
+          "interface": 2,
+          "packets": 4,
+          "reply": 2,
+          "request": 2
+        },
+        "evidence": true,
+        "ips": 2,
+        "issues": [],
+        "macs": 2,
+        "mapping": {
+          "ip": {
+            "192.168.10.10": "10.2.1.1",
+            "192.168.10.20": "10.2.1.2"
+          },
+          "mac": {
+            "02:00:00:00:aa:01": "02:02:00:00:00:00",
+            "02:00:00:00:aa:02": "02:02:00:00:00:01"
+          }
+        },
+        "packets": 4,
+        "relations": true
+      }
+    },
+    "images": {
+      "A": {
+        "ip": [
+          "10.1.1.1",
+          "10.1.1.2"
+        ],
+        "mac": [
+          "02:01:00:00:00:00",
+          "02:01:00:00:00:01"
+        ]
+      },
+      "B": {
+        "ip": [
+          "10.2.1.1",
+          "10.2.1.2"
+        ],
+        "mac": [
+          "02:02:00:00:00:00",
+          "02:02:00:00:00:01"
+        ]
+      }
+    },
+    "mode": "per_domain",
+    "overlap": {
+      "ip": {},
+      "mac": {}
+    },
+    "reason": "each domain has an independent bijection and exact relation/evidence mapping",
+    "verdict": "legitimate_rename"
+  }
+}

@@ -7,3 +7,7 @@ A simple HTTP request and response
 - #### nb6-http.pcap:
 provided by french ISP SFR, there are three different HTTP requests: first was sent on the private IPv4 network (IPoE), second was sent on the public IPv4 network, third was sent on the public IPv6 network (L2TP tunnel).
 
+- #### arp-domain-review/:
+Two isolated broadcast domains that reuse the same test MAC/IP addresses. The directory contains
+original, independently rewritten, merged, and two-frame counterexample ARP pcaps; see its
+`README.md` and `report.json`.
