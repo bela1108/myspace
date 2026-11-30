@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+* `VerificationAdapter` and `VerificationCapabilities` for assessing whether
+  historical signature records are replayable, need public key material, or
+  must keep their historical conclusion.  Duplicate-scheme annotations are
+  retained as testimony.
+
 ## 1.6.0
 
 ### Changed

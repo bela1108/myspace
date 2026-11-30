@@ -70,6 +70,9 @@ same signing and verification code works for all signers and public keys.
    :meth:`Key.verify_signature`. The verifying application does not need to
    know where or how the signature was created.
 
+See :doc:`verification-scope` for classifying historical signature records
+before replaying them.
+
 
 Example
 ~~~~~~~
@@ -213,4 +216,3 @@ each signer is documented below.
 .. autoclass:: securesystemslib.signer.SigstoreSigner
    :members: import_, import_via_auth, import_github_actions
    :exclude-members: sign, public_key, from_priv_key_uri
-

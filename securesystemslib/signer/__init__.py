@@ -43,6 +43,16 @@ from securesystemslib.signer._signer import (
 from securesystemslib.signer._sigstore_signer import SigstoreKey, SigstoreSigner
 from securesystemslib.signer._tkey_signer import TKeySigner
 from securesystemslib.signer._vault_signer import VaultSigner
+from securesystemslib.signer._verification import (
+    Capability,
+    ReplayAssessment,
+    ReplayScopeMatrix,
+    ReplayScopeRow,
+    ReplayStatus,
+    VerificationAdapter,
+    VerificationCapabilities,
+    build_replay_scope_matrix,
+)
 
 # Register supported private key uri schemes and the Signers implementing them
 SIGNER_FOR_URI_SCHEME.update(
