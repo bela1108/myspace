@@ -50,3 +50,51 @@ class UnverifiedSignatureError(Error):
 
 class VerificationError(UnverifiedSignatureError):
     """Signature could not be verified because something failed in the process"""
+
+
+class PublishError(Error):
+    """Indicate that a publication failed a post-verification check."""
+
+
+class PublishVerificationError(PublishError):
+    """Indicate that an envelope failed signature verification."""
+
+    def __init__(
+        self, channel: str, receiver_id: str, payload_type: str, reason: str
+    ):
+        self.channel = channel
+        self.receiver_id = receiver_id
+        self.payload_type = payload_type
+        self.reason = reason
+        super().__init__(
+            "signature verification failed for publication to receiver "
+            f"{receiver_id!r} on channel {channel!r} "
+            f"(payloadType {payload_type!r}): {reason}"
+        )
+
+
+class PublishAuthorizationError(PublishError):
+    """Indicate that a receiver is not authorized for the published payloadType."""
+
+    def __init__(
+        self, channel: str, receiver_id: str, payload_type: str, reason: str
+    ):
+        self.channel = channel
+        self.receiver_id = receiver_id
+        self.payload_type = payload_type
+        self.reason = reason
+        super().__init__(
+            f"unauthorized publication to receiver {receiver_id!r} on channel "
+            f"{channel!r} for payloadType {payload_type!r}: {reason}"
+        )
+
+
+class ReceiverUnsubscribedError(PublishError):
+    """Indicate that a receiver explicitly unsubscribed from a channel."""
+
+    def __init__(self, channel: str, receiver_id: str):
+        self.channel = channel
+        self.receiver_id = receiver_id
+        super().__init__(
+            f"receiver {receiver_id!r} has unsubscribed from channel {channel!r}"
+        )
