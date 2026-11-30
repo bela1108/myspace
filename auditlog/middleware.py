@@ -1,8 +1,12 @@
+from contextvars import ContextVar
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 
-from auditlog.cid import set_cid
+from auditlog.cid import _set_cid_token, correlation_id
 from auditlog.context import set_extra_data
+
+_cid_context_depth = ContextVar("auditlog_cid_context_depth", default=0)
 
 
 class AuditlogMiddleware:
@@ -64,7 +68,14 @@ class AuditlogMiddleware:
         return context_data
 
     def __call__(self, request):
-        set_cid(request)
+        depth = _cid_context_depth.get()
+        cid_token = _set_cid_token(request)
+        _cid_context_depth.set(depth + 1)
 
-        with set_extra_data(context_data=self.get_extra_data(request)):
-            return self.get_response(request)
+        try:
+            with set_extra_data(context_data=self.get_extra_data(request)):
+                return self.get_response(request)
+        finally:
+            _cid_context_depth.set(depth)
+            if depth and cid_token is not None:
+                correlation_id.reset(cid_token)

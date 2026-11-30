@@ -709,6 +709,32 @@ class MiddlewareTest(TestCase):
             )
             self.assertIsNone(history.actor, msg="Actor is `None` for anonymous user")
 
+    def test_nested_request_restores_outer_cid(self):
+        outer_request = self.factory.get("/", HTTP_X_CORRELATION_ID="production")
+        inner_request = self.factory.get("/")
+
+        def inner_response(request):
+            SimpleModel.objects.create(text="inner request")
+            return self.response_mock
+
+        def outer_response(request):
+            SimpleModel.objects.create(text="outer request before")
+            AuditlogMiddleware(inner_response)(inner_request)
+            SimpleModel.objects.create(text="outer request after")
+            return self.response_mock
+
+        AuditlogMiddleware(outer_response)(outer_request)
+
+        self.assertEqual(
+            LogEntry.objects.get(object_repr="outer request before").cid,
+            "production",
+        )
+        self.assertIsNone(LogEntry.objects.get(object_repr="inner request").cid)
+        self.assertEqual(
+            LogEntry.objects.get(object_repr="outer request after").cid,
+            "production",
+        )
+
     def test_get_actor(self):
         params = [
             (AnonymousUser(), None, "The user is anonymous so the actor is `None`"),
@@ -3263,6 +3289,78 @@ class ExtraDataWithRoleLazyLoadTest(WithExtraDataMixin, SimpleModelTest):
     def test_extra_data_role(self):
         log = self.obj.history.first()
         self.assertEqual(log.role, "admin")
+
+
+class NestedContextTest(TestCase):
+    def setUp(self):
+        self.outer_user = get_user_model().objects.create_user(username="outer")
+        self.inner_user = get_user_model().objects.create_user(username="inner")
+
+    def test_nested_actor_is_restored(self):
+        with set_actor(self.outer_user):
+            SimpleModel.objects.create(text="outer before")
+            with set_actor(self.inner_user):
+                SimpleModel.objects.create(text="inner")
+            SimpleModel.objects.create(text="outer after")
+
+        self.assertEqual(
+            LogEntry.objects.get(object_repr="outer before").actor,
+            self.outer_user,
+        )
+        self.assertEqual(
+            LogEntry.objects.get(object_repr="inner").actor,
+            self.inner_user,
+        )
+        self.assertEqual(
+            LogEntry.objects.get(object_repr="outer after").actor,
+            self.outer_user,
+        )
+
+    def test_nested_extra_data_merges_and_restores(self):
+        with set_extra_data({"actor": self.outer_user, "cid": "production"}):
+            SimpleModel.objects.create(text="outer before")
+            with set_extra_data({"cid": "rehearsal"}):
+                SimpleModel.objects.create(text="inner")
+            SimpleModel.objects.create(text="outer after")
+
+        inner = LogEntry.objects.get(object_repr="inner")
+        self.assertEqual(inner.cid, "rehearsal")
+        self.assertEqual(inner.actor, self.outer_user)
+
+        for text in ("outer before", "outer after"):
+            entry = LogEntry.objects.get(object_repr=text)
+            self.assertEqual(entry.cid, "production")
+            self.assertEqual(entry.actor, self.outer_user)
+
+    def test_outer_cid_applies_inside_nested_actor_context(self):
+        with set_extra_data({"cid": "production"}):
+            with set_actor(self.inner_user):
+                SimpleModel.objects.create(text="nested")
+
+        entry = LogEntry.objects.get(object_repr="nested")
+        self.assertEqual(entry.cid, "production")
+        self.assertEqual(entry.actor, self.inner_user)
+
+    def test_nested_actor_inherits_outer_transaction_source(self):
+        with set_actor(self.outer_user, remote_addr="192.0.2.10", remote_port=4321):
+            with set_actor(self.inner_user):
+                SimpleModel.objects.create(text="nested source")
+
+        entry = LogEntry.objects.get(object_repr="nested source")
+        self.assertEqual(entry.actor, self.inner_user)
+        self.assertEqual(entry.remote_addr, "192.0.2.10")
+        self.assertEqual(entry.remote_port, 4321)
+
+    def test_backfilled_cid_is_not_replaced_by_context(self):
+        SimpleModel.objects.create(text="backfilled")
+        entry = LogEntry.objects.get(object_repr="backfilled")
+        entry.cid = "approved"
+
+        with set_extra_data({"cid": "rehearsal"}):
+            entry.save()
+
+        entry.refresh_from_db()
+        self.assertEqual(entry.cid, "approved")
 
 
 class GetLogEntryModelTest(TestCase):

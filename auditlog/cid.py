@@ -19,8 +19,17 @@ def set_cid(request: HttpRequest | None = None) -> None:
     :param request: The request to get the cid from.
     :return: None
     """
+    _set_cid_token(request)
+
+
+def _set_cid_token(request: HttpRequest | None = None):
+    """Set the correlation id and return the context token, if applicable.
+
+    The token can be used by callers that create a nested request context to
+    restore the surrounding correlation id afterwards.
+    """
     if settings.AUDITLOG_CID_GETTER:
-        return
+        return None
 
     cid = None
     header = settings.AUDITLOG_CID_HEADER
@@ -36,7 +45,7 @@ def set_cid(request: HttpRequest | None = None) -> None:
     # we have to always set the value of the cid,
     # even if the request does not have the header present,
     # in which case it will be set to None
-    correlation_id.set(cid)
+    return correlation_id.set(cid)
 
 
 def _get_cid() -> str | None:

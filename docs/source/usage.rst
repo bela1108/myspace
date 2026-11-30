@@ -223,6 +223,10 @@ You can store a correlation ID (cid) in the log entries by:
 Using the custom getter is helpful for integrating with a third-party cid package
 such as `django-cid <https://pypi.org/project/django-cid/>`_.
 
+If ``AuditlogMiddleware`` is nested, a correlation ID set by an inner request
+only applies while that request is handled. The correlation ID of the outer
+request is restored afterwards.
+
 Settings
 --------
 
@@ -509,6 +513,10 @@ It is recommended to keep all middleware that alters the request loaded before A
 Context managers
 ----------------
 
+Context managers can be nested. Values from the surrounding context are
+inherited, values supplied by the inner context override them, and the
+surrounding context is restored when the inner context exits.
+
 Set actor
 *********
 
@@ -675,4 +683,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

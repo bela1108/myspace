@@ -2,6 +2,10 @@
 
 ## Next Release
 
+#### Fixes
+
+- Preserve and restore actor, correlation id, and extra data when auditlog contexts are nested
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements
