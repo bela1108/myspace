@@ -25,6 +25,7 @@ Features
 - CPE rich comparison.
 - CPE cross-version conversion.
 - CPE Language parsing and evaluation.
+- Explicit build-constraint checking for firmware, host and target hardware.
 - LGPL Licensed.
 - Semantic versioning.
 - Tests.
@@ -46,6 +47,46 @@ Documentation
 -------------
 
 Documentation is available at `ReadTheDocs`_.
+
+
+Build constraints
+-----------------
+
+Two role-indexed CPE declarations can be checked against a small set of
+explicit mutually exclusive constraints:
+
+.. code-block:: python
+
+    from cpe.build import BuildConstraintChecker
+
+    first = {
+        "firmware": "cpe:2.3:o:acme:firmware:1.0:*:*:*:*:*:arm:*",
+        "host": "cpe:2.3:o:acme:host-os:2.0:*:*:*:*:linux:*:*",
+        "target_hardware": "cpe:2.3:h:acme:board:a:*:*:*:*:*:*:*",
+    }
+    second = {
+        "firmware": "cpe:2.3:o:acme:firmware:1.0:*:*:*:*:*:x86:*",
+        "host": "cpe:2.3:o:acme:host-os:2.0:*:*:*:*:linux:*:*",
+        "target_hardware": "cpe:2.3:h:acme:board:a:*:*:*:*:*:*:*",
+    }
+    constraints = [{
+        "operator": "forbidden",
+        "predicates": [
+            {"role": "firmware", "record": "first",
+             "attribute": "target_hw", "value": "arm"},
+            {"role": "firmware", "record": "second",
+             "attribute": "target_hw", "value": "x86"},
+        ],
+    }]
+
+    result = BuildConstraintChecker(constraints).check(first, second)
+    result.status
+    result.unsupported_branches
+    result.minimal_conflict_query
+
+Wildcard-only evidence is returned in ``unsupported_branches`` instead of
+being treated as a contradiction. ``minimal_conflict_query`` contains only the
+role, attribute and value predicates needed to reproduce the same conflict.
 
 
 Compatibility
