@@ -224,6 +224,13 @@ class LocationLists:
 
                 while stream.tell() < cu_end_offset:
                     # Skip the gap to the next object
+                    if offset_index >= len(sorted_offsets):
+                        # No more referenced objects in this section. Any
+                        # remaining bytes are padding at the end of the CU
+                        # contribution; skipping them must not turn into an
+                        # IndexError that discards the lists already yielded.
+                        stream.seek(cu_end_offset, os.SEEK_SET)
+                        break
                     next_offset = sorted_offsets[offset_index]
                     if next_offset == stream.tell(): # At an object, either a loc list or a loc view pair
                         locview_pairs = self._parse_locview_pairs(locviews)

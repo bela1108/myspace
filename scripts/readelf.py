@@ -1625,6 +1625,11 @@ class ReadElf:
             self._emitline('    Offset   Begin            End              Expression')
 
         for loc_list in loc_lists:
+            # An empty list (a terminator-only list) contributes no visible
+            # position. It has no first entry from which to recover the
+            # loclists-CU boundary, so skip it rather than indexing [0].
+            if not loc_list:
+                continue
             # Emit CU headers before the current loclist, if we've moved to the next CU
             if ver5 and loc_list[0].entry_offset > next_lcu_offset:
                 while loc_list[0].entry_offset > next_lcu_offset:
@@ -1636,6 +1641,8 @@ class ReadElf:
             self._dump_loclist(loc_list, line_template, cu_map)
 
     def _dump_loclist(self, loc_list, line_template: str, cu_map: dict) -> None:
+        if not loc_list:
+            return
         in_views = False
         has_views = False
         base_ip = None
