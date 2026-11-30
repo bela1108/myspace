@@ -56,6 +56,32 @@ Simple file type checking
     if __name__ == '__main__':
         main()
 
+Evidence reads and merging
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The :mod:`filetype.evidence` module collects read-only evidence while a
+type is being inferred. Every read keeps the byte interval that was
+actually read, the structured matcher conclusions and any external
+source proof that can be folded into the same original document.
+
+``read_evidence`` re-runs type resolution and is marked ``resolved``;
+``inherit_read`` copies a previous conclusion from the same attachment
+prefix without re-running the matchers and is marked ``inherited`` plus
+``tentative`` until a resolved read confirms it.
+
+.. code-block:: python
+
+    import filetype
+    from filetype import evidence
+
+    first = evidence.read_evidence('sample.jpg', source_prefix='att-1')
+    second = evidence.inherit_read("sample.jpg", first)
+    third = evidence.read_evidence('sample.png', source_prefix='att-1')
+
+    # Final verdict is order-independent; tentative_verdicts keeps the
+    # history showing which judgement used to be merely tentative.
+    report = evidence.export_evidence([first, second, third])
+
 Supported types
 ---------------
 
