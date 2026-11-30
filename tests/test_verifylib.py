@@ -38,6 +38,7 @@ from securesystemslib._gpg.exceptions import KeyExpirationError
 import in_toto.exceptions
 import in_toto.settings
 from in_toto.exceptions import (
+    AttemptMismatchError,
     BadReturnValueError,
     LayoutExpiredError,
     RuleVerificationError,
@@ -54,7 +55,9 @@ from in_toto.models.link import FILENAME_FORMAT, Link
 from in_toto.models.metadata import Metablock
 from in_toto.rulelib import unpack_rule
 from in_toto.verifylib import (
+    ATTEMPT_ENV_KEY,
     _raise_on_bad_retval,
+    filter_links_by_attempt,
     get_summary_link,
     in_toto_verify,
     load_links_for_layout,
@@ -70,6 +73,7 @@ from in_toto.verifylib import (
     verify_match_rule,
     verify_modify_rule,
     verify_require_rule,
+    verify_selection_receipt,
     verify_sublayouts,
     verify_threshold_constraints,
 )
@@ -1866,3 +1870,275 @@ class TestGetSummaryLink(unittest.TestCase, TmpDirMixin):
 
 if __name__ == "__main__":
     unittest.main()
+class TestVerifySelectionReceipt(unittest.TestCase):
+    """Tests verifylib.verify_selection_receipt."""
+
+    def test_passing_matching_receipt(self):
+        """A receipt that records the expected attempt passes."""
+        verify_selection_receipt({"attempt": "attempt-2"}, "attempt-2")
+
+    def test_failing_mismatched_receipt(self):
+        """A receipt that records another attempt raises."""
+        with self.assertRaises(AttemptMismatchError):
+            verify_selection_receipt({"attempt": "attempt-1"}, "attempt-2")
+
+    def test_failing_malformed_receipt(self):
+        """Malformed receipts raise a FormatError."""
+        for receipt in [None, "attempt-2", ["attempt-2"], {}, {"attempt": 2}]:
+            with self.assertRaises(securesystemslib.exceptions.FormatError):
+                verify_selection_receipt(receipt, "attempt-2")
+
+    def test_failing_malformed_attempt_id(self):
+        """A non-string attempt identity raises a FormatError."""
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            verify_selection_receipt({"attempt": "attempt-2"}, 2)
+
+
+class TestFilterLinksByAttempt(unittest.TestCase):
+    """Tests verifylib.filter_links_by_attempt."""
+
+    def test_filter_links_by_attempt(self):
+        """Only links of the expected attempt and sublayouts are kept."""
+
+        def _link_metablock(attempt):
+            environment = {}
+            if attempt is not None:
+                environment[ATTEMPT_ENV_KEY] = attempt
+            return Metablock(signed=Link(name="step", environment=environment))
+
+        steps_metadata = {
+            "step": {
+                "keyid-matching": _link_metablock("attempt-2"),
+                "keyid-other-attempt": _link_metablock("attempt-1"),
+                "keyid-no-attempt": _link_metablock(None),
+                "keyid-sublayout": Metablock(signed=Layout()),
+            }
+        }
+
+        filtered = filter_links_by_attempt(steps_metadata, "attempt-2")
+
+        self.assertEqual(
+            sorted(filtered["step"]), ["keyid-matching", "keyid-sublayout"]
+        )
+
+
+class TestInTotoVerifyAttempts(unittest.TestCase, TmpDirMixin):
+    """Tests attempt binding in verifylib.in_toto_verify.
+
+    Simulates a retried build whose attempts produce diverging link
+    metadata. A caller-provided selection receipt records which attempt was
+    actually selected for publication. Verification must reject evidence
+    borrowed from a different attempt, even if that attempt's evidence is
+    more complete.
+    """
+
+    def setUp(self):
+        self.set_up_test_dir()
+        self.addCleanup(self.tear_down_test_dir)
+
+        self.alice = SignerStore.rsa
+        self.alice_pub = SignerStore.rsa_pub
+        self.bob = SignerStore.ecdsa
+        self.bob_pub = SignerStore.ecdsa_pub
+
+        self.layout_key_dict = {self.alice_pub["keyid"]: self.alice_pub}
+
+        self.layout = Metablock(
+            signed=Layout(
+                keys={
+                    self.alice_pub["keyid"]: self.alice_pub,
+                    self.bob_pub["keyid"]: self.bob_pub,
+                },
+                steps=[
+                    Step(name="step-one", pubkeys=[self.alice_pub["keyid"]]),
+                    Step(name="step-two", pubkeys=[self.bob_pub["keyid"]]),
+                ],
+            )
+        )
+        self.layout.create_signature(self.alice)
+
+    def _dump_link(self, step_name, signer, key, attempt, link_dir="."):
+        """Create, sign and dump a link that records the passed attempt."""
+        metablock = Metablock(
+            signed=Link(
+                name=step_name, environment={ATTEMPT_ENV_KEY: attempt}
+            )
+        )
+        metablock.create_signature(signer)
+        metablock.dump(
+            os.path.join(
+                link_dir,
+                FILENAME_FORMAT.format(step_name=step_name, keyid=key["keyid"]),
+            )
+        )
+
+    def test_verify_passing_matching_attempt(self):
+        """Verification passes if all links record the selected attempt."""
+        self._dump_link("step-one", self.alice, self.alice_pub, "attempt-2")
+        self._dump_link("step-two", self.bob, self.bob_pub, "attempt-2")
+
+        in_toto_verify(
+            self.layout,
+            self.layout_key_dict,
+            attempt_id="attempt-2",
+            selection_receipt={"attempt": "attempt-2"},
+        )
+
+    def test_verify_failing_borrowed_previous_attempt_link(self):
+        """The more complete evidence of a previous attempt cannot cover a
+        missing link of the actually selected attempt."""
+        # The previous attempt produced evidence for both steps ...
+        self._dump_link("step-one", self.alice, self.alice_pub, "attempt-1")
+        self._dump_link("step-two", self.bob, self.bob_pub, "attempt-1")
+
+        # ... while the actually selected attempt only re-produced the
+        # evidence of step-one. The step-two link on disk is still the one
+        # borrowed from the previous attempt.
+        self._dump_link("step-one", self.alice, self.alice_pub, "attempt-2")
+
+        with self.assertRaises(ThresholdVerificationError):
+            in_toto_verify(
+                self.layout,
+                self.layout_key_dict,
+                attempt_id="attempt-2",
+                selection_receipt={"attempt": "attempt-2"},
+            )
+
+    def test_verify_failing_link_without_recorded_attempt(self):
+        """Links that do not record any attempt are not attributable."""
+        for step_name, signer, key in [
+            ("step-one", self.alice, self.alice_pub),
+            ("step-two", self.bob, self.bob_pub),
+        ]:
+            metablock = Metablock(signed=Link(name=step_name))
+            metablock.create_signature(signer)
+            metablock.dump(
+                FILENAME_FORMAT.format(step_name=step_name, keyid=key["keyid"])
+            )
+
+        with self.assertRaises(ThresholdVerificationError):
+            in_toto_verify(
+                self.layout,
+                self.layout_key_dict,
+                attempt_id="attempt-2",
+                selection_receipt={"attempt": "attempt-2"},
+            )
+
+    def test_verify_failing_threshold_with_foreign_attempt_link(self):
+        """Links of another attempt never count towards a step threshold."""
+        layout = Metablock(
+            signed=Layout(
+                keys={
+                    self.alice_pub["keyid"]: self.alice_pub,
+                    self.bob_pub["keyid"]: self.bob_pub,
+                },
+                steps=[
+                    Step(
+                        name="step-one",
+                        pubkeys=[
+                            self.alice_pub["keyid"],
+                            self.bob_pub["keyid"],
+                        ],
+                        threshold=2,
+                    )
+                ],
+            )
+        )
+        layout.create_signature(self.alice)
+
+        # Only one of the two required witnesses recorded the selected
+        # attempt, the other link belongs to a previous attempt.
+        self._dump_link("step-one", self.alice, self.alice_pub, "attempt-2")
+        self._dump_link("step-one", self.bob, self.bob_pub, "attempt-1")
+
+        with self.assertRaises(ThresholdVerificationError):
+            in_toto_verify(
+                layout,
+                self.layout_key_dict,
+                attempt_id="attempt-2",
+                selection_receipt={"attempt": "attempt-2"},
+            )
+
+    def test_verify_failing_selection_receipt_mismatch(self):
+        """A receipt that selects a different attempt is rejected."""
+        self._dump_link("step-one", self.alice, self.alice_pub, "attempt-2")
+        self._dump_link("step-two", self.bob, self.bob_pub, "attempt-2")
+
+        with self.assertRaises(AttemptMismatchError):
+            in_toto_verify(
+                self.layout,
+                self.layout_key_dict,
+                attempt_id="attempt-2",
+                selection_receipt={"attempt": "attempt-1"},
+            )
+
+    def test_verify_failing_unpaired_attempt_arguments(self):
+        """Attempt identity and selection receipt must be passed together."""
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            in_toto_verify(
+                self.layout, self.layout_key_dict, attempt_id="attempt-2"
+            )
+
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            in_toto_verify(
+                self.layout,
+                self.layout_key_dict,
+                selection_receipt={"attempt": "attempt-2"},
+            )
+
+    def test_verify_sublayout_attempt_boundary(self):
+        """Attempt binding is enforced inside sublayouts as well."""
+        # Super layout delegates its only step to a sublayout
+        super_layout = Metablock(
+            signed=Layout(
+                keys={self.alice_pub["keyid"]: self.alice_pub},
+                steps=[Step(name="sub", pubkeys=[self.alice_pub["keyid"]])],
+            )
+        )
+        super_layout.create_signature(self.alice)
+
+        # Sublayout with one step authorized to bob, provided as link of the
+        # super layout's "sub" step
+        sub_layout = Metablock(
+            signed=Layout(
+                keys={self.bob_pub["keyid"]: self.bob_pub},
+                steps=[Step(name="inner", pubkeys=[self.bob_pub["keyid"]])],
+            )
+        )
+        sub_layout.create_signature(self.alice)
+        sub_layout.dump(
+            FILENAME_FORMAT.format(
+                step_name="sub", keyid=self.alice_pub["keyid"]
+            )
+        )
+
+        sub_link_dir = SUBLAYOUT_LINK_DIR_FORMAT.format(
+            name="sub", keyid=self.alice_pub["keyid"]
+        )
+        os.mkdir(sub_link_dir)
+
+        # The only inner link was borrowed from the previous attempt, whose
+        # evidence is more complete. Verification of the selected attempt
+        # must reject it.
+        self._dump_link(
+            "inner", self.bob, self.bob_pub, "attempt-1", link_dir=sub_link_dir
+        )
+        with self.assertRaises(ThresholdVerificationError):
+            in_toto_verify(
+                super_layout,
+                self.layout_key_dict,
+                attempt_id="attempt-2",
+                selection_receipt={"attempt": "attempt-2"},
+            )
+
+        # An inner link recorded for the selected attempt passes
+        self._dump_link(
+            "inner", self.bob, self.bob_pub, "attempt-2", link_dir=sub_link_dir
+        )
+        in_toto_verify(
+            super_layout,
+            self.layout_key_dict,
+            attempt_id="attempt-2",
+            selection_receipt={"attempt": "attempt-2"},
+        )
+

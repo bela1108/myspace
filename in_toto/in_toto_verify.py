@@ -25,6 +25,7 @@
 """
 
 import argparse
+import json
 import logging
 import sys
 
@@ -173,6 +174,32 @@ for which the public part can be found in the GPG keyring at '~/.gnupg'.
         ),
     )
 
+    parser.add_argument(
+        "--attempt-id",
+        dest="attempt_id",
+        type=str,
+        metavar="<id>",
+        help=(
+            "build attempt identity expected in link metadata. If passed,"
+            " only link files that record this attempt in their signed"
+            " environment are considered during verification. Must be passed"
+            " together with '--selection-receipt'."
+        ),
+    )
+
+    parser.add_argument(
+        "--selection-receipt",
+        dest="selection_receipt",
+        type=str,
+        metavar="<path>",
+        help=(
+            "path to a JSON file with a selection receipt that records which"
+            " build attempt was actually selected for publication, e.g."
+            " '{\"attempt\": \"<id>\"}'. The recorded attempt must match"
+            " '--attempt-id'. Must be passed together with '--attempt-id'."
+        ),
+    )
+
     parser.add_argument(*GPG_HOME_ARGS, **GPG_HOME_KWARGS)
     parser.add_argument(
         "--inspection-timeout",
@@ -217,6 +244,14 @@ def main():
             " '--verification-keys path [path ...]' and/or '--gpg id [id ...]'."
         )
 
+    # Attempt binding requires both the attempt identity and the receipt
+    if (args.attempt_id is None) != (args.selection_receipt is None):
+        parser.print_help()
+        parser.error(
+            "wrong arguments: '--attempt-id' and '--selection-receipt' must"
+            " be passed together."
+        )
+
     try:
         LOG.info("Loading layout...")
         layout = Metadata.load(args.layout)
@@ -233,11 +268,19 @@ def main():
                 key = load_public_key_from_file(path)
                 layout_key_dict[key["keyid"]] = key
 
+        selection_receipt = None
+        if args.selection_receipt is not None:
+            LOG.info("Loading selection receipt...")
+            with open(args.selection_receipt, encoding="utf-8") as f:
+                selection_receipt = json.load(f)
+
         verifylib.in_toto_verify(
             layout,
             layout_key_dict,
             args.link_dir,
             inspect_timeout=args.inspect_timeout,
+            attempt_id=args.attempt_id,
+            selection_receipt=selection_receipt,
         )
 
     except Exception as e:  # noqa: BLE001

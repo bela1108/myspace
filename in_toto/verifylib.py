@@ -43,6 +43,7 @@ import in_toto.rulelib
 import in_toto.runlib
 import in_toto.settings
 from in_toto.exceptions import (
+    AttemptMismatchError,
     BadReturnValueError,
     LayoutExpiredError,
     RuleVerificationError,
@@ -56,6 +57,12 @@ from in_toto.models.metadata import Metadata
 LOG = logging.getLogger(__name__)
 
 RULE_TRACE = {}
+
+# Reserved key in a link's signed environment dictionary that records the
+# identity of the build attempt the link was created for. When attempt
+# binding is requested during verification, only links that record the
+# expected attempt identity under this key are considered.
+ATTEMPT_ENV_KEY = "attempt"
 
 
 def _raise_on_bad_retval(return_value, command=None):
@@ -173,6 +180,132 @@ def load_links_for_layout(layout, link_dir_path):
         steps_metadata[step.name] = links_per_step
 
     return steps_metadata
+
+
+def verify_selection_receipt(selection_receipt, attempt_id):
+    """
+    <Purpose>
+      Verify that a caller-provided selection receipt, which records which
+      build attempt was actually selected for publication, is well-formed and
+      matches the expected attempt identity.
+
+      This prevents evidence (link metadata) that was created for one build
+      attempt, e.g. a failed and retried build, from being attached to the
+      product of a different attempt.
+
+    <Arguments>
+      selection_receipt:
+              A dictionary that carries the actually selected build attempt
+              identity under the key "attempt", e.g.:
+              { "attempt": "<attempt identity>" }
+
+      attempt_id:
+              The expected build attempt identity.
+
+    <Exceptions>
+      securesystemslib.exceptions.FormatError,
+              if the selection receipt is not a dictionary with an "attempt"
+              string entry, or the attempt identity is not a string.
+
+      in_toto.exceptions.AttemptMismatchError,
+              if the attempt recorded in the selection receipt does not match
+              the expected attempt identity.
+
+    <Side Effects>
+      None.
+
+    """
+    if not isinstance(attempt_id, str):
+        raise securesystemslib.exceptions.FormatError(
+            f"Attempt identity must be a string, got: {attempt_id}"
+        )
+
+    if not isinstance(selection_receipt, dict) or not isinstance(
+        selection_receipt.get("attempt"), str
+    ):
+        raise securesystemslib.exceptions.FormatError(
+            "Selection receipt must be a dictionary with an 'attempt' string"
+            f" entry, got: {selection_receipt}"
+        )
+
+    if selection_receipt["attempt"] != attempt_id:
+        raise AttemptMismatchError(
+            "Selection receipt records attempt"
+            f" '{selection_receipt['attempt']}', but verification was"
+            f" requested for attempt '{attempt_id}'. Refusing to attach"
+            " evidence of a different build attempt."
+        )
+
+
+def filter_links_by_attempt(steps_metadata, attempt_id):
+    """
+    <Purpose>
+      Remove link metadata that does not record the expected build attempt
+      identity, so that evidence created for a different attempt, e.g. by a
+      retried build, cannot be used to satisfy the steps of the layout.
+
+      Links that do not record any attempt identity are removed as well,
+      because they cannot be attributed to the expected attempt. Sublayout
+      metadata is kept: the links inside a sublayout are filtered during
+      recursive sublayout verification.
+
+      Note: This only narrows down the available link metadata. Threshold
+      requirements still have to be fulfilled by the remaining links, i.e.
+      links borrowed from another attempt never count towards a step's
+      threshold.
+
+    <Arguments>
+      steps_metadata:
+              A dictionary containing link metadata per functionary per step,
+              as returned by load_links_for_layout.
+
+      attempt_id:
+              The expected build attempt identity.
+
+    <Exceptions>
+      None.
+
+    <Side Effects>
+      None.
+
+    <Returns>
+      A dictionary like the passed steps_metadata, but only containing
+      metadata of links that record the expected attempt identity, and
+      sublayout metadata.
+
+    """
+    filtered_steps_metadata = {}
+
+    for step_name, keyid_link_dict in steps_metadata.items():
+        filtered_links = {}
+
+        for keyid, metadata in keyid_link_dict.items():
+            payload = metadata.get_payload()
+
+            # Sublayouts are filtered during recursive verification, where
+            # the links inside of them are loaded.
+            if payload.type_ == "layout":
+                filtered_links[keyid] = metadata
+                continue
+
+            recorded_attempt = payload.environment.get(ATTEMPT_ENV_KEY)
+            if recorded_attempt != attempt_id:
+                LOG.info(
+                    "Skipping link for step '%s' signed with keyid '%s'."
+                    " Recorded attempt '%s' does not match expected attempt"
+                    " '%s'.",
+                    step_name,
+                    keyid,
+                    recorded_attempt,
+                    attempt_id,
+                )
+                continue
+
+            filtered_links[keyid] = metadata
+
+        filtered_steps_metadata[step_name] = filtered_links
+
+    return filtered_steps_metadata
 
 
 def run_all_inspections(
@@ -1324,7 +1457,12 @@ def reduce_chain_links(chain_link_dict):
 
 
 def verify_sublayouts(
-    layout, steps_metadata, superlayout_link_dir_path, inspect_timeout
+    layout,
+    steps_metadata,
+    superlayout_link_dir_path,
+    inspect_timeout,
+    attempt_id=None,
+    selection_receipt=None,
 ):
     """
     <Purpose>
@@ -1357,6 +1495,16 @@ def verify_sublayouts(
       inspect_timeout:
               Integer value that is the number of seconds to pass to the run
               command to timeout the subprocess within.
+
+      attempt_id:
+              An optional build attempt identity. If passed, it is forwarded
+              to recursive sublayout verification, so that only link metadata
+              recorded for this attempt is considered at every level of
+              sublayout nesting.
+
+      selection_receipt:
+              An optional selection receipt, forwarded together with
+              attempt_id to recursive sublayout verification.
 
     <Exceptions>
       raises an Exception if verification of the delegated step fails.
@@ -1413,6 +1561,8 @@ def verify_sublayouts(
                     link_dir_path=sublayout_link_dir_path,
                     step_name=step_name,
                     inspect_timeout=inspect_timeout,
+                    attempt_id=attempt_id,
+                    selection_receipt=selection_receipt,
                 )
 
                 # Replace the layout object with the link object returned
@@ -1489,6 +1639,8 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     step_name="",
     persist_inspection_links=True,
     inspect_timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+    attempt_id=None,
+    selection_receipt=None,
 ):
     """Performs complete in-toto supply chain verification for a final product.
 
@@ -1547,6 +1699,19 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
           in_toto.settings.LINK_CMD_EXEC_TIMEOUT in seconds which ends up timing
           out the run command subprocess if it runs over.
 
+      attempt_id (optional): A build attempt identity. If passed, only link
+          metadata that records this attempt identity in its signed
+          environment (see ATTEMPT_ENV_KEY) is considered during
+          verification, at every level of sublayout nesting. Must be passed
+          together with selection_receipt.
+
+      selection_receipt (optional): A dictionary provided by the caller that
+          records which build attempt was actually selected for publication
+          under the key "attempt". It must match attempt_id, so that evidence
+          of a different attempt, e.g. of a failed and retried build, cannot
+          be attached to the product being verified. Must be passed together
+          with attempt_id.
+
     Raises:
       securesystemslib.exceptions.FormatError: Passed parameters are malformed.
 
@@ -1554,6 +1719,9 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
           the passed keys fails to verify a signature.
 
       LayoutExpiredError: The layout is expired.
+
+      AttemptMismatchError: The selection receipt does not record the expected
+          build attempt identity.
 
       LinkNotFoundError: Fewer than threshold link metadata files can be found
           for a step of the layout.
@@ -1580,6 +1748,15 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
 
     """
 
+    if (attempt_id is None) != (selection_receipt is None):
+        raise securesystemslib.exceptions.FormatError(
+            "'attempt_id' and 'selection_receipt' must be passed together."
+        )
+
+    if attempt_id is not None:
+        LOG.info("Verifying selection receipt...")
+        verify_selection_receipt(selection_receipt, attempt_id)
+
     LOG.info("Verifying layout metadata signatures...")
     verify_metadata_signatures(metadata, layout_key_dict)
 
@@ -1600,12 +1777,21 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     LOG.info("Reading link metadata files...")
     steps_metadata = load_links_for_layout(layout, link_dir_path)
 
+    if attempt_id is not None:
+        LOG.info("Filtering link metadata by build attempt...")
+        steps_metadata = filter_links_by_attempt(steps_metadata, attempt_id)
+
     LOG.info("Verifying link metadata signatures...")
     steps_metadata = verify_link_signature_thresholds(layout, steps_metadata)
 
     LOG.info("Verifying sublayouts...")
     chain_link_dict = verify_sublayouts(
-        layout, steps_metadata, link_dir_path, inspect_timeout
+        layout,
+        steps_metadata,
+        link_dir_path,
+        inspect_timeout,
+        attempt_id=attempt_id,
+        selection_receipt=selection_receipt,
     )
 
     LOG.info("Verifying alignment of reported commands...")

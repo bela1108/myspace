@@ -19,6 +19,7 @@
 
 """
 
+import json
 import os
 import shutil
 import unittest
@@ -181,6 +182,47 @@ class TestInTotoVerifySubjectPublicKeyInfoKeys(CliTestCase, TmpDirMixin):
             "demo.layout",
             "--link-dir",
             "bad-link-dir",
+            "--verification-keys",
+        ] + self.public_key_paths
+        self.assert_cli_sys_exit(args, 1)
+
+    def test_main_failing_unpaired_attempt_arguments(self):
+        """Test in-toto-verify CLI fails if '--attempt-id' and
+        '--selection-receipt' are not passed together."""
+        with open("receipt.json", "w", encoding="utf-8") as f:
+            json.dump({"attempt": "attempt-1"}, f)
+
+        args = [
+            "--layout",
+            "demo.layout",
+            "--attempt-id",
+            "attempt-1",
+            "--verification-keys",
+        ] + self.public_key_paths
+        self.assert_cli_sys_exit(args, 2)
+
+        args = [
+            "--layout",
+            "demo.layout",
+            "--selection-receipt",
+            "receipt.json",
+            "--verification-keys",
+        ] + self.public_key_paths
+        self.assert_cli_sys_exit(args, 2)
+
+    def test_main_failing_attempt_binding(self):
+        """Test in-toto-verify CLI with attempt binding. The demo links do
+        not record the selected attempt, so verification must fail."""
+        with open("receipt.json", "w", encoding="utf-8") as f:
+            json.dump({"attempt": "attempt-1"}, f)
+
+        args = [
+            "--layout",
+            "demo.layout",
+            "--attempt-id",
+            "attempt-1",
+            "--selection-receipt",
+            "receipt.json",
             "--verification-keys",
         ] + self.public_key_paths
         self.assert_cli_sys_exit(args, 1)

@@ -22,6 +22,11 @@ class ThresholdVerificationError(Error):
     """Indicates that signature threshold verification failed."""
 
 
+class AttemptMismatchError(Error):
+    """Indicates that link metadata or a selection receipt does not match the
+    expected build attempt."""
+
+
 class BadReturnValueError(Error):
     """Indicates that a ran command exited with non-int or non-zero return
     value."""
