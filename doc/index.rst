@@ -31,10 +31,11 @@ Reference Guide
    MachoOStandalone
    SymbolTable
    dyld
-   dylib
-   framework
-   macho_o
-   ptypes
+  dylib
+  framework
+  macho_o
+  ptypes
+   slice_compliance
 
 Online Resources
 ----------------
