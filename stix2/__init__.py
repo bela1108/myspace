@@ -8,6 +8,7 @@
    environment
    equivalence
    exceptions
+   forensics
    markings
    parsing
    pattern_visitor
@@ -35,6 +36,20 @@ from .datastore.taxii import (
     TAXIICollectionSink, TAXIICollectionSource, TAXIICollectionStore,
 )
 from .environment import Environment, ObjectFactory
+from .forensics import (
+    DateAwareRelationshipView, ForensicRelationshipBackendView,
+    ForensicRelationshipResult, ForensicRelationshipView, ForensicStatus,
+    ForensicView, RelationshipBackendView, RelationshipVersionView,
+    RelationshipView,
+    TemporalRelationshipIndex, TemporalRelationshipResolver,
+    TemporalRelationshipView, TemporalView, daily_relationship_versions,
+    build_forensic_view, forensic_relationship_view, forensic_view,
+    get_relationship_at, object_at, query_relationship,
+    query_relationship_at, relationship_at, relationship_timeline,
+    relationship_versions_at, relationships_at, relationships_for_date,
+    resolve_relationship, resolve_relationship_at,
+    temporal_relationship_view, temporal_view, version_at, versions_at,
+)
 from .markings import (
     add_markings, clear_markings, get_markings, is_marked, remove_markings,
     set_markings,

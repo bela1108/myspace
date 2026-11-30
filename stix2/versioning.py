@@ -18,6 +18,16 @@ from .exceptions import (
     TypeNotVersionableError, UnmodifiablePropertyError,
 )
 
+# Date-aware revision resolution is part of the versioning surface.  Keep the
+# import at the end of the module imports to avoid a cycle: forensics only
+# depends on utility timestamp parsing.
+from .forensics import (  # noqa: E402,F401
+    ForensicRelationshipResult, ForensicRelationshipView, ForensicStatus,
+    TemporalRelationshipView, daily_relationship_versions, relationship_at,
+    relationship_timeline, relationships_at, resolve_relationship,
+    version_at,
+)
+
 # STIX object properties that cannot be modified
 STIX_UNMOD_PROPERTIES = ['created', 'created_by_ref', 'id', 'type']
 _VERSIONING_PROPERTIES = {"created", "modified", "revoked"}

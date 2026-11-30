@@ -16,6 +16,10 @@ from abc import ABCMeta, abstractmethod
 import uuid
 
 from stix2.datastore.filters import Filter, FilterSet
+from stix2.forensics import (
+    ForensicRelationshipResult, ForensicRelationshipView, ForensicStatus,
+    TemporalRelationshipView, relationship_at, relationships_at,
+)
 from stix2.utils import deduplicate
 
 
@@ -200,6 +204,25 @@ class DataStoreMixin(object):
             msg = "%s has no data source to query"
             raise AttributeError(msg % self.__class__.__name__)
 
+    def temporal_view(self):
+        """Return a date-aware view over all revisions in this data store.
+
+        Returns:
+            TemporalRelationshipView: A view which resolves relationship and
+                endpoint versions for a supplied forensic date.
+        """
+        from stix2.forensics import TemporalRelationshipView
+
+        return TemporalRelationshipView(self)
+
+    def relationship_at(self, relationship, when):
+        """Resolve a relationship and its endpoints at a forensic date."""
+        return self.temporal_view().relationship_at(relationship, when)
+
+    def relationship_timeline(self, relationship, start, end=None):
+        """Resolve a relationship once per day over a date range."""
+        return self.temporal_view().timeline(relationship, start, end)
+
     def add(self, *args, **kwargs):
         """Method for storing STIX objects.
 
@@ -323,6 +346,20 @@ class DataSource(metaclass=ABCMeta):
             return self.get(creator_id)
         else:
             return None
+
+    def temporal_view(self):
+        """Return a date-aware view over all revisions in this data source."""
+        from stix2.forensics import TemporalRelationshipView
+
+        return TemporalRelationshipView(self)
+
+    def relationship_at(self, relationship, when):
+        """Resolve a relationship and its endpoints at a forensic date."""
+        return self.temporal_view().relationship_at(relationship, when)
+
+    def relationship_timeline(self, relationship, start, end=None):
+        """Resolve a relationship once per day over a date range."""
+        return self.temporal_view().timeline(relationship, start, end)
 
     def relationships(self, obj, relationship_type=None, source_only=False, target_only=False):
         """Retrieve Relationships involving the given STIX object.
