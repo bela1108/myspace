@@ -17,6 +17,9 @@ setup(
     license='MIT',
     packages=find_packages(exclude=["tests*"]),
     install_requires=['pyyaml'],
+    extras_require={
+        'test': ['hypothesis'],
+    },
     classifiers=[
         "Programming Language :: Python :: 3",
         "License :: OSI Approved :: MIT License",
