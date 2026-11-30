@@ -1,0 +1,65 @@
+{
+  "before": "/Users/bill/.local/share/domain-feedback/codex/workers/W25/tmp/rel_audit/evidence_before.docx",
+  "after": "/Users/bill/.local/share/domain-feedback/codex/workers/W25/tmp/rel_audit/evidence_after.docx",
+  "findings": [
+    {
+      "id": "rId5",
+      "type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+      "type_name": "hyperlink",
+      "target": "https://evil-example.invalid/payload.html",
+      "before_location": {
+        "member": "word/_rels/document.xml.rels",
+        "header_offset": 826,
+        "compressed_size": 273,
+        "uncompressed_size": 835
+      },
+      "before_source_part": "word/document.xml",
+      "after_location": null,
+      "after_source_part": null,
+      "backend_covered": true,
+      "fate": "removed-metadata",
+      "evidence": "removal-verifiable"
+    },
+    {
+      "id": "rId6",
+      "type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+      "type_name": "hyperlink",
+      "target": "https://tracker-example.invalid/pixel",
+      "before_location": {
+        "member": "word/_rels/document.xml.rels",
+        "header_offset": 826,
+        "compressed_size": 273,
+        "uncompressed_size": 835
+      },
+      "before_source_part": "word/document.xml",
+      "after_location": {
+        "member": "word/_rels/document.xml.rels",
+        "header_offset": 777,
+        "compressed_size": 232,
+        "uncompressed_size": 470
+      },
+      "after_source_part": "word/document.xml",
+      "backend_covered": true,
+      "fate": "retained-disconnected",
+      "evidence": "removal-not-complete"
+    },
+    {
+      "id": "rId7",
+      "type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+      "type_name": "image",
+      "target": "https://cdn-example.invalid/beacon.png",
+      "before_location": {
+        "member": "word/_rels/document.xml.rels",
+        "header_offset": 826,
+        "compressed_size": 273,
+        "uncompressed_size": 835
+      },
+      "before_source_part": "word/document.xml",
+      "after_location": null,
+      "after_source_part": null,
+      "backend_covered": false,
+      "fate": "removed-metadata",
+      "evidence": "backend-uncovered"
+    }
+  ]
+}
