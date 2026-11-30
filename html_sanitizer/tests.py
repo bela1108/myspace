@@ -1,9 +1,312 @@
+import sys
+from contextlib import contextmanager
+from types import ModuleType, SimpleNamespace
 from unittest import TestCase
 
-from .sanitizer import Sanitizer
+import lxml.html
+
+from .sanitizer import DEFAULT_SETTINGS, Sanitizer, sanitize_href
 
 
 default_sanitizer = Sanitizer()
+
+
+@contextmanager
+def django_settings(**configurations):
+    modules = {
+        name: ModuleType(name)
+        for name in (
+            "django",
+            "django.conf",
+            "django.core",
+            "django.core.checks",
+            "django.core.exceptions",
+        )
+    }
+    test_settings = SimpleNamespace(HTML_SANITIZERS=configurations)
+    modules["django.conf"].settings = test_settings
+    modules["django.core.exceptions"].ImproperlyConfigured = type(
+        "ImproperlyConfigured",
+        (Exception,),
+        {},
+    )
+    modules["django.core.checks"].register = lambda *args, **kwargs: (
+        lambda function: function
+    )
+
+    previous = {name: sys.modules.get(name) for name in modules}
+    sys.modules.update(modules)
+    django_module = None
+    previous_settings = None
+    try:
+        from . import django as django_module
+        from .django import get_sanitizer
+
+        previous_settings = django_module.settings
+        django_module.settings = test_settings
+        get_sanitizer.cache_clear()
+        yield get_sanitizer
+    finally:
+        if django_module is not None:
+            if previous_settings is not None:
+                django_module.settings = previous_settings
+            get_sanitizer.cache_clear()
+        for name, module in previous.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+
+class AttributeProbe:
+    def __init__(self, stage):
+        self.stage = stage
+        self.calls = []
+
+    def __call__(self, element):
+        self.calls.append(
+            {
+                "stage": self.stage,
+                "tag": element.tag,
+                "attributes": dict(element.attrib),
+            }
+        )
+        return element
+
+
+def install_attribute_probe(sanitizer):
+    preprocessor = AttributeProbe("preprocessor")
+    postprocessor = AttributeProbe("postprocessor")
+    sanitizer.element_preprocessors = [
+        *sanitizer.element_preprocessors,
+        preprocessor,
+    ]
+    sanitizer.element_postprocessors = [
+        *sanitizer.element_postprocessors,
+        postprocessor,
+    ]
+    return preprocessor, postprocessor
+
+
+def contract_snapshot(sanitizer):
+    return {
+        "tags": set(sanitizer.tags),
+        "attributes": {
+            tag: set(attributes)
+            for tag, attributes in sanitizer.attributes.items()
+        },
+        "empty": set(sanitizer.empty),
+        "separate": set(sanitizer.separate),
+        "whitespace": set(sanitizer.whitespace),
+        "preserve_whitespace": set(sanitizer.preserve_whitespace),
+        "embedded_hosts": set(sanitizer.embedded_hosts),
+        "drop_disallowed_contents": sanitizer.drop_disallowed_contents,
+        "add_nofollow": sanitizer.add_nofollow,
+        "autolink": sanitizer.autolink,
+        "sanitize_href": sanitizer.sanitize_href,
+        "element_preprocessors": list(sanitizer.element_preprocessors),
+        "element_postprocessors": list(sanitizer.element_postprocessors),
+    }
+
+
+def element_attributes(html, tag):
+    document = lxml.html.fragment_fromstring(html, create_parent=False)
+    element = document if document.tag == tag else document.find(f".//{tag}")
+    return dict(element.attrib)
+
+
+class SanitizerContractTestCase(TestCase):
+    def assertSameContractSnapshot(self, actual, expected):
+        self.assertEqual(actual["tags"], expected["tags"])
+        self.assertEqual(actual["attributes"], expected["attributes"])
+        self.assertEqual(actual["empty"], expected["empty"])
+        self.assertEqual(actual["separate"], expected["separate"])
+        self.assertEqual(actual["whitespace"], expected["whitespace"])
+        self.assertEqual(
+            actual["preserve_whitespace"], expected["preserve_whitespace"]
+        )
+        self.assertEqual(actual["embedded_hosts"], expected["embedded_hosts"])
+        self.assertEqual(
+            actual["drop_disallowed_contents"],
+            expected["drop_disallowed_contents"],
+        )
+        self.assertEqual(actual["add_nofollow"], expected["add_nofollow"])
+        self.assertEqual(actual["autolink"], expected["autolink"])
+        self.assertIs(actual["sanitize_href"], expected["sanitize_href"])
+        self.assertEqual(
+            actual["element_preprocessors"], expected["element_preprocessors"]
+        )
+        self.assertEqual(
+            actual["element_postprocessors"], expected["element_postprocessors"]
+        )
+
+    def test_default_contract_is_shared_by_direct_and_django_entries(self):
+        """Both assembly entries expose the same default trust contract."""
+        direct = Sanitizer()
+        with django_settings() as get_sanitizer:
+            from_django = get_sanitizer()
+
+        self.assertSameContractSnapshot(
+            contract_snapshot(from_django), contract_snapshot(direct)
+        )
+        self.assertIs(direct.sanitize_href, sanitize_href)
+        self.assertEqual(
+            direct.element_preprocessors,
+            DEFAULT_SETTINGS["element_preprocessors"],
+        )
+        self.assertEqual(
+            direct.attributes["a"],
+            {"href", "name", "target", "title", "rel"},
+        )
+
+    def test_explicit_override_is_shared_by_direct_and_django_entries(self):
+        """Both assembly entries normalize an explicit override identically."""
+        configuration = {
+            "tags": ["p", "a"],
+            "attributes": {
+                "a": ["href", "data-contract", "target", "rel"],
+                "p": ["data-contract"],
+            },
+            "empty": ["a"],
+            "separate": ["a", "p"],
+            "whitespace": [],
+            "preserve_whitespace": ["pre"],
+        }
+        direct = Sanitizer(configuration)
+        with django_settings(contract=configuration) as get_sanitizer:
+            from_django = get_sanitizer("contract")
+
+        self.assertSameContractSnapshot(
+            contract_snapshot(from_django), contract_snapshot(direct)
+        )
+        self.assertEqual(
+            direct.attributes,
+            {
+                "a": {"href", "data-contract", "target", "rel"},
+                "p": {"data-contract"},
+            },
+        )
+        self.assertEqual(direct.whitespace, set())
+        self.assertEqual(direct.preserve_whitespace, set())
+
+    def test_probe_fields_and_final_capability_identify_configuration_layer(self):
+        """Allowlist removal and DOM normalization remain separately observable."""
+        html = (
+            '<p data-contract=" keep   this " data-dom-only="secret">'
+            '<a href="http://example.com" data-contract=" anchor "'
+            ' data-dom-only="removed">link</a></p>'
+        )
+        configuration = {
+            "tags": ["p", "a"],
+            "attributes": {
+                "a": ["href", "data-contract", "target", "rel"],
+                "p": ["data-contract"],
+            },
+            "empty": ["a"],
+            "separate": ["a", "p"],
+            "whitespace": [],
+        }
+
+        direct = Sanitizer(configuration)
+        direct_pre, direct_post = install_attribute_probe(direct)
+        direct_output = direct.sanitize(html)
+
+        with django_settings(contract=configuration) as get_sanitizer:
+            from_django = get_sanitizer("contract")
+            django_pre, django_post = install_attribute_probe(from_django)
+            django_output = from_django.sanitize(html)
+
+        self.assertEqual(django_output, direct_output)
+        self.assertEqual(django_pre.calls, direct_pre.calls)
+        self.assertEqual(django_post.calls, direct_post.calls)
+
+        expected_element_fields = {
+            "a": {
+                "href": "http://example.com",
+                "data-contract": " anchor ",
+                "data-dom-only": "removed",
+            },
+            "p": {
+                "data-contract": " keep   this ",
+                "data-dom-only": "secret",
+            },
+        }
+        expected_preprocessor_fields = [
+            {
+                "stage": "preprocessor",
+                "tag": "a",
+                "attributes": expected_element_fields["a"],
+            },
+            {
+                "stage": "preprocessor",
+                "tag": "p",
+                "attributes": expected_element_fields["p"],
+            },
+        ]
+        expected_postprocessor_fields = [
+            {
+                "stage": "postprocessor",
+                "tag": "a",
+                "attributes": expected_element_fields["a"],
+            },
+            {
+                "stage": "postprocessor",
+                "tag": "p",
+                "attributes": expected_element_fields["p"],
+            },
+        ]
+        self.assertEqual(
+            [call for call in direct_pre.calls if call["tag"] in {"p", "a"}],
+            expected_preprocessor_fields,
+        )
+        self.assertEqual(
+            [call for call in direct_post.calls if call["tag"] in {"p", "a"}],
+            expected_postprocessor_fields,
+        )
+        self.assertIn("data-contract", direct.attributes["p"])
+        self.assertIn("data-contract", direct.attributes["a"])
+        self.assertNotIn("data-dom-only", direct.attributes["p"])
+        self.assertNotIn("data-dom-only", direct.attributes["a"])
+
+        self.assertEqual(
+            element_attributes(direct_output, "p"),
+            {"data-contract": " keep this "},
+        )
+        self.assertEqual(
+            element_attributes(direct_output, "a"),
+            {
+                "href": "http://example.com",
+                "data-contract": " anchor ",
+            },
+        )
+        self.assertEqual(
+            set(element_attributes(direct_output, "p")),
+            {"data-contract"},
+        )
+        self.assertEqual(
+            set(element_attributes(direct_output, "a")),
+            {"href", "data-contract"},
+        )
+
+        default = Sanitizer()
+        default_pre, default_post = install_attribute_probe(default)
+        default_output = default.sanitize(html)
+
+        self.assertEqual(
+            [call for call in default_pre.calls if call["tag"] in {"p", "a"}],
+            expected_preprocessor_fields,
+        )
+        self.assertEqual(
+            [call for call in default_post.calls if call["tag"] in {"p", "a"}],
+            expected_postprocessor_fields,
+        )
+        self.assertNotIn("data-contract", default.attributes.get("p", set()))
+        self.assertNotIn("data-contract", default.attributes["a"])
+        self.assertEqual(element_attributes(default_output, "p"), {})
+        self.assertEqual(
+            element_attributes(default_output, "a"),
+            {"href": "http://example.com"},
+        )
 
 
 class SanitizerTestCase(TestCase):
