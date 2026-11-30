@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from datetime import datetime
 
+    from dissect.ntfs.budget import QueryBudget
     from dissect.ntfs.mft import MftRecord
 
 
@@ -313,8 +314,13 @@ class AttributeList(AttributeRecord):
     def __repr__(self) -> str:
         return "<$ATTRIBUTE_LIST>"
 
-    def attributes(self) -> Iterator[Attribute]:
-        """Iterate all entries within this ``$ATTRIBUTE_LIST`` and yield all embedded attributes."""
+    def attributes(self, budget: QueryBudget | None = None) -> Iterator[Attribute]:
+        """Iterate all entries within this ``$ATTRIBUTE_LIST`` and yield all embedded attributes.
+
+        Args:
+            budget: Optional shared query budget. Every additional MFT record read for the attribute map is charged to
+                this budget under the ``attribute`` category.
+        """
         if not self.record:
             raise MftNotAvailableError("Can't iterate $ATTRIBUTE_LIST attributes without a bounded MFT record")
 
@@ -326,9 +332,9 @@ class AttributeList(AttributeRecord):
                 continue
 
             seen.add(segment)
-            record = self.record.ntfs.mft(segment)
+            record = self.record.ntfs.mft(segment, budget=budget, category="attribute")
 
-            for attr_list in record.attributes.values():
+            for attr_list in record.attributes_with_budget(budget).values():
                 yield from attr_list
 
 
@@ -489,9 +495,9 @@ class FileName(AttributeRecord):
         """Return the file name string stored in this ``$FILE_NAME`` attribute."""
         return self.attr.FileName
 
-    def full_path(self) -> str:
+    def full_path(self, budget: QueryBudget | None = None) -> str:
         """Use the parent directory reference to try to generate a full path from this file name."""
-        return get_full_path(self.record.ntfs.mft, self.file_name, self.attr.ParentDirectory)
+        return get_full_path(self.record.ntfs.mft, self.file_name, self.attr.ParentDirectory, budget=budget)
 
     def is_dir(self) -> bool:
         """Return whether this ``$FILE_NAME`` attribute represents a directory."""

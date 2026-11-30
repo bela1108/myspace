@@ -6,9 +6,11 @@ from functools import cached_property, lru_cache
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.ntfs.attr import AttributeRecord
+from dissect.ntfs.budget import as_budget
 from dissect.ntfs.c_ntfs import ATTRIBUTE_TYPE_CODE, COLLATION, INDEX_ENTRY_END, INDEX_ENTRY_NODE, SECTOR_SHIFT, c_ntfs
 from dissect.ntfs.exceptions import (
     BrokenIndexError,
+    BudgetExceeded,
     Error,
     FileNotFoundError,
     MftNotAvailableError,
@@ -18,6 +20,7 @@ from dissect.ntfs.util import apply_fixup, segment_reference
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from dissect.ntfs.budget import QueryBudget
     from dissect.ntfs.mft import MftRecord
 
 
@@ -38,11 +41,15 @@ class Index:
         FileNotFoundError: If no index with that name can be found.
     """
 
-    def __init__(self, record: MftRecord, name: str):
+    def __init__(self, record: MftRecord, name: str, budget: QueryBudget | None = None):
         self.record = record
         self.name = name
+        self.budget = as_budget(budget)
 
-        self.root = IndexRoot(self, self.record.open(name, ATTRIBUTE_TYPE_CODE.INDEX_ROOT))
+        self.root = IndexRoot(self, self.record.open(name, ATTRIBUTE_TYPE_CODE.INDEX_ROOT, budget=self.budget))
+
+        if self.budget is not None:
+            self.budget.consume(1, category="index")
 
         if self.record.ntfs and self.record.ntfs.cluster_size <= self.root.bytes_per_index_buffer:
             self._vcn_size_shift = self.record.ntfs.cluster_size_shift
@@ -50,20 +57,21 @@ class Index:
             self._vcn_size_shift = SECTOR_SHIFT
 
         try:
-            self._index_stream = self.record.open(self.name, ATTRIBUTE_TYPE_CODE.INDEX_ALLOCATION)
+            self._index_stream = self.record.open(self.name, ATTRIBUTE_TYPE_CODE.INDEX_ALLOCATION, budget=self.budget)
         except FileNotFoundError:
             self._index_stream = None
 
-        self.index_buffer = lru_cache(128)(self.index_buffer)
+        self._cached_index_buffer = lru_cache(128)(self._read_index_buffer)
 
     def __iter__(self) -> Iterator[IndexEntry]:
         return self.entries()
 
-    def index_buffer(self, vcn: int) -> IndexBuffer:
+    def index_buffer(self, vcn: int, budget: QueryBudget | None = None) -> IndexBuffer:
         """Return the :class:`IndexBuffer` at the specified cluster number.
 
         Args:
             vcn: The virtual cluster number within the index allocation to read.
+            budget: Optional shared query budget.
 
         Raises:
             FileNotFoundError: If this index has no index allocation.
@@ -71,10 +79,23 @@ class Index:
         if not self._index_stream:
             raise FileNotFoundError(f"Index has no index allocation: {self.name}")
 
+        budget = as_budget(budget) or self.budget
+        if budget is None:
+            return self._cached_index_buffer(vcn)
+        return self._read_index_buffer(vcn, budget=budget)
+
+    def _read_index_buffer(self, vcn: int, budget: QueryBudget | None = None) -> IndexBuffer:
+        if budget is not None:
+            budget.consume(1, category="index")
+
         return IndexBuffer(self, self._index_stream, vcn << self._vcn_size_shift, self.root.bytes_per_index_buffer)
 
     def search(
-        self, value: Any, exact: bool = True, cmp: Callable[[IndexEntry, Any], Match] | None = None
+        self,
+        value: Any,
+        exact: bool = True,
+        cmp: Callable[[IndexEntry, Any], Match] | None = None,
+        budget: QueryBudget | None = None,
     ) -> IndexEntry:
         """Perform a binary search on this index.
 
@@ -85,11 +106,16 @@ class Index:
             value: The key to search.
             exact: Result must be an exact match.
             cmp: Optional custom comparator function.
+            budget: Optional shared query budget for index-buffer reads.
 
         Raises:
             NotImplementedError: If there is no collation (comparator) function for the collation rule of this index.
             KeyError: If an exact match was requested but not found.
         """
+        budget = as_budget(budget) or self.budget
+        if budget is not None:
+            budget.consume(1, category="index")
+
         cmp_functions = {
             COLLATION.FILE_NAME: _cmp_filename,
             COLLATION.NTOFS_ULONG: _cmp_ulong,
@@ -109,15 +135,16 @@ class Index:
             entry = _bsearch(entries, search_value, cmp)
             if not entry.is_node or (not entry.is_end and cmp(entry, search_value) == Match.Equal):
                 break
-            entries = list(self.index_buffer(entry.node_vcn).entries())
+            entries = list(self.index_buffer(entry.node_vcn, budget=budget).entries())
 
         if exact and (entry.is_end or cmp(entry, search_value) != Match.Equal):
             raise KeyError(f"Value not found: {value}")
 
         return entry
 
-    def entries(self) -> Iterator[IndexEntry]:
+    def entries(self, budget: QueryBudget | None = None) -> Iterator[IndexEntry]:
         """Yield all :class:`IndexEntry`'s in this :class:`Index`."""
+        budget = as_budget(budget) or self.budget
         for entry in self.root.entries():
             if entry.is_end:
                 break
@@ -128,11 +155,13 @@ class Index:
             vcn = 0
             while True:
                 try:
-                    for entry in self.index_buffer(vcn).entries():
+                    for entry in self.index_buffer(vcn, budget=budget).entries():
                         if entry.is_end:
                             break
 
                         yield entry
+                except BudgetExceeded:
+                    raise
                 except Error:
                     pass
                 except EOFError:
@@ -246,11 +275,14 @@ class IndexEntry:
         self.header = c_ntfs._INDEX_ENTRY(fh)
         self.buf = fh.read(self.header.Length - len(c_ntfs._INDEX_ENTRY))
 
-    def dereference(self) -> MftRecord:
+    def dereference(self, budget: QueryBudget | None = None) -> MftRecord:
         """Dereference this :class:`IndexEntry` to the MFT record it points to.
 
         Note that the file reference is a union with the data part so only access this if you know the entry has
         a file reference and not a data part.
+
+        Args:
+            budget: Optional shared query budget for the resulting MFT record read.
 
         Raises:
             MftNotAvailableError: If no MFT is available.
@@ -259,7 +291,8 @@ class IndexEntry:
         if not record or not record.ntfs or not record.ntfs.mft:
             raise MftNotAvailableError
 
-        return record.ntfs.mft.get(segment_reference(self.header.FileReference))
+        budget = as_budget(budget) or self.index.budget
+        return record.ntfs.mft.get(segment_reference(self.header.FileReference), budget=budget, category="readdress")
 
     @cached_property
     def key(self) -> bytes:

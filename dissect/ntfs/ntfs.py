@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import cached_property
 from typing import TYPE_CHECKING, BinaryIO
 
+from dissect.ntfs.budget import as_budget
 from dissect.ntfs.c_ntfs import (
     ATTRIBUTE_TYPE_CODE,
     DEFAULT_CLUSTER_SIZE,
@@ -13,7 +14,7 @@ from dissect.ntfs.c_ntfs import (
     NTFS_SIGNATURE,
     c_ntfs,
 )
-from dissect.ntfs.exceptions import Error, FileNotFoundError, VolumeNotAvailableError
+from dissect.ntfs.exceptions import Error, FileNotFoundError, MftNotAvailableError, VolumeNotAvailableError
 from dissect.ntfs.mft import Mft, MftRecord
 from dissect.ntfs.secure import Secure
 from dissect.ntfs.usnjrnl import UsnJrnl
@@ -21,6 +22,8 @@ from dissect.ntfs.util import bsf
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from dissect.ntfs.budget import QueryBudget, QueryResult
 
 
 class NTFS:
@@ -149,6 +152,35 @@ class NTFS:
             return volume_name.decode("utf-16-le")
         except (AttributeError, FileNotFoundError):
             return None
+
+    def lookup(self, path: str, budget: QueryBudget | int | None = None) -> QueryResult:
+        """Resolve ``path`` with an optional query-scoped budget.
+
+        Args:
+            path: The path to resolve.
+            budget: Optional shared budget. The same instance is used for index location, attribute mapping and
+                reparse-point re-addressing.
+
+        Raises:
+            MftNotAvailableError: If no MFT is available.
+        """
+        if not self.mft:
+            raise MftNotAvailableError
+        return self.mft.lookup(path, budget=budget)
+
+    def resolve(self, path: str, budget: QueryBudget | int | None = None) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget)
+
+    def query(self, path: str, budget: QueryBudget | int | None = None) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget)
+
+    def get(self, path: str, budget: QueryBudget | int | None = None) -> MftRecord | QueryResult:
+        """Resolve ``path`` through the MFT, returning a result when a budget is supplied."""
+        if not self.mft:
+            raise MftNotAvailableError
+        return self.mft.get(path, budget=as_budget(budget))
 
 
 def _get_dataruns_from_attribute_list(record: MftRecord) -> Iterator[list[tuple[int, int]]]:

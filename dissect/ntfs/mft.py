@@ -7,6 +7,7 @@ from operator import itemgetter
 from typing import TYPE_CHECKING, BinaryIO
 
 from dissect.ntfs.attr import Attribute, AttributeHeader
+from dissect.ntfs.budget import QueryBudget, QueryResult, QueryStatus, as_budget
 from dissect.ntfs.c_ntfs import (
     ATTRIBUTE_TYPE_CODE,
     DEFAULT_RECORD_SIZE,
@@ -19,6 +20,7 @@ from dissect.ntfs.c_ntfs import (
 )
 from dissect.ntfs.exceptions import (
     BrokenMftError,
+    BudgetExceeded,
     Error,
     FileNotFoundError,
     MftNotAvailableError,
@@ -36,6 +38,12 @@ if TYPE_CHECKING:
     from dissect.ntfs.util import AttributeCollection
 
 
+# Convenience names for callers that treat lookup results as MFT-local concepts.
+LookupResult = QueryResult
+LookupStatus = QueryStatus
+Budget = QueryBudget
+
+
 class Mft:
     """Interact with the ``$MFT`` (Master File Table).
 
@@ -48,9 +56,9 @@ class Mft:
         self.fh = fh
         self.ntfs = ntfs
 
-        self.get = lru_cache(4096)(self.get)
+        self._cached_get = lru_cache(4096)(self._get)
 
-    def __call__(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE, *args, **kwargs) -> MftRecord:
+    def __call__(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE, *args, **kwargs) -> MftRecord | QueryResult:
         return self.get(ref, *args, **kwargs)
 
     @cached_property
@@ -58,7 +66,9 @@ class Mft:
         """Return the root directory MFT record."""
         return self.get(FILE_NUMBER_ROOT)
 
-    def _get_path(self, path: str, root: MftRecord | None = None) -> MftRecord:
+    def _get_path(
+        self, path: str, root: MftRecord | None = None, budget: QueryBudget | None = None
+    ) -> MftRecord | QueryResult:
         """Resolve a file path to the correct MFT record.
 
         ``.`` and ``..`` path components are normalized lexically first, like Win32 path normalization does
@@ -70,8 +80,24 @@ class Mft:
         Args:
             path: The path to resolve.
             root: Optional root record to start resolving from. Useful for relative path lookups.
+            budget: Optional shared budget. If given, a :class:`~dissect.ntfs.budget.QueryResult` is returned.
         """
-        root = root or self.root
+        result = self._resolve_path(path, root=root, budget=budget)
+        if budget is not None:
+            return result
+
+        if result.record is None:
+            raise result.error or FileNotFoundError(f"File not found: {path}")
+        return result.record
+
+    def _resolve_path(self, path: str, root: MftRecord | None = None, budget: QueryBudget | None = None) -> QueryResult:
+        """Resolve ``path`` and describe how much of it was proven."""
+        if isinstance(root, QueryResult):
+            root = root.record
+
+        visited: list[MftRecord] = []
+        resolved_parts: list[str] = []
+        node: MftRecord | None = None
 
         # Programmatically we will often use the `/` separator, so replace it with the native path separator of NTFS
         # `/` is an illegal character in NTFS filenames, so it's safe to replace
@@ -93,26 +119,56 @@ class Mft:
 
             parts.append(part)
 
-        node = root
-        for _ in range(num_parents):
-            node = self._get_parent(node)
+        try:
+            if root is None:
+                node = self.root if budget is None else self.get(FILE_NUMBER_ROOT, budget=budget)
+            else:
+                node = root
 
-        for part in parts:
-            while node.is_symlink() or node.is_mount_point():
-                node = node.reparse_point_record
+            visited.append(node)
 
-            if not node.is_dir():
-                raise NotADirectoryError(f"Error finding path {path}: {self!r} is not a directory")
+            for _ in range(num_parents):
+                node = self._get_parent(node, budget=budget)
+                visited.append(node)
 
-            index = node.index("$I30")
-            try:
-                node = index.search(part).dereference()
-            except KeyError:
-                raise FileNotFoundError(f"File not found: {path}")
+            for part in parts:
+                while node.is_symlink(budget=budget) or node.is_mount_point(budget=budget):
+                    node = node.resolve_reparse_point(budget=budget)
+                    visited.append(node)
 
-        return node
+                if not node.is_dir():
+                    raise NotADirectoryError(f"Error finding path {path}: {self!r} is not a directory")
 
-    def _get_parent(self, record: MftRecord) -> MftRecord:
+                index = node.index("$I30", budget=budget)
+                try:
+                    entry = index.search(part, budget=budget)
+                except KeyError:
+                    raise FileNotFoundError(f"File not found: {path}")
+
+                node = entry.dereference(budget=budget)
+                visited.append(node)
+                resolved_parts.append(part)
+        except BudgetExceeded as exc:
+            if isinstance(exc.result, QueryResult) and exc.result.record is not None:
+                node = exc.result.record
+                visited.extend(exc.result.visited)
+
+            if node is None:
+                return QueryResult.failure_result(path=path, budget=budget, error=exc, visited=tuple(visited))
+
+            return QueryResult.partial_result(
+                node,
+                path=path,
+                resolved_path="\\".join(resolved_parts) or None,
+                resolved_parts=tuple(resolved_parts),
+                budget=budget,
+                error=exc,
+                visited=tuple(visited),
+            )
+
+        return QueryResult.complete_result(node, path=path, budget=budget, visited=tuple(visited))
+
+    def _get_parent(self, record: MftRecord, budget: QueryBudget | None = None) -> MftRecord:
         """Return the parent directory record of the given record, using its ``$FILE_NAME`` attribute.
 
         The root directory (and any record without a ``$FILE_NAME`` attribute) is its own parent.
@@ -121,14 +177,23 @@ class Mft:
         if record.segment == FILE_NUMBER_ROOT:
             return record
 
-        attrs = record.attributes[ATTRIBUTE_TYPE_CODE.FILE_NAME]
+        attrs = record.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.FILE_NAME]
         if not attrs:
             return record
 
         attr = next((attr for attr in attrs if attr.flags != FILE_NAME_DOS), attrs[0])
-        return self.get(segment_reference(attr.attr.ParentDirectory))
+        return self.get(segment_reference(attr.attr.ParentDirectory), budget=budget)
 
-    def get(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE, root: MftRecord | None = None) -> MftRecord:
+    def get(
+        self,
+        ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE,
+        root: MftRecord | None = None,
+        budget: QueryBudget | int | None = None,
+        *,
+        category: str = "record",
+        max_reads: int | None = None,
+        limit: int | None = None,
+    ) -> MftRecord | QueryResult:
         """Retrieve an MFT record using a variety of methods.
 
         Supported references are:
@@ -139,24 +204,107 @@ class Mft:
         Args:
             ref: Reference to retrieve the record by.
             root: Optional root record to start resolving from. Useful for relative path lookups.
+            budget: Optional shared budget. If provided for a path lookup, a status-bearing result is returned.
+            category: Accounting category for budget consumption.
+            max_reads: Alias for ``budget`` when passing a plain limit.
+            limit: Alias for ``budget`` when passing a plain limit.
 
         Raises:
             TypeError: If the reference is of an unsupported type.
         """
+        if isinstance(root, QueryBudget) and budget is None:
+            budget = root
+            root = None
+        elif isinstance(root, int) and not isinstance(root, bool) and budget is None:
+            # Convenience: allow ``get(path, 32)`` to mean a fresh 32 unit budget.
+            budget = root
+            root = None
+
+        if budget is None:
+            budget = max_reads if max_reads is not None else limit
+
+        budget = as_budget(budget)
+
+        if budget is None:
+            return self._cached_get(ref, root)
+
         if isinstance(ref, c_ntfs._MFT_SEGMENT_REFERENCE):
             ref = segment_reference(ref)
 
         if isinstance(ref, int):
-            record_size = self.ntfs._record_size if self.ntfs else DEFAULT_RECORD_SIZE
-
-            record = MftRecord.from_fh(self.fh, ref * record_size, ntfs=self.ntfs)
-            record.segment = ref
-            return record
+            return self._read_record(ref, budget=budget, category=category)
 
         if isinstance(ref, str):
-            return self._get_path(ref, root)
+            return self._get_path(ref, root, budget=budget)
 
         raise TypeError(f"Invalid MFT reference: {ref!r}")
+
+    def _get(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE, root: MftRecord | None = None) -> MftRecord:
+        """Unbudgeted implementation used by the internal LRU cache."""
+        if isinstance(ref, c_ntfs._MFT_SEGMENT_REFERENCE):
+            ref = segment_reference(ref)
+
+        if isinstance(ref, int):
+            return self._read_record(ref)
+
+        if isinstance(ref, str):
+            record = self._get_path(ref, root)
+            return record if isinstance(record, MftRecord) else record.unwrap()
+
+        raise TypeError(f"Invalid MFT reference: {ref!r}")
+
+    def _read_record(self, ref: int, budget: QueryBudget | None = None, category: str = "record") -> MftRecord:
+        if budget is not None:
+            budget.consume(1, category=category)
+
+        record_size = self.ntfs._record_size if self.ntfs else DEFAULT_RECORD_SIZE
+        record = MftRecord.from_fh(self.fh, ref * record_size, ntfs=self.ntfs)
+        record.segment = ref
+        return record
+
+    def lookup(
+        self,
+        path: str,
+        budget: QueryBudget | int | None = None,
+        *,
+        root: MftRecord | None = None,
+        max_reads: int | None = None,
+        limit: int | None = None,
+    ) -> QueryResult:
+        """Resolve ``path`` with an optional shared budget and return a status-bearing result."""
+        budget = as_budget(budget if budget is not None else max_reads if max_reads is not None else limit)
+        budget = budget or QueryBudget.unlimited()
+        return self._resolve_path(path, root=root, budget=budget)
+
+    def resolve(
+        self,
+        path: str,
+        budget: QueryBudget | int | None = None,
+        *,
+        root: MftRecord | None = None,
+    ) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget, root=root)
+
+    def query(
+        self,
+        path: str,
+        budget: QueryBudget | int | None = None,
+        *,
+        root: MftRecord | None = None,
+    ) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget, root=root)
+
+    def get_path(
+        self,
+        path: str,
+        budget: QueryBudget | int | None = None,
+        *,
+        root: MftRecord | None = None,
+    ) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget, root=root)
 
     def segments(self, start: int = 0, end: int = -1) -> Iterator[MftRecord]:
         """Yield all valid MFT records, regardless if they're allocated or not.
@@ -199,6 +347,8 @@ class MftRecord:
     def __eq__(self, other: object) -> bool:
         if isinstance(other, MftRecord):
             return self.segment == other.segment and self.header.SequenceNumber == other.header.SequenceNumber
+        if isinstance(getattr(other, "record", None), MftRecord):
+            return self == other.record
         return False
 
     __hash__ = object.__hash__
@@ -242,18 +392,33 @@ class MftRecord:
         obj.header = c_ntfs._FILE_RECORD_SEGMENT_HEADER(obj.data)
         return obj
 
-    def get(self, path: str) -> MftRecord:
+    def get(self, path: str, budget: QueryBudget | int | None = None) -> MftRecord | QueryResult:
         """Retrieve a :class:`MftRecord` relative to this one.
 
         Args:
             path: The path to lookup.
+            budget: Optional shared budget for this query.
 
         Raises:
             MftNotAvailableError: If no MFT is available.
         """
         if not self.ntfs or not self.ntfs.mft:
             raise MftNotAvailableError
-        return self.ntfs.mft.get(path, root=self)
+        return self.ntfs.mft.get(path, root=self, budget=budget)
+
+    def lookup(self, path: str, budget: QueryBudget | int | None = None) -> QueryResult:
+        """Resolve ``path`` relative to this record and return a status-bearing result."""
+        if not self.ntfs or not self.ntfs.mft:
+            raise MftNotAvailableError
+        return self.ntfs.mft.lookup(path, root=self, budget=budget)
+
+    def resolve(self, path: str, budget: QueryBudget | int | None = None) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget)
+
+    def query(self, path: str, budget: QueryBudget | int | None = None) -> QueryResult:
+        """Alias for :meth:`lookup`."""
+        return self.lookup(path, budget=budget)
 
     @cached_property
     def attributes(self) -> AttributeMap:
@@ -264,6 +429,24 @@ class MftRecord:
         Raises:
             BrokenMftError: If an error occurred parsing the attributes.
         """
+        return self.attributes_with_budget(None)
+
+    def attributes_with_budget(self, budget: QueryBudget | None = None) -> AttributeMap:
+        """Return the attributes, charging any ``$ATTRIBUTE_LIST`` expansion to ``budget``.
+
+        The parsed attribute map is cached on the record. A budget is only consumed when this call has to perform new
+        work; subsequent queries can use the already-proven mapping without spending budget again.
+
+        Args:
+            budget: Optional shared query budget.
+        """
+        cached = self.__dict__.get("attributes")
+        if cached is not None:
+            return cached
+
+        if budget is not None:
+            budget.consume(1, category="attribute")
+
         fh = BytesIO(self.data)
         offset = self.header.FirstAttributeOffset
         attrs = AttributeMap()
@@ -293,9 +476,10 @@ class MftRecord:
             offset += header.record_length
 
         if attr_list and self.ntfs and self.ntfs.mft:
-            for attr in attr_list.attributes():
+            for attr in attr_list.attributes(budget=budget):
                 attrs.add(attr)
 
+        self.__dict__["attributes"] = attrs
         return attrs
 
     @cached_property
@@ -309,40 +493,43 @@ class MftRecord:
         filenames = self.filenames()
         return filenames[0] if filenames else None
 
-    def filenames(self, ignore_dos: bool = False) -> list[str]:
+    def filenames(self, ignore_dos: bool = False, budget: QueryBudget | None = None) -> list[str]:
         """Return all file names of this record.
 
         Args:
             ignore_dos: Ignore DOS file name entries.
+            budget: Optional shared query budget.
         """
         result = []
-        for attr in self.attributes[ATTRIBUTE_TYPE_CODE.FILE_NAME]:
+        for attr in self.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.FILE_NAME]:
             if ignore_dos and attr.flags == FILE_NAME_DOS:
                 continue
             result.append((attr.flags, attr.file_name))
         return [item[1] for item in sorted(result, key=itemgetter(0))]
 
-    def full_path(self, ignore_dos: bool = False) -> str | None:
+    def full_path(self, ignore_dos: bool = False, budget: QueryBudget | None = None) -> str | None:
         """Return the first full path, or ``None`` if this record has no file names.
 
         Args:
             ignore_dos: Ignore DOS file name entries.
+            budget: Optional shared query budget.
         """
-        paths = self.full_paths(ignore_dos)
+        paths = self.full_paths(ignore_dos, budget=budget)
         return paths[0] if paths else None
 
-    def full_paths(self, ignore_dos: bool = False) -> list[str]:
+    def full_paths(self, ignore_dos: bool = False, budget: QueryBudget | None = None) -> list[str]:
         """Return all full paths of this record.
 
         Args:
             ignore_dos: Ignore DOS file name entries.
+            budget: Optional shared query budget.
         """
         result = []
 
-        for attr in self.attributes[ATTRIBUTE_TYPE_CODE.FILE_NAME]:
+        for attr in self.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.FILE_NAME]:
             if ignore_dos and attr.flags == FILE_NAME_DOS:
                 continue
-            result.append((attr.flags, attr.full_path()))
+            result.append((attr.flags, attr.full_path(budget=budget)))
 
         return [item[1] for item in sorted(result, key=itemgetter(0))]
 
@@ -354,23 +541,23 @@ class MftRecord:
         """Return whether this record is a file."""
         return not self.is_dir()
 
-    def is_reparse_point(self) -> bool:
+    def is_reparse_point(self, budget: QueryBudget | None = None) -> bool:
         """Return whether this record is a reparse point."""
-        return ATTRIBUTE_TYPE_CODE.REPARSE_POINT in self.attributes
+        return ATTRIBUTE_TYPE_CODE.REPARSE_POINT in self.attributes_with_budget(budget)
 
-    def is_symlink(self) -> bool:
+    def is_symlink(self, budget: QueryBudget | None = None) -> bool:
         """Return whether this record is a symlink reparse point."""
-        attr = self.attributes[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
+        attr = self.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
         return bool(attr) and attr.tag == IO_REPARSE_TAG.SYMLINK
 
-    def is_mount_point(self) -> bool:
+    def is_mount_point(self, budget: QueryBudget | None = None) -> bool:
         """Return whether this record is a mount point reparse point."""
-        attr = self.attributes[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
+        attr = self.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
         return bool(attr) and attr.tag == IO_REPARSE_TAG.MOUNT_POINT
 
-    def is_cloud_file(self) -> bool:
+    def is_cloud_file(self, budget: QueryBudget | None = None) -> bool:
         """Return whether this record is a cloud reparse point."""
-        attr = self.attributes[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
+        attr = self.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
         return bool(attr) and attr.tag in (
             IO_REPARSE_TAG.CLOUD,
             IO_REPARSE_TAG.CLOUD_1,
@@ -411,25 +598,53 @@ class MftRecord:
         Note: absolute links (such as directory junctions) will *always* fail in the context of a single filesystem.
         Absolute links include the drive letter, of which we have no knowledge here.
         """
-        if not self.is_reparse_point():
+        return self.resolve_reparse_point()
+
+    def resolve_reparse_point(self, budget: QueryBudget | None = None) -> MftRecord:
+        """Resolve a reparse point and charge the re-addressing work to ``budget``.
+
+        Args:
+            budget: Optional shared query budget.
+
+        Raises:
+            NotAReparsePointError: If this record is not a reparse point or has no target.
+            MftNotAvailableError: If no MFT is available.
+            BudgetExceeded: If resolving the target exhausts the budget.
+        """
+        if not self.is_reparse_point(budget=budget):
             raise NotAReparsePointError(f"{self!r} is not a reparse point")
 
         if not self.ntfs or not self.ntfs.mft:
             raise MftNotAvailableError
 
-        reparse_point = self.attributes[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
+        reparse_point = self.attributes_with_budget(budget)[ATTRIBUTE_TYPE_CODE.REPARSE_POINT]
 
         target_name = reparse_point.print_name
         if reparse_point.relative:
-            target_name = ntpath.join(ntpath.dirname(self.full_path()), target_name)
+            target_name = ntpath.join(ntpath.dirname(self.full_path(budget=budget)), target_name)
 
         if not target_name:
             raise NotAReparsePointError(f"{self!r} does not have a valid reparse target")
 
-        return self.ntfs.mft.get(target_name)
+        target = self.ntfs.mft.get(target_name, budget=budget, category="readdress")
+        if isinstance(target, QueryResult):
+            if target.record is None:
+                exc = BudgetExceeded(
+                    "Budget exhausted while re-addressing a reparse point", budget=budget, result=target
+                )
+                raise exc
+            if target.status is not QueryStatus.COMPLETE:
+                raise BudgetExceeded(
+                    "Budget exhausted while re-addressing a reparse point", budget=budget, result=target
+                )
+            return target.record
+        return target
 
     def _get_stream_attributes(
-        self, name: str, attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+        self,
+        name: str,
+        attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA,
+        budget: QueryBudget | None = None,
     ) -> AttributeCollection[Attribute]:
         """Return the :class:`~dissect.ntfs.util.AttributeCollection` of all attributes with the given name and attribute type.
 
@@ -440,7 +655,7 @@ class MftRecord:
         Raises:
             FileNotFoundError: If there are no attributes with the given name and type.
         """  # noqa: E501
-        attrs = self.attributes.find(name, attr_type)
+        attrs = self.attributes_with_budget(budget).find(name, attr_type)
         if not attrs:
             raise FileNotFoundError(f"No such stream on record {self}: ({name!r}, {attr_type})")
         return attrs
@@ -450,6 +665,7 @@ class MftRecord:
         name: str = "",
         attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA,
         allocated: bool = False,
+        budget: QueryBudget | None = None,
     ) -> BinaryIO:
         """Open a stream on the given stream name and type.
 
@@ -457,17 +673,19 @@ class MftRecord:
             name: The stream name, an empty string for the "default" data stream.
             attr_type: The attribute type to open a stream on.
             allocated: Whether to use the real stream size or the allocated stream size (i.e. include slack space).
+            budget: Optional shared query budget for attribute-map expansion.
 
         Raises:
             FileNotFoundError: If there are no attributes with the given name and type.
         """
-        return self._get_stream_attributes(name, attr_type).open(allocated)
+        return self._get_stream_attributes(name, attr_type, budget=budget).open(allocated)
 
     def size(
         self,
         name: str = "",
         attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA,
         allocated: bool = False,
+        budget: QueryBudget | None = None,
     ) -> int:
         """Return the stream size of the given stream name and type.
 
@@ -475,44 +693,58 @@ class MftRecord:
             name: The stream name, an empty string for the "default" data stream.
             attr_type: The attribute type to find the stream size of.
             allocated: Whether to use the real stream size or the allocated stream size (i.e. include slack space).
+            budget: Optional shared query budget for attribute-map expansion.
 
         Raises:
             FileNotFoundError: If there are no attributes with the given name and type.
         """
-        return self._get_stream_attributes(name, attr_type).size(allocated)
+        return self._get_stream_attributes(name, attr_type, budget=budget).size(allocated)
 
     def dataruns(
-        self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+        self,
+        name: str = "",
+        attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA,
+        budget: QueryBudget | None = None,
     ) -> list[tuple[int, int]]:
         """Return the dataruns of the given stream name and type.
 
         Args:
             name: The stream name, an empty string for the "default" data stream.
             attr_type: The attribute type to get the dataruns of.
+            budget: Optional shared query budget for attribute-map expansion.
 
         Raises:
             FileNotFoundError: If there are no attributes with the given name and type.
         """
-        return self._get_stream_attributes(name, attr_type).dataruns()
+        return self._get_stream_attributes(name, attr_type, budget=budget).dataruns()
 
-    def has_stream(self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA) -> bool:
+    def has_stream(
+        self,
+        name: str = "",
+        attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA,
+        budget: QueryBudget | None = None,
+    ) -> bool:
         """Return whether or not this record has attributes with the given name and type."""
-        return bool(self.attributes.find(name, attr_type))
+        return bool(self.attributes_with_budget(budget).find(name, attr_type))
 
-    def index(self, name: str) -> Index:
+    def index(self, name: str, budget: QueryBudget | None = None) -> Index:
         """Open an index on this record.
 
         Args:
             name: The index name to open. For example, ``"$I30"``.
+            budget: Optional shared query budget.
         """
-        return Index(self, name)
+        return Index(self, name, budget=budget)
 
-    def iterdir(self, dereference: bool = False, ignore_dos: bool = False) -> Iterator[IndexEntry | MftRecord]:
+    def iterdir(
+        self, dereference: bool = False, ignore_dos: bool = False, budget: QueryBudget | None = None
+    ) -> Iterator[IndexEntry | MftRecord]:
         """Yield directory entries of this record.
 
         Args:
             dereference: Determines whether to resolve the :class:`~dissect.ntfs.index.IndexEntry`'s to :class:`MftRecord`'s. This impacts performance.
             ignore_dos: Ignore DOS file name entries.
+            budget: Optional shared query budget.
 
         Raises:
             NotADirectoryError: If this record is not a directory.
@@ -520,23 +752,26 @@ class MftRecord:
         if not self.is_dir():
             raise NotADirectoryError(f"{self!r} is not a directory")
 
-        for entry in self.index("$I30").entries():
+        for entry in self.index("$I30", budget=budget).entries(budget=budget):
             if ignore_dos and entry.attribute.flags == FILE_NAME_DOS:
                 continue
-            yield entry.dereference() if dereference else entry
+            yield entry.dereference(budget=budget) if dereference else entry
 
-    def listdir(self, dereference: bool = False, ignore_dos: bool = False) -> dict[str, IndexEntry | MftRecord]:
+    def listdir(
+        self, dereference: bool = False, ignore_dos: bool = False, budget: QueryBudget | None = None
+    ) -> dict[str, IndexEntry | MftRecord]:
         """Return a dictionary of the directory entries of this record.
 
         Args:
             dereference: Determines whether to resolve the :class:`~dissect.ntfs.index.IndexEntry`'s to :class:`MftRecord`'s. This impacts performance.
             ignore_dos: Ignore DOS file name entries.
+            budget: Optional shared query budget.
 
         Raises:
             NotADirectoryError: If this record is not a directory.
         """  # noqa: E501
         result = {}
-        for entry in self.iterdir(dereference, ignore_dos):
+        for entry in self.iterdir(dereference, ignore_dos, budget=budget):
             filenames = entry.filenames(ignore_dos) if dereference else [entry.attribute.file_name]
             for filename in filenames:
                 result[filename] = entry

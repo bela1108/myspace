@@ -9,6 +9,29 @@ This project is part of the Dissect framework and requires Python.
 
 Information on the supported Python versions can be found in the Getting Started section of [the documentation](https://docs.dissect.tools/en/latest/index.html#getting-started).
 
+## Query budgets
+
+Path lookups can be bounded by a shared, query-scoped budget. The same budget instance is used for index location,
+attribute-map expansion and reparse-point re-addressing:
+
+```python
+from dissect.ntfs import NTFS, QueryBudget
+
+fs = NTFS(open("ntfs.raw", "rb"))
+result = fs.lookup("Windows/System32", budget=QueryBudget(64))
+
+if result.complete:
+    record = result.record
+elif result.partial:
+    # Resolve the query again with a larger budget from the deepest proven record.
+    partial_record = result.record
+else:
+    # The budget was exhausted before any record could be proven.
+    result.raise_for_status()
+```
+
+A new budget always starts from zero, so one exhausted query does not affect the next independent lookup.
+
 ## Installation
 
 `dissect.ntfs` is available on [PyPI](https://pypi.org/project/dissect.ntfs/).

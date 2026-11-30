@@ -14,11 +14,12 @@ from dissect.ntfs.c_ntfs import (
     SECTOR_SHIFT,
     SECTOR_SIZE,
 )
-from dissect.ntfs.exceptions import FilenameNotAvailableError, VolumeNotAvailableError
+from dissect.ntfs.exceptions import BudgetExceeded, FilenameNotAvailableError, VolumeNotAvailableError
 from dissect.ntfs.stream import CompressedRunlistStream
 
 if TYPE_CHECKING:
     from dissect.ntfs.attr import Attribute
+    from dissect.ntfs.budget import QueryBudget
     from dissect.ntfs.c_ntfs import (
         c_ntfs,
     )
@@ -236,13 +237,21 @@ def ensure_volume(ntfs: NTFS) -> None:
         raise VolumeNotAvailableError
 
 
-def get_full_path(mft: Mft, name: str, parent: c_ntfs._MFT_SEGMENT_REFERENCE, seen: set[str] | None = None) -> str:
+def get_full_path(
+    mft: Mft,
+    name: str,
+    parent: c_ntfs._MFT_SEGMENT_REFERENCE,
+    seen: set[str] | None = None,
+    budget: QueryBudget | None = None,
+) -> str:
     """Walk up parent file references to construct a full path.
 
     Args:
         mft: The MFT object to use for looking up file references.
         name: The file name to use.
         parent: The parent reference to start backtracking from.
+        seen: Parent references already visited. Used to break recursion.
+        budget: Optional shared query budget for parent-record reads.
 
     Raises:
         FilenameNotAvailableError: If an MFT record has no filename.
@@ -263,17 +272,20 @@ def get_full_path(mft: Mft, name: str, parent: c_ntfs._MFT_SEGMENT_REFERENCE, se
         seen.add(parent_ref)
 
         try:
-            record = mft.get(parent_ref)
-            if not record.filename:
+            record = mft.get(parent_ref, budget=budget, category="readdress")
+            filenames = record.filenames(budget=budget)
+            if not filenames:
                 raise FilenameNotAvailableError("No filename")  # noqa: TRY301
 
             if record.header.SequenceNumber != parent.SequenceNumber:
                 path.append(f"<broken_reference_0x{parent_ref:x}#{parent.SequenceNumber}>")
                 break
 
-            path.append(record.filename)
+            path.append(filenames[0])
 
-            parent = record.attributes.FILE_NAME.attr.ParentDirectory
+            parent = record.attributes_with_budget(budget).FILE_NAME.attr.ParentDirectory
+        except BudgetExceeded:
+            raise
         except Exception:
             path.append(f"<unknown_segment_0x{parent_ref:x}>")
             break
