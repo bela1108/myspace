@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "approved_by": "security-group",
+  "approval_ref": "SEC-RETIREMENT-2026-12-DEMO",
+  "registry": "dlint.linters.ALL",
+  "retirements": [
+    {
+      "old_code": "DUO103",
+      "old_linter": "dlint.linters.BadPickleUseLinter",
+      "status": "retired",
+      "capability": "deserialization of pickle / cPickle streams",
+      "successors": [
+        {
+          "new_code": "DUO2031",
+          "new_linter": "dlint.linters.BadPickleLoadUseLinter",
+          "scope": "pickle.load and cPickle.load (stream reader)"
+        },
+        {
+          "new_code": "DUO2032",
+          "new_linter": "dlint.linters.BadPickleLoadsUseLinter",
+          "scope": "pickle.loads and cPickle.loads (bytes/string reader)"
+        },
+        {
+          "new_code": "DUO2033",
+          "new_linter": "dlint.linters.BadPickleUnpicklerUseLinter",
+          "scope": "pickle.Unpickler and cPickle.Unpickler (streaming unreader)"
+        }
+      ],
+      "guarantees": [
+        {
+          "id": "DUO103-G1",
+          "description": "pickle.load / cPickle.load is still flagged",
+          "successor_code": "DUO2031",
+          "fixture": "migration/fixtures/duo103/g1_pickle_load.py"
+        },
+        {
+          "id": "DUO103-G2",
+          "description": "pickle.loads / cPickle.loads is still flagged",
+          "successor_code": "DUO2032",
+          "fixture": "migration/fixtures/duo103/g2_pickle_loads.py"
+        },
+        {
+          "id": "DUO103-G3",
+          "description": "pickle.Unpickler / cPickle.Unpickler is still flagged",
+          "successor_code": "DUO2033",
+          "fixture": "migration/fixtures/duo103/g3_pickle_unpickler_DELETED.py"
+        }
+      ]
+    }
+  ]
+}

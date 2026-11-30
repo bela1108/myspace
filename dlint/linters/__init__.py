@@ -44,6 +44,13 @@ from .bad_xmlsec_module_attribute_use import BadXmlsecModuleAttributeUseLinter
 from .bad_yaml_use import BadYAMLUseLinter
 from .bad_zipfile_use import BadZipfileUseLinter
 
+from .bad_yaml_load_use import BadYAMLLoadUseLinter
+from .pickle import (
+    BadPickleLoadUseLinter,
+    BadPickleLoadsUseLinter,
+    BadPickleUnpicklerUseLinter,
+)
+
 from .twisted.inlinecallbacks_yield_statement import InlineCallbacksYieldStatementLinter
 from .twisted.returnvalue_in_inlinecallbacks import ReturnValueInInlineCallbacksLinter
 from .twisted.yield_return_statement import YieldReturnStatementLinter
@@ -84,6 +91,10 @@ ALL = (
     BadXmlsecModuleAttributeUseLinter,
     BadYAMLUseLinter,
     BadZipfileUseLinter,
+    BadYAMLLoadUseLinter,
+    BadPickleLoadUseLinter,
+    BadPickleLoadsUseLinter,
+    BadPickleUnpicklerUseLinter,
     InlineCallbacksYieldStatementLinter,
     ReturnValueInInlineCallbacksLinter,
     YieldReturnStatementLinter,
