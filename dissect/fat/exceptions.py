@@ -43,3 +43,17 @@ class IsADirectoryError(Error, IsADirectoryError):
 
 class NotADirectoryError(Error, NotADirectoryError):
     pass
+
+
+class MissingEvidenceError(Error):
+    def __init__(self, message: str, offset: int, length: int):
+        super().__init__(message)
+        self.offset = offset
+        self.length = length
+
+
+class AssemblyConflictError(Error):
+    def __init__(self, message: str, offset: int, length: int):
+        super().__init__(message)
+        self.offset = offset
+        self.length = length
