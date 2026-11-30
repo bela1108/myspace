@@ -1,0 +1,512 @@
+{
+  "assets": [
+    {
+      "applicable": true,
+      "attributes": {
+        "edition": "ANY",
+        "language": "ANY",
+        "other": "ANY",
+        "part": "h",
+        "product": "edge_router",
+        "sw_edition": "ANY",
+        "target_hw": "ANY",
+        "target_sw": "ANY",
+        "update": "ANY",
+        "vendor": "acme",
+        "version": "er-1000"
+      },
+      "cpe": "cpe:/h:acme:edge_router:er-1000",
+      "double_claimed": false,
+      "expected_owner": [
+        "A"
+      ],
+      "gained": false,
+      "id": "edge-1000-sh-01",
+      "in_scope": true,
+      "lost": false,
+      "model_known": true,
+      "new_matches": [
+        "A"
+      ],
+      "not_applicable_attributes": [],
+      "old_match": true,
+      "owners": [
+        "A"
+      ],
+      "previous_owner": [],
+      "reasons": [
+        "uniquely accepted by A"
+      ],
+      "status": "owned",
+      "unknown_attributes": [],
+      "unknown_model": false,
+      "wfn": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-1000\"]"
+    },
+    {
+      "applicable": true,
+      "attributes": {
+        "edition": "ANY",
+        "language": "ANY",
+        "other": "ANY",
+        "part": "h",
+        "product": "edge_router",
+        "sw_edition": "ANY",
+        "target_hw": "ANY",
+        "target_sw": "ANY",
+        "update": "ANY",
+        "vendor": "acme",
+        "version": "er-2000"
+      },
+      "cpe": "cpe:/h:acme:edge_router:er-2000",
+      "double_claimed": false,
+      "expected_owner": [
+        "B"
+      ],
+      "gained": false,
+      "id": "edge-2000-bj-01",
+      "in_scope": true,
+      "lost": false,
+      "model_known": true,
+      "new_matches": [
+        "B"
+      ],
+      "not_applicable_attributes": [],
+      "old_match": true,
+      "owners": [
+        "B"
+      ],
+      "previous_owner": [],
+      "reasons": [
+        "uniquely accepted by B"
+      ],
+      "status": "owned",
+      "unknown_attributes": [],
+      "unknown_model": false,
+      "wfn": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-2000\"]"
+    },
+    {
+      "applicable": true,
+      "attributes": {
+        "edition": "ANY",
+        "language": "ANY",
+        "other": "ANY",
+        "part": "h",
+        "product": "edge_router",
+        "sw_edition": "ANY",
+        "target_hw": "ANY",
+        "target_sw": "ANY",
+        "update": "ANY",
+        "vendor": "acme",
+        "version": "er-3000"
+      },
+      "cpe": "cpe:/h:acme:edge_router:er-3000",
+      "double_claimed": false,
+      "expected_owner": [],
+      "gained": false,
+      "id": "edge-3000-gz-01",
+      "in_scope": true,
+      "lost": true,
+      "model_known": true,
+      "new_matches": [],
+      "not_applicable_attributes": [],
+      "old_match": true,
+      "owners": [],
+      "previous_owner": [],
+      "reasons": [
+        "accepted by neither new entry"
+      ],
+      "status": "lost",
+      "unknown_attributes": [],
+      "unknown_model": false,
+      "wfn": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-3000\"]"
+    },
+    {
+      "applicable": true,
+      "attributes": {
+        "edition": "ANY",
+        "language": "ANY",
+        "other": "ANY",
+        "part": "h",
+        "product": "edge_router",
+        "sw_edition": "ANY",
+        "target_hw": "ANY",
+        "target_sw": "ANY",
+        "update": "ANY",
+        "vendor": "acme",
+        "version": "ANY"
+      },
+      "cpe": "cpe:/h:acme:edge_router",
+      "double_claimed": true,
+      "expected_owner": [],
+      "gained": false,
+      "id": "edge-model-unknown-01",
+      "in_scope": true,
+      "lost": false,
+      "model_known": false,
+      "new_matches": [
+        "A",
+        "B"
+      ],
+      "not_applicable_attributes": [],
+      "old_match": true,
+      "owners": [
+        "A",
+        "B"
+      ],
+      "previous_owner": [],
+      "reasons": [
+        "indeterminate attribute(s): version"
+      ],
+      "status": "unknown_model",
+      "unknown_attributes": [
+        "version"
+      ],
+      "unknown_model": true,
+      "wfn": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\"]"
+    },
+    {
+      "applicable": false,
+      "attributes": {
+        "edition": "ANY",
+        "language": "ANY",
+        "other": "ANY",
+        "part": "h",
+        "product": "switch",
+        "sw_edition": "ANY",
+        "target_hw": "ANY",
+        "target_sw": "ANY",
+        "update": "ANY",
+        "vendor": "other",
+        "version": "1"
+      },
+      "cpe": "cpe:/h:other:switch:1",
+      "double_claimed": false,
+      "expected_owner": [],
+      "gained": false,
+      "id": "other-vendor-switch-01",
+      "in_scope": false,
+      "lost": false,
+      "model_known": true,
+      "new_matches": [],
+      "not_applicable_attributes": [],
+      "old_match": false,
+      "owners": [],
+      "previous_owner": [],
+      "reasons": [
+        "disjoint from the old entry"
+      ],
+      "status": "out_of_scope",
+      "unknown_attributes": [],
+      "unknown_model": false,
+      "wfn": "wfn:[part=\"h\", vendor=\"other\", product=\"switch\", version=\"1\"]"
+    }
+  ],
+  "blocked": true,
+  "blockers": [
+    "count_preserving_substitution",
+    "double_claimed",
+    "lost_ownership",
+    "unknown_model"
+  ],
+  "counts": {
+    "assets": 5,
+    "by_model": {
+      "A": {
+        "matched": 2,
+        "owned": 1
+      },
+      "B": {
+        "matched": 2,
+        "owned": 1
+      }
+    },
+    "double": 1,
+    "double_claimed": 1,
+    "gained": 0,
+    "invalid": 0,
+    "lost": 1,
+    "new": 4,
+    "new_naive": 4,
+    "new_owned": 2,
+    "new_total": 4,
+    "new_unique": 3,
+    "old": 4,
+    "out_of_old_scope": 1,
+    "out_of_scope": 1,
+    "outside_scope": 1,
+    "owned": 2,
+    "unique_ownership_lost": 2,
+    "unknown": 1,
+    "unknown_model": 1,
+    "unowned": 2
+  },
+  "facts": {
+    "assets": [
+      {
+        "cpe": "cpe:/h:acme:edge_router:er-1000",
+        "id": "edge-1000-sh-01",
+        "in_scope": null,
+        "model_known": null,
+        "old_owner": null
+      },
+      {
+        "cpe": "cpe:/h:acme:edge_router:er-2000",
+        "id": "edge-2000-bj-01",
+        "in_scope": null,
+        "model_known": null,
+        "old_owner": null
+      },
+      {
+        "cpe": "cpe:/h:acme:edge_router:er-3000",
+        "id": "edge-3000-gz-01",
+        "in_scope": null,
+        "model_known": null,
+        "old_owner": null
+      },
+      {
+        "cpe": "cpe:/h:acme:edge_router",
+        "id": "edge-model-unknown-01",
+        "in_scope": null,
+        "model_known": null,
+        "old_owner": null
+      },
+      {
+        "cpe": "cpe:/h:other:switch:1",
+        "id": "other-vendor-switch-01",
+        "in_scope": null,
+        "model_known": null,
+        "old_owner": null
+      }
+    ],
+    "expected": {
+      "edge-1000-sh-01": [
+        "A"
+      ],
+      "edge-2000-bj-01": [
+        "B"
+      ]
+    },
+    "new": {
+      "A": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-1000\"]",
+      "B": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-2000\"]"
+    },
+    "old": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\"]",
+    "strict_unknown": true
+  },
+  "findings": [
+    {
+      "assets": [
+        "edge-model-unknown-01"
+      ],
+      "code": "double_claimed",
+      "message": "1 asset(s) are accepted by both new entries",
+      "severity": "blocking"
+    },
+    {
+      "assets": [
+        "edge-3000-gz-01"
+      ],
+      "code": "lost_ownership",
+      "message": "1 applicable asset(s) are accepted by neither new entry",
+      "severity": "blocking"
+    },
+    {
+      "assets": [
+        "edge-model-unknown-01"
+      ],
+      "code": "unknown_model",
+      "message": "1 asset(s) have an unknown/indeterminate model and cannot be assigned uniquely",
+      "severity": "blocking"
+    },
+    {
+      "assets": [
+        "edge-3000-gz-01"
+      ],
+      "code": "count_preserving_substitution",
+      "details": {
+        "equal_count_views": [
+          "new_naive"
+        ],
+        "gained": [],
+        "lost": [
+          "edge-3000-gz-01"
+        ]
+      },
+      "message": "old and new totals are equal but the asset sets differ",
+      "severity": "blocking"
+    }
+  ],
+  "model_relations": {
+    "new_pairwise": [
+      {
+        "disjoint": true,
+        "equal": false,
+        "left": "A",
+        "left_subset_right": false,
+        "left_superset_right": false,
+        "relation": "disjoint",
+        "right": "B"
+      }
+    ],
+    "new_vs_old": [
+      {
+        "broader_than_old": false,
+        "disjoint_from_old": false,
+        "equal_to_old": false,
+        "name": "A",
+        "relation_to_old": "subset",
+        "subset_of_old": true
+      },
+      {
+        "broader_than_old": false,
+        "disjoint_from_old": false,
+        "equal_to_old": false,
+        "name": "B",
+        "relation_to_old": "subset",
+        "subset_of_old": true
+      }
+    ]
+  },
+  "models": {
+    "discriminators": [
+      "version"
+    ],
+    "new": [
+      {
+        "attributes": {
+          "edition": "ANY",
+          "language": "ANY",
+          "other": "ANY",
+          "part": "h",
+          "product": "edge_router",
+          "sw_edition": "ANY",
+          "target_hw": "ANY",
+          "target_sw": "ANY",
+          "update": "ANY",
+          "vendor": "acme",
+          "version": "er-1000"
+        },
+        "cpe": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-1000\"]",
+        "name": "A"
+      },
+      {
+        "attributes": {
+          "edition": "ANY",
+          "language": "ANY",
+          "other": "ANY",
+          "part": "h",
+          "product": "edge_router",
+          "sw_edition": "ANY",
+          "target_hw": "ANY",
+          "target_sw": "ANY",
+          "update": "ANY",
+          "vendor": "acme",
+          "version": "er-2000"
+        },
+        "cpe": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\", version=\"er\\-2000\"]",
+        "name": "B"
+      }
+    ],
+    "old": {
+      "attributes": {
+        "edition": "ANY",
+        "language": "ANY",
+        "other": "ANY",
+        "part": "h",
+        "product": "edge_router",
+        "sw_edition": "ANY",
+        "target_hw": "ANY",
+        "target_sw": "ANY",
+        "update": "ANY",
+        "vendor": "acme",
+        "version": "ANY"
+      },
+      "cpe": "wfn:[part=\"h\", vendor=\"acme\", product=\"edge_router\"]"
+    }
+  },
+  "ok": false,
+  "reconciliation": {
+    "count_preserving_substitution": true,
+    "counts_equal": true,
+    "delta": 0,
+    "equal_count_views": [
+      "new_naive"
+    ],
+    "expected_mismatches": [],
+    "facts_sha256": "11e01398aca2dc2f182f161e24683d0bcfbdc4bd1cc2bf09b994bbb665325b9d",
+    "gained_ids": [],
+    "ledger_sha256": "356fbc2394279c5a53c248435e76f52770a1508d87d32a18df9bbd2a3a309d1b",
+    "lost_ids": [
+      "edge-3000-gz-01"
+    ],
+    "naive_counts_equal": true,
+    "new_count": 4,
+    "new_ids": [
+      "edge-1000-sh-01",
+      "edge-2000-bj-01",
+      "edge-model-unknown-01"
+    ],
+    "new_naive_count": 4,
+    "new_owned_count": 2,
+    "new_unique_count": 3,
+    "old_count": 4,
+    "old_ids": [
+      "edge-1000-sh-01",
+      "edge-2000-bj-01",
+      "edge-3000-gz-01",
+      "edge-model-unknown-01"
+    ],
+    "owner_swaps": [],
+    "replayable": true,
+    "sets_equal": false,
+    "substitutions": [],
+    "unique_counts_equal": false,
+    "unique_delta": -1
+  },
+  "replay": {
+    "command": "python -m cpe.audit --replay REPORT.json",
+    "facts_sha256": "11e01398aca2dc2f182f161e24683d0bcfbdc4bd1cc2bf09b994bbb665325b9d",
+    "ledger": [
+      {
+        "id": "edge-1000-sh-01",
+        "new_matches": [
+          "A"
+        ],
+        "old_match": true,
+        "status": "owned"
+      },
+      {
+        "id": "edge-2000-bj-01",
+        "new_matches": [
+          "B"
+        ],
+        "old_match": true,
+        "status": "owned"
+      },
+      {
+        "id": "edge-3000-gz-01",
+        "new_matches": [],
+        "old_match": true,
+        "status": "lost"
+      },
+      {
+        "id": "edge-model-unknown-01",
+        "new_matches": [
+          "A",
+          "B"
+        ],
+        "old_match": true,
+        "status": "unknown_model"
+      },
+      {
+        "id": "other-vendor-switch-01",
+        "new_matches": [],
+        "old_match": false,
+        "status": "out_of_scope"
+      }
+    ],
+    "ledger_sha256": "356fbc2394279c5a53c248435e76f52770a1508d87d32a18df9bbd2a3a309d1b"
+  },
+  "schema": "cpe-migration-audit/1.0",
+  "verdict": "blocked"
+}

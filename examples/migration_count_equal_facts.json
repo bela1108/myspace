@@ -1,0 +1,21 @@
+{
+  "old": "cpe:/h:acme:router",
+  "new": {
+    "A": "cpe:/h::router:1000",
+    "B": "cpe:/h:acme:router:2000"
+  },
+  "assets": [
+    {
+      "id": "kept-1000",
+      "cpe": "cpe:/h:acme:router:1000"
+    },
+    {
+      "id": "dropped-3000",
+      "cpe": "cpe:/h:acme:router:3000"
+    },
+    {
+      "id": "added-other-vendor",
+      "cpe": "cpe:/h:other_vendor:router:1000"
+    }
+  ]
+}

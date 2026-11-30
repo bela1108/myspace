@@ -1,0 +1,36 @@
+{
+  "old": "cpe:/h:acme:edge_router",
+  "new": {
+    "A": "cpe:/h:acme:edge_router:er-1000",
+    "B": "cpe:/h:acme:edge_router:er-2000"
+  },
+  "assets": [
+    {
+      "id": "edge-1000-sh-01",
+      "cpe": "cpe:/h:acme:edge_router:er-1000",
+      "expected_owner": "A",
+      "site": "shanghai"
+    },
+    {
+      "id": "edge-2000-bj-01",
+      "cpe": "cpe:/h:acme:edge_router:er-2000",
+      "expected_owner": "B",
+      "site": "beijing"
+    },
+    {
+      "id": "edge-model-unknown-01",
+      "cpe": "cpe:/h:acme:edge_router",
+      "site": "shenzhen"
+    },
+    {
+      "id": "other-vendor-switch-01",
+      "cpe": "cpe:/h:other:switch:1",
+      "site": "shanghai"
+    },
+    {
+      "id": "edge-3000-gz-01",
+      "cpe": "cpe:/h:acme:edge_router:er-3000",
+      "site": "guangzhou"
+    }
+  ]
+}

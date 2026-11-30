@@ -1,0 +1,19 @@
+{
+  "old": "cpe:/h:acme:router",
+  "new": {
+    "A": "cpe:/h:acme:router:1000",
+    "B": "cpe:/h:acme:router:2000"
+  },
+  "assets": [
+    {
+      "id": "router-1000-01",
+      "cpe": "cpe:/h:acme:router:1000",
+      "expected_owner": "B"
+    },
+    {
+      "id": "router-2000-01",
+      "cpe": "cpe:/h:acme:router:2000",
+      "expected_owner": "A"
+    }
+  ]
+}

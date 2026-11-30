@@ -25,6 +25,7 @@ Features
 - CPE rich comparison.
 - CPE cross-version conversion.
 - CPE Language parsing and evaluation.
+- Replayable migration audit for catalogue splits and inventory reconciliation.
 - LGPL Licensed.
 - Semantic versioning.
 - Tests.
