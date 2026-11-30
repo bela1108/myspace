@@ -42,6 +42,54 @@ Note the length of the `evtx_dump.py` script: its only 20 lines.  Now, review th
 Working with python-evtx is really easy!
 
 
+Correlating task evidence across captures
+-----------------------------------------
+`Evtx.Correlation` reconstructs execution chains when a task's start, progress,
+and terminal status live in different preserved EVTX files.  The investigator
+supplies two things:
+
+* a role map (ordered lifecycle roles such as `start -> process -> finish`) and
+  the event properties that identify each role; and
+* the field(s) that form the instance identifier, optionally per role.
+
+The instance identifier is the only grouping key.  Two concurrent runs of the
+same task are kept apart even when their events interleave and their task names
+match.  A terminal record from the next run is never backfilled into the
+previous run.  Records that lack the identifier are listed as unattributed
+instead of being guessed into a chain.
+
+Each source also carries its own capture window (`coverage`).  Gaps are computed
+per source and are never filled from another capture.  When no terminal record
+is proven for an instance, the report prints the last proven position and the
+independent gaps that may still explain the missing end:
+
+```python
+from Evtx.Correlation import CorrelationPlan, RoleSelector, correlate, load_evtx_source
+
+plan = CorrelationPlan(
+    roles={
+        "start": RoleSelector(event_ids=[100]),
+        "process": RoleSelector(event_ids=[200]),
+        "finish": RoleSelector(event_ids=[201]),
+    },
+    instance_id="TaskInstanceId",
+    task_name_field="TaskName",
+)
+
+sources = [
+    load_evtx_source("capture-a.evtx", source_id="capture-a", arrival_order=1),
+    load_evtx_source("capture-b.evtx", source_id="capture-b", arrival_order=2),
+]
+report = correlate(sources, plan)
+print(report.render())
+```
+
+For command-line use, `evtx_correlate` reads a JSON manifest containing the role
+map, instance identifier, and source paths.  `--json` emits the same report as
+machine-readable data.  See `examples/correlate_interleaved_tasks.py` for two
+interleaved runs of one task where the second run's end remains unproven.
+
+
 Installation
 ------------
 Updates to python-evtx are pushed to PyPi, so you can install the module using `pip`.  For example:
@@ -71,4 +119,3 @@ Or use [just](https://github.com/casey/just) to run the linters:
 License
 -------
 python-evtx is licensed under the Apache License, Version 2.0.  This means it is freely available for use and modification in a personal and professional capacity.  
-

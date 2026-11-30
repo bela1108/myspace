@@ -55,6 +55,7 @@ test = [
 evtx_dump = "evtx_scripts.evtx_dump:main"
 evtx_dump_json = "evtx_scripts.evtx_dump_json:main"
 evtx_dump_chunk_slack = "evtx_scripts.evtx_dump_chunk_slack:main"
+evtx_correlate = "evtx_scripts.evtx_correlate:main"
 evtx_eid_record_numbers = "evtx_scripts.evtx_eid_record_numbers:main"
 evtx_extract_record = "evtx_scripts.evtx_extract_record:main"
 evtx_filter_records = "evtx_scripts.evtx_filter_records:main"
