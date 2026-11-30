@@ -360,6 +360,20 @@ found properties as attributes (new in v0.24).
     # print all metadata:
     meta.dump()
 
+By default the root storage is read.  A compound document may also contain
+nested documents with their own ``\x05SummaryInformation`` and
+``\x05DocumentSummaryInformation`` streams; pass the storage path to read one
+of those property sets explicitly.  The parser never falls back to a nested
+document when the root properties are missing, so an embedded document cannot
+supply the root document's author or other summary values::
+
+    imported = ole.get_metadata('Imported')
+    print('Imported author:', imported.author)
+    print('Property streams:', imported.property_streams)
+
+The ``storage``, ``path`` and ``property_streams`` attributes of the returned
+object record where the values came from.
+
 Available attributes include:
 
 ::
@@ -444,4 +458,3 @@ and ``-d`` to generate very verbose debugging information.
 
 You may also add the option ``-l debug`` to display debugging messages
 (very verbose).
-

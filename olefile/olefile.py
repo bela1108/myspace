@@ -403,6 +403,26 @@ class NotOleFileError(OleFileError):
     """
     pass
 
+def _normalize_metadata_path(path):
+    """
+    Normalize a storage path accepted by the metadata helpers to a list.
+
+    ``None`` and empty paths select the root storage. A string uses the same
+    slash-separated syntax as ``openstream``, while any other iterable is
+    copied so callers cannot mutate the path stored in the metadata object.
+    """
+    if path is None:
+        return []
+    if isinstance(path, basestring):
+        path = [path]
+    normalized = []
+    for part in path:
+        if isinstance(part, basestring):
+            normalized.extend(name for name in part.split('/') if name)
+        else:
+            normalized.append(part)
+    return normalized
+
 class OleMetadata:
     """
     Class to parse and store metadata from standard properties of OLE files.
@@ -460,6 +480,12 @@ class OleMetadata:
         Constructor for OleMetadata
         All attributes are set to None by default
         """
+        # location of the storage these properties were read from:
+        self.storage = []
+        self.storage_path = ''
+        self.path = self.storage
+        # property streams actually used to populate this object:
+        self.property_streams = []
         # properties from SummaryInformation stream
         self.codepage = None
         self.title = None
@@ -510,34 +536,54 @@ class OleMetadata:
         self.language = None
         self.doc_version = None
 
-    def parse_properties(self, ole_file):
+    def parse_properties(self, ole_file, path=None, storage=None,
+                         storage_path=None):
         """
-        Parse standard properties of an OLE file, from the streams
+        Parse standard properties of an OLE storage, from the streams
         ``\\x05SummaryInformation`` and ``\\x05DocumentSummaryInformation``,
         if present.
         Properties are converted to strings, integers or python datetime objects.
         If a property is not present, its value is set to None.
 
         :param ole_file: OleFileIO object from which to parse properties
+        :param path: storage path to read, using the same syntax as
+            :py:meth:`OleFileIO.openstream`. ``None`` or an empty path selects
+            the root storage, so nested documents are never used as a fallback.
+        :param storage: alias for ``path`` kept for callers that name the
+            argument after the OLE storage concept.
+        :param storage_path: alias for ``path``.
         """
+        if path is None:
+            path = storage
+        if path is None:
+            path = storage_path
+        storage = _normalize_metadata_path(path)
+        self.storage = storage
+        self.path = storage
+        self.storage_path = '/'.join(storage)
+        self.property_streams = []
         # first set all attributes to None:
         for attrib in (self.SUMMARY_ATTRIBS + self.DOCSUM_ATTRIBS):
             setattr(self, attrib, None)
-        if ole_file.exists("\x05SummaryInformation"):
+        summary_path = storage + ["\x05SummaryInformation"]
+        if ole_file.exists(summary_path):
             # get properties from the stream:
             # (converting timestamps to python datetime, except total_edit_time,
             # which is property #10)
-            props = ole_file.getproperties("\x05SummaryInformation",
+            props = ole_file.getproperties(summary_path,
                                            convert_time=True, no_conversion=[10])
+            self.property_streams.append(summary_path)
             # store them into this object's attributes:
             for i in range(len(self.SUMMARY_ATTRIBS)):
                 # ids for standards properties start at 0x01, until 0x13
                 value = props.get(i+1, None)
                 setattr(self, self.SUMMARY_ATTRIBS[i], value)
-        if ole_file.exists("\x05DocumentSummaryInformation"):
+        docsum_path = storage + ["\x05DocumentSummaryInformation"]
+        if ole_file.exists(docsum_path):
             # get properties from the stream:
-            props = ole_file.getproperties("\x05DocumentSummaryInformation",
+            props = ole_file.getproperties(docsum_path,
                                            convert_time=True)
+            self.property_streams.append(docsum_path)
             # store them into this object's attributes:
             for i in range(len(self.DOCSUM_ATTRIBS)):
                 # ids for standards properties start at 0x01, until 0x13
@@ -2338,16 +2384,35 @@ class OleFileIO:
             return value, size
 
 
-    def get_metadata(self):
+    def get_metadata(self, path=None, storage=None, storage_path=None):
         """
         Parse standard properties streams, return an OleMetadata object
         containing all the available metadata.
         (also stored in the metadata attribute of the OleFileIO object)
 
+        :param path: optional path of the storage whose properties should be
+            parsed. The default (``None`` or an empty path) is the root
+            storage. Nested document metadata is only parsed when explicitly
+            requested, so a root summary never borrows a child document's
+            author or other properties. String paths use the same
+            slash-separated syntax as :py:meth:`openstream`.
+        :param storage: alias for ``path``.
+        :param storage_path: alias for ``path``.
+
         new in version 0.25
         """
+        if path is None:
+            path = storage
+        if path is None:
+            path = storage_path
+        path = _normalize_metadata_path(path)
+        if path:
+            sid = self._find(path)
+            entry = self.direntries[sid]
+            if entry.entry_type != STGTY_STORAGE:
+                raise IOError('metadata path is not a storage')
         self.metadata = OleMetadata()
-        self.metadata.parse_properties(self)
+        self.metadata.parse_properties(self, path=path)
         return self.metadata
 
     def get_userdefined_properties(self, filename, convert_time=False, no_conversion=None):

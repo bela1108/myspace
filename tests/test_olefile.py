@@ -168,6 +168,60 @@ class TestOleFileIO(unittest.TestCase):
         self.assertEqual(meta.num_pages, 1)
         ole.close()
 
+    def test_meta_records_root_property_streams(self):
+        with olefile.OleFileIO(self.ole_file) as ole:
+            meta = ole.get_metadata()
+            self.assertEqual(meta.storage, [])
+            self.assertEqual(meta.storage_path, '')
+            self.assertEqual(meta.property_streams, [
+                ['\x05SummaryInformation'],
+                ['\x05DocumentSummaryInformation'],
+            ])
+
+    def test_meta_rejects_stream_as_storage_path(self):
+        with olefile.OleFileIO(self.ole_file) as ole:
+            with self.assertRaises(IOError):
+                ole.get_metadata('worddocument')
+
+
+class TestOleMetadataStoragePath(unittest.TestCase):
+    """Metadata path selection, without inventing a second binary fixture."""
+
+    def setUp(self):
+        self.ole_file = u"tests/images/test-ole-file.doc"
+
+    def test_nested_path_does_not_fall_back_to_root(self):
+        class FakeOleFile(object):
+            def __init__(self):
+                self.requested = []
+
+            def exists(self, path):
+                return path == ['Imported', '\x05SummaryInformation']
+
+            def getproperties(self, path, **kwargs):
+                self.requested.append(list(path))
+                return {2: b'Child Title', 4: b'Child Author'}
+
+        fake = FakeOleFile()
+        meta = olefile.OleMetadata()
+        meta.parse_properties(fake, path=['Imported'])
+
+        self.assertEqual(meta.author, b'Child Author')
+        self.assertEqual(meta.title, b'Child Title')
+        self.assertEqual(meta.storage, ['Imported'])
+        self.assertEqual(meta.property_streams, [
+            ['Imported', '\x05SummaryInformation'],
+        ])
+        self.assertEqual(fake.requested, [
+            ['Imported', '\x05SummaryInformation'],
+        ])
+
+    def test_empty_root_path_uses_root_author_only(self):
+        with olefile.OleFileIO(self.ole_file) as ole:
+            meta = ole.get_metadata(storage_path='')
+            self.assertEqual(meta.storage, [])
+            self.assertEqual(meta.author, b'Laurence Ipsum')
+
     def test_minifat_writing(self):
         ole_file_copy = "tests/images/test-ole-file-copy.doc"
         minifat_stream_name = "\x01compobj"
