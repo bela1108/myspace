@@ -1,0 +1,31 @@
+{
+  "scope": [
+    "src/app.py",
+    "setup.py",
+    "scripts/publish.py"
+  ],
+  "policy": {
+    "min_independent_observations": 2,
+    "min_observers_per_artifact": 1
+  },
+  "observations": [
+    {
+      "id": "run-file-side",
+      "domain": "files",
+      "config": {
+        "tests": ["B101", "B602"],
+        "exclude_dirs": ["setup.py"]
+      },
+      "report": "file-side.json"
+    },
+    {
+      "id": "run-config-entry",
+      "domain": "config-entry",
+      "config": {
+        "tests": ["B105", "B108"],
+        "exclude_dirs": ["src"]
+      },
+      "report": "config-entry.json"
+    }
+  ]
+}
