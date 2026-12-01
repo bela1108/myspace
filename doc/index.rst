@@ -29,6 +29,7 @@ Reference Guide
    MachO
    MachoOGraph
    MachoOStandalone
+   symbols
    SymbolTable
    dyld
    dylib

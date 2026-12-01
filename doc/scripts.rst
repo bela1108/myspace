@@ -33,3 +33,18 @@ Usage::
 Prints information about all architectures in a
 Mach-O file as well as all libraries it links
 to.
+
+python -mmacholib symbols
+-------------------------
+
+Usage::
+
+        $ python -mmacholib symbols FILE
+        $ python -mmacholib symbols OLD NEW
+        $ python -mmacholib symbols OLD NEW --json
+
+With one file this prints read-only symbol observations, including the
+offset of each ``nlist`` record.  With two files it compares symbols from
+the two artifacts, distinguishing changed symbols from records that are
+unobservable because a release slice was stripped or because a slice is
+missing.  ``--json`` emits the same information as JSON.

@@ -172,11 +172,32 @@ class MachO(object):
         hdr = MachOHeader(
             self, fh, offset, size, magic, hdr, endian, self.allow_unknown_load_commands
         )
+        hdr.slice_index = len(self.headers)
         self.headers.append(hdr)
 
     def write(self, f):
         for header in self.headers:
             header.write(f)
+
+    def symbol_slices(self, openfile=None):
+        """Return read-only symbol observations for every slice."""
+        from macholib.symbols import read_symbol_slices
+
+        return read_symbol_slices(self, openfile=openfile)
+
+    def symbols(self, openfile=None):
+        """Return read-only symbol observations for every slice."""
+        return [
+            observation
+            for slice_ in self.symbol_slices(openfile=openfile)
+            for observation in slice_["observations"]
+        ]
+
+    def compare_symbols(self, other, openfile=None):
+        """Compare this Mach-O's symbols with another artifact."""
+        from macholib.symbols import compare_symbols
+
+        return compare_symbols(self, other, openfile=openfile)
 
 
 class MachOHeader(object):
@@ -480,6 +501,26 @@ class MachOHeader(object):
             return MH_FILETYPE_SHORTNAMES[filetype]
         else:
             return "unknown"
+
+    def symbol_slices(self, openfile=None):
+        """Return read-only symbol observations for this slice."""
+        from macholib.symbols import read_symbol_slices
+
+        return read_symbol_slices(self, openfile=openfile)
+
+    def symbols(self, openfile=None):
+        """Return read-only symbol observations for this slice."""
+        return [
+            observation
+            for slice_ in self.symbol_slices(openfile=openfile)
+            for observation in slice_["observations"]
+        ]
+
+    def compare_symbols(self, other, openfile=None):
+        """Compare this slice's symbols with another artifact or slice."""
+        from macholib.symbols import compare_symbols
+
+        return compare_symbols(self, other, openfile=openfile)
 
 
 def main(fn):

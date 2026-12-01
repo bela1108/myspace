@@ -7,6 +7,11 @@
 This module is deprecated because it is not by the author
 and likely contains bugs. It also does not work for 64-bit binaries.
 
+The class now also exposes read-only observation helpers:
+:attr:`~SymbolTable.is_stripped`, :meth:`~SymbolTable.observations`,
+:meth:`~SymbolTable.symbol_slices` and :meth:`~SymbolTable.compare`.
+They delegate to :mod:`macholib.symbols` and do not rewrite the file.
+
 .. class:: SymbolTable(macho[, openfile])
 
    Reads the SymbolTable for the given Mach-O object.

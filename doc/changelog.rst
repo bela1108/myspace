@@ -1,6 +1,17 @@
 Release history
 ===============
 
+Unreleased
+----------
+
+* Add read-only symbol observation and comparison helpers in
+  ``macholib.symbols`` and a ``python -mmacholib symbols`` query.
+
+  Observations keep slice, record and section locations.  Comparisons
+  distinguish changed symbols from stripped records and from incomplete
+  slice/symbol provenance, and never use a same-named symbol in a different
+  slice as evidence.
+
 macholib 1.16.4
 ---------------
 
