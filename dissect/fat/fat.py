@@ -91,6 +91,7 @@ class FATFS:
 
         # volume serial number, hex encoded
         self.volume_id = f"{self.bpb_ext.BS_VolID:x}"
+        self.volume_serial = self.bpb_ext.BS_VolID
 
         self.root = RootDirectory(self)
 

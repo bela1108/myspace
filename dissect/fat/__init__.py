@@ -12,10 +12,23 @@ from dissect.fat.exceptions import (
     LastEmptyDirectoryError,
     NotADirectoryError,
 )
+from dissect.fat.evidence import (
+    BootEvidence,
+    CaptureReport,
+    CloneCredential,
+    CloneReviewService,
+    PathEvidence,
+    VerificationResult,
+    compare_credentials,
+)
 from dissect.fat.exfat import ExFAT
 from dissect.fat.fat import FATFS
 
 __all__ = [
+    "BootEvidence",
+    "CaptureReport",
+    "CloneCredential",
+    "CloneReviewService",
     "FATFS",
     "BadClusterError",
     "EmptyDirectoryError",
@@ -28,4 +41,7 @@ __all__ = [
     "InvalidHeaderMagic",
     "LastEmptyDirectoryError",
     "NotADirectoryError",
+    "PathEvidence",
+    "VerificationResult",
+    "compare_credentials",
 ]

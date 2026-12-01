@@ -58,6 +58,8 @@ class ExFAT:
         self.alloc_bitmap = self.root_directory.bitmap_entry
         self.upcase_table = self.root_directory.upcase_entry
         self.volume_label = self.root_directory.volume_entry.volume_label.strip("\x00")
+        self.volume_id = f"{self.vbr.volume_serial:x}"
+        self.volume_serial = self.vbr.volume_serial
 
     def cluster_to_sector(self, cluster: int) -> int | None:
         """Returns the clusters' corresponding sector address.
