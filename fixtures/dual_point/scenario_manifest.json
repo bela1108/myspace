@@ -1,0 +1,93 @@
+{
+  "fixture": "dual_point_gateway_mapping_evidence",
+  "generator": "session_merge.synthetic",
+  "base_ts": 1764600000.0,
+  "upgrade_at": 1764600120.0,
+  "points": {
+    "cp-lan": {
+      "pcap": "cp_lan.pcap",
+      "role": "inner/gateway-LAN tap"
+    },
+    "cp-wan": {
+      "pcap": "cp_wan.pcap",
+      "role": "outer/gateway-WAN tap"
+    }
+  },
+  "files": {
+    "lan_pcap": "cp_lan.pcap",
+    "wan_pcap": "cp_wan.pcap",
+    "mapping_events": "mapping_events.jsonl"
+  },
+  "counts": {
+    "cp-lan": 67,
+    "cp-wan": 58,
+    "mapping_events": 7
+  },
+  "scenarios": {
+    "main": {
+      "description": "Legitimate session merged via map-main-new; includes one retransmit",
+      "lan_tuple": "10.0.0.20:50000 -> 203.0.113.10:80",
+      "wan_tuple": "198.51.100.20:49152 -> 203.0.113.10:80",
+      "mapping_event": "map-main-new",
+      "expected_status": "proven",
+      "expected_basis": "mapping_event",
+      "script_segments": 12
+    },
+    "continuation_old": {
+      "description": "Same inner 5-tuple incarnation #1 under map-cont-old",
+      "lan_tuple": "10.0.0.30:41000 -> 203.0.113.20:80",
+      "wan_tuple": "198.51.100.30:55000 -> 203.0.113.20:80",
+      "mapping_event": "map-cont-old",
+      "expected_status": "proven",
+      "expected_basis": "mapping_event",
+      "script_segments": 9
+    },
+    "continuation_new": {
+      "description": "Same inner 5-tuple incarnation #2 under map-cont-new (new ISN)",
+      "lan_tuple": "10.0.0.30:41000 -> 203.0.113.20:80",
+      "wan_tuple": "198.51.100.30:41000 -> 203.0.113.20:80",
+      "mapping_event": "map-cont-new",
+      "expected_status": "proven",
+      "expected_basis": "mapping_event",
+      "script_segments": 9
+    },
+    "negative_sequence_lookalike": {
+      "description": "Similar/identical sequences across points but NO mapping event",
+      "lan_tuple": "10.0.0.40:44000 -> 203.0.113.30:80",
+      "wan_tuple": "198.51.100.40:44000 -> 203.0.113.30:80",
+      "mapping_event": null,
+      "decoy_mapping": "map-decoy-adjacent-port (port 44001, must not match)",
+      "expected_status": "rejected_no_mapping_proof",
+      "expected_separate_sessions": 2,
+      "script_segments": 10
+    },
+    "unproven_missing_leg": {
+      "description": "Mapping proves translation but the other point has no endpoint capture",
+      "lan_tuple": "10.0.0.50:52000 -> 203.0.113.50:80",
+      "wan_tuple": "198.51.100.50:52000 -> 203.0.113.50:80 (absent from pcap)",
+      "mapping_event": "map-unproven-52000",
+      "expected_status": "unproven",
+      "expected_reason": "missing_endpoint_capture",
+      "script_segments": 9
+    },
+    "unproven_incomplete_mapping": {
+      "description": "Both captures exist but the mapping event omits ports",
+      "lan_tuple": "10.0.0.60:60000 -> 203.0.113.60:80",
+      "wan_tuple": "198.51.100.60:60000 -> 203.0.113.60:80",
+      "mapping_event": "map-incomplete-60000 (ports null)",
+      "expected_status": "unproven",
+      "expected_reason": "mapping_endpoint_incomplete",
+      "script_segments": 9
+    },
+    "duplicate_collection": {
+      "description": "Same wire packets collected by both points (identical 5-tuple)",
+      "tuple": "172.16.0.10:51000 <-> 172.16.0.20:80",
+      "mapping_event": null,
+      "expected_status": "proven",
+      "expected_basis": "packet_identity",
+      "expected_duplicate_pairs": 9,
+      "script_segments": 9
+    }
+  },
+  "guardrail": "negative_sequence_lookalike has similar TCP sequences but no mapping event; the service must keep it as two standalone sessions with a rejected no_mapping_proof decision"
+}
