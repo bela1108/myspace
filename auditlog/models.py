@@ -79,6 +79,31 @@ class LogEntryManager(models.Manager):
             return self.create(**kwargs)
         return None
 
+    def compensate(self, entry, *args, **kwargs):
+        """Compensate (part of) an earlier log entry.
+
+        This is a convenience proxy for :func:`auditlog.compensation.compensate`.
+        """
+        from auditlog.compensation import compensate
+
+        return compensate(entry, *args, **kwargs)
+
+    def create_compensation(self, entry, *args, **kwargs):
+        """Alias for :meth:`compensate`."""
+        return self.compensate(entry, *args, **kwargs)
+
+    def apply_compensation(self, entry, *args, **kwargs):
+        """Alias for :meth:`compensate`."""
+        return self.compensate(entry, *args, **kwargs)
+
+    def restore(self, entry, *args, **kwargs):
+        """Alias for :meth:`compensate`."""
+        return self.compensate(entry, *args, **kwargs)
+
+    def remaining_responsibility(self, entry):
+        """Recompute the outstanding responsibility of an original entry."""
+        return entry.remaining_responsibility
+
     def log_m2m_changes(
         self, changed_queryset, instance, operation, field_name, **kwargs
     ):
@@ -336,6 +361,21 @@ class AbstractLogEntry(models.Model):
             (ACCESS, _("access")),
         )
 
+    class CompensationStatus:
+        """Status of a log entry that compensates an earlier change."""
+
+        APPLIED = "applied"
+        PARTIAL = "partial"
+        BLOCKED = "blocked"
+        NOOP = "noop"
+
+        choices = (
+            (APPLIED, _("applied")),
+            (PARTIAL, _("partially applied")),
+            (BLOCKED, _("blocked")),
+            (NOOP, _("already applied")),
+        )
+
     content_type = models.ForeignKey(
         to="contenttypes.ContentType",
         on_delete=models.CASCADE,
@@ -387,6 +427,32 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    compensates = models.ForeignKey(
+        "self",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="compensations",
+        verbose_name=_("compensates"),
+    )
+    compensation_key = models.CharField(
+        blank=True,
+        null=True,
+        max_length=255,
+        db_index=True,
+        verbose_name=_("compensation request key"),
+    )
+    compensation_status = models.CharField(
+        blank=True,
+        null=True,
+        max_length=16,
+        db_index=True,
+        choices=CompensationStatus.choices,
+        verbose_name=_("compensation status"),
+    )
+    compensation_data = models.JSONField(
+        blank=True, null=True, verbose_name=_("compensation data")
+    )
 
     objects = LogEntryManager()
 
@@ -408,6 +474,192 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    def compensate(self, *args, **kwargs):
+        """Compensate (part of) the change represented by this log entry.
+
+        The original entry is never modified or deleted. Compensation writes a new
+        audit entry and links it back through :attr:`compensates`.
+        """
+        from auditlog.compensation import compensate
+
+        return compensate(self, *args, **kwargs)
+
+    def create_compensation(self, *args, **kwargs):
+        """Alias for :meth:`compensate`."""
+        return self.compensate(*args, **kwargs)
+
+    def apply_compensation(self, *args, **kwargs):
+        """Alias for :meth:`compensate`."""
+        return self.compensate(*args, **kwargs)
+
+    def restore(self, *args, **kwargs):
+        """Alias for :meth:`compensate`."""
+        return self.compensate(*args, **kwargs)
+
+    @property
+    def is_compensation(self):
+        return self.compensates_id is not None
+
+    @property
+    def compensation_of(self):
+        """The original log entry compensated by this entry, if any."""
+        return self.compensates
+
+    @compensation_of.setter
+    def compensation_of(self, value):
+        self.compensates = value
+
+    @property
+    def compensated_entry(self):
+        """Alias for :attr:`compensation_of`."""
+        return self.compensates
+
+    @compensated_entry.setter
+    def compensated_entry(self, value):
+        self.compensates = value
+
+    @property
+    def compensates_entry(self):
+        """Alias for :attr:`compensation_of`."""
+        return self.compensates
+
+    @compensates_entry.setter
+    def compensates_entry(self, value):
+        self.compensates = value
+
+    @property
+    def compensated_by(self):
+        """Compensation entries linked to this original entry."""
+        if self.is_compensation:
+            return self.compensates.compensated_by
+        return self.compensations.all()
+
+    @property
+    def compensation_entries(self):
+        """Alias for :attr:`compensated_by`."""
+        return self.compensated_by
+
+    @property
+    def compensated_fields(self):
+        """Fields of this entry that were successfully restored by compensations."""
+        if not self.is_compensation:
+            return self._restored_fields()
+        return tuple((self.compensation_data or {}).get("restored_fields", ()))
+
+    @property
+    def uncompensated_changes(self):
+        """The part of the original change that still has outstanding responsibility."""
+        if self.is_compensation:
+            return self.compensates.uncompensated_changes
+
+        restored = set(self._restored_fields())
+        return {
+            field: change
+            for field, change in self.changes_dict.items()
+            if field not in restored
+        }
+
+    @property
+    def remaining_responsibility(self):
+        """Number of changed fields that no linked compensation has restored."""
+        if self.is_compensation:
+            return self.compensates.remaining_responsibility
+        return len(self.uncompensated_changes)
+
+    @property
+    def remaining_responsibility_count(self):
+        """Alias for :attr:`remaining_responsibility`."""
+        return self.remaining_responsibility
+
+    @property
+    def remaining_liability(self):
+        """Alias for :attr:`remaining_responsibility`."""
+        return self.remaining_responsibility
+
+    def calculate_remaining_responsibility(self):
+        """Recompute outstanding responsibility from the current timeline."""
+        return self.remaining_responsibility
+
+    def get_remaining_responsibility(self):
+        """Alias for :meth:`calculate_remaining_responsibility`."""
+        return self.remaining_responsibility
+
+    @property
+    def remaining_changes(self):
+        """Alias for :attr:`uncompensated_changes`."""
+        return self.uncompensated_changes
+
+    @property
+    def outstanding_changes(self):
+        """Alias for :attr:`uncompensated_changes`."""
+        return self.uncompensated_changes
+
+    @property
+    def compensation_summary(self):
+        """A timeline-safe summary derived from linked compensation entries."""
+        if self.is_compensation:
+            original = self.compensates
+            summary = original.compensation_summary
+            summary["current_compensation"] = {
+                "id": self.pk,
+                "status": self.compensation_status,
+                "restored_fields": list(self.compensated_fields),
+                "blocked_fields": (self.compensation_data or {}).get("blocked", {}),
+            }
+            return summary
+
+        compensation_entries = list(
+            self.compensations.all().order_by("timestamp", "pk")
+        )
+        restored = list(self._restored_fields())
+        remaining = list(self.uncompensated_changes)
+        blocked_reasons = {}
+        blocked_names = set()
+        for compensation in compensation_entries:
+            data = compensation.compensation_data or {}
+            blocked_reasons.update(data.get("blocked", {}) or {})
+            blocked_names.update(data.get("blocked_fields", ()) or ())
+
+        if not compensation_entries:
+            status = None
+        elif remaining:
+            status = (
+                self.CompensationStatus.PARTIAL
+                if restored
+                else self.CompensationStatus.BLOCKED
+            )
+        else:
+            status = self.CompensationStatus.APPLIED
+
+        return {
+            "status": status,
+            "restored_fields": restored,
+            "remaining_fields": remaining,
+            "remaining_responsibility": len(remaining),
+            "blocked_fields": [
+                field
+                for field in remaining
+                if field in blocked_reasons or field in blocked_names
+            ],
+            "blocked_reasons": blocked_reasons,
+            "blocked": blocked_reasons,
+            "compensations": [compensation.pk for compensation in compensation_entries],
+        }
+
+    def _restored_fields(self):
+        restored = set()
+        for compensation in self.compensations.all():
+            data = compensation.compensation_data or {}
+            fields = data.get("restored_fields")
+            if fields is None:
+                fields = [
+                    field
+                    for field in compensation.changes_dict
+                    if field in self.changes_dict
+                ]
+            restored.update(fields)
+        return tuple(field for field in self.changes_dict if field in restored)
 
     @property
     def changes_dict(self):
@@ -572,6 +824,9 @@ class AbstractLogEntry(models.Model):
 class LogEntry(AbstractLogEntry):
     class Meta(AbstractLogEntry.Meta):
         swappable = "AUDITLOG_LOGENTRY_MODEL"
+
+
+CompensationStatus = AbstractLogEntry.CompensationStatus
 
 
 class AuditlogHistoryField(GenericRelation):

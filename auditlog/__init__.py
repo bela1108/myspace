@@ -22,3 +22,31 @@ def get_logentry_model():
             "AUDITLOG_LOGENTRY_MODEL refers to model '%s' that has not been installed"
             % model_string
         )
+
+
+def compensate(entry, *args, **kwargs):
+    """Compensate (part of) an earlier log entry.
+
+    Kept as a lazy import so ``auditlog`` can still be imported before Django's
+    app registry is ready.
+    """
+    from auditlog.compensation import compensate as _compensate
+
+    return _compensate(entry, *args, **kwargs)
+
+
+def create_compensation(entry, *args, **kwargs):
+    """Alias for :func:`compensate`."""
+    return compensate(entry, *args, **kwargs)
+
+
+def restore(entry, *args, **kwargs):
+    """Alias for :func:`compensate`."""
+    return compensate(entry, *args, **kwargs)
+
+
+def remaining_responsibility(entry):
+    """Recompute the outstanding responsibility of an original entry."""
+    from auditlog.compensation import remaining_responsibility as _remaining
+
+    return _remaining(entry)

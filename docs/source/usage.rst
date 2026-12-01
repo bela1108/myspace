@@ -627,6 +627,40 @@ related objects::
     rel_history = LogEntry.objects.get_for_objects(obj.related.all())
     full_history = (obj.history.all() | rel_history.all()).order_by('-timestamp')
 
+Compensating changes
+--------------------
+
+A log entry can optionally be linked to one or more compensating entries. A
+compensation restores the old value of selected changed fields by writing a new
+audit entry. The original entry is never edited or removed, so a change followed
+by a compensation remains visible as two real events even when the final value
+equals the initial value.
+
+.. code-block:: python
+
+    from auditlog.compensation import compensate
+
+    original = obj.history.get(action=LogEntry.Action.UPDATE)
+    result = original.compensate(
+        fields=["is_active", "is_staff"],
+        request_id="supervisor-signoff-2026-12-03",
+        actor=supervisor,
+    )
+    result.restored_fields
+    result.remaining_fields
+    result.remaining_responsibility
+
+``fields`` may be a single field or an iterable, which makes it possible to
+restore one change over several requests. ``request_id`` is an optional
+idempotency key: repeating the same request returns the existing compensation
+instead of applying it again.
+
+Compensation is conservative. If a field was independently modified after the
+original entry, that field is blocked and left untouched, even if its current
+value happens to equal the old value. Other fields in the same request can still
+be restored; the result is ``partial`` and the blocked field remains part of the
+original entry's :attr:`LogEntry.remaining_responsibility`.
+
 Management commands
 -------------------
 
@@ -675,4 +709,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-
