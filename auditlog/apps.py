@@ -15,3 +15,7 @@ class AuditlogConfig(AppConfig):
         from auditlog import models
 
         models.changes_func = models._changes_func()
+
+        from auditlog import batch
+
+        batch.connect_batch_signals()

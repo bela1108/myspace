@@ -1,3 +1,4 @@
+import contextlib
 from contextvars import ContextVar
 
 from django.conf import settings
@@ -5,6 +6,15 @@ from django.http import HttpRequest
 from django.utils.module_loading import import_string
 
 correlation_id = ContextVar("auditlog_correlation_id", default=None)
+
+
+@contextlib.contextmanager
+def set_correlation_id(value):
+    token = correlation_id.set(value)
+    try:
+        yield value
+    finally:
+        correlation_id.reset(token)
 
 
 def set_cid(request: HttpRequest | None = None) -> None:

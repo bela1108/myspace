@@ -223,6 +223,44 @@ You can store a correlation ID (cid) in the log entries by:
 Using the custom getter is helpful for integrating with a third-party cid package
 such as `django-cid <https://pypi.org/project/django-cid/>`_.
 
+Recoverable batch operations
+----------------------------
+
+Work that starts under a duty account and continues in a background task can be
+grouped into a recoverable batch. A batch is identified by the existing
+correlation ID and the acting account. Each operation within that batch stores
+its own approval and submission accounts, while each log entry is linked to the
+operation active when it was created.
+
+.. code-block:: python
+
+    from auditlog.batch import (
+        create_batch_operation_context,
+        get_batch_operation_for_log_entry,
+        resume_batch_operation_context,
+    )
+
+    with create_batch_operation_context(
+        correlation_id=correlation_id,
+        actor=duty_account,
+        operation_id="stable-operation-id",
+        approved_by=approving_account,
+    ) as operation:
+        # Model changes here are linked to this operation.
+        ...
+
+    # A later process or thread only needs the stable operation ID. The context
+    # restores the original correlation ID, duty actor, and batch operation.
+    with resume_batch_operation_context(operation.operation_id):
+        ...
+
+    operation.mark_completed(submitted_by=submitting_account)
+
+The active operation is kept in a ``ContextVar`` rather than thread-local state,
+so interleaved operations and new worker threads do not inherit stale context.
+Use ``get_batch_operation_for_log_entry(log_entry)`` to inspect the original
+batch and the operation's approval and submission accounts.
+
 Settings
 --------
 
@@ -675,4 +713,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-
