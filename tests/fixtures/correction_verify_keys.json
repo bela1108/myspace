@@ -1,0 +1,15 @@
+{
+  "alice": {
+    "ed25519:2026-11": "QVJHAlpPvs5lZeUy1WqhoN2mREeWch4vjApX1OlYSVU"
+  },
+  "bob": {
+    "ed25519:2026-11": "S8gjV9MQ72Gh+rKvTqBdS5tdobjnWDtPg32FNb4qsRo"
+  },
+  "operations-desk": {
+    "ed25519:2026-11": "A1AHUw5Pd3ColfBctvAWI8NTfEJsWHi+Lsy4A6Z030c"
+  },
+  "trading-desk": {
+    "ed25519:2026-11": "P+zIgNeGhM4Al9EwmVK4F2xBLhaqQBsTNTs4siHxknc"
+  }
+}
+

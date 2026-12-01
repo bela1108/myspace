@@ -1,0 +1,36 @@
+{
+  "approvals": {
+    "alice": {
+      "declarations": [
+        "shipment.route"
+      ],
+      "roles": [
+        "trading",
+        "operations"
+      ]
+    }
+  },
+  "fact": {
+    "corrects": {
+      "declarations": [
+        "shipment.route"
+      ],
+      "digest": "sha256:d50974864eb1c99fa774a408e8b863268f98e40973a2d46546dc508e06be74ea",
+      "id": "shipment-2026-0042",
+      "revision": 1
+    },
+    "declarations": {
+      "shipment.carrier": "BlueRail",
+      "shipment.route": "rail",
+      "shipment.value": 1200
+    },
+    "id": "shipment-2026-0042",
+    "revision": 2
+  },
+  "signatures": {
+    "alice": {
+      "ed25519:2026-11": "1yoAUSnrFpMNC19SQpapwLZ7VMvNWFZTK6xEM+x7CGlnrzgW55X7Ydxfbg/wNNk4S+Z+TGmjlZkqm5B+RiQ5BA"
+    }
+  }
+}
+

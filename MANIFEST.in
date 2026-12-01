@@ -1,4 +1,5 @@
 prune .idea
 include tests/*.py
+include tests/fixtures/*.json
 include LICENSE
 include tox.ini

@@ -1,0 +1,42 @@
+{
+  "approvals": {
+    "operations-desk": {
+      "declarations": [
+        "shipment.carrier",
+        "shipment.route",
+        "shipment.value"
+      ],
+      "roles": [
+        "operations"
+      ]
+    },
+    "trading-desk": {
+      "declarations": [
+        "shipment.carrier",
+        "shipment.route",
+        "shipment.value"
+      ],
+      "roles": [
+        "trading"
+      ]
+    }
+  },
+  "fact": {
+    "declarations": {
+      "shipment.carrier": "BlueRail",
+      "shipment.route": "sea",
+      "shipment.value": 1200
+    },
+    "id": "shipment-2026-0042",
+    "revision": 1
+  },
+  "signatures": {
+    "operations-desk": {
+      "ed25519:2026-11": "PYJVsVsny5HlZH7d2ImVSM5lv3dDxYZ+dxGRVdTta/C15XlN4PZgl3tuq82SzpoPt9E0aet4p+S2AixgvAAaDw"
+    },
+    "trading-desk": {
+      "ed25519:2026-11": "aonRWeMBtrqzg/Oti6MvbhaSdBiWuD9jNbHmYfP9cdt7/ImQ6MXBdIbiaCzcA6Ai+oLyyo0RsJxiSg3XuZUbCg"
+    }
+  }
+}
+
