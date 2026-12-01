@@ -8,6 +8,26 @@ Unlike the modules in `../`, these features are not part of the official Cyclone
 - Optional add-ons that may facilitate or enhance use of the CycloneDX core library
 - Code that evolves independently of the CycloneDX specification
 
+### BOM lineage and admission
+
+`cyclonedx.contrib.bom.lineage` provides an offline comparison between a
+previously admitted BOM and a newer BOM. Unchanged components can inherit an
+admission by canonical component identity. A split or a merge may also inherit
+history, but only when an explicit build activity proves the transition; every
+new or source-changed component is listed separately as requiring review. The
+admission ledger is append-only and can be stored as local JSON:
+
+```python
+from cyclonedx.contrib.bom.lineage import AdmissionLedger, BuildActivity, reconcile
+
+ledger = AdmissionLedger.load('admissions.json')
+report = reconcile(previous_bom, current_bom, ledger=ledger, activities=(build_activity,))
+print(report.format())
+```
+
+For a fully offline command-line check, use
+`python -m cyclonedx.contrib.bom.lineage --help`.
+
 ## Notes
 - Contrib modules are optional and not required for strict compliance with the CycloneDX standard.
 - They may change more frequently than the core and are not guaranteed to follow the same versioning rules.

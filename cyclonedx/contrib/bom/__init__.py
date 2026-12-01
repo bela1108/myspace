@@ -16,3 +16,29 @@
 # Copyright (c) OWASP Foundation. All Rights Reserved.
 
 """Bom related functionality"""
+
+from typing import Any
+
+__all__ = [
+    'AdmissionDecision',
+    'AdmissionLedger',
+    'AdmissionRecord',
+    'BuildActivity',
+    'ComponentIdentity',
+    'LineageReconciler',
+    'LineageReport',
+    'ReviewItem',
+    'ReviewReason',
+    'TransitionClaim',
+    'TransitionKind',
+    'reconcile',
+    'reconcile_files',
+    'verify_lineage',
+]
+
+
+def __getattr__(name: str) -> Any:
+    if name in __all__:
+        from . import lineage
+        return getattr(lineage, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
