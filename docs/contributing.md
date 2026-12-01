@@ -1,0 +1,164 @@
+# Contributing
+
+Thank you for being interested in contributing to Starlette.
+
+Only collaborators can open pull requests.
+If you found a bug or want a feature, start a [discussion](https://github.com/Kludex/starlette/discussions) instead.
+
+There are many ways you can contribute to the project:
+
+- Try Starlette and report the bugs you find in a [discussion](https://github.com/Kludex/starlette/discussions)
+- Help other users in [discussions](https://github.com/Kludex/starlette/discussions)
+- Point out gaps in the documentation
+
+## Reporting Bugs or Other Issues
+
+Found something that Starlette should support?
+Stumbled upon some unexpected behaviour?
+
+Contributions should generally start out with [a discussion](https://github.com/Kludex/starlette/discussions).
+Possible bugs may be raised as a "Potential Issue" discussion, feature requests may
+be raised as an "Ideas" discussion. We can then determine if the discussion needs
+to be escalated into an "Issue" or not.
+
+Try to be as descriptive as you can and, in the case of a bug report,
+provide as much information as possible like:
+
+- OS platform
+- Python version
+- Installed dependencies and versions (`python -m pip freeze`)
+- Code snippet
+- Error traceback
+
+You should always try to reduce any examples to the *simplest possible case*
+that demonstrates the issue.
+
+## Development
+
+*This section and the ones below are targeted at Starlette collaborators.*
+
+Clone the repository:
+
+```shell
+$ git clone https://github.com/Kludex/starlette
+```
+
+You can now install the project and its dependencies using:
+
+```shell
+$ cd starlette
+$ scripts/install
+```
+
+## Testing and Linting
+
+We use custom shell scripts to automate testing, linting,
+and documentation building workflow.
+
+To run the tests, use:
+
+```shell
+$ scripts/test
+```
+
+Any additional arguments will be passed to `pytest`. See the [pytest documentation](https://docs.pytest.org/en/latest/how-to/usage.html) for more information.
+
+For example, to run a single test script:
+
+```shell
+$ scripts/test tests/test_application.py
+```
+
+To run the code auto-formatting:
+
+```shell
+$ scripts/lint
+```
+
+Lastly, to run code checks separately (they are also run as part of `scripts/test`), run:
+
+```shell
+$ scripts/check
+```
+
+## Documenting
+
+Documentation pages are located under the `docs/` folder.
+
+To run the documentation site locally (useful for previewing changes), use:
+
+```shell
+$ scripts/docs
+```
+
+## Resolving Build / CI Failures
+
+Once you've submitted your pull request, the test suite will automatically run, and the results will show up in GitHub.
+If the test suite fails, you'll want to click through to the "Details" link, and try to identify why the test suite failed.
+
+<p align="center" style="margin: 0 0 10px">
+  <img src="https://raw.githubusercontent.com/Kludex/starlette/main/docs/img/gh-actions-fail.png" alt='Failing PR commit status'>
+</p>
+
+Here are some common ways the test suite can fail:
+
+### Check Job Failed
+
+<p align="center" style="margin: 0 0 10px">
+  <img src="https://raw.githubusercontent.com/Kludex/starlette/main/docs/img/gh-actions-fail-check.png" alt='Failing GitHub action lint job'>
+</p>
+
+This job failing means there is either a code formatting issue or a type-annotation issue.
+You can look at the job output to figure out why it failed, or run the following within a shell:
+
+```shell
+$ scripts/check
+```
+
+It may be worth it to run `$ scripts/lint` to attempt auto-formatting the code
+and if that job succeeds commit the changes.
+
+### Docs Job Failed
+
+This job failing means the documentation failed to build. This can happen for
+a variety of reasons like invalid markdown or missing configuration within `mkdocs.yml`.
+
+### Python 3.X Job Failed
+
+<p align="center" style="margin: 0 0 10px">
+  <img src="https://raw.githubusercontent.com/Kludex/starlette/main/docs/img/gh-actions-fail-test.png" alt='Failing GitHub action test job'>
+</p>
+
+This job failing means the unit tests failed or not all code paths are covered by unit tests.
+
+If tests are failing you will see this message under the coverage report:
+
+`=== 1 failed, 435 passed, 1 skipped, 1 xfailed in 11.09s ===`
+
+If tests succeed but coverage doesn't reach our current threshold, you will see this
+message under the coverage report:
+
+`FAIL Required test coverage of 100% not reached. Total coverage: 99.00%`
+
+## Releasing
+
+*This section is targeted at Starlette maintainers.*
+
+The version comes from the Git tag, so a release needs no pull request. Create a
+[new release](https://github.com/Kludex/starlette/releases/new) from `main` including:
+
+- Tag version like `0.13.3`.
+- Release title `Version 0.13.3`
+- **A description with the release notes**, in the shape of [1.10.0](https://github.com/Kludex/starlette/releases/tag/1.10.0):
+    - [Compare](https://github.com/Kludex/starlette/compare/) `main` with the tag of the latest release, and cover every change that is of interest to our users:
+        - Things that **must** go in the release notes: added, changed, deprecated or removed features, and bug fixes.
+        - Things that **should not** go in the release notes: changes to documentation, tests or tooling.
+    - Open with a short paragraph on what the release is about and when users will notice it, followed by the install command pinned to the new version.
+    - Group the changes under headings named after their outcome, with the most important theme first.
+    - Start each entry with the user-visible outcome in bold, link its pull request, and explain what now behaves differently.
+    - End with a `Full changelog` link that compares the previous tag with the new one.
+
+Once created this release will be automatically uploaded to PyPI.
+
+Release notes live only in [GitHub Releases](https://github.com/Kludex/starlette/releases).
+`CHANGELOG.md` is kept for history up to 1.10.0 and is no longer updated.
