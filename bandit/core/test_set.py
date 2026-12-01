@@ -16,6 +16,7 @@ class BanditTestSet:
         if not profile:
             profile = {}
         extman = extension_loader.MANAGER
+        self._explicit_include = set(profile.get("include", []))
         filtering = self._get_filter(config, profile)
         self.plugins = [
             p for p in extman.plugins if p.plugin._test_id in filtering
@@ -95,6 +96,12 @@ class BanditTestSet:
                 if cfg is None:
                     genner = importlib.import_module(plugin.plugin.__module__)
                     cfg = genner.gen_config(plugin.plugin._takes_config)
+                    if (
+                        isinstance(cfg, dict)
+                        and "enabled" in cfg
+                        and plugin.plugin._test_id in self._explicit_include
+                    ):
+                        cfg["enabled"] = True
                 plugin.plugin._config = cfg
             for check in plugin.plugin._checks:
                 self.tests.setdefault(check, []).append(plugin.plugin)
