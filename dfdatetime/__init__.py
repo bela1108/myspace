@@ -19,6 +19,7 @@ from dfdatetime import posix_time
 from dfdatetime import rfc2579_date_time
 from dfdatetime import semantic_time
 from dfdatetime import systemtime
+from dfdatetime import time_analysis
 from dfdatetime import time_elements
 from dfdatetime import uuid_time
 from dfdatetime import webkit_time
