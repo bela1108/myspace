@@ -17,6 +17,22 @@ from .common import (
     NotSupportedError,
     _apply_defusing,
 )
+from .handoff import (
+    ENTRY_DOM,
+    ENTRY_EVENTS,
+    HandoffLedger,
+    HandoffRejected,
+    HandoffStatus,
+    MergeRecord,
+    ParseHandoff,
+    HandoffResult,
+    SafetyPolicy,
+    SourceSummary,
+    admit_source,
+    merge_handoff,
+    parse_handoff,
+    parse_handoff_file,
+)
 
 
 def defuse_stdlib():
@@ -65,4 +81,18 @@ __all__ = [
     "EntitiesForbidden",
     "ExternalReferenceForbidden",
     "NotSupportedError",
+    "HandoffStatus",
+    "HandoffRejected",
+    "SourceSummary",
+    "SafetyPolicy",
+    "ParseHandoff",
+    "HandoffResult",
+    "MergeRecord",
+    "HandoffLedger",
+    "parse_handoff",
+    "parse_handoff_file",
+    "merge_handoff",
+    "admit_source",
+    "ENTRY_DOM",
+    "ENTRY_EVENTS",
 ]

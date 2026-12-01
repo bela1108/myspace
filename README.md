@@ -337,6 +337,12 @@ parse(), parseString(), DefusedExpatBuilder, DefusedExpatBuilderNS
 
 parse(), parseString()
 
+### defusedxml.handoff
+
+parse_handoff(), parse_handoff_file(), merge_handoff(), admit_source(),
+HandoffLedger, ParseHandoff, SourceSummary, SafetyPolicy, HandoffStatus,
+HandoffRejected
+
 ### defusedxml.pulldom
 
 parse(), parseString()
@@ -388,6 +394,80 @@ for entities lxml \> 3.0 is required.
 
 parse(), fromstring() RestrictedElement, GlobalParserTLS,
 getDefaultParser(), check_docinfo()
+
+## Reusing one completed safe-parse conclusion
+
+The DOM entry (`defusedxml.minidom` / `defusedxml.expatbuilder`) and the
+event entry (`defusedxml.sax` / `defusedxml.expatreader`) parse the same XML
+with the same safety switches. `defusedxml.handoff` adds an additive receipt
+layer so an archive-style ingestion platform can reuse a single *completed
+safe parse* conclusion across both entries.
+
+The existing DOM return semantics are unchanged: `defusedxml.minidom.parse()`
+and `defusedxml.minidom.parseString()` still return a
+`xml.dom.minidom.Document` and raise the usual `pyexpat` errors on malformed
+input. The handoff layer only consumes the same defused builder and SAX
+driver.
+
+Every `ParseHandoff` binds three claims:
+
+- `source` -- a `SourceSummary` with the SHA-256 digest and byte size of
+  the exact source that was parsed;
+- `status` -- `HandoffStatus.COMPLETE` when the whole event stream was
+  consumed, or `HandoffStatus.PREVIEW` when the stream was truncated or
+  interrupted;
+- `policy` -- the effective `SafetyPolicy` (`forbid_dtd`,
+  `forbid_entities`, `forbid_external`) installed for the parse.
+
+A truncated sample still exposes its partial DOM document (or the retained
+event excerpt), so the first nodes and their data stay readable for preview.
+A preview handoff can never pass the formal merge gate:
+`ParseHandoff.require_complete()`, `merge_handoff()` and
+`HandoffLedger.merge()` raise `HandoffRejected`, which is a
+`DefusedXmlException`. The rejection carries the handoff as
+`HandoffRejected.handoff`, so a preview UI can keep showing the partial data
+while formal ingestion is explicitly refused.
+
+```python
+from defusedxml import handoff
+
+# A broken/truncated stream: the parse does not complete.
+receipt = handoff.parse_handoff(broken_sample, entry="dom")
+receipt.status                       # HandoffStatus.PREVIEW
+receipt.preview_elements("record")  # live partial DOM nodes; first nodes visible
+
+ledger = handoff.HandoffLedger()
+try:
+    ledger.merge(receipt)
+except handoff.HandoffRejected as exc:
+    exc.handoff.preview_elements("record")  # preview remains readable
+```
+
+Completed receipts are keyed by `(source fingerprint, policy fingerprint)` in
+`HandoffLedger`. Parsing the same source through the event entry under the
+same effective policy resolves to the same canonical conclusion, and merging
+it is recorded as a reuse:
+
+```python
+dom_receipt = handoff.parse_handoff(document_bytes, entry="dom")
+ledger.merge(dom_receipt)
+
+event_receipt = handoff.parse_handoff(document_bytes, entry="events")
+ledger.conclusion_for(event_receipt.source, event_receipt.policy) is dom_receipt
+# True
+ledger.merge(event_receipt)   # MergeRecord(action="reused")
+```
+
+The policy binding also prevents cross-policy reuse: changing any of the
+three safety switches produces a different key. Safety refusals are not
+downgraded to previews -- a forbidden DTD/entity or external reference still
+raises `DTDForbidden`, `EntitiesForbidden` or `ExternalReferenceForbidden`
+from `parse_handoff()`, exactly as from the underlying entries.
+
+A deterministic Chinese end-to-end scenario is included as
+`python -m defusedxml.handoff_demo`, and the contract is pinned by
+`test_handoff.py` (`python test_handoff.py` or
+`python -m unittest test_handoff`).
 
 ## defusedexpat
 
