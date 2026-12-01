@@ -46,7 +46,24 @@ http://www.decalage.info/python/oletools
 import struct
 
 class OleFormParsingError(Exception):
-    pass
+    """
+    Error raised when a VBA form stream cannot be parsed.
+
+    The message is split into a safe part (path, offset, reason) and an
+    optional detail part which may embed bytes read from the parsed stream.
+    The detail part is considered sensitive: it can contain raw property
+    values and must only be exposed to authorized roles (see
+    filter_diagnostics).
+    """
+    def __init__(self, path, offset, reason, detail=None):
+        self.path = path
+        self.offset = offset
+        self.reason = reason
+        self.detail = detail
+        message = '{0}:{1}: {2}'.format(path, offset, reason)
+        if detail is not None:
+            message = '{0} [{1}]'.format(message, detail)
+        super(OleFormParsingError, self).__init__(message)
 
 class Mask(object):
     def __init__(self, val):
@@ -213,13 +230,18 @@ class ExtendedStream(object):
     def unpack(self, format, size):
         return self.unpacks(format, size)[0]
 
-    def raise_error(self, reason, back=0):
-        raise OleFormParsingError('{0}:{1}: {2}'.format(self._path, self._pos - back, reason))
+    @property
+    def position(self):
+        return self._pos
+
+    def raise_error(self, reason, back=0, detail=None):
+        raise OleFormParsingError(self._path, self._pos - back, reason, detail)
 
     def check_values(self, name, format, size, expected):
         value = self.unpacks(format, size)
         if value != expected:
-            self.raise_error('Invalid {0}: expected {1} got {2}'.format(name, str(expected), str(value)))
+            self.raise_error('Invalid {0}'.format(name),
+                             detail='expected {0} got {1}'.format(str(expected), str(value)))
 
     def check_value(self, name, format, size, expected):
         self.check_values(name, format, size, (expected,))
@@ -524,7 +546,17 @@ def consume_ScrollBarControl(stream):
     if propmask.fMouseIcon:
         consume_GuidAndPicture(stream)
 
-def extract_OleFormVariables(ole_file, stream_dir):
+def extract_OleFormVariables(ole_file, stream_dir, diagnostics=None):
+    """
+    Parse the user form stored in stream_dir and return its control variables.
+
+    :param ole_file: OLE file to read from (must provide openstream)
+    :param stream_dir: path of the form storage, as a list of stream names
+    :param diagnostics: optional list; when provided, non-fatal parsing
+        problems are appended to it as structured diagnostic records (see
+        make_diagnostic) instead of being printed
+    :return: list of dicts, one per control found in the form
+    """
     control = ExtendedStream.open(ole_file, '/'.join(stream_dir + ['f']))
     variables = list(consume_FormControl(control))
     data = ExtendedStream.open(ole_file, '/'.join(stream_dir + ['o']))
@@ -551,7 +583,140 @@ def extract_OleFormVariables(ole_file, stream_dir):
         elif var['ClsidCacheIndex'] == 57:
             consume_FormControl(data)
         else:
-            # TODO: use logging instead of print
-            print('ERROR: Unsupported stored type in user form: {0}'.format(str(var['ClsidCacheIndex'])))
+            if diagnostics is not None:
+                diagnostics.append(make_diagnostic(
+                    '/'.join(stream_dir + ['o']), data.position,
+                    'Unsupported stored type in user form',
+                    detail='ClsidCacheIndex {0}'.format(var['ClsidCacheIndex'])))
+            else:
+                # TODO: use logging instead of print
+                print('ERROR: Unsupported stored type in user form: {0}'.format(str(var['ClsidCacheIndex'])))
             break
     return variables
+
+
+# === Role-based offline excerpt export ========================================
+
+#: Export role for document control: control identity only, no saved content.
+ROLE_PUBLIC = 'public'
+
+#: Export role for the case team: full access to saved property values.
+ROLE_RESTRICTED = 'restricted'
+
+#: All supported export roles.
+ROLES = (ROLE_PUBLIC, ROLE_RESTRICTED)
+
+#: Properties that identify a control; safe to publish for any role.
+IDENTITY_PROPERTIES = ('name', 'id', 'tabindex', 'ClsidCacheIndex')
+
+#: Properties holding saved content; restricted to ROLE_RESTRICTED.
+RESTRICTED_PROPERTIES = ('value', 'caption', 'tag', 'control_tip_text',
+                         'group_name')
+
+
+def _check_role(role):
+    if role not in ROLES:
+        raise ValueError('Unknown role {0!r}, expected one of {1}'.format(role, ROLES))
+
+
+def export_form_excerpt(variables, role=ROLE_PUBLIC):
+    """
+    Build an offline excerpt of parsed form variables for the given role.
+
+    Only properties that were actually saved in the form (i.e. not None)
+    appear in the excerpt. Identity properties are always included; saved
+    content properties are only included for ROLE_RESTRICTED. For other
+    roles, the names of withheld content properties are listed under the
+    'withheld' key so that their existence can be confirmed without
+    exposing their values.
+
+    :param variables: list of control dicts from extract_OleFormVariables
+    :param role: one of ROLES
+    :return: list of excerpt dicts, one per control
+    """
+    _check_role(role)
+    excerpt = []
+    for var in variables:
+        entry = {}
+        for key in IDENTITY_PROPERTIES:
+            if var.get(key) is not None:
+                entry[key] = var[key]
+        withheld = []
+        for key in RESTRICTED_PROPERTIES:
+            if var.get(key) is None:
+                continue
+            if role == ROLE_RESTRICTED:
+                entry[key] = var[key]
+            else:
+                withheld.append(key)
+        if withheld:
+            entry['withheld'] = withheld
+        excerpt.append(entry)
+    return excerpt
+
+
+def make_diagnostic(path, offset, reason, detail=None):
+    """
+    Build a structured diagnostic record. The 'detail' field may contain
+    raw values read from the form and is restricted to ROLE_RESTRICTED.
+    """
+    return {'path': path, 'offset': offset, 'reason': reason, 'detail': detail}
+
+
+def diagnostic_from_error(error):
+    """
+    Convert an OleFormParsingError into a structured diagnostic record.
+    """
+    return make_diagnostic(error.path, error.offset, error.reason, error.detail)
+
+
+def filter_diagnostics(diagnostics, role=ROLE_PUBLIC):
+    """
+    Filter diagnostic records according to the same boundary as
+    export_form_excerpt: details that may embed saved property values are
+    only visible to ROLE_RESTRICTED. For other roles, the presence of a
+    withheld detail is flagged with 'detail_withheld'.
+
+    :param diagnostics: list of records from make_diagnostic
+    :param role: one of ROLES
+    :return: list of filtered diagnostic dicts
+    """
+    _check_role(role)
+    filtered = []
+    for diag in diagnostics:
+        if role == ROLE_RESTRICTED:
+            filtered.append(dict(diag))
+            continue
+        safe = {'path': diag.get('path'), 'offset': diag.get('offset'),
+                'reason': diag.get('reason')}
+        if diag.get('detail') is not None:
+            safe['detail_withheld'] = True
+        filtered.append(safe)
+    return filtered
+
+
+def export_offline_excerpt(ole_file, stream_dir, role=ROLE_PUBLIC):
+    """
+    Extract the user form stored in stream_dir and produce a role-based
+    offline excerpt of its controls, together with diagnostics filtered
+    according to the same authorization boundary.
+
+    :param ole_file: OLE file to read from (must provide openstream)
+    :param stream_dir: path of the form storage, as a list of stream names
+    :param role: one of ROLES
+    :return: dict with keys 'role', 'controls' (see export_form_excerpt)
+        and 'diagnostics' (see filter_diagnostics)
+    """
+    _check_role(role)
+    diagnostics = []
+    variables = []
+    try:
+        variables = extract_OleFormVariables(ole_file, stream_dir,
+                                             diagnostics=diagnostics)
+    except OleFormParsingError as exc:
+        diagnostics.append(diagnostic_from_error(exc))
+    return {
+        'role': role,
+        'controls': export_form_excerpt(variables, role),
+        'diagnostics': filter_diagnostics(diagnostics, role),
+    }
