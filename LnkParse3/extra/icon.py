@@ -26,14 +26,18 @@ class Icon(LnkExtraBase):
         start = 8
         end = start + 260
         binary = self._raw[start:end]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(
+            binary, field_path=f"{self.field_prefix}.target_ansi"
+        )
         return text
 
     def target_unicode(self):
         start = 268
         end = start + 520
         binary = self._raw[start:end]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path=f"{self.field_prefix}.target_unicode"
+        )
         return text
 
     def as_dict(self):

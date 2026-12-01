@@ -101,17 +101,25 @@ class ControlPanelCPL(LnkTargetBase):
     def cpl_file_path(self):
         start = self._strings_start()
         if self._is_unicode():
-            return self.text_processor.read_unicode_string(self._raw_target[start:])
-        return self.text_processor.read_string(self._raw_target[start:])
+            return self.text_processor.read_unicode_string(
+                self._raw_target[start:], field_path=f"{self._field_prefix}.cpl_file_path"
+            )
+        return self.text_processor.read_string(
+            self._raw_target[start:], field_path=f"{self._field_prefix}.cpl_file_path"
+        )
 
     def name_string(self):
         char_offset = self._name_offset()
         start = self._strings_start()
         if self._is_unicode():
             byte_offset = start + char_offset * 2
-            return self.text_processor.read_unicode_string(self._raw_target[byte_offset:])
+            return self.text_processor.read_unicode_string(
+                self._raw_target[byte_offset:], field_path=f"{self._field_prefix}.name"
+            )
         byte_offset = start + char_offset
-        return self.text_processor.read_string(self._raw_target[byte_offset:])
+        return self.text_processor.read_string(
+            self._raw_target[byte_offset:], field_path=f"{self._field_prefix}.name"
+        )
 
     def comments(self):
         char_offset = self._comments_offset()
@@ -120,9 +128,13 @@ class ControlPanelCPL(LnkTargetBase):
         start = self._strings_start()
         if self._is_unicode():
             byte_offset = start + char_offset * 2
-            return self.text_processor.read_unicode_string(self._raw_target[byte_offset:])
+            return self.text_processor.read_unicode_string(
+                self._raw_target[byte_offset:], field_path=f"{self._field_prefix}.comments"
+            )
         byte_offset = start + char_offset
-        return self.text_processor.read_string(self._raw_target[byte_offset:])
+        return self.text_processor.read_string(
+            self._raw_target[byte_offset:], field_path=f"{self._field_prefix}.comments"
+        )
 
     def as_item(self):
         item = super().as_item()

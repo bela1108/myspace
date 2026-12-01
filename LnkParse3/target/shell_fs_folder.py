@@ -71,9 +71,13 @@ class ShellFSFolder(LnkTargetBase):
         binary = self._raw_target[start:]
 
         if self.has_unicode_strings():
-            text = self.text_processor.read_unicode_string(binary)
+            text = self.text_processor.read_unicode_string(
+                binary, field_path=f"{self._field_prefix}.primary_name"
+            )
         else:
-            text = self.text_processor.read_string(binary)
+            text = self.text_processor.read_string(
+                binary, field_path=f"{self._field_prefix}.primary_name"
+            )
 
         return text
 

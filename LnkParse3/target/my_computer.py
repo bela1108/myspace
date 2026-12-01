@@ -49,7 +49,9 @@ class MyComputer(LnkTargetBase):
     def volume_name(self):
         if not self._has_name():
             return None
-        return self.text_processor.read_string(self._raw_target[1:21])
+        return self.text_processor.read_string(
+            self._raw_target[1:21], field_path=f"{self._field_prefix}.volume_name"
+        )
 
     @uuid
     def volume_identifier(self):

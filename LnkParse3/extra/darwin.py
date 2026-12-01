@@ -43,14 +43,18 @@ class Darwin(LnkExtraBase):
         start = 8
         end = start + 260
         binary = self._raw[start:end]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(
+            binary, field_path=f"{self.field_prefix}.darwin_data_ansi"
+        )
         return text
 
     def darwin_data_unicode(self):
         start = 268
         end = start + 520
         binary = self._raw[start:end]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path=f"{self.field_prefix}.darwin_data_unicode"
+        )
         return text
 
     @packed_uuid

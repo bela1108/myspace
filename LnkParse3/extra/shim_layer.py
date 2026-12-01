@@ -22,7 +22,7 @@ class ShimLayer(LnkExtraBase):
     def layer_name(self):
         start = 8
         binary = self._raw[start:]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(binary, field_path=f"{self.field_prefix}.layer_name")
         return text
 
     def as_dict(self):

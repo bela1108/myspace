@@ -35,12 +35,13 @@ class LnkTargetBase:
 
     SIZE_OF_TARGET_SIZE = 2
 
-    def __init__(self, indata=None, cp=None):
+    def __init__(self, indata=None, cp=None, encoding_evidence=None, field_prefix=None):
         self._target = {}
         self.cp = cp
         self._raw = indata
+        self._field_prefix = field_prefix or "target"
 
-        self.text_processor = TextProcessor(cp=self.cp)
+        self.text_processor = TextProcessor(cp=self.cp, encoding_evidence=encoding_evidence)
 
         start = self.SIZE_OF_TARGET_SIZE
         end = start + self.size()

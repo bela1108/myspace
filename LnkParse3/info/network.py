@@ -133,7 +133,9 @@ class Network(LnkInfo):
         start += self.net_name_offset_unicode()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path="link_info.net_name_unicode"
+        )
         return text
 
     def device_name_offset_unicode(self):
@@ -151,7 +153,9 @@ class Network(LnkInfo):
         start += self.device_name_offset_unicode()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path="link_info.device_name_unicode"
+        )
         return text
 
     def net_name(self):
@@ -162,7 +166,7 @@ class Network(LnkInfo):
         start += self.net_name_offset()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(binary, field_path="link_info.net_name")
         return text
 
     def device_name(self):
@@ -173,5 +177,5 @@ class Network(LnkInfo):
         start += self.device_name_offset()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(binary, field_path="link_info.device_name")
         return text

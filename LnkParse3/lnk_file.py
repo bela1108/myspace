@@ -19,10 +19,18 @@ from LnkParse3.lnk_header import LnkHeader
 from LnkParse3.lnk_info import LnkInfo
 from LnkParse3.lnk_targets import LnkTargets
 from LnkParse3.string_data import StringData
+from LnkParse3.text_processor import EncodingEvidence
 
 
 class LnkFile:
-    def __init__(self, fhandle=None, indata=None, cp=None, allow_terminal_blocks=True):
+    def __init__(
+        self,
+        fhandle=None,
+        indata=None,
+        cp=None,
+        allow_terminal_blocks=True,
+        encoding_evidence=None,
+    ):
         if fhandle:
             self.indata = fhandle.read()
         elif indata:
@@ -30,6 +38,7 @@ class LnkFile:
 
         self.cp = cp
         self.allow_terminal_blocks = allow_terminal_blocks
+        self.encoding_evidence = EncodingEvidence(encoding_evidence)
 
         self.process()
 
@@ -73,25 +82,45 @@ class LnkFile:
         # Parse ID List
         self.targets = None
         if self.has_target_id_list():
-            self.targets = LnkTargets(indata=self.indata[index:], cp=self.cp)
+            self.targets = LnkTargets(
+                indata=self.indata[index:],
+                cp=self.cp,
+                encoding_evidence=self.encoding_evidence,
+            )
             index += self.targets.size()
 
         # Parse Link Info
         self.info = None
         if self.has_link_info() and not self.force_no_link_info():
-            info = LnkInfo(indata=self.indata[index:], cp=self.cp)
+            info = LnkInfo(
+                indata=self.indata[index:],
+                cp=self.cp,
+                encoding_evidence=self.encoding_evidence,
+            )
             info_class = InfoFactory(info).info_class()
             if info_class:
-                self.info = info_class(indata=self.indata[index:], cp=self.cp)
+                self.info = info_class(
+                    indata=self.indata[index:],
+                    cp=self.cp,
+                    encoding_evidence=self.encoding_evidence,
+                )
                 index += self.info.size()
 
         # Parse String Data
-        self.string_data = StringData(self, indata=self.indata[index:], cp=self.cp)
+        self.string_data = StringData(
+            self,
+            indata=self.indata[index:],
+            cp=self.cp,
+            encoding_evidence=self.encoding_evidence,
+        )
         index += self.string_data.size()
 
         # Parse Extra Data
         self.extras = ExtraData(
-            indata=self.indata[index:], cp=self.cp, allow_terminal_blocks=self.allow_terminal_blocks
+            indata=self.indata[index:],
+            cp=self.cp,
+            allow_terminal_blocks=self.allow_terminal_blocks,
+            encoding_evidence=self.encoding_evidence,
         )
         index += self.extras.size()
 
@@ -196,7 +225,7 @@ class LnkFile:
             )
         )
 
-    def get_json(self, get_all=False):
+    def get_json(self, get_all=False, include_field_sources=False):
         res = {
             "size": self.size,
             "header": {
@@ -342,7 +371,88 @@ class LnkFile:
                         if item:
                             item.pop("modification_time", None)
 
+        if include_field_sources:
+            res["field_sources"] = [source.as_dict() for source in self.field_sources()]
+
         return res
+
+    # ------------------------------------------------------------------
+    # Field provenance / offline lookup
+    # ------------------------------------------------------------------
+
+    def field_sources(self, selector=None):
+        """Return provenance records for the string fields in this file.
+
+        Each record keeps the exact source bytes, their absolute offset in the
+        original file, the decoding that was applied, and the rationale for
+        choosing that encoding.  Records are addressed by a stable ``path``
+        such as ``link_info.local_base_path`` or
+        ``extra.ICON_LOCATION_BLOCK.target_unicode``.  Two fields that happen
+        to carry the same text keep separate records and roles.
+
+        With ``selector`` the result is filtered by exact path, then by role
+        (the last path component), then by decoded text.  A role name returns
+        every occurrence of that role, while a full path returns exactly one.
+        """
+        from LnkParse3.provenance import collect_field_sources
+
+        sources = collect_field_sources(self)
+        if selector is None:
+            return sources
+        by_path_or_role = [
+            source for source in sources if source.path == selector or source.role == selector
+        ]
+        if by_path_or_role:
+            return by_path_or_role
+        # A decoded name may also be used as a selector; this is how a caller
+        # finds every role that happens to share the same visible text.
+        return [source for source in sources if source.text == selector]
+
+    def field_source(self, selector):
+        """Return the single field addressed by ``selector``.
+
+        ``AmbiguousFieldError`` is raised when a bare role name matches more
+        than one field; use the full path in that case.
+        """
+        from LnkParse3.provenance import AmbiguousFieldError
+
+        sources = self.field_sources()
+        exact = [source for source in sources if source.path == selector]
+        if len(exact) == 1:
+            return exact[0]
+
+        matches = [source for source in sources if source.role == selector]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise AmbiguousFieldError(selector, [source.path for source in matches])
+
+        by_text = [source for source in sources if source.text == selector]
+        if len(by_text) == 1:
+            return by_text[0]
+        if len(by_text) > 1:
+            raise AmbiguousFieldError(selector, [source.path for source in by_text])
+        raise KeyError(selector)
+
+    def source_bytes(self, selector):
+        """Return the exact bytes the addressed field was decoded from."""
+        return self.field_source(selector).raw
+
+    def field_bytes(self, selector):
+        """Alias for :meth:`source_bytes`."""
+        return self.source_bytes(selector)
+
+    def export_fields(self, include_raw=False):
+        """JSON-serialisable export of every field and its original location.
+
+        ``raw_hex`` can be decoded to recover the exact bytes, and
+        ``offset``/``length`` always point back into the original file.
+        """
+        return {
+            "size": self.size,
+            "source_size": len(self.indata),
+            "fields": [source.as_dict(include_raw=include_raw) for source in self.field_sources()],
+        }
 
 
 def main():
@@ -370,11 +480,40 @@ def main():
         action="store_true",
         help="print all extracted data (i.e. offsets and sizes)",
     )
+    arg_parser.add_argument(
+        "--field",
+        dest="field",
+        metavar="PATH",
+        help="print source bytes and encoding rationale for one field",
+    )
+    arg_parser.add_argument(
+        "--fields",
+        action="store_true",
+        help="print source bytes and encoding rationale for every field",
+    )
+    arg_parser.add_argument(
+        "--encoding-evidence",
+        dest="encoding_evidence",
+        action="append",
+        metavar="PATH=ENCODING",
+        help="explicit encoding evidence for a field (repeatable)",
+    )
     args = arg_parser.parse_args()
 
+    encoding_evidence = {}
+    for item in args.encoding_evidence or []:
+        if "=" not in item:
+            arg_parser.error(f"--encoding-evidence expects PATH=ENCODING, got {item!r}")
+        path, encoding = item.split("=", 1)
+        encoding_evidence[path] = int(encoding) if encoding.isdigit() else encoding
+
     with open(args.file, "rb") as file:
-        lnk = LnkFile(fhandle=file, cp=args.cp)
-        if args.target:
+        lnk = LnkFile(fhandle=file, cp=args.cp, encoding_evidence=encoding_evidence or None)
+        if args.field:
+            print(json.dumps(lnk.field_source(args.field).as_dict(), indent=4))
+        elif args.fields:
+            print(json.dumps(lnk.export_fields(), indent=4))
+        elif args.target:
             lnk.print_shortcut_target(pjson=args.json)
         elif args.json:
             lnk.print_json(args.print_all)

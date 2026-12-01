@@ -13,10 +13,18 @@ from LnkParse3.text_processor import TextProcessor
 
 
 class LnkExtraBase:
-    def __init__(self, indata=None, cp=None):
+    def __init__(self, indata=None, cp=None, encoding_evidence=None):
         self._raw = indata
         self.cp = cp
-        self.text_processor = TextProcessor(cp=cp)
+        self._field_prefix = None
+        self.text_processor = TextProcessor(cp=cp, encoding_evidence=encoding_evidence)
+
+    @property
+    def field_prefix(self):
+        return self._field_prefix or f"extra.{self.name()}"
+
+    def set_field_prefix(self, prefix):
+        self._field_prefix = prefix
 
     def size(self):
         start, end = 0, 4

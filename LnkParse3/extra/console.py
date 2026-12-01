@@ -106,7 +106,9 @@ class Console(LnkExtraBase):
         start = 44
         end = start + 64
         binary = self._raw[start:end]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path=f"{self.field_prefix}.face_name"
+        )
         return text
 
     def cursor_size(self):

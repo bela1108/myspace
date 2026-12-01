@@ -73,7 +73,7 @@ class Local(LnkInfo):
         start = self.volume_id_offset() + self.volume_label_offset()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(binary, field_path="link_info.volume_label")
         return text
 
     def volume_label_unicode_offset(self):
@@ -91,5 +91,7 @@ class Local(LnkInfo):
         start = self.volume_id_offset() + self.volume_label_unicode_offset()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path="link_info.volume_label_unicode"
+        )
         return text

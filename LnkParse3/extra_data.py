@@ -1,4 +1,5 @@
 import warnings
+from collections import Counter
 from struct import error as StructError  # noqa: N812
 from struct import unpack
 
@@ -14,10 +15,11 @@ A structure consisting of zero or more property data blocks followed by a termin
 
 
 class ExtraData:
-    def __init__(self, indata=None, cp=None, allow_terminal_blocks=True):
+    def __init__(self, indata=None, cp=None, allow_terminal_blocks=True, encoding_evidence=None):
         self.cp = cp
         self._raw = indata
         self.allow_terminal_blocks = allow_terminal_blocks
+        self.encoding_evidence = encoding_evidence
 
         self.process()
 
@@ -42,13 +44,21 @@ class ExtraData:
 
             cls = factory.extra_class()
             if cls:
-                extra = cls(indata=data, cp=self.cp)
+                extra = cls(indata=data, cp=self.cp, encoding_evidence=self.encoding_evidence)
                 self.data.append(extra)
 
         # If there is data following the Terminal Block, we should take note of it and tell the user.
         if self.allow_terminal_blocks and len(rest) > 4 and unpack("<I", rest[:4])[0] < 0x00000004:
-            extra = Terminal(indata=rest, cp=self.cp)
+            extra = Terminal(indata=rest, cp=self.cp, encoding_evidence=self.encoding_evidence)
             self.data.append(extra)
+
+        counts = Counter(extra.name() for extra in self.data)
+        seen = Counter()
+        for extra in self.data:
+            name = extra.name()
+            seen[name] += 1
+            label = name if counts[name] == 1 else f"{name}[{seen[name] - 1}]"
+            extra.set_field_prefix(f"extra.{label}")
 
     def size(self) -> int:
         return sum(extra.size() for extra in self.data)

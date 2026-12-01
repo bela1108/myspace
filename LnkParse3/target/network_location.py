@@ -32,16 +32,16 @@ class NetworkLocation(LnkTargetBase):
         self.name = "Network location"
         super().__init__(*args, **kwargs)
 
-        it = self._string_data()
-        self._location = next(it)
+        offset = 3
+        self._location, offset = self._next_string(offset, "location")
 
         self._description = None
         if self._has_description():
-            self._description = next(it)
+            self._description, offset = self._next_string(offset, "description")
 
         self._comments = None
         if self._has_comments():
-            self._comments = next(it)
+            self._comments, offset = self._next_string(offset, "comments")
 
     def as_item(self):
         item = super().as_item()
@@ -72,6 +72,13 @@ class NetworkLocation(LnkTargetBase):
 
     def _has_description(self):
         return bool(self.content_flags() & 0x80)
+
+    def _next_string(self, offset, role):
+        binary = self._raw_target[offset:]
+        text = self.text_processor.read_string(binary, field_path=f"{self._field_prefix}.{role}")
+        end = binary.find(b"\x00")
+        consumed = len(binary) if end < 0 else end + 1
+        return text, offset + consumed
 
     def _string_data(self):
         start = 3

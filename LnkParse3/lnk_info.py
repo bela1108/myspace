@@ -53,9 +53,9 @@ ShellLinkHeader.
 
 
 class LnkInfo:
-    def __init__(self, indata=None, cp=None):
+    def __init__(self, indata=None, cp=None, encoding_evidence=None):
         self._raw = indata
-        self.text_processor = TextProcessor(cp=cp)
+        self.text_processor = TextProcessor(cp=cp, encoding_evidence=encoding_evidence)
 
     def size(self):
         """LinkInfoSize (4 bytes):
@@ -152,7 +152,7 @@ class LnkInfo:
         start = self.common_path_suffix_offset()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(binary, field_path="link_info.common_path_suffix")
         return text
 
     def local_base_path_offset_unicode(self):
@@ -197,7 +197,7 @@ class LnkInfo:
         start = self.local_base_path_offset()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(binary, field_path="link_info.local_base_path")
         return text
 
     def common_network_relative_link(self):
@@ -223,7 +223,9 @@ class LnkInfo:
         start = self.local_base_path_offset_unicode()
 
         binary = self._raw[start:]
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path="link_info.local_base_path_unicode"
+        )
         return text
 
     def common_path_suffix_unicode(self):
@@ -241,5 +243,7 @@ class LnkInfo:
 
         binary = self._raw[start:]
         # import pdb;pdb.set_trace()
-        text = self.text_processor.read_unicode_string(binary)
+        text = self.text_processor.read_unicode_string(
+            binary, field_path="link_info.common_path_suffix_unicode"
+        )
         return text

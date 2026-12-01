@@ -52,6 +52,10 @@ optional arguments:
   -j, --json            print output in JSON
   -c CP, --codepage CP  set codepage of ASCII strings
   -a, --all             print all extracted data (i.e. offsets and sizes)
+  --field PATH          print source bytes and encoding rationale for one field
+  --fields              print source bytes and encoding rationale for every field
+  --encoding-evidence PATH=ENCODING
+                        explicit encoding evidence for a field (repeatable)
 ```
 
 ## CLI tool
@@ -111,6 +115,49 @@ Windows Shortcut Information:
 	...more data...
 }
 ```
+
+## Field provenance (source bytes and encoding rationale)
+
+Decoded text is not always enough for evidence hand-over. The provenance API
+keeps the exact bytes, their absolute offset in the original file, the applied
+encoding, and the reason for choosing it:
+
+```python
+>>> lnk = LnkParse3.lnk_file(indata)
+>>> field = lnk.field_source("link_info.local_base_path")
+>>> field.text
+'C:\\Windows\\System32\\cmd.exe'
+>>> field.offset, field.length, field.raw
+(426, 28, b'C:\\Windows\\System32\\cmd.exe\x00')
+>>> field.encoding, field.reason
+('cp1252', 'strict decode with configured ANSI code page `cp1252` succeeded')
+>>> lnk.source_bytes("link_info.local_base_path") == indata[426:454]
+True
+```
+
+Fields are addressed by a stable path, not only by their visible text. This
+keeps two fields that happen to contain the same name separate: for example
+`extra.ICON_LOCATION_BLOCK.target_ansi` and
+`extra.ICON_LOCATION_BLOCK.target_unicode` keep their own roles, encodings and
+byte ranges. Passing a shared name to `field_source()` raises
+`AmbiguousFieldError`; `field_sources(name)` returns every matching record.
+
+Callers that already know the encoding can supply explicit evidence. It is
+recorded in the rationale and takes precedence over the heuristic:
+
+```python
+>>> lnk = LnkParse3.lnk_file(
+...     indata,
+...     encoding_evidence={"link_info.local_base_path": "utf-8"},
+... )
+>>> lnk.field_source("link_info.local_base_path").evidence
+'caller'
+```
+
+`export_fields()` returns a JSON-serialisable snapshot with `offset`, `length`,
+`raw_hex`, `encoding`, and `encoding_reason` for each field, so a re-export can
+always be traced back to the original position. The same data is available from
+the CLI with `--field` / `--fields`.
 
 # Extracted data
 

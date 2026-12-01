@@ -22,37 +22,45 @@ ShellLinkHeader.
 
 
 class StringData:
-    def __init__(self, lnk_file, indata=None, cp=None):
+    def __init__(self, lnk_file, indata=None, cp=None, encoding_evidence=None):
         self._raw = indata
         self._data = {}
 
         self._lnk_file = lnk_file
-        self.text_processor = TextProcessor(cp=cp)
+        self.text_processor = TextProcessor(cp=cp, encoding_evidence=encoding_evidence)
 
         start = 0
         try:
             if self._lnk_file.has_name():
-                text, length = self.read(self._raw[start:], limit_length=True)
+                text, length = self.read(
+                    self._raw[start:], limit_length=True, field_path="data.description"
+                )
                 self._data["description"] = text
                 start += length
 
             if self._lnk_file.has_relative_path():
-                text, length = self.read(self._raw[start:], limit_length=True)
+                text, length = self.read(
+                    self._raw[start:], limit_length=True, field_path="data.relative_path"
+                )
                 self._data["relative_path"] = text
                 start += length
 
             if self._lnk_file.has_working_dir():
-                text, length = self.read(self._raw[start:], limit_length=True)
+                text, length = self.read(
+                    self._raw[start:], limit_length=True, field_path="data.working_directory"
+                )
                 self._data["working_directory"] = text
                 start += length
 
             if self._lnk_file.has_arguments():
-                text, length = self.read(self._raw[start:])
+                text, length = self.read(
+                    self._raw[start:], field_path="data.command_line_arguments"
+                )
                 self._data["command_line_arguments"] = text
                 start += length
 
             if self._lnk_file.has_icon_location():
-                text, length = self.read(self._raw[start:])
+                text, length = self.read(self._raw[start:], field_path="data.icon_location")
                 self._data["icon_location"] = text
                 start += length
         except struct.error as e:
@@ -78,7 +86,7 @@ class StringData:
     def icon_location(self):
         return self._data.get("icon_location")
 
-    def read(self, binary, limit_length=False):
+    def read(self, binary, limit_length=False, field_path=None):
         offset = 2
         char_count = unpack("<H", binary[0:offset])[0]
         length = 260 if limit_length and char_count > 260 else char_count
@@ -89,7 +97,7 @@ class StringData:
         else:
             self._read = self.text_processor.read_string
 
-        text = self._read(binary[offset : offset + length])
+        text = self._read(binary[offset : offset + length], field_path=field_path)
         return text, offset + length
 
     def as_dict(self):

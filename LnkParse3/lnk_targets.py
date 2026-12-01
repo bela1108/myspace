@@ -23,10 +23,11 @@ HasLinkTargetIDList bit (LinkFlags section 2.1.1) in the ShellLinkHeader.
 class LnkTargets:
     SIZE_OF_ID_LIST_SIZE = 2
 
-    def __init__(self, indata=None, cp=None):
+    def __init__(self, indata=None, cp=None, encoding_evidence=None):
         self._targets = {}
         self.cp = cp
         self._raw = indata
+        self.encoding_evidence = encoding_evidence
 
         start = self.SIZE_OF_ID_LIST_SIZE
         end = self.size()
@@ -68,6 +69,7 @@ class LnkTargets:
         --------------------------------
         """
         rest = self._raw_targets
+        index = 0
         while rest:
             factory = TargetFactory(indata=rest)
             target_class = factory.target_class()
@@ -76,10 +78,16 @@ class LnkTargets:
                 # Empty or unknown target object.
                 break
 
-            target = target_class(indata=rest, cp=self.cp)
+            target = target_class(
+                indata=rest,
+                cp=self.cp,
+                encoding_evidence=self.encoding_evidence,
+                field_prefix=f"target[{index}]",
+            )
 
             size = factory.item_size()
             rest = rest[size:]
+            index += 1
             yield target
 
     def as_list(self):

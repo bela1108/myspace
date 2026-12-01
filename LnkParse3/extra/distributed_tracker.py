@@ -67,7 +67,9 @@ class DistributedTracker(LnkExtraBase):
         start = 16
         end = start + 16
         binary = self._raw[start:end]
-        text = self.text_processor.read_string(binary)
+        text = self.text_processor.read_string(
+            binary, field_path=f"{self.field_prefix}.machine_identifier"
+        )
         return text
 
     @uuid
