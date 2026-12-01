@@ -1,12 +1,14 @@
 import re
 import unicodedata
 from collections import deque
+from collections.abc import Callable
+from typing import NamedTuple
 
 import lxml.html
 import lxml.html.clean
 
 
-__all__ = ("Sanitizer",)
+__all__ = ("AdjacencyViolation", "Sanitizer")
 
 
 def sanitize_href(href):
@@ -158,6 +160,7 @@ DEFAULT_SETTINGS = {
     "autolink": False,
     "embedded_hosts": set(),
     "sanitize_href": sanitize_href,
+    "adjacency_contracts": [],
     "element_preprocessors": [
         # convert span elements into em/strong if a matching style rule
         # has been found. strong has precedence, strong & em at the same
@@ -182,6 +185,107 @@ def coerce_to_set(value):
     raise TypeError(f"Expected a set but got value {value!r} of type {type(value)}")
 
 
+class AdjacencyViolation(NamedTuple):
+    """
+    A single broken adjacency contract.
+
+    "kind" is one of:
+
+    - "missing-warning": An operation has no warning element anymore.
+      This is the clear security downgrade produced when warning tags are
+      stripped from the document.
+    - "missing-operation": A warning refers to an operation which does
+      not exist (anymore).
+    - "detached": Warning and operation both exist, but the warning is
+      not positioned next to its operation anymore; the positional
+      contract is broken.
+
+    "key" is the pairing key involved (if the contract uses keys) and
+    "message" a human-readable description.
+    """
+
+    kind: str
+    key: str | None
+    message: str
+
+
+_ADJACENCY_POSITIONS = {"before", "after", "inside", "adjacent"}
+
+_POSITION_DESCRIPTIONS = {
+    "before": "immediately before",
+    "after": "immediately after",
+    "inside": "inside",
+    "adjacent": "adjacent to",
+}
+
+_matcher_re = re.compile(
+    r"(?P<tag>[a-zA-Z][\w-]*|\*)?(?:\.(?P<class>[\w-]+))?(?:#(?P<id>[\w-]+))?"
+)
+
+
+def _compile_matcher(spec):
+    """
+    Compile a simple selector (a tag name optionally combined with one
+    class and/or one id, such as "aside.warning") into a callable.
+    Callables are passed through unchanged.
+    """
+    if callable(spec):
+        return spec
+    match = _matcher_re.fullmatch(spec) if isinstance(spec, str) else None
+    if match is None or not spec:
+        raise TypeError(
+            f"Unsupported adjacency selector {spec!r}; expected a tag name"
+            " optionally combined with one class and/or one id"
+            " (e.g. 'aside.warning'), or a callable"
+        )
+    tag = match.group("tag") or "*"
+    class_name = match.group("class")
+    id_ = match.group("id")
+
+    def matches(element):
+        return (
+            isinstance(element.tag, str)
+            and (tag == "*" or element.tag == tag)
+            and (class_name is None or class_name in element.get("class", "").split())
+            and (id_ is None or element.get("id") == id_)
+        )
+
+    return matches
+
+
+class _AdjacencyContract(NamedTuple):
+    warning: Callable
+    operation: Callable
+    position: str
+    key: str | None
+    operation_key: str
+
+
+def _normalize_contract(contract):
+    if (
+        not isinstance(contract, dict)
+        or "warning" not in contract
+        or "operation" not in contract
+    ):
+        raise TypeError(
+            "Adjacency contracts must be dicts with 'warning' and 'operation'"
+            f" selectors, got {contract!r}"
+        )
+    position = contract.get("position", "adjacent")
+    if position not in _ADJACENCY_POSITIONS:
+        raise TypeError(
+            f"Unknown adjacency position {position!r}; expected one of"
+            f" {sorted(_ADJACENCY_POSITIONS)}"
+        )
+    return _AdjacencyContract(
+        warning=_compile_matcher(contract["warning"]),
+        operation=_compile_matcher(contract["operation"]),
+        position=position,
+        key=contract.get("key"),
+        operation_key=contract.get("operation_key", "id"),
+    )
+
+
 class Sanitizer:
     def __init__(self, settings=None):
         self.__dict__.update(DEFAULT_SETTINGS)
@@ -200,6 +304,9 @@ class Sanitizer:
             tag: coerce_to_set(attributes)
             for tag, attributes in self.attributes.items()
         }
+        self.adjacency_contracts = [
+            _normalize_contract(contract) for contract in self.adjacency_contracts
+        ]
 
         if self.keep_typographic_whitespace:
             re_whitespace = r"[^\S%s]" % typographic_whitespace
@@ -254,6 +361,156 @@ class Sanitizer:
             normalize_tail=not inside,
         )
 
+    def validate_adjacency(self, html):
+        """
+        Check the parsed structure of ``html`` against the configured
+        ``adjacency_contracts`` and return a list of
+        AdjacencyViolation instances. An empty list means that all
+        positional contracts hold. Returns an empty list when no
+        contracts are configured.
+
+        This is typically run on the output of sanitize() to ensure
+        that warnings are still adjacent to the operations they belong
+        to.
+        """
+        if not self.adjacency_contracts:
+            return []
+
+        html = "<div>%s</div>" % html
+        try:
+            doc = lxml.html.fromstring(html)
+        except Exception:
+            from lxml.html import soupparser  # noqa: PLC0415
+
+            doc = soupparser.fromstring(html)
+
+        violations = []
+        for contract in self.adjacency_contracts:
+            violations.extend(self._check_contract(doc, contract))
+        return violations
+
+    def _check_contract(self, doc, contract):
+        warnings = [
+            element for element in doc.iterdescendants() if contract.warning(element)
+        ]
+        operations = [
+            element for element in doc.iterdescendants() if contract.operation(element)
+        ]
+        where = _POSITION_DESCRIPTIONS[contract.position]
+        violations = []
+
+        if contract.key is None:
+            # Pair warnings and operations in document order.
+            for warning, operation in zip(warnings, operations):
+                if not self._position_ok(warning, operation, contract.position):
+                    violations.append(
+                        AdjacencyViolation(
+                            kind="detached",
+                            key=None,
+                            message=(
+                                "Positional contract broken: a warning is not"
+                                f" {where} its operation"
+                            ),
+                        )
+                    )
+            for _operation in operations[len(warnings) :]:
+                violations.append(
+                    AdjacencyViolation(
+                        kind="missing-warning",
+                        key=None,
+                        message=(
+                            "Security downgrade: an operation has no warning;"
+                            " the warning element is missing"
+                        ),
+                    )
+                )
+            for _warning in warnings[len(operations) :]:
+                violations.append(
+                    AdjacencyViolation(
+                        kind="missing-operation",
+                        key=None,
+                        message="Warning has no matching operation",
+                    )
+                )
+            return violations
+
+        # Pair warnings and operations by key.
+        operations_by_key = {}
+        for operation in operations:
+            key = operation.get(contract.operation_key)
+            if key is None:
+                violations.append(
+                    AdjacencyViolation(
+                        kind="missing-warning",
+                        key=None,
+                        message=(
+                            "Security downgrade: an operation has no"
+                            f" {contract.operation_key!r} key and cannot be"
+                            " paired with a warning"
+                        ),
+                    )
+                )
+            else:
+                operations_by_key.setdefault(key, operation)
+
+        covered = set()
+        for warning in warnings:
+            key = warning.get(contract.key)
+            operation = operations_by_key.get(key) if key is not None else None
+            if operation is None:
+                violations.append(
+                    AdjacencyViolation(
+                        kind="missing-operation",
+                        key=key,
+                        message=f"Warning references unknown operation {key!r}",
+                    )
+                )
+                continue
+            covered.add(key)
+            if not self._position_ok(warning, operation, contract.position):
+                violations.append(
+                    AdjacencyViolation(
+                        kind="detached",
+                        key=key,
+                        message=(
+                            "Positional contract broken: the warning for"
+                            f" operation {key!r} is not {where} its operation"
+                        ),
+                    )
+                )
+
+        for key in operations_by_key:
+            if key not in covered:
+                violations.append(
+                    AdjacencyViolation(
+                        kind="missing-warning",
+                        key=key,
+                        message=(
+                            "Security downgrade: operation"
+                            f" {key!r} has no warning; the warning element"
+                            " is missing"
+                        ),
+                    )
+                )
+        return violations
+
+    def _position_ok(self, warning, operation, position):
+        if (
+            position in {"before", "adjacent"}
+            and operation.getprevious() is warning
+            and self.only_whitespace_re.match(warning.tail or "")
+        ):
+            return True
+        if (
+            position in {"after", "adjacent"}
+            and warning.getprevious() is operation
+            and self.only_whitespace_re.match(operation.tail or "")
+        ):
+            return True
+        return position in {"inside", "adjacent"} and any(
+            ancestor is operation for ancestor in warning.iterancestors()
+        )
+
     def sanitize(self, html):  # noqa: C901 -- I know.
         """
         Clean HTML code from ugly copy-pasted CSS and empty elements
@@ -273,7 +530,7 @@ class Sanitizer:
         try:
             doc = lxml.html.fromstring(html)
             lxml.html.tostring(doc, encoding="utf-8")
-        except Exception:  # noqa: BLE001 -- we could and maybe should be more specific
+        except Exception:
             from lxml.html import soupparser  # noqa: PLC0415
 
             doc = soupparser.fromstring(html)

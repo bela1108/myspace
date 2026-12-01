@@ -7,6 +7,11 @@ Next version
 
 - Dropped support for Python < 3.10.
 - Added Python 3.14 and 3.15 to the CI matrix.
+- Added optional adjacency contracts: The new ``adjacency_contracts``
+  setting and ``Sanitizer.validate_adjacency()`` check the parsed
+  structure of a fragment and report warnings which are no longer
+  adjacent to the operation they belong to, including a clear security
+  downgrade when warning elements have been stripped.
 
 2.7 (2026-10-25)
 ================

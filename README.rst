@@ -65,6 +65,7 @@ The default settings are::
         "autolink": False,
         "embedded_hosts": set(),
         "sanitize_href": sanitize_href,
+        "adjacency_contracts": [],
         "element_preprocessors": [
             # convert span elements into em/strong if a matching style rule
             # has been found. strong has precedence, strong & em at the same
@@ -114,6 +115,25 @@ The keys' meaning is as follows:
   returns a sanitized version. The default implementation checks whether
   links start with a few allowed prefixes, and if not, returns a single
   hash (``#``).
+- ``adjacency_contracts``: An optional list of positional contracts
+  between elements, for example safety warnings which have to stay
+  adjacent to the operation they belong to. Contracts are checked by
+  calling ``Sanitizer().validate_adjacency(html)``, which parses the
+  fragment and returns a list of ``AdjacencyViolation`` named tuples
+  (empty when all contracts hold). Each contract is a dict with
+  ``warning`` and ``operation`` selectors (a tag name optionally
+  combined with one class and/or one id, such as ``aside.warning``,
+  or a callable), an optional ``position`` (``before``,
+  ``after``, ``inside`` or ``adjacent``; the default
+  ``adjacent`` accepts all three) and an optional ``key``
+  attribute which pairs each warning with the operation carrying the
+  same ``operation_key`` attribute (``id`` by default). Without
+  a key, warnings and operations are paired in document order.
+  Violations come in three kinds: ``detached`` when a warning is not
+  positioned next to its operation anymore, ``missing-operation``
+  when a warning refers to an unknown operation, and
+  ``missing-warning`` when an operation lost its warning -- the
+  clear security downgrade you get when warning tags are stripped.
 - ``element_preprocessors`` and ``element_postprocessors``: Additional
   filters that are called on all elements in the tree. The tree is
   processed in reverse depth-first order. Under certain circumstances

@@ -830,3 +830,154 @@ git commit
             ],
             sanitizer=sanitizer,
         )
+
+    def test_adjacency_contracts(self):
+        contract = {
+            "warning": "aside.warning",
+            "operation": "p.operation",
+            "key": "data-operation",
+            "position": "after",
+        }
+        sanitizer = Sanitizer(
+            {
+                "tags": {"p", "aside"},
+                "attributes": {
+                    "p": ("class", "id"),
+                    "aside": ("class", "data-operation"),
+                },
+                "empty": set(),
+                "separate": {"p", "aside"},
+                "adjacency_contracts": [contract],
+            }
+        )
+        manual = (
+            '<p class="operation" id="step-1">Step 1: Tighten the valve.</p>'
+            '<aside class="warning" data-operation="step-1">'
+            "Warning: The valve may be hot.</aside>"
+            '<p class="operation" id="step-2">Step 2: Power up the pump.</p>'
+            '<aside class="warning" data-operation="step-2">'
+            "Warning: Stand clear of the outlet.</aside>"
+        )
+        # The contract holds for the original and the sanitized manual.
+        self.assertEqual(sanitizer.validate_adjacency(manual), [])
+        self.assertEqual(sanitizer.validate_adjacency(sanitizer.sanitize(manual)), [])
+
+        # Swapping the two warnings without touching the body text breaks
+        # the positional contract.
+        swapped = (
+            '<p class="operation" id="step-1">Step 1: Tighten the valve.</p>'
+            '<aside class="warning" data-operation="step-2">'
+            "Warning: Stand clear of the outlet.</aside>"
+            '<p class="operation" id="step-2">Step 2: Power up the pump.</p>'
+            '<aside class="warning" data-operation="step-1">'
+            "Warning: The valve may be hot.</aside>"
+        )
+        violations = sanitizer.validate_adjacency(swapped)
+        self.assertEqual([v.kind for v in violations], ["detached", "detached"])
+        self.assertEqual({v.key for v in violations}, {"step-1", "step-2"})
+
+        # A backend which strips the warning tags produces a clear
+        # security downgrade when validated.
+        stripping_sanitizer = Sanitizer(
+            {
+                "tags": {"p"},
+                "attributes": {"p": ("class", "id")},
+                "empty": set(),
+                "separate": {"p"},
+                "adjacency_contracts": [contract],
+            }
+        )
+        stripped = stripping_sanitizer.sanitize(manual)
+        self.assertNotIn("aside", stripped)
+        violations = stripping_sanitizer.validate_adjacency(stripped)
+        self.assertEqual(
+            [v.kind for v in violations], ["missing-warning", "missing-warning"]
+        )
+        self.assertEqual({v.key for v in violations}, {"step-1", "step-2"})
+
+    def test_adjacency_contract_inside(self):
+        # Warnings may also appear as parenthetical small print inside
+        # the operation element itself.
+        sanitizer = Sanitizer(
+            {
+                "adjacency_contracts": [
+                    {
+                        "warning": "small.warning",
+                        "operation": ".operation",
+                        "key": "data-operation",
+                        "position": "inside",
+                    }
+                ],
+            }
+        )
+        manual = (
+            '<p class="operation" id="step-1">Step 1: Tighten the valve'
+            '<small class="warning" data-operation="step-1">'
+            " (exception: skip while hot)</small></p>"
+        )
+        self.assertEqual(sanitizer.validate_adjacency(manual), [])
+
+        detached = (
+            '<small class="warning" data-operation="step-1">'
+            "(exception: skip while hot)</small>"
+            '<p class="operation" id="step-1">Step 1: Tighten the valve</p>'
+        )
+        (violation,) = sanitizer.validate_adjacency(detached)
+        self.assertEqual(violation.kind, "detached")
+        self.assertEqual(violation.key, "step-1")
+
+        unknown = (
+            '<p class="operation" id="step-1">Step 1: Tighten the valve</p>'
+            '<small class="warning" data-operation="step-9">'
+            "(exception: skip while hot)</small>"
+        )
+        violations = sanitizer.validate_adjacency(unknown)
+        self.assertEqual(
+            [v.kind for v in violations], ["missing-operation", "missing-warning"]
+        )
+        self.assertEqual([v.key for v in violations], ["step-9", "step-1"])
+
+    def test_adjacency_contract_unkeyed(self):
+        # Without a key, warnings and operations are paired in document
+        # order. Callables may be used instead of selector strings.
+        sanitizer = Sanitizer(
+            {
+                "adjacency_contracts": [
+                    {
+                        "warning": lambda e: e.tag == "em",
+                        "operation": "strong",
+                        "position": "before",
+                    }
+                ],
+            }
+        )
+        self.assertEqual(
+            sanitizer.validate_adjacency("<p><em>note</em><strong>act</strong></p>"),
+            [],
+        )
+        (violation,) = sanitizer.validate_adjacency(
+            "<p><strong>act</strong><em>note</em></p>"
+        )
+        self.assertEqual(violation.kind, "detached")
+        (violation,) = sanitizer.validate_adjacency(
+            "<p><em>note</em><strong>act</strong><strong>act</strong></p>"
+        )
+        self.assertEqual(violation.kind, "missing-warning")
+
+    def test_adjacency_contract_configuration(self):
+        with self.assertRaises(TypeError):
+            Sanitizer({"adjacency_contracts": [{"warning": "em"}]})
+        with self.assertRaises(TypeError):
+            Sanitizer(
+                {
+                    "adjacency_contracts": [
+                        {"warning": "em", "operation": "strong", "position": "near"}
+                    ]
+                }
+            )
+        with self.assertRaises(TypeError):
+            Sanitizer(
+                {"adjacency_contracts": [{"warning": "two words", "operation": "em"}]}
+            )
+        # Validation is a no-op when no contracts are configured.
+        self.assertEqual(Sanitizer().validate_adjacency("<p>anything</p>"), [])
