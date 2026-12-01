@@ -20,6 +20,10 @@ from .ElementTree import (
     tostring,
     DefusedXMLParser,
     ParseError,
+    ParseCancelled,
+    QuotaExceeded,
+    SharedQuota,
+    SubBudget,
 )
 
 __origin__ = "xml.etree.cElementTree"
@@ -44,4 +48,8 @@ __all__ = [
     "tostring",
     # backwards compatibility
     "DefusedXMLParser",
+    "ParseCancelled",
+    "QuotaExceeded",
+    "SharedQuota",
+    "SubBudget",
 ]

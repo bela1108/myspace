@@ -6,6 +6,9 @@ defusedxml 0.8.0
 
 *Release date: 2023*
 
+- Add explicit request-local ``SharedQuota`` support with independent
+  sub-budgets, cancellation, and preserved ``ParseError`` semantics to the
+  ElementTree parsing entry points.
 - Fix testing without lxml
 - Test on 3.13-dev and PyPy 3.9
 

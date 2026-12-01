@@ -352,6 +352,21 @@ defusedxml.ElementTree
 
 parse(), iterparse(), fromstring(), XMLParser
 
+The ElementTree functions also accept an explicit, request-local
+``quota=SharedQuota(...)``. A quota is shared by all parses in one request;
+each parse may use an independent ``sub_budget=(name, limit)``. Input length
+consumes the shared and sub-budget, and consumed capacity is never refunded,
+including when parsing is cancelled. Quota exhaustion raises
+``QuotaExceeded`` and cancellation raises ``ParseCancelled``; malformed XML
+still raises the original ``ParseError``.
+
+    from defusedxml.ElementTree import SharedQuota, fromstring
+
+    quota = SharedQuota(2 * 1024 * 1024)
+    fromstring(body, quota=quota, sub_budget=("body", 1024 * 1024))
+    fromstring(catalog, quota=quota, sub_budget=("catalog", 512 * 1024))
+    fromstring(index, quota=quota, sub_budget=("index", 256 * 1024))
+
 
 defusedxml.expatreader
 ----------------------

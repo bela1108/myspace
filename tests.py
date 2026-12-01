@@ -3,6 +3,7 @@ from __future__ import print_function
 import io
 import os
 import sys
+import threading
 import unittest
 import warnings
 from unittest import mock
@@ -579,6 +580,103 @@ class TestDefusedGzip(DefusedTestCase):
             self.decode_response(response, 4095, 8192)
 
 
+class TestSharedQuota(DefusedTestCase):
+    def xml_part(self, name, size):
+        return "<order><{0}>{1}</{0}></order>".format(name, "x" * size)
+
+    def test_shared_quota_across_parts(self):
+        body = self.xml_part("body", 40)
+        directory = self.xml_part("directory", 40)
+        index = self.xml_part("index", 40)
+        quota = ElementTree.SharedQuota(len(body) + len(directory) + len(index) + 1)
+
+        ElementTree.fromstring(body, quota=quota, sub_budget=("body", 100))
+        ElementTree.fromstring(directory, quota=quota, sub_budget=("directory", 100))
+        ElementTree.fromstring(index, quota=quota, sub_budget=("index", 100))
+
+        self.assertEqual(quota.consumed, len(body) + len(directory) + len(index))
+        self.assertEqual(quota.remaining, 1)
+
+    def test_shared_quota_exhausted(self):
+        body = self.xml_part("body", 40)
+        quota = ElementTree.SharedQuota(len(body) - 1)
+        with self.assertRaises(ElementTree.QuotaExceeded):
+            ElementTree.fromstring(body, quota=quota)
+        self.assertEqual(quota.remaining, 0)
+
+    def test_sub_budget_is_independent(self):
+        directory = self.xml_part("directory", 40)
+        quota = ElementTree.SharedQuota(1000)
+        budget = quota.sub_budget("directory", 40)
+        with self.assertRaises(ElementTree.QuotaExceeded):
+            ElementTree.fromstring(directory, budget=budget)
+        self.assertEqual(budget.consumed, 40)
+        self.assertEqual(quota.consumed, 40)
+        self.assertEqual(quota.remaining, 960)
+
+    def test_cancel_does_not_refund_or_steal(self):
+        directory = self.xml_part("directory", 40)
+        quota = ElementTree.SharedQuota(1000)
+        budget = quota.sub_budget("directory", 100)
+        ElementTree.fromstring("<a/>", budget=budget)
+        consumed = quota.consumed
+        budget.cancel("directory cancelled")
+        with self.assertRaises(ElementTree.ParseCancelled):
+            ElementTree.fromstring(directory, budget=budget)
+        self.assertEqual(quota.consumed, consumed)
+
+        other = ElementTree.SharedQuota(1000)
+        ElementTree.fromstring(directory, quota=other)
+        self.assertEqual(other.remaining, 1000 - len(directory))
+
+    def test_cancel_during_parse_keeps_consumed(self):
+        class CancelAfterChecks:
+            def __init__(self, checks):
+                self.checks = checks
+                self.calls = 0
+
+            def is_set(self):
+                self.calls += 1
+                return self.calls >= self.checks
+
+        directory = self.xml_part("directory", 20000)
+        quota = ElementTree.SharedQuota(len(directory) + 1)
+        budget = quota.sub_budget("directory", len(directory) + 1)
+        with self.assertRaises(ElementTree.ParseCancelled):
+            ElementTree.fromstring(
+                directory, budget=budget, cancel_token=CancelAfterChecks(3)
+            )
+        self.assertGreater(quota.consumed, 0)
+        self.assertLess(quota.consumed, len(directory))
+
+    def test_concurrent_requests_are_isolated(self):
+        xml = self.xml_part("body", 2000)
+        quotas = [ElementTree.SharedQuota(len(xml) + 1) for _ in range(8)]
+        errors = []
+
+        def parse_one(quota):
+            try:
+                ElementTree.fromstring(xml, quota=quota)
+            except Exception as exc:  # pragma: no cover
+                errors.append(exc)
+
+        threads = [threading.Thread(target=parse_one, args=(quota,)) for quota in quotas]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        for quota in quotas:
+            self.assertEqual(quota.consumed, len(xml))
+            self.assertEqual(quota.remaining, 1)
+
+    def test_malformed_xml_keeps_parse_error(self):
+        quota = ElementTree.SharedQuota(100)
+        with self.assertRaises(ElementTree.ParseError):
+            ElementTree.fromstring("<order>", quota=quota)
+
+
 def test_main():
     suite = unittest.TestSuite()
     cls = [
@@ -591,6 +689,7 @@ def test_main():
         TestDefusedLxml,
         TestXmlRpc,
         TestDefusedGzip,
+        TestSharedQuota,
     ]
     for c in cls:
         suite.addTest(unittest.defaultTestLoader.loadTestsFromTestCase(c))
