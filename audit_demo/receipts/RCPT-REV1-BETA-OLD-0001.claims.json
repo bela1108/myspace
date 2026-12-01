@@ -1,0 +1,11 @@
+{
+  "custodian_kid_hex": "6c65646765722d637573746f6469616e",
+  "issued_at": "2026-12-01T09:12:00+0800",
+  "kind": "old_document_receipt",
+  "package_id": "APPR-COSE-2026-001",
+  "payload_digest": "sha256:d297333709f6f990d69e99c2761398b8396fe250e4d2c1832d0661f88b34ca55",
+  "receipt_id": "RCPT-REV1-BETA-OLD-0001",
+  "revision": 1,
+  "signature_ref": "sig:sha256:26746921e62b68024ccc5a4f670a70545dd53e49159c4e84adb1e3e44ad8eeae",
+  "signer_kid_hex": "7465616d2d626574612d6f6c64"
+}

@@ -1,0 +1,10 @@
+{
+  "amount_cny": 98000,
+  "approval_item": "跨团队发布审批",
+  "note": "回退重发后的替换载荷：修订2；重发 envelope 中仍夹带指向修订1的旧签名块",
+  "package_id": "APPR-COSE-2026-001",
+  "revision": 2,
+  "scenario": "two-team-countersign-rollback-resend",
+  "status": "resubmitted-after-rollback",
+  "title": "COSE 审批包双团队会签（合成材料）"
+}

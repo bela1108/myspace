@@ -62,6 +62,7 @@ Table of Contents
    LICENSE.rst
    CONTRIBUTING.rst
    examples.rst
+   approval-audit.rst
    glossary.rst
 
 

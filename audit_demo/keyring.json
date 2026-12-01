@@ -1,0 +1,42 @@
+[
+  {
+    "kid_hex": "6c65646765722d637573746f6469616e",
+    "kty": "EC2",
+    "crv": "P_256",
+    "alg": "ES256",
+    "x_hex": "884c897233a04ec90f17bade9ef5ce73ee2eb8f1495b51faea99a8a51bdfc505",
+    "y_hex": "bb0076cebaee7d604ce984b7ea86e2f85a41e31ca4120fb8ba6d28feab6c2d44"
+  },
+  {
+    "kid_hex": "7465616d2d616c7068612d6c656164",
+    "kty": "EC2",
+    "crv": "P_256",
+    "alg": "ES256",
+    "x_hex": "d03b9117a96f390c4949a066dd46d9e79a26290a744a0d08a2a95251351f3dcb",
+    "y_hex": "99362627b13b3aaae2a231920bca516678247506785b0e73be5b5314d6b31b5d"
+  },
+  {
+    "kid_hex": "7465616d2d626574612d647570",
+    "kty": "EC2",
+    "crv": "P_256",
+    "alg": "ES256",
+    "x_hex": "1dcd99c67aa0e61129d9f6704f2e125a7dc2311c286efa6cf044401ebb166ec1",
+    "y_hex": "6e4aea0cd8d464079e61291db3a7509008637561e585080c66649d5c323d9f60"
+  },
+  {
+    "kid_hex": "7465616d2d626574612d6f6c64",
+    "kty": "EC2",
+    "crv": "P_256",
+    "alg": "ES256",
+    "x_hex": "795731155e12fac965965bd7e70f5aa8bb52c1b7b79c35f388235c995b3b3360",
+    "y_hex": "8c4cfa70700b4c7ee3eb07d2b4f85b54018c497fb0737f1df9713829cc62ed3d"
+  },
+  {
+    "kid_hex": "7465616d2d626574612d7072696d617279",
+    "kty": "EC2",
+    "crv": "P_256",
+    "alg": "ES256",
+    "x_hex": "1586c9b73cb58bec128b4f0df232c8a35ee77ec155d0472ee8f6d84221739aef",
+    "y_hex": "cf3a51a30e99f250ae1f9abe79175248495798beba762ba8f61a1b8c294829b9"
+  }
+]

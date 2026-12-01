@@ -1,0 +1,36 @@
+{
+  "package_id": "APPR-COSE-2026-001",
+  "engine": "pycose-approval-audit",
+  "synthetic": true,
+  "story": "Two teams countersign; rollback/resend replaces payload; old signature block and duplicate-role signature are audited",
+  "revisions": {
+    "1": {
+      "payload_digest": "sha256:d297333709f6f990d69e99c2761398b8396fe250e4d2c1832d0661f88b34ca55",
+      "payload_file": "payloads/payload_rev1.json"
+    },
+    "2": {
+      "payload_digest": "sha256:fecec23a68fe2f4612f729292d55890d0aa539eb50cc8fc381e980f9c77639cb",
+      "payload_file": "payloads/payload_rev2.json"
+    }
+  },
+  "kids": {
+    "alpha": "7465616d2d616c7068612d6c656164",
+    "beta_old": "7465616d2d626574612d6f6c64",
+    "beta_primary": "7465616d2d626574612d7072696d617279",
+    "beta_dup": "7465616d2d626574612d647570",
+    "custodian": "6c65646765722d637573746f6469616e"
+  },
+  "artifacts": {
+    "rev1_package": "packages/package_rev1.cbor",
+    "incident_resend_package": "packages/package_rev2_incident.cbor",
+    "final_corrected_package": "packages/package_rev2_final.cbor",
+    "ledger": "ledger.jsonl",
+    "roster_incident": "roster_r3.json",
+    "roster_final": "roster_r4.json",
+    "keyring_public": "keyring.json",
+    "incident_report": "audit_report_incident.md",
+    "final_report": "audit_report_final.md"
+  },
+  "expected_incident_decision": false,
+  "expected_final_decision": true
+}

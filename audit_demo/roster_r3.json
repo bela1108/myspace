@@ -1,0 +1,125 @@
+{
+  "version": "r3",
+  "identities": [
+    {
+      "principal_id": "u_alpha_chen",
+      "team": "alpha",
+      "display_name": "甲团队签署人·陈",
+      "kid_hex": "7465616d2d616c7068612d6c656164"
+    },
+    {
+      "principal_id": "u_beta_wang_old",
+      "team": "beta",
+      "display_name": "乙团队签署人·王（旧钥，修订1）",
+      "kid_hex": "7465616d2d626574612d6f6c64"
+    },
+    {
+      "principal_id": "u_beta_li",
+      "team": "beta",
+      "display_name": "乙团队现任批准人·李",
+      "kid_hex": "7465616d2d626574612d7072696d617279"
+    },
+    {
+      "principal_id": "u_beta_zhao_dup",
+      "team": "beta",
+      "display_name": "乙团队备份钥·赵（重复建档）",
+      "kid_hex": "7465616d2d626574612d647570"
+    },
+    {
+      "principal_id": "u_ledger_custodian",
+      "team": "ledger",
+      "display_name": "审批台账保管人",
+      "kid_hex": "6c65646765722d637573746f6469616e"
+    }
+  ],
+  "grants": [
+    {
+      "grant_id": "G-ALPHA-1",
+      "kid_hex": "7465616d2d616c7068612d6c656164",
+      "principal_id": "u_alpha_chen",
+      "team": "alpha",
+      "role": "countersign_approver",
+      "roster_version": "r3",
+      "scope_package": "APPR-COSE-2026-001",
+      "status": "active",
+      "covers_revisions": [
+        1,
+        2
+      ],
+      "superseded_by": null,
+      "valid_from": null,
+      "valid_until": null,
+      "note": "甲团队唯一现任会签批准授权"
+    },
+    {
+      "grant_id": "G-BETA-OLD-1",
+      "kid_hex": "7465616d2d626574612d6f6c64",
+      "principal_id": "u_beta_wang_old",
+      "team": "beta",
+      "role": "countersign_approver",
+      "roster_version": "r1",
+      "scope_package": "APPR-COSE-2026-001",
+      "status": "superseded",
+      "covers_revisions": [
+        1
+      ],
+      "superseded_by": "G-BETA-1",
+      "valid_from": null,
+      "valid_until": null,
+      "note": "乙团队旧钥授权，仅覆盖修订1，换钥后被 G-BETA-1 接替"
+    },
+    {
+      "grant_id": "G-BETA-1",
+      "kid_hex": "7465616d2d626574612d7072696d617279",
+      "principal_id": "u_beta_li",
+      "team": "beta",
+      "role": "countersign_approver",
+      "roster_version": "r3",
+      "scope_package": "APPR-COSE-2026-001",
+      "status": "active",
+      "covers_revisions": [
+        1,
+        2
+      ],
+      "superseded_by": null,
+      "valid_from": null,
+      "valid_until": null,
+      "note": "乙团队现任唯一指定会签批准授权"
+    },
+    {
+      "grant_id": "G-BETA-DUP",
+      "kid_hex": "7465616d2d626574612d647570",
+      "principal_id": "u_beta_zhao_dup",
+      "team": "beta",
+      "role": "countersign_approver",
+      "roster_version": "r3",
+      "scope_package": "APPR-COSE-2026-001",
+      "status": "active",
+      "covers_revisions": [
+        1,
+        2
+      ],
+      "superseded_by": null,
+      "valid_from": null,
+      "valid_until": null,
+      "note": "重复角色：换钥登记时重复建档，与 G-BETA-1 同时活跃且无接替关系"
+    },
+    {
+      "grant_id": "G-CUSTODIAN-1",
+      "kid_hex": "6c65646765722d637573746f6469616e",
+      "principal_id": "u_ledger_custodian",
+      "team": "ledger",
+      "role": "ledger_custodian",
+      "roster_version": "r3",
+      "scope_package": "*",
+      "status": "active",
+      "covers_revisions": [
+        "*"
+      ],
+      "superseded_by": null,
+      "valid_from": null,
+      "valid_until": null,
+      "note": "台账回单签署/账链保管"
+    }
+  ]
+}

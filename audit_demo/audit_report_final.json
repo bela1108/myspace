@@ -1,0 +1,225 @@
+{
+  "package_id": "APPR-COSE-2026-001",
+  "current_revision": 2,
+  "policy_roster_version": "r4",
+  "generated_at": "2026-12-02T10:30:00+0800",
+  "current_package_artifact": "packages/package_rev2_final.cbor",
+  "current_payload_digest": "sha256:fecec23a68fe2f4612f729292d55890d0aa539eb50cc8fc381e980f9c77639cb",
+  "expected_payload_digest": "sha256:fecec23a68fe2f4612f729292d55890d0aa539eb50cc8fc381e980f9c77639cb",
+  "payload_digest_matches_expected": true,
+  "ledger_integrity": {
+    "ok": true,
+    "event_count": 9,
+    "broken_seq": null,
+    "error": null
+  },
+  "findings": [
+    {
+      "finding_id": "signer-0",
+      "source": "current_package",
+      "signer_index": 0,
+      "signature_ref": "sig:sha256:bf6116d0b338fa32276fa13649acbee2a75ffdd1bf7cc0c7d0b1a07882404fc8",
+      "signature_hex": "7ce359d81a32ce2cf2a467685c047ac121cfc4dbb60f7d45683c55c1e4bfa437ac664b673b9fdec71136ac5af846f8648e20f4fff8e99a2d278e7c94fae0eb89",
+      "kid_hex": "7465616d2d616c7068612d6c656164",
+      "principal_id": "u_alpha_chen",
+      "team": "alpha",
+      "role": "countersign_approver",
+      "crypto_valid_current": true,
+      "crypto_error": null,
+      "current_payload_digest": "sha256:fecec23a68fe2f4612f729292d55890d0aa539eb50cc8fc381e980f9c77639cb",
+      "bound_revision": null,
+      "bound_payload_digest": null,
+      "crypto_valid_archived": null,
+      "archived_artifact": null,
+      "receipt_ids": [],
+      "receipts_valid": null,
+      "grant_ids": [
+        "G-ALPHA-1"
+      ],
+      "role_status": "unambiguous",
+      "duplicate_role": false,
+      "conflicting_grant_ids": [],
+      "verdict": "counted_current_approval",
+      "counts_toward_current": true,
+      "reasons": [
+        "pycose 已对当前载荷完成 COSE 验签且通过",
+        "治理名册 r4 中 alpha/countersign_approver 槽位存在唯一活跃授权 ['G-ALPHA-1']",
+        "该签名满足本次修订的批准角色要求，计入本次批准"
+      ]
+    },
+    {
+      "finding_id": "signer-1",
+      "source": "current_package",
+      "signer_index": 1,
+      "signature_ref": "sig:sha256:6f8ac97490ab71f4bdeeb8d327b16e08677d27d292af2057c4b9caac7b7df99e",
+      "signature_hex": "a7e5ab4398f5e060ea2b8c9fd40bc476cc5c973e08693f85b832126588fc084af937899ea35b4b7044beca6d2863e3cfea2793bee336261201f1360ee8fc3a1d",
+      "kid_hex": "7465616d2d626574612d7072696d617279",
+      "principal_id": "u_beta_li",
+      "team": "beta",
+      "role": "countersign_approver",
+      "crypto_valid_current": true,
+      "crypto_error": null,
+      "current_payload_digest": "sha256:fecec23a68fe2f4612f729292d55890d0aa539eb50cc8fc381e980f9c77639cb",
+      "bound_revision": null,
+      "bound_payload_digest": null,
+      "crypto_valid_archived": null,
+      "archived_artifact": null,
+      "receipt_ids": [],
+      "receipts_valid": null,
+      "grant_ids": [
+        "G-BETA-1"
+      ],
+      "role_status": "unambiguous",
+      "duplicate_role": false,
+      "conflicting_grant_ids": [],
+      "verdict": "counted_current_approval",
+      "counts_toward_current": true,
+      "reasons": [
+        "pycose 已对当前载荷完成 COSE 验签且通过",
+        "治理名册 r4 中 beta/countersign_approver 槽位存在唯一活跃授权 ['G-BETA-1']",
+        "该签名满足本次修订的批准角色要求，计入本次批准"
+      ]
+    }
+  ],
+  "receipt_checks": [
+    {
+      "receipt_id": "RCPT-REV1-ALPHA-0001",
+      "kind": "old_document_receipt",
+      "package_id": "APPR-COSE-2026-001",
+      "revision": 1,
+      "payload_digest": "sha256:d297333709f6f990d69e99c2761398b8396fe250e4d2c1832d0661f88b34ca55",
+      "signature_ref": "sig:sha256:a5fc5b9e2434ed31eac20cbb3479260f8b4462fb7a657b71e29341fbb7b20531",
+      "signer_kid_hex": "7465616d2d616c7068612d6c656164",
+      "custodian_kid_hex": "6c65646765722d637573746f6469616e",
+      "cose_artifact": "receipts/RCPT-REV1-ALPHA-0001.cbor",
+      "cose_signature_valid": true,
+      "claims_consistent": true,
+      "ledger_linked": true,
+      "valid": true,
+      "detail": ""
+    },
+    {
+      "receipt_id": "RCPT-REV1-BETA-OLD-0001",
+      "kind": "old_document_receipt",
+      "package_id": "APPR-COSE-2026-001",
+      "revision": 1,
+      "payload_digest": "sha256:d297333709f6f990d69e99c2761398b8396fe250e4d2c1832d0661f88b34ca55",
+      "signature_ref": "sig:sha256:26746921e62b68024ccc5a4f670a70545dd53e49159c4e84adb1e3e44ad8eeae",
+      "signer_kid_hex": "7465616d2d626574612d6f6c64",
+      "custodian_kid_hex": "6c65646765722d637573746f6469616e",
+      "cose_artifact": "receipts/RCPT-REV1-BETA-OLD-0001.cbor",
+      "cose_signature_valid": true,
+      "claims_consistent": true,
+      "ledger_linked": true,
+      "valid": true,
+      "detail": ""
+    }
+  ],
+  "slot_decisions": [
+    {
+      "team": "alpha",
+      "role": "countersign_approver",
+      "quorum": 1,
+      "satisfied": true,
+      "resolution": "single_assignee",
+      "counted_finding_ids": [
+        "signer-0"
+      ],
+      "candidate_finding_ids": [
+        "signer-0"
+      ],
+      "active_grant_ids": [
+        "G-ALPHA-1"
+      ],
+      "duplicate_grant_ids": [],
+      "resolved_kid_hex": "7465616d2d616c7068612d6c656164",
+      "reasons": [
+        "法定人数 1 由以下签名满足：sig:sha256:bf6116d0b338fa32276fa13649acbee2a75ffdd1bf7cc0c7d0b1a07882404fc8"
+      ]
+    },
+    {
+      "team": "beta",
+      "role": "countersign_approver",
+      "quorum": 1,
+      "satisfied": true,
+      "resolution": "single_assignee",
+      "counted_finding_ids": [
+        "signer-1"
+      ],
+      "candidate_finding_ids": [
+        "signer-1"
+      ],
+      "active_grant_ids": [
+        "G-BETA-1"
+      ],
+      "duplicate_grant_ids": [],
+      "resolved_kid_hex": "7465616d2d626574612d7072696d617279",
+      "reasons": [
+        "法定人数 1 由以下签名满足：sig:sha256:6f8ac97490ab71f4bdeeb8d327b16e08677d27d292af2057c4b9caac7b7df99e"
+      ]
+    }
+  ],
+  "history": [
+    {
+      "package_id": "APPR-COSE-2026-001",
+      "revision": 1,
+      "payload_digest": "sha256:d297333709f6f990d69e99c2761398b8396fe250e4d2c1832d0661f88b34ca55",
+      "artifact": "packages/package_rev1.cbor",
+      "signers": [
+        {
+          "index": 0,
+          "kid_hex": "7465616d2d616c7068612d6c656164",
+          "signature_ref": "sig:sha256:a5fc5b9e2434ed31eac20cbb3479260f8b4462fb7a657b71e29341fbb7b20531",
+          "crypto_valid": true,
+          "crypto_error": null
+        },
+        {
+          "index": 1,
+          "kid_hex": "7465616d2d626574612d6f6c64",
+          "signature_ref": "sig:sha256:26746921e62b68024ccc5a4f670a70545dd53e49159c4e84adb1e3e44ad8eeae",
+          "crypto_valid": true,
+          "crypto_error": null
+        }
+      ],
+      "receipt_ids": [
+        "RCPT-REV1-ALPHA-0001",
+        "RCPT-REV1-BETA-OLD-0001"
+      ],
+      "ledger_seq": 2
+    }
+  ],
+  "decision": {
+    "approved": true,
+    "required_slots": 2,
+    "satisfied_slots": 2,
+    "teams_represented": [
+      "alpha",
+      "beta"
+    ],
+    "counted_signature_refs": [
+      "sig:sha256:bf6116d0b338fa32276fa13649acbee2a75ffdd1bf7cc0c7d0b1a07882404fc8",
+      "sig:sha256:6f8ac97490ab71f4bdeeb8d327b16e08677d27d292af2057c4b9caac7b7df99e"
+    ],
+    "reasons": [
+      "所有要求的团队/角色槽均由“对当前载荷验签通过且具备唯一当前授权”的签名满足，本次批准成立"
+    ]
+  },
+  "summary": {
+    "current_signers": 2,
+    "crypto_valid_current": 2,
+    "crypto_invalid_current": 0,
+    "counted_toward_current": 2,
+    "duplicate_role_findings": 0,
+    "superseded_payload_findings": 0,
+    "verdict_counts": {
+      "counted_current_approval": 2
+    },
+    "receipts_total": 2,
+    "receipts_valid": 2,
+    "historical_revisions": 1,
+    "ledger_events": 9,
+    "ledger_chain_ok": true
+  },
+  "engine": "pycose-approval-audit",
+  "engine_version": "0.1.0"
+}

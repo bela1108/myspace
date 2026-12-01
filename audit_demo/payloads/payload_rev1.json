@@ -1,0 +1,10 @@
+{
+  "amount_cny": 120000,
+  "approval_item": "跨团队发布审批",
+  "note": "初版载荷：甲团队与乙团队各自会签后归档",
+  "package_id": "APPR-COSE-2026-001",
+  "revision": 1,
+  "scenario": "two-team-countersign-rollback-resend",
+  "status": "countersigned",
+  "title": "COSE 审批包双团队会签（合成材料）"
+}
