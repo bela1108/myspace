@@ -1,0 +1,151 @@
+{
+  "schema": "stix2-local-submission-review/1.0",
+  "status": "review_required",
+  "merge": {
+    "status": "clean",
+    "conflicts": [],
+    "auto_merged_fields": [
+      {
+        "object_id": "incident--11111111-1111-4111-8111-111111111111",
+        "field": "confidence",
+        "source": "right"
+      },
+      {
+        "object_id": "incident--11111111-1111-4111-8111-111111111111",
+        "field": "description",
+        "source": "left"
+      }
+    ],
+    "upstream_fields": [
+      {
+        "object_id": "relationship--33333333-3333-4333-8333-333333333333",
+        "field": "confidence",
+        "source": "upstream"
+      },
+      {
+        "object_id": "relationship--33333333-3333-4333-8333-333333333333",
+        "field": "description",
+        "source": "upstream"
+      }
+    ],
+    "objects": [
+      {
+        "object_id": "incident--11111111-1111-4111-8111-111111111111",
+        "type": "incident",
+        "action": "merged",
+        "merged_fields": [
+          "confidence",
+          "description"
+        ]
+      },
+      {
+        "object_id": "relationship--33333333-3333-4333-8333-333333333333",
+        "type": "relationship",
+        "action": "upstream_updated",
+        "merged_fields": []
+      },
+      {
+        "object_id": "threat-actor--22222222-2222-4222-8222-222222222222",
+        "type": "threat-actor",
+        "action": "unchanged",
+        "merged_fields": []
+      }
+    ]
+  },
+  "approvals": {
+    "status": "resign_required",
+    "valid": [],
+    "resign_required": [
+      {
+        "approval_id": "approval--44444444-4444-4444-8444-444444444444",
+        "object_ref": "relationship--33333333-3333-4333-8333-333333333333",
+        "object_type": "relationship",
+        "status": "resign_required",
+        "reason": "relationship_version_superseded",
+        "approved_version": {
+          "modified": "2026-11-10T08:00:00.000Z",
+          "content_sha256": "ce30d1b0786aad26dbbe6dac231ccc578c55863acf29763a65b9fe5e1855a0a1",
+          "version_token": "relationship--33333333-3333-4333-8333-333333333333@2026-11-10T08:00:00.000Z#ce30d1b0786aad26dbbe6dac231ccc578c55863acf29763a65b9fe5e1855a0a1"
+        },
+        "current_version": {
+          "modified": "2026-11-20T12:00:00.000Z",
+          "content_sha256": "c29bed8223ab118715f4a897fc2665e87da72495f90a4216b9a86b8bdec7329b",
+          "version_token": "relationship--33333333-3333-4333-8333-333333333333@2026-11-20T12:00:00.000Z#c29bed8223ab118715f4a897fc2665e87da72495f90a4216b9a86b8bdec7329b"
+        },
+        "old_approval_migrated": false,
+        "message": "旧审批无法迁移：已签认的关系版本 2026-11-10T08:00:00.000Z 已被 2026-11-20T12:00:00.000Z 替换，合并结果未复用旧签认，请对当前关系版本重新签认。",
+        "message_en": "Old approval cannot be migrated: the approved relationship version was replaced; re-sign the current version."
+      }
+    ]
+  },
+  "required_actions": [
+    {
+      "action": "re_sign",
+      "object_ref": "relationship--33333333-3333-4333-8333-333333333333",
+      "object_type": "relationship",
+      "old_approval_id": "approval--44444444-4444-4444-8444-444444444444",
+      "reason": "relationship_version_superseded",
+      "blocking": true,
+      "message": "旧审批无法迁移：已签认的关系版本 2026-11-10T08:00:00.000Z 已被 2026-11-20T12:00:00.000Z 替换，合并结果未复用旧签认，请对当前关系版本重新签认。"
+    }
+  ],
+  "input_issues": [],
+  "merged_bundle": {
+    "type": "bundle",
+    "id": "bundle--a8d592b9-99b4-5938-8e0a-d735788d6418",
+    "objects": [
+      {
+        "confidence": 85,
+        "created": "2026-11-01T08:00:00.000Z",
+        "description": "Initial case summary. Scope expanded to EU assets after the second intrusion report.",
+        "external_references": [
+          {
+            "source_name": "case-system",
+            "external_id": "IR-2026-0042"
+          }
+        ],
+        "id": "incident--11111111-1111-4111-8111-111111111111",
+        "labels": [
+          "investigation",
+          "priority:high"
+        ],
+        "name": "Case IR-2026-0042",
+        "spec_version": "2.1",
+        "type": "incident",
+        "modified": "2026-11-20T09:05:00.000001Z"
+      },
+      {
+        "type": "relationship",
+        "spec_version": "2.1",
+        "id": "relationship--33333333-3333-4333-8333-333333333333",
+        "created": "2026-11-02T08:00:00.000Z",
+        "modified": "2026-11-20T12:00:00.000Z",
+        "relationship_type": "targets",
+        "source_ref": "incident--11111111-1111-4111-8111-111111111111",
+        "target_ref": "threat-actor--22222222-2222-4222-8222-222222222222",
+        "description": "Approved link: incident attributed to the cluster; additional infrastructure corroborated.",
+        "confidence": 75,
+        "labels": [
+          "approved-link"
+        ]
+      },
+      {
+        "type": "threat-actor",
+        "spec_version": "2.1",
+        "id": "threat-actor--22222222-2222-4222-8222-222222222222",
+        "created": "2026-11-01T08:00:00.000Z",
+        "modified": "2026-11-10T08:00:00.000Z",
+        "name": "Blue Lantern Cluster",
+        "threat_actor_types": [
+          "crime-syndicate"
+        ],
+        "roles": [
+          "director"
+        ],
+        "sophistication": "advanced",
+        "resource_level": "team",
+        "primary_motivation": "financial-gain"
+      }
+    ]
+  }
+}

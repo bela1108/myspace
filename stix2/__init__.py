@@ -13,6 +13,7 @@
    pattern_visitor
    patterns
    properties
+   review
    serialization
    utils
    v20
@@ -61,3 +62,25 @@ from .version import DEFAULT_VERSION, __version__
 from .versioning import new_version, revoke
 
 _collect_stix2_mappings()
+
+
+_REVIEW_EXPORTS = {
+    "ReviewResult",
+    "build_approval",
+    "object_content_sha256",
+    "object_version_token",
+    "review_parallel_revisions",
+    "review_submission",
+    "verify_approval",
+}
+
+
+def __getattr__(name):
+    if name == "review" or name in _REVIEW_EXPORTS:
+        import importlib
+
+        module = importlib.import_module(".review", __name__)
+        value = module if name == "review" else getattr(module, name)
+        globals()[name] = value
+        return value
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
