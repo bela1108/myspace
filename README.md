@@ -574,6 +574,42 @@ test -z "$(pip-audit -r requirements.txt --format=json 2>/dev/null | jq '.depend
 
 which runs `pip-audit` as usual and exits with a non-zero code only if there are fixed versions for the known vulnerabilities.
 
+## Responsibility-aware lock audit (local, multi-team)
+
+When two teams own different lock files - one team maintains the top-level
+manifest (for example pyproject.toml) and another owns a class of
+packaging-target locks (PEP 751 pylock files) - pip-audit includes a
+companion offline audit router that joins a local responsibility map with
+the lock set and vulnerability evidence. It classifies every conclusion as:
+
+- direct_fix (可直接修正): the owning team can resolve the issue by editing
+  only their own file;
+- coordinated (需要联动): the same package appears in both responsibility
+  domains, so the top-level constraint and the target lock need linked
+  changes, and each team receives its own concrete action;
+- missing_build_registration (缺失构建登记): a package pinned in a
+  packaging-target lock is absent from that target's build registration.
+
+The router accepts the legacy JSON report produced by pip-audit -f json as
+evidence (or a small local advisory catalog), so the existing audit formats
+continue to work unchanged. After installation the command is
+pip-audit-responsibility; otherwise run it as a module:
+
+~~~
+python -m pip_audit.responsibility --map path/to/responsibility.toml --format markdown
+
+python -m pip_audit.responsibility --map path/to/responsibility.toml \
+  --advisories none --audit-report pip-audit.json --format json --fail-on none
+~~~
+
+A ready-made local sample set is shipped under test/assets/responsibility/:
+responsibility.toml (the local team/source/registration map),
+top-manifest/pyproject.toml, two packaging-target pylock files,
+advisories.json and a legacy-pip-audit.json report. Its README documents the
+expected per-team conclusions, including a package shared by both domains
+that produces two linked, actionable conclusions. This capability is additive:
+the pip-audit CLI and all existing output formats and tests are unchanged.
+
 ## Security Model
 
 This section exists to describe the security assumptions you **can** and **must not**

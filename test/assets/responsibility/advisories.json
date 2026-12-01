@@ -1,0 +1,45 @@
+{
+  "advisories": [
+    {
+      "id": "GHSA-SHARED-RUNTIME-085",
+      "package": "shared-runtime",
+      "aliases": ["CVE-2026-15085"],
+      "affected": [">=1.4,<1.4.2"],
+      "fixed": "1.4.2",
+      "summary": "shared-runtime 1.4.0 在解析远端响应时存在校验缺陷"
+    },
+    {
+      "id": "GHSA-LOCK-TRANSITIVE-085",
+      "package": "lock-transitive",
+      "aliases": ["PYSEC-2026-0851"],
+      "affected": [">=0.9,<0.9.1"],
+      "fixed": "0.9.1",
+      "summary": "lock-transitive 0.9.0 缓存键冲突导致越权读取"
+    },
+    {
+      "id": "GHSA-MANIFEST-DIRECT-085",
+      "package": "manifest-direct",
+      "aliases": ["CVE-2026-15086"],
+      "affected": ["==2.0.0"],
+      "fixed": "2.1.0",
+      "summary": "manifest-direct 2.0.0 存在模板注入"
+    },
+    {
+      "id": "GHSA-WORKER-JOB-085",
+      "package": "worker-job",
+      "aliases": [],
+      "affected": [">=1.2,<1.2.1"],
+      "fixed": "1.2.1",
+      "summary": "worker-job 1.2.0 任务重试绕过幂等检查"
+    },
+    {
+      "id": "GHSA-GHOST-BUILD-085",
+      "package": "ghost-build-pkg",
+      "aliases": ["CVE-2026-15087"],
+      "affected": ["<10.0.0"],
+      "fixed": "9.9.1",
+      "summary": "未登记构建包 ghost-build-pkg 携带已知公告"
+    }
+  ]
+}
+

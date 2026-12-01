@@ -1,0 +1,14 @@
+lock-version = "1.0"
+created-by = "demo-packager"
+
+# worker-runtime 打包目标锁，同属打包目标团队负责的另一类打包目标。
+
+[[packages]]
+name = "worker-job"
+version = "1.2.0"
+dependencies = [{ name = "worker-transitive" }]
+
+[[packages]]
+name = "worker-transitive"
+version = "0.4.0"
+

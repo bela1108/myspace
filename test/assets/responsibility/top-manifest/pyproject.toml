@@ -1,0 +1,16 @@
+[project]
+name = "lock-responsibility-demo-app"
+version = "1.0.0"
+description = "Fixture project for the responsibility-aware lock audit"
+requires-python = ">=3.10"
+
+# 顶层清单团队维护的直接依赖声明：
+# - shared-runtime 同时出现在 app 打包锁中（跨责任域，需要联动）
+# - shared-util 同时出现在 app 打包锁中，但约束覆盖钉版且无公告（对照）
+# - manifest-direct 只在顶层清单中（可直接修正）
+dependencies = [
+    "shared-runtime>=1.0,<2.0",
+    "shared-util>=3.0,<4.0",
+    "manifest-direct==2.0.0",
+]
+

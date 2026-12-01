@@ -1,0 +1,18 @@
+{
+  "dependencies": [
+    {
+      "name": "shared-runtime",
+      "version": "1.4.0",
+      "vulns": [
+        {
+          "id": "PYSEC-2026-0850",
+          "fix_versions": ["1.4.2"],
+          "aliases": ["CVE-2026-15085"],
+          "description": "Legacy pip-audit JSON evidence for the cross-domain package."
+        }
+      ]
+    }
+  ],
+  "fixes": []
+}
+

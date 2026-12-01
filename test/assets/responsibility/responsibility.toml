@@ -1,0 +1,40 @@
+# 本地责任映射：两个团队、两类文件责任域。
+# 路径相对于本映射文件所在目录（test/assets/responsibility/）。
+schema_version = 1
+project = "lock-responsibility-demo"
+advisory_catalog = "advisories.json"
+
+[[teams]]
+id = "manifest-team"
+name = "顶层清单团队"
+role = "top_manifest"
+contact = "manifest-owners@example.invalid"
+
+[[teams]]
+id = "packaging-team"
+name = "打包目标团队"
+role = "target_lock"
+contact = "packaging-owners@example.invalid"
+
+[[sources]]
+path = "top-manifest/pyproject.toml"
+team = "manifest-team"
+kind = "pyproject_manifest"
+label = "应用顶层清单"
+
+[[sources]]
+path = "target-locks/pylock.app.toml"
+team = "packaging-team"
+kind = "pylock"
+target = "app-runtime"
+label = "应用运行时打包目标锁"
+registration = ["shared-runtime", "shared-util", "lock-transitive"]
+
+[[sources]]
+path = "target-locks/pylock.worker.toml"
+team = "packaging-team"
+kind = "pylock"
+target = "worker-runtime"
+label = "Worker 运行时打包目标锁"
+registration = ["worker-job", "worker-transitive"]
+

@@ -1,0 +1,25 @@
+lock-version = "1.0"
+created-by = "demo-packager"
+requires-python = ">=3.10"
+
+# app-runtime 打包目标锁（PEP 751 风格），由打包目标团队维护。
+
+[[packages]]
+name = "shared-runtime"
+version = "1.4.0"
+dependencies = [{ name = "lock-transitive" }]
+
+[[packages]]
+name = "shared-util"
+version = "3.2.1"
+
+[[packages]]
+name = "lock-transitive"
+version = "0.9.0"
+
+# 该包未出现在 responsibility.toml 的 app-runtime registration 中，
+# 也不在顶层清单依赖沿依赖图可达的登记闭包里 -> 缺失构建登记。
+[[packages]]
+name = "ghost-build-pkg"
+version = "9.9.9"
+
