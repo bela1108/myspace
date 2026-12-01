@@ -26,6 +26,7 @@ from dissect.ntfs.exceptions import (
     NotAReparsePointError,
 )
 from dissect.ntfs.index import Index
+from dissect.ntfs.path import PathProof, resolve_path_proof  # noqa: TC001
 from dissect.ntfs.util import AttributeMap, apply_fixup, segment_reference
 
 if TYPE_CHECKING:
@@ -128,7 +129,59 @@ class Mft:
         attr = next((attr for attr in attrs if attr.flags != FILE_NAME_DOS), attrs[0])
         return self.get(segment_reference(attr.attr.ParentDirectory))
 
-    def get(self, ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE, root: MftRecord | None = None) -> MftRecord:
+    def resolve_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Resolve ``path`` and return a read-only :class:`~dissect.ntfs.path.PathProof`.
+
+        Unlike :meth:`get`, this follows reparse points while retaining the volume identity and record generation
+        of every step. Reparse targets on volumes outside the evidence are retained as declarations only.
+
+        Args:
+            path: The path to resolve.
+            root: Optional record to start resolving from.
+            kwargs: Additional keyword arguments for :func:`~dissect.ntfs.path.resolve_path_proof`.
+        """
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def resolve_path_proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def path_proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def prove_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def attest_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def get_path_proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def get_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def trace_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return resolve_path_proof(self, path, root, **kwargs)
+
+    def get(
+        self,
+        ref: int | str | c_ntfs._MFT_SEGMENT_REFERENCE,
+        root: MftRecord | None = None,
+        *,
+        proof: bool = False,
+        **proof_kwargs,
+    ) -> MftRecord | PathProof:
         """Retrieve an MFT record using a variety of methods.
 
         Supported references are:
@@ -139,6 +192,8 @@ class Mft:
         Args:
             ref: Reference to retrieve the record by.
             root: Optional root record to start resolving from. Useful for relative path lookups.
+            proof: Return a :class:`~dissect.ntfs.path.PathProof` instead of a record when resolving a path.
+            proof_kwargs: Additional keyword arguments for the path proof resolver.
 
         Raises:
             TypeError: If the reference is of an unsupported type.
@@ -154,6 +209,8 @@ class Mft:
             return record
 
         if isinstance(ref, str):
+            if proof:
+                return resolve_path_proof(self, ref, root, **proof_kwargs)
             return self._get_path(ref, root)
 
         raise TypeError(f"Invalid MFT reference: {ref!r}")
@@ -242,18 +299,36 @@ class MftRecord:
         obj.header = c_ntfs._FILE_RECORD_SEGMENT_HEADER(obj.data)
         return obj
 
-    def get(self, path: str) -> MftRecord:
+    def get(self, path: str, *, proof: bool = False, **kwargs) -> MftRecord | PathProof:
         """Retrieve a :class:`MftRecord` relative to this one.
 
         Args:
             path: The path to lookup.
+            proof: Return a read-only path proof instead of the record at ``path``.
+            kwargs: Additional keyword arguments for the path proof resolver.
 
         Raises:
             MftNotAvailableError: If no MFT is available.
         """
         if not self.ntfs or not self.ntfs.mft:
             raise MftNotAvailableError
+        if proof:
+            return resolve_path_proof(self.ntfs.mft, path, root=self, **kwargs)
         return self.ntfs.mft.get(path, root=self)
+
+    def resolve_path(self, path: str, **kwargs) -> PathProof:
+        """Resolve ``path`` relative to this record and return a read-only path proof."""
+        if not self.ntfs or not self.ntfs.mft:
+            raise MftNotAvailableError
+        return resolve_path_proof(self.ntfs.mft, path, root=self, **kwargs)
+
+    def path_proof(self, path: str, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, **kwargs)
+
+    def prove_path(self, path: str, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, **kwargs)
 
     @cached_property
     def attributes(self) -> AttributeMap:

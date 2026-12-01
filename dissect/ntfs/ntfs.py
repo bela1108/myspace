@@ -13,8 +13,9 @@ from dissect.ntfs.c_ntfs import (
     NTFS_SIGNATURE,
     c_ntfs,
 )
-from dissect.ntfs.exceptions import Error, FileNotFoundError, VolumeNotAvailableError
+from dissect.ntfs.exceptions import Error, FileNotFoundError, MftNotAvailableError, VolumeNotAvailableError
 from dissect.ntfs.mft import Mft, MftRecord
+from dissect.ntfs.path import PathProof, resolve_path_proof  # noqa: TC001
 from dissect.ntfs.secure import Secure
 from dissect.ntfs.usnjrnl import UsnJrnl
 from dissect.ntfs.util import bsf
@@ -149,6 +150,45 @@ class NTFS:
             return volume_name.decode("utf-16-le")
         except (AttributeError, FileNotFoundError):
             return None
+
+    def resolve_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Resolve ``path`` on this volume and return a read-only path proof.
+
+        Args:
+            path: The path to resolve.
+            root: Optional record to start resolving from.
+            kwargs: Additional keyword arguments for :func:`~dissect.ntfs.path.resolve_path_proof`.
+
+        Raises:
+            MftNotAvailableError: If this volume has no MFT.
+        """
+        if not self.mft:
+            raise MftNotAvailableError
+        return resolve_path_proof(self.mft, path, root, **kwargs)
+
+    def resolve_path_proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, root, **kwargs)
+
+    def path_proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, root, **kwargs)
+
+    def prove_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, root, **kwargs)
+
+    def proof(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, root, **kwargs)
+
+    def trace_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, root, **kwargs)
+
+    def get_path(self, path: str, root: MftRecord | None = None, **kwargs) -> PathProof:
+        """Alias for :meth:`resolve_path`."""
+        return self.resolve_path(path, root, **kwargs)
 
 
 def _get_dataruns_from_attribute_list(record: MftRecord) -> Iterator[list[tuple[int, int]]]:
