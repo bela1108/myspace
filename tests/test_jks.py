@@ -663,6 +663,117 @@ class BksOnlyTests(AbstractTest):
 
 
 class MiscTests(AbstractTest):
+    def _migration_keystores(self, target_aliases=None, target_certificates=None):
+        certificates = expected.RSA2048_3certs.certs
+        if target_aliases is None:
+            target_aliases = ["cert1", "cert2", "cert3"]
+        if target_certificates is None:
+            target_certificates = certificates
+
+        source_entries = [
+            jks.TrustedCertEntry.new("cert%d" % index, certificate)
+            for index, certificate in enumerate(certificates, 1)
+        ]
+        target_entries = [
+            jks.TrustedCertEntry.new(alias, certificate)
+            for alias, certificate in zip(target_aliases, target_certificates)
+        ]
+        return jks.KeyStore.new("jks", source_entries), jks.KeyStore.new("jks", target_entries)
+
+    def test_migration_keeps_unverified_certificate_pending_repair(self):
+        source, target = self._migration_keystores(
+            target_aliases=["cert1", "cert2"],
+            target_certificates=expected.RSA2048_3certs.certs[:2]
+        )
+
+        report = jks.migrate_keystore(source, target)
+
+        missing_receipt = report.get_receipt("cert3")
+        self.assertTrue(missing_receipt.read_succeeded)
+        self.assertFalse(missing_receipt.identity_verified)
+        self.assertFalse(missing_receipt.manual_retirement_accepted)
+        self.assertEqual(report.valid_pending_repair, ["cert1", "cert2", "cert3"])
+        self.assertEqual(report.verified_aliases, ["cert1", "cert2"])
+        self.assertEqual(report.retired_aliases, [])
+
+    def test_migration_requires_verified_identity_before_manual_retirement(self):
+        source, target = self._migration_keystores()
+        retired = []
+
+        def retire_entry(source_keystore, target_keystore, alias):
+            retired.append(alias)
+            return True
+
+        report = jks.migrate_keystore(source, target, retire_entry)
+
+        self.assertEqual(retired, ["cert1", "cert2", "cert3"])
+        for alias in retired:
+            receipt = report.get_receipt(alias)
+            self.assertTrue(receipt.read_succeeded)
+            self.assertTrue(receipt.identity_verified)
+            self.assertTrue(receipt.manual_retirement_accepted)
+        self.assertEqual(report.valid_pending_repair, [])
+        self.assertEqual(report.retired_aliases, ["cert1", "cert2", "cert3"])
+
+    def test_migration_read_receipt_does_not_imply_retirement(self):
+        source, target = self._migration_keystores(
+            target_aliases=["other1", "other2", "other3"]
+        )
+
+        report = jks.migrate_keystore(source, target, lambda *args: True)
+
+        for alias in ["cert1", "cert2", "cert3"]:
+            receipt = report.get_receipt(alias)
+            self.assertTrue(receipt.read_succeeded)
+            self.assertFalse(receipt.identity_verified)
+            self.assertFalse(receipt.manual_retirement_accepted)
+        self.assertEqual(report.valid_pending_repair, ["cert1", "cert2", "cert3"])
+        self.assertEqual(report.retired_aliases, [])
+
+    def test_migration_keeps_verified_certificate_pending_when_retirement_rejected(self):
+        source, target = self._migration_keystores()
+
+        report = jks.migrate_keystore(source, target, lambda *args: False)
+
+        for alias in ["cert1", "cert2", "cert3"]:
+            receipt = report.get_receipt(alias)
+            self.assertTrue(receipt.read_succeeded)
+            self.assertTrue(receipt.identity_verified)
+            self.assertFalse(receipt.manual_retirement_accepted)
+        self.assertEqual(report.valid_pending_repair, ["cert1", "cert2", "cert3"])
+        self.assertEqual(report.retired_aliases, [])
+
+    def test_migration_receipt_rejects_retirement_before_verification(self):
+        receipt = jks.MigrationReceipt("cert1")
+        receipt.mark_read()
+        self.assertRaises(RuntimeError, receipt.accept_manual_retirement)
+
+    def test_migration_read_receipt_requires_readable_target(self):
+        source, target = self._migration_keystores()
+
+        report = jks.migrate_keystore(source, object())
+
+        receipt = report.get_receipt("cert1")
+        self.assertFalse(receipt.read_succeeded)
+        self.assertFalse(receipt.identity_verified)
+        self.assertFalse(receipt.manual_retirement_accepted)
+        self.assertEqual(report.valid_pending_repair, [])
+
+    def test_migration_from_keystore_data_records_separate_receipts(self):
+        source, target = self._migration_keystores()
+        source_data = source.saves("12345678")
+        target_data = target.saves("12345678")
+
+        report = jks.migrate_keystore_data(
+            source_data, target_data, "12345678",
+            retire_entry=lambda *args: True
+        )
+
+        receipt = report.get_receipt("cert1")
+        self.assertTrue(receipt.read_succeeded)
+        self.assertTrue(receipt.identity_verified)
+        self.assertTrue(receipt.manual_retirement_accepted)
+
     def test_bitstring_to_bytes(self):
         def bs2b(t, _str):
             bits_tuple = tuple(map(int, _str.replace(" ", "")))

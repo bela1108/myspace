@@ -66,6 +66,27 @@ for alias, sk in ks.secret_keys.items():
 	print()
 ```
 
+Migrating certificates and checking their receipts:
+```python
+import jks
+
+source = jks.KeyStore.load("old.jks", "passphrase")
+target = jks.KeyStore.load("new.jks", "passphrase")
+
+def retire_entry(source_keystore, target_keystore, alias):
+    # Perform and confirm the required manual retirement operation.
+    return True
+
+report = jks.migrate_keystore(source, target, retire_entry)
+for alias in report.valid_pending_repair:
+    receipt = report.get_receipt(alias)
+    print(alias, receipt.read_succeeded, receipt.identity_verified,
+          receipt.manual_retirement_accepted)
+```
+
+A readable target keystore only sets ``read_succeeded``. An old certificate
+entry is removed from ``valid_pending_repair`` only after the migrated
+identity has been verified and manual retirement has been accepted.
 
 Transforming an encrypted JKS/JCEKS file into an OpenSSL context:
 ```python
