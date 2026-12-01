@@ -38,6 +38,15 @@ class RegistryRecoveryException(RegipyException):
     pass
 
 
+class ViewIdentityError(RegipyException):
+    """
+    Raised when a view receipt cannot be built, verified or replayed
+    (for example a source file hash no longer matches the receipt).
+    """
+
+    pass
+
+
 class RegistryParsingException(RegipyException):
     """
     Raised when there is a parsing error, most probably a corrupted hive

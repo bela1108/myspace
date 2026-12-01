@@ -178,6 +178,53 @@ regipy-process-transaction-logs NTUSER.DAT -p ntuser.dat.log1 -s ntuser.dat.log2
 
 After recovering, compare the hives with registry-diff to see what changed
 
+## Replayable view identity receipts
+
+A recovered hive and the unrecovered original are different forensic views,
+even when the recovery only changes a few pages. `regipy.view_identity`
+issues a deterministic **view receipt** that binds the original hive hash,
+every transaction-log source hash, the successfully applied sequence scope,
+the remaining gaps (chain breaks, hash failures, missing sequences) and the
+hash of the produced view. The receipt's `view_id` (`vr1:<sha256>`) is a
+content identity: replaying the same inputs reproduces it exactly, while
+any different log combination or even a one-byte view change yields a
+different receipt.
+
+```bash
+regipy-view-receipt SYSTEM --log SYSTEM.LOG1 --log SYSTEM.LOG2 \
+  -o recovered_SYSTEM.dat -r system_view_receipt.json --name SYSTEM.recovered --replay
+```
+
+```python
+from regipy.view_identity import build_view_receipt, ViewRegistry
+
+# The unrecovered original is its own view (empty applied scope).
+original = build_view_receipt("NTUSER.DAT", view_name="NTUSER.original")
+
+# Each log combination is a distinct, coexisting view.
+log1 = build_view_receipt("NTUSER.DAT", ["NTUSER.DAT.LOG1"],
+                          restored_hive_path="ntuser_log1.dat")
+both = build_view_receipt("NTUSER.DAT", ["NTUSER.DAT.LOG1", "NTUSER.DAT.LOG2"],
+                          restored_hive_path="ntuser_both.dat")
+
+registry = ViewRegistry()
+registry.add(original, name="original")
+registry.add(log1, name="log1")
+registry.add(both, name="log1+log2")
+registry.save("view_receipt_bundle/")  # index.json + receipts/<view_id>.json
+
+# Re-run the bound recovery from the source files and verify the identity.
+outcome = replay_view_receipt(both, "NTUSER.DAT",
+                              ["NTUSER.DAT.LOG1", "NTUSER.DAT.LOG2"])
+assert outcome.matched
+```
+
+Receipts are JSON documents with no timestamps or random values in the
+identity core; absolute paths and labels are recorded as provenance but do
+not affect `view_id`, so the same evidence replayed from another directory
+or machine keeps the same identity. See `docs/VIEW_IDENTITY.md` for the
+full schema and API.
+
 ## Using as a library
 
 #### Initiate the registry hive object

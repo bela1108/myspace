@@ -1,7 +1,9 @@
 import logging
 import os
 import struct
+from dataclasses import dataclass, field
 from io import BytesIO
+from typing import Any, Optional
 
 from construct import ConstructError, Int32ul
 
@@ -19,6 +21,77 @@ MARVIN32_SEED = 0x82EF4D887A4E55C5
 
 # A hive can grow at most to its 32-bit addressable size.
 MAX_HIVE_SIZE = 0x7FFFFFFF
+
+
+@dataclass
+class HvLEScannedEntry:
+    """One validated HvLE entry as parsed from a transaction log."""
+
+    sequence_number: int
+    hive_bin_size: int
+    offset: int
+    pages: list[tuple[int, bytes]]
+
+
+@dataclass
+class HvLEScanResult:
+    """Result of scanning one HvLE transaction log, including why scanning stopped."""
+
+    path: str
+    log_size: int
+    entries: list[HvLEScannedEntry] = field(default_factory=list)
+    stop_reason: str = "end_of_log"
+    stop_detail: Optional[str] = None
+    stopped_at_offset: Optional[int] = None
+    rejected_sequence: Optional[int] = None
+
+
+@dataclass
+class LogRecoveryReport:
+    """Per-log provenance and applied-scope details for one recovery run."""
+
+    path: str
+    size_bytes: int
+    requested_index: int
+    format: str = "unknown"
+    chain_status: str = "pending"
+    chain_detail: Optional[str] = None
+    entries_scanned: int = 0
+    entries_applied: int = 0
+    pages_applied: int = 0
+    page_bytes_applied: Optional[int] = None
+    first_sequence: Optional[int] = None
+    last_sequence: Optional[int] = None
+    scan_stop_reason: Optional[str] = None
+    scan_stop_detail: Optional[str] = None
+    stopped_at_offset: Optional[int] = None
+    rejected_sequence: Optional[int] = None
+    applied_entries: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class RecoveryReport:
+    """Structured outcome of a recovery run used to build view receipts."""
+
+    hive_path: str
+    restored_hive_path: str
+    pages_applied: int = 0
+    page_bytes_applied: int = 0
+    legacy: bool = False
+    original_primary_sequence: Optional[int] = None
+    original_secondary_sequence: Optional[int] = None
+    original_hbins_data_size: Optional[int] = None
+    final_primary_sequence: Optional[int] = None
+    final_secondary_sequence: Optional[int] = None
+    final_hbins_data_size: Optional[int] = None
+    first_applied_sequence: Optional[int] = None
+    last_applied_sequence: Optional[int] = None
+    apply_stop_reason: str = "completed"
+    apply_stop_detail: Optional[str] = None
+    apply_expected_sequence: Optional[int] = None
+    apply_actual_sequence: Optional[int] = None
+    chain_events: list[dict[str, Any]] = field(default_factory=list)
+    logs: list[LogRecoveryReport] = field(default_factory=list)
 
 
 def _marvin32(buffer):
@@ -67,45 +140,52 @@ def _marvin32(buffer):
     return (hi << 32) | lo
 
 
-def _scan_hvle_entries(log_path):
+def scan_hvle_entries_detailed(log_path):
     """Parse and validate every HvLE entry of the transaction log at *log_path*.
 
-    Returns a list of (sequence_number, hive_bin_size, pages) tuples, where
-    pages is a list of (offset, data) tuples (offset relative to the REGF
-    header, data being the page image).
-
-    Scanning stops at the first invalid entry: per the registry file format
-    specification, recovery stops and only the preceding log entries are
-    applied if an entry's Hash-1/Hash-2 fields do not verify, or if its Hive
-    bins data size field is not a multiple of 4096 bytes. A log whose first
-    entry has a log_size smaller than the 40-byte block header is rejected
-    outright (RegistryRecoveryException), since it cannot be parsed at all.
+    Returns an :class:`HvLEScanResult` with the validated entries (each a
+    ``(sequence_number, hive_bin_size, offset, pages)`` record, pages being
+    ``(offset, data)`` tuples relative to the REGF header) and a machine-readable
+    ``stop_reason`` describing where scanning ended. The validation rules are
+    identical to :func:`_scan_hvle_entries`; the extra diagnostics let callers
+    record the remaining recovery gap instead of only logging it.
     """
     with open(log_path, "rb") as log_file:
         log_data = log_file.read()
 
-    entries = []
+    scanned: list[HvLEScannedEntry] = []
+    stop_reason = "end_of_log"
+    stop_detail: Optional[str] = None
+    stopped_at_offset: Optional[int] = None
+    rejected_sequence: Optional[int] = None
     offset = 512  # skip the REGF header
+
     while offset + HVLE_BLOCK_HEADER_SIZE <= len(log_data):
         if log_data[offset : offset + 4] != HVLE_TRANSACTION_LOG_MAGIC:
             logger.info("Reached a non HvLE object. stopping")
+            stop_reason = "non_hvle_object"
+            stop_detail = f"bytes at {hex(offset)} are not the HvLE block magic"
+            stopped_at_offset = offset
             break
 
-        (log_size,) = struct.unpack_from("<I", log_data, offset + 4)
+        (entry_log_size,) = struct.unpack_from("<I", log_data, offset + 4)
 
         # The only thing that advances this loop is the block's own log_size field.
         # A corrupt or crafted log with log_size < HVLE_BLOCK_HEADER_SIZE (the size of the
         # block header itself) would otherwise be re-parsed forever at the same offset.
-        if log_size < HVLE_BLOCK_HEADER_SIZE:
+        if entry_log_size < HVLE_BLOCK_HEADER_SIZE:
             raise RegistryRecoveryException(
                 f"HvLE block at {hex(offset)} has an invalid log_size "
-                f"({log_size}) - smaller than the {HVLE_BLOCK_HEADER_SIZE}-byte block header. "
+                f"({entry_log_size}) - smaller than the {HVLE_BLOCK_HEADER_SIZE}-byte block header. "
                 f"The transaction log is corrupt or malformed, refusing to continue."
             )
 
-        entry_end = offset + log_size
+        entry_end = offset + entry_log_size
         if entry_end > len(log_data):
             logger.warning(f"HvLE entry at {hex(offset)} extends beyond the end of the log. Stopping.")
+            stop_reason = "entry_beyond_eof"
+            stop_detail = f"HvLE entry at {hex(offset)} declares size {entry_log_size} extending past the log end"
+            stopped_at_offset = offset
             break
 
         # The entry's fixed header and page references are the TRANSACTION_LOG
@@ -115,6 +195,9 @@ def _scan_hvle_entries(log_path):
             parsed_entry = TRANSACTION_LOG.parse(log_data[offset:entry_end])
         except ConstructError:
             logger.warning(f"HvLE entry at {hex(offset)} could not be parsed. Stopping recovery.")
+            stop_reason = "parse_error"
+            stop_detail = f"TRANSACTION_LOG could not parse the entry at {hex(offset)}"
+            stopped_at_offset = offset
             break
 
         sequence_number = parsed_entry.sequence_number
@@ -132,6 +215,10 @@ def _scan_hvle_entries(log_path):
                 f"HvLE entry with sequence number {sequence_number} at {hex(offset)} failed hash verification. "
                 "Stopping recovery; only the preceding entries are applied."
             )
+            stop_reason = "hash_mismatch"
+            stop_detail = f"entry sequence {sequence_number} at {hex(offset)} failed Marvin32 verification"
+            stopped_at_offset = offset
+            rejected_sequence = sequence_number
             break
 
         # Hive bins data size that is not a multiple of 4096 bytes marks the
@@ -142,6 +229,12 @@ def _scan_hvle_entries(log_path):
                 f"size of {hex(hive_bin_size)} that is not a multiple of 4096 bytes. Stopping recovery; "
                 "only the preceding entries are applied."
             )
+            stop_reason = "invalid_bin_size_alignment"
+            stop_detail = (
+                f"entry sequence {sequence_number} declares hive_bin_size {hex(hive_bin_size)} that is not a multiple of 4096"
+            )
+            stopped_at_offset = offset
+            rejected_sequence = sequence_number
             break
 
         references = [(reference.offset, reference.size) for reference in parsed_entry.dirty_pages_references]
@@ -154,6 +247,10 @@ def _scan_hvle_entries(log_path):
                 f"HvLE entry with sequence number {sequence_number} at {hex(offset)} declares more page "
                 "data than the entry holds. Stopping recovery."
             )
+            stop_reason = "page_data_out_of_bounds"
+            stop_detail = f"entry sequence {sequence_number} declares page data beyond the entry bounds"
+            stopped_at_offset = offset
+            rejected_sequence = sequence_number
             break
 
         pages = []
@@ -163,48 +260,72 @@ def _scan_hvle_entries(log_path):
             position += page_size
 
         logger.info(f"HvLE entry at {hex(offset)}: seq {sequence_number}, {len(references)} dirty pages")
-        entries.append((sequence_number, hive_bin_size, pages))
+        scanned.append(
+            HvLEScannedEntry(
+                sequence_number=sequence_number,
+                hive_bin_size=hive_bin_size,
+                offset=offset,
+                pages=pages,
+            )
+        )
         offset = entry_end
 
-    return entries
+    return HvLEScanResult(
+        path=log_path,
+        log_size=len(log_data),
+        entries=scanned,
+        stop_reason=stop_reason,
+        stop_detail=stop_detail,
+        stopped_at_offset=stopped_at_offset,
+        rejected_sequence=rejected_sequence,
+    )
 
 
-def _apply_entries_to_buffer(entries, restored_hive_buffer, hive_file_size, hive_secondary_sequence_num):
-    """Apply a validated, ordered list of HvLE entries (already ordered with the
-    earlier sequence chain first) to the hive in *restored_hive_buffer*.
+def _scan_hvle_entries(log_path):
+    """Backward-compatible wrapper returning ``(sequence, bin_size, pages)`` tuples."""
+    scan_result = scan_hvle_entries_detailed(log_path)
+    return [(entry.sequence_number, entry.hive_bin_size, entry.pages) for entry in scan_result.entries]
 
-    Sequence continuity is enforced across the whole list: per the registry
-    file format specification, recovery stops after entry N if entry N + 1
-    does not follow (e.g. because of a gap between the two transaction log
-    files), so stale pages from a reused log cannot clobber newer pages.
 
-    The hive may grow to the bin size an entry declares (per the spec, the
-    primary file is grown according to the entry's Hive bins data size), but
-    the growth is bounded: the new size must be a multiple of 4096, within
-    the 32-bit addressable range, and no larger than the current hive plus
-    the log's own footprint - a tiny log cannot claim a multi-gigabyte hive.
+@dataclass
+class ApplyOutcome:
+    """Detailed result of applying an ordered entry list to a hive buffer."""
 
-    :param entries: list of (sequence_number, hive_bin_size, pages, log_file_size) tuples
-    :param restored_hive_buffer: BytesIO holding the hive being restored
-    :param hive_file_size: original size of the hive
-    :param hive_secondary_sequence_num: the hive's secondary sequence number,
-        for reporting gaps between the hive and the first applied entry
-    :return: (recovered_dirty_pages_count, last_applied_sequence, last_applied_bin_size)
+    pages_applied: int = 0
+    page_bytes_applied: int = 0
+    first_sequence: Optional[int] = None
+    last_sequence: Optional[int] = None
+    last_bin_size: Optional[int] = None
+    applied_entries: list[dict[str, Any]] = field(default_factory=list)
+    stop_reason: str = "completed"
+    stop_detail: Optional[str] = None
+    expected_sequence: Optional[int] = None
+    actual_sequence: Optional[int] = None
+
+
+def _apply_entries_to_buffer_detailed(entries, restored_hive_buffer, hive_file_size, hive_secondary_sequence_num):
+    """Apply ordered HvLE entries and return an :class:`ApplyOutcome`.
+
+    This is the instrumented core of :func:`_apply_entries_to_buffer`; the
+    entry tuples are ``(log_index, sequence_number, hive_bin_size, pages,
+    log_file_size)`` so per-log scope can be attributed.
     """
-    recovered_dirty_pages_count = 0
-    expected_sequence = None
-    last_applied_sequence = None
-    last_applied_bin_size = None
+    outcome = ApplyOutcome()
+    expected_sequence: Optional[int] = None
 
-    for sequence_number, hive_bin_size, pages, log_file_size in entries:
+    for log_index, sequence_number, hive_bin_size, pages, log_file_size in entries:
         if expected_sequence is not None and sequence_number != expected_sequence:
             logger.warning(
                 f"Log entry with sequence number {sequence_number} does not continue the recovered sequence "
                 f"(expected {expected_sequence}). Stopping recovery; only the preceding entries are applied."
             )
+            outcome.stop_reason = "sequence_discontinuity"
+            outcome.stop_detail = f"entry sequence {sequence_number} does not follow expected {expected_sequence}"
+            outcome.expected_sequence = expected_sequence
+            outcome.actual_sequence = sequence_number
             break
 
-        if last_applied_sequence is None and sequence_number != hive_secondary_sequence_num:
+        if outcome.last_sequence is None and sequence_number != hive_secondary_sequence_num:
             if sequence_number > hive_secondary_sequence_num:
                 logger.warning(
                     f"The first applied log entry has sequence number {sequence_number} but the hive's secondary "
@@ -217,6 +338,8 @@ def _apply_entries_to_buffer(entries, restored_hive_buffer, hive_file_size, hive
                     f"secondary sequence number {hive_secondary_sequence_num}; the log is stale relative to the hive."
                 )
 
+        entry_page_count = 0
+        entry_page_bytes = 0
         for page_offset, page_data in pages:
             target_offset = REGF_HEADER_SIZE + page_offset
 
@@ -243,13 +366,44 @@ def _apply_entries_to_buffer(entries, restored_hive_buffer, hive_file_size, hive
             restored_hive_buffer.seek(target_offset)
             restored_hive_buffer.write(page_data)
             logger.info(f"Restored {len(page_data)} bytes to offset {hex(target_offset)}")
-            recovered_dirty_pages_count += 1
+            outcome.pages_applied += 1
+            entry_page_count += 1
+            entry_page_bytes += len(page_data)
 
+        outcome.page_bytes_applied += entry_page_bytes
+        outcome.applied_entries.append(
+            {
+                "log_index": log_index,
+                "sequence_number": sequence_number,
+                "hive_bin_size": hive_bin_size,
+                "dirty_pages": entry_page_count,
+                "page_bytes": entry_page_bytes,
+            }
+        )
+        if outcome.first_sequence is None:
+            outcome.first_sequence = sequence_number
+        outcome.last_sequence = sequence_number
+        outcome.last_bin_size = hive_bin_size
         expected_sequence = sequence_number + 1
-        last_applied_sequence = sequence_number
-        last_applied_bin_size = hive_bin_size
 
-    return recovered_dirty_pages_count, last_applied_sequence, last_applied_bin_size
+    return outcome
+
+
+def _apply_entries_to_buffer(entries, restored_hive_buffer, hive_file_size, hive_secondary_sequence_num):
+    """Apply a validated, ordered list of HvLE entries (already ordered with the
+    earlier sequence chain first) to the hive in *restored_hive_buffer*.
+
+    Backward-compatible wrapper around :func:`_apply_entries_to_buffer_detailed`;
+    *entries* is a list of ``(sequence_number, hive_bin_size, pages,
+    log_file_size)`` tuples and the return value is
+    ``(recovered_dirty_pages_count, last_applied_sequence, last_applied_bin_size)``.
+    """
+    normalized = [
+        (-1, sequence_number, hive_bin_size, pages, log_file_size)
+        for sequence_number, hive_bin_size, pages, log_file_size in entries
+    ]
+    outcome = _apply_entries_to_buffer_detailed(normalized, restored_hive_buffer, hive_file_size, hive_secondary_sequence_num)
+    return outcome.pages_applied, outcome.last_sequence, outcome.last_bin_size
 
 
 def _apply_header_state(restored_hive_buffer, last_applied_sequence, last_applied_bin_size):
@@ -352,7 +506,7 @@ def _parse_dirt_block(hive_path, transaction_log, hbins_data_size):
         restored_hive_buffer.write(transaction_log.read(512))
 
         recovered_dirty_pages_count += 1
-    return restored_hive_buffer, recovered_dirty_pages_count
+    return restored_hive_buffer, recovered_dirty_pages_count, recovered_dirty_pages_count * 512
 
 
 def _detect_log_magic(transaction_log_path):
@@ -365,7 +519,8 @@ def _parse_transaction_log_legacy(registry_hive, hive_path, transaction_log_path
     """Apply a single transaction log to the hive at *hive_path* (the legacy
     per-file path, used when a DIRT-format log is involved).
 
-    :return: (restored_hive_buffer, recovered_dirty_pages_count)
+    :return: ``(restored_hive_buffer, recovered_dirty_pages_count,
+        recovered_page_bytes)``
     """
     log_size = os.path.getsize(transaction_log_path)
     logger.info(f"Log Size: {log_size}")
@@ -381,19 +536,30 @@ def _parse_transaction_log_legacy(registry_hive, hive_path, transaction_log_path
         if magic == DIRT_TRANSACTION_LOG_MAGIC:
             # This is an old transaction log - DIRT
             hbins_data_size = registry_hive.header.hive_bins_data_size
-            restored_hive_buffer, recovered_dirty_pages_count = _parse_dirt_block(hive_path, transaction_log, hbins_data_size)
+            (
+                restored_hive_buffer,
+                recovered_dirty_pages_count,
+                recovered_page_bytes,
+            ) = _parse_dirt_block(hive_path, transaction_log, hbins_data_size)
         else:
             if magic != HVLE_TRANSACTION_LOG_MAGIC:
                 raise RegistryRecoveryException(f"The transaction log vector magic was not expected: {magic}")
-            entries = _scan_hvle_entries(transaction_log_path)
-            entries = [(sequence, bin_size, pages, log_size) for sequence, bin_size, pages in entries]
+            scan_result = scan_hvle_entries_detailed(transaction_log_path)
             restored_hive_buffer = BytesIO(open(hive_path, "rb").read())
             hive_file_size = restored_hive_buffer.getbuffer().nbytes
-            recovered_dirty_pages_count, last_sequence, last_bin_size = _apply_entries_to_buffer(
-                entries, restored_hive_buffer, hive_file_size, registry_hive.header.secondary_sequence_num
+            apply_entries = [
+                (-1, entry.sequence_number, entry.hive_bin_size, entry.pages, log_size) for entry in scan_result.entries
+            ]
+            outcome = _apply_entries_to_buffer_detailed(
+                apply_entries,
+                restored_hive_buffer,
+                hive_file_size,
+                registry_hive.header.secondary_sequence_num,
             )
-            _apply_header_state(restored_hive_buffer, last_sequence, last_bin_size)
-    return restored_hive_buffer, recovered_dirty_pages_count
+            _apply_header_state(restored_hive_buffer, outcome.last_sequence, outcome.last_bin_size)
+            recovered_dirty_pages_count = outcome.pages_applied
+            recovered_page_bytes = outcome.page_bytes_applied
+    return restored_hive_buffer, recovered_dirty_pages_count, recovered_page_bytes
 
 
 def apply_transaction_logs(
@@ -403,83 +569,228 @@ def apply_transaction_logs(
     restored_hive_path=None,
     verbose=False,
 ):
-    """
-    Apply transactions logs
+    """Apply transaction logs, preserving the historical return value.
+
     :param hive_path: The path to the original hive
     :param primary_log_path: The path to the primary log path
-    :param secondary_log_path: The path to the secondary log path (optional).
+    :param secondary_log_path: The path to the secondary log path (optional)
     :param restored_hive_path: Path to save the restored hive
-    :param verbose: verbosity
-    :return:
+    :param verbose: verbosity (logging is configured by the caller)
+    :return: ``(restored_hive_path, recovered_dirty_pages_count)``
     """
-    recovered_dirty_pages_total_count = 0
+    log_paths = [primary_log_path]
+    if secondary_log_path:
+        log_paths.append(secondary_log_path)
+    report = recover_hive_with_report(
+        hive_path,
+        log_paths,
+        restored_hive_path=restored_hive_path,
+        verbose=verbose,
+    )
+    return report.restored_hive_path, report.pages_applied
+
+
+def recover_hive_with_report(hive_path, log_paths, restored_hive_path=None, verbose=False):
+    """Apply one or more transaction logs and return a :class:`RecoveryReport`.
+
+    Recovery semantics are identical to :func:`apply_transaction_logs`
+    (content-based ordering of HvLE sequence chains and the legacy DIRT
+    per-file path), but every parsed log, applied entry, stop reason and
+    sequence gap is recorded for replayable view receipts.
+
+    :param hive_path: path to the original hive
+    :param log_paths: ordered sequence of transaction log paths. For the
+        historical two-log call pass ``[primary, secondary]``; HvLE logs are
+        ordered by their sequence chain regardless of caller order.
+    :param restored_hive_path: where to write the recovered hive; defaults to
+        ``<hive_path>.restored`` like :func:`apply_transaction_logs`
+    :param verbose: accepted for API parity
+    :return: :class:`RecoveryReport`
+    """
+    log_paths = [str(log_path) for log_path in (log_paths or [])]
 
     if not restored_hive_path:
         restored_hive_path = f"{hive_path}.restored"
+    restored_hive_path = str(restored_hive_path)
 
     registry_hive = RegistryHive(hive_path)
+    header = registry_hive.header
 
-    # Legacy path: a DIRT-format log (or a DIRT/HvLE mix) is applied with the
-    # historical per-file semantics. HvLE/HvLE pairs are ordered by content
-    # below, since which file holds the earlier sequence chain is a property
-    # of the logs themselves, not of the caller's argument order.
-    log_magics = {primary_log_path: _detect_log_magic(primary_log_path)}
-    if secondary_log_path:
-        log_magics[secondary_log_path] = _detect_log_magic(secondary_log_path)
+    report = RecoveryReport(
+        hive_path=str(hive_path),
+        restored_hive_path=restored_hive_path,
+        original_primary_sequence=header.primary_sequence_num,
+        original_secondary_sequence=header.secondary_sequence_num,
+        original_hbins_data_size=header.hive_bins_data_size,
+    )
+    report.logs = [
+        LogRecoveryReport(path=log_path, size_bytes=os.path.getsize(log_path), requested_index=index)
+        for index, log_path in enumerate(log_paths)
+    ]
 
+    log_magics = {log_path: _detect_log_magic(log_path) for log_path in log_paths}
+    for log_report in report.logs:
+        magic = log_magics[log_report.path]
+        if magic == DIRT_TRANSACTION_LOG_MAGIC:
+            log_report.format = "dirt"
+        elif magic == HVLE_TRANSACTION_LOG_MAGIC:
+            log_report.format = "hvle"
+        else:
+            log_report.format = "unknown"
+
+    # Legacy path: a DIRT-format log (or a DIRT/HvLE mix) uses the historical
+    # per-file semantics. For the two CLI logs the secondary file is applied
+    # first onto the original hive and the primary file is applied last onto
+    # that result; generalized, logs are replayed from last to first, each
+    # step reading the previous step's output as its base.
     if any(magic != HVLE_TRANSACTION_LOG_MAGIC for magic in log_magics.values()):
-        if secondary_log_path:
-            restored_hive_buffer, recovered_dirty_pages_count = _parse_transaction_log_legacy(
-                registry_hive, hive_path, secondary_log_path
-            )
-            # Write to disk the modified registry hive
-            with open(restored_hive_path, "wb") as f:
-                restored_hive_buffer.seek(0)
-                f.write(restored_hive_buffer.read())
+        report.legacy = True
+        target_hive = str(hive_path)
+        for index in range(len(log_paths) - 1, -1, -1):
+            log_path = log_paths[index]
+            log_report = report.logs[index]
+            restored_buffer, page_count, page_bytes = _parse_transaction_log_legacy(registry_hive, target_hive, log_path)
+            with open(restored_hive_path, "wb") as output_file:
+                restored_buffer.seek(0)
+                output_file.write(restored_buffer.read())
 
-            recovered_dirty_pages_total_count += recovered_dirty_pages_count
-            logger.info(f"Recovered {recovered_dirty_pages_count} pages from secondary transaction log")
+            log_report.pages_applied = page_count
+            log_report.page_bytes_applied = page_bytes
+            log_report.entries_applied = page_count
+            log_report.chain_status = "legacy_applied"
+            log_report.scan_stop_reason = "dirt_vector_applied" if log_report.format == "dirt" else "hvle_legacy_applied"
+            logger.info(f"Recovered {page_count} pages from transaction log {log_path}")
 
-        target_hive = restored_hive_path if secondary_log_path else hive_path
-        restored_hive_buffer, recovered_dirty_pages_count = _parse_transaction_log_legacy(
-            registry_hive, target_hive, primary_log_path
-        )
-        logger.info(f"Recovered {recovered_dirty_pages_count} pages from primary transaction log")
+            report.pages_applied += page_count
+            report.page_bytes_applied += page_bytes
+            target_hive = restored_hive_path
 
-        recovered_dirty_pages_total_count += recovered_dirty_pages_count
+        return report
 
-        # Write to disk the modified registry hive
-        with open(restored_hive_path, "wb") as f:
-            restored_hive_buffer.seek(0)
-            f.write(restored_hive_buffer.read())
-
-        return restored_hive_path, recovered_dirty_pages_total_count
-
-    # HvLE path: parse and validate both logs, apply the earlier sequence
-    # chain first, and enforce sequence continuity across them.
-    entries_by_log = []
-    for log_path in [primary_log_path, secondary_log_path]:
-        if not log_path:
-            continue
+    # Pure HvLE path: scan every log independently, then order the non-empty
+    # logs by their sequence chain and enforce continuity across files.
+    scan_results: list[HvLEScanResult] = []
+    for index, log_path in enumerate(log_paths):
         log_size = os.path.getsize(log_path)
         logger.info(f"Log Size: {log_size}")
-        entries = _scan_hvle_entries(log_path)
-        entries = [(sequence, bin_size, pages, log_size) for sequence, bin_size, pages in entries]
-        entries_by_log.append(entries)
+        scan_result = scan_hvle_entries_detailed(log_path)
+        scan_results.append(scan_result)
 
-    ordered_entries = _order_and_chain(entries_by_log, registry_hive.header.secondary_sequence_num)
+        log_report = report.logs[index]
+        log_report.size_bytes = log_size
+        log_report.entries_scanned = len(scan_result.entries)
+        log_report.scan_stop_reason = scan_result.stop_reason
+        log_report.scan_stop_detail = scan_result.stop_detail
+        log_report.stopped_at_offset = scan_result.stopped_at_offset
+        log_report.rejected_sequence = scan_result.rejected_sequence
+        if scan_result.entries:
+            log_report.first_sequence = scan_result.entries[0].sequence_number
+            log_report.last_sequence = scan_result.entries[-1].sequence_number
+            log_report.chain_status = "ready"
+        else:
+            log_report.chain_status = "no_valid_entries"
+
+    ordered_entries: list[tuple[int, HvLEScannedEntry]] = []
+    non_empty_logs = [(index, scan_result) for index, scan_result in enumerate(scan_results) if scan_result.entries]
+
+    if non_empty_logs:
+        sorted_logs = sorted(non_empty_logs, key=lambda item: item[1].entries[0].sequence_number)
+        anchor_index, anchor_scan = sorted_logs[0]
+        for entry in anchor_scan.entries:
+            ordered_entries.append((anchor_index, entry))
+
+        previous_log_index = anchor_index
+        previous_last_sequence = anchor_scan.entries[-1].sequence_number
+        report.logs[anchor_index].chain_status = "applied"
+
+        for position, (log_index, scan_result) in enumerate(sorted_logs[1:], start=1):
+            first_sequence = scan_result.entries[0].sequence_number
+            expected_sequence = previous_last_sequence + 1
+            if first_sequence != expected_sequence:
+                logger.warning(
+                    f"The first entry of log {log_paths[log_index]} (sequence {first_sequence}) does not continue "
+                    f"log {log_paths[previous_log_index]} (last sequence {previous_last_sequence}). "
+                    "Stopping recovery after the preceding chain."
+                )
+                report.chain_events.append(
+                    {
+                        "kind": "cross_log_chain_break",
+                        "dropped_log_index": log_index,
+                        "dropped_log_path": log_paths[log_index],
+                        "previous_log_index": previous_log_index,
+                        "previous_log_path": log_paths[previous_log_index],
+                        "previous_last_sequence": previous_last_sequence,
+                        "next_first_sequence": first_sequence,
+                        "expected_sequence": expected_sequence,
+                        "missing_sequence_start": expected_sequence,
+                        "missing_sequence_end": first_sequence - 1,
+                    }
+                )
+                report.logs[log_index].chain_status = "dropped_chain_break"
+                report.logs[
+                    log_index
+                ].chain_detail = f"first sequence {first_sequence} != expected {expected_sequence}; log not applied"
+                for remaining_index, _ in sorted_logs[position + 1 :]:
+                    report.logs[remaining_index].chain_status = "dropped_chain_break"
+                    report.logs[remaining_index].chain_detail = "not considered after an earlier chain break"
+                break
+
+            for entry in scan_result.entries:
+                ordered_entries.append((log_index, entry))
+            report.logs[log_index].chain_status = "applied"
+            previous_log_index = log_index
+            previous_last_sequence = scan_result.entries[-1].sequence_number
+
+    apply_entries = [
+        (
+            log_index,
+            entry.sequence_number,
+            entry.hive_bin_size,
+            entry.pages,
+            os.path.getsize(log_paths[log_index]),
+        )
+        for log_index, entry in ordered_entries
+    ]
 
     restored_hive_buffer = BytesIO(open(hive_path, "rb").read())
     hive_file_size = restored_hive_buffer.getbuffer().nbytes
-    recovered_dirty_pages_total_count, last_sequence, last_bin_size = _apply_entries_to_buffer(
-        ordered_entries, restored_hive_buffer, hive_file_size, registry_hive.header.secondary_sequence_num
+    outcome = _apply_entries_to_buffer_detailed(
+        apply_entries,
+        restored_hive_buffer,
+        hive_file_size,
+        header.secondary_sequence_num,
     )
-    _apply_header_state(restored_hive_buffer, last_sequence, last_bin_size)
-    logger.info(f"Recovered {recovered_dirty_pages_total_count} pages from the transaction logs")
+    _apply_header_state(restored_hive_buffer, outcome.last_sequence, outcome.last_bin_size)
+    logger.info(f"Recovered {outcome.pages_applied} pages from the transaction logs")
 
-    # Write to disk the modified registry hive
-    with open(restored_hive_path, "wb") as f:
+    with open(restored_hive_path, "wb") as output_file:
         restored_hive_buffer.seek(0)
-        f.write(restored_hive_buffer.read())
+        output_file.write(restored_hive_buffer.read())
 
-    return restored_hive_path, recovered_dirty_pages_total_count
+    for applied in outcome.applied_entries:
+        log_report = report.logs[applied["log_index"]]
+        log_report.entries_applied += 1
+        log_report.pages_applied += applied["dirty_pages"]
+        log_report.page_bytes_applied = (log_report.page_bytes_applied or 0) + applied["page_bytes"]
+        log_report.applied_entries.append(
+            {
+                "sequence_number": applied["sequence_number"],
+                "hive_bin_size": applied["hive_bin_size"],
+                "dirty_pages": applied["dirty_pages"],
+                "page_bytes": applied["page_bytes"],
+            }
+        )
+
+    report.pages_applied = outcome.pages_applied
+    report.page_bytes_applied = outcome.page_bytes_applied
+    report.first_applied_sequence = outcome.first_sequence
+    report.last_applied_sequence = outcome.last_sequence
+    report.final_primary_sequence = outcome.last_sequence
+    report.final_secondary_sequence = outcome.last_sequence - 1 if outcome.last_sequence is not None else None
+    report.final_hbins_data_size = outcome.last_bin_size
+    report.apply_stop_reason = outcome.stop_reason
+    report.apply_stop_detail = outcome.stop_detail
+    report.apply_expected_sequence = outcome.expected_sequence
+    report.apply_actual_sequence = outcome.actual_sequence
+
+    return report

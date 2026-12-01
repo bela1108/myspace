@@ -17,6 +17,7 @@ from regipy.recovery import apply_transaction_logs
 from regipy.regdiff import compare_hives
 from regipy.registry import RegistryHive
 from regipy.utils import _setup_logging, calculate_xor32_checksum
+from regipy.view_identity import build_view_receipt, replay_view_receipt
 
 logger = logging.getLogger(__name__)
 
@@ -382,3 +383,97 @@ def parse_transaction_log(hive_path, primary_log_path, secondary_log_path, outpu
             f"Recovered {recovered_dirty_pages_count} dirty pages. Restored hive is at {restored_hive_path}",
             fg="green",
         )
+
+
+@click.command(name="view-receipt")
+@click.argument(
+    "hive_path",
+    type=click.Path(exists=True, dir_okay=False, resolve_path=True),
+    required=True,
+)
+@click.option(
+    "--log",
+    "log_paths",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False, resolve_path=True),
+    help="Transaction log source to bind; repeat once per log in the combination.",
+)
+@click.option(
+    "-o",
+    "--output",
+    "output_path",
+    type=click.Path(exists=False, dir_okay=False, resolve_path=True),
+    required=False,
+    help="Path for the recovered view hive (defaults to a temporary file).",
+)
+@click.option(
+    "-r",
+    "--receipt",
+    "receipt_path",
+    type=click.Path(exists=False, dir_okay=False, resolve_path=True),
+    required=True,
+    help="Where to write the JSON view receipt.",
+)
+@click.option("--name", "view_name", default=None, help="Human-readable name for this view.")
+@click.option("--description", default=None, help="Optional description recorded in the receipt.")
+@click.option(
+    "--replay/--no-replay",
+    default=False,
+    help="Replay the built receipt once and verify the identity reproduces.",
+)
+@click.option("--json", "print_json", is_flag=True, default=False, help="Print the full receipt JSON.")
+@click.option("-v", "--verbose", is_flag=True, default=False, help="Verbose logging.")
+def view_receipt(
+    hive_path,
+    log_paths,
+    output_path,
+    receipt_path,
+    view_name,
+    description,
+    replay,
+    print_json,
+    verbose,
+):
+    """Build a replayable view identity receipt for HIVE_PATH and its --log sources."""
+    _setup_logging(verbose=verbose)
+    receipt = build_view_receipt(
+        hive_path,
+        list(log_paths) or None,
+        view_name=view_name,
+        description=description,
+        restored_hive_path=output_path,
+        receipt_path=receipt_path,
+    )
+
+    if print_json:
+        click.echo(receipt.to_json())
+
+    click.secho(f"View identity: {receipt.view_id}", fg="green")
+    click.echo(f"Receipt written to: {receipt_path}")
+    click.echo(
+        f"Original sha256 {receipt.original.sha256[:16]}... ({receipt.original.size_bytes} bytes); "
+        f"view sha256 {receipt.result.sha256[:16]}... ({receipt.result.size_bytes} bytes)"
+    )
+    click.echo(
+        f"Applied pages: {receipt.applied_scope.pages_applied}; "
+        f"log sources: {len(receipt.log_sources)}; gaps: {len(receipt.gaps)}"
+    )
+    for gap in receipt.gaps:
+        color = "red" if gap.severity == "error" else "yellow"
+        click.secho(f"  [{gap.severity}] {gap.kind}: {gap.message}", fg=color)
+
+    if replay:
+        replay_output = f"{output_path}.replay.dat" if output_path else None
+        outcome = replay_view_receipt(
+            receipt,
+            hive_path=hive_path,
+            log_paths=list(log_paths) or None,
+            restored_hive_path=replay_output,
+        )
+        if outcome.matched:
+            click.secho("Replay verification: MATCH (view identity and result hash reproduced)", fg="green")
+        else:
+            click.secho("Replay verification: MISMATCH", fg="red")
+            for mismatch in outcome.mismatches:
+                click.echo(f"  - {mismatch}")
+            raise click.exceptions.Exit(1)
