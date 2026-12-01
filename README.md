@@ -136,6 +136,38 @@ JSON Output:
 
 # Additional Information
 
+## Offline Impact Analysis
+
+Reviewing only the public rule file can miss a change to a private rule that is
+pulled in through an `include`. The `plyara-impact` command builds an offline
+view of the corpus and reports which rules must be re-signed.
+
+```sh
+plyara-impact rules/ \
+  --entry public.yar \
+  --changed-file private.yar
+```
+
+The analysis follows only explicit `include` directives and rule-name
+references in conditions. Names are resolved inside each entrypoint's
+compilation unit, not globally, so two rules with the same name in unrelated
+sources are kept separate. Only the group that actually depends on the change
+is approved for re-signing.
+
+The JSON report separates three outcomes:
+
+- `approve`: rules in the confirmed dependency closure; `action` is `resign`.
+- `review`: missing includes, unparseable sources, duplicate visible
+  definitions, ambiguous references, or ambiguous change targets. Nothing in
+  this list is safe to approve automatically.
+- `ignored`: changed rules that are not reachable from any entrypoint, plus
+  same-named definitions in separate source groups that do not depend on the
+  change.
+
+Use `--baseline OLD_CORPUS` to detect changed rules by comparing rule logic
+against a previous snapshot. With `--require-complete`, the command exits with
+status 1 when any item remains for manual review.
+
 ## Reusing The Parser
 
 If you want to reuse a single instance of the parser object for efficiency when parsing large quantities of rule or rulesets, the new clear() method must be used.
