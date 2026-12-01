@@ -4,9 +4,12 @@ from abc import ABC, abstractmethod
 from collections import ChainMap, defaultdict
 from contextlib import contextmanager
 from itertools import pairwise
-from typing import Any, Callable, ClassVar, Iterator, cast
+from typing import Any, Callable, ClassVar, Iterator, TYPE_CHECKING, cast
 
 from typing import Self
+
+if TYPE_CHECKING:
+    from sigma.release import EndpointVerificationReport
 
 from sigma.collection import SigmaCollection
 from sigma.conditions import (
@@ -319,6 +322,51 @@ class Backend(ABC):
             else:
                 e.args = (e.args[0] + msg,)
             raise
+
+    def release_check(
+        self,
+        rules: Any,
+        *,
+        endpoint_name: str = "default",
+        label: str | None = None,
+        pipeline: ProcessingPipeline | None = None,
+        field_mapping: dict[str, str | list[str]] | None = None,
+        known_fields: Any = None,
+        verified_fields: Any = None,
+        evidence: list[Any] | None = None,
+        required_inputs: Any = (),
+        output_format: str | None = None,
+    ) -> "EndpointVerificationReport":
+        """
+        Run the release verification (publish check) for this backend as a single
+        deployment endpoint.
+
+        The check converts every rule on a deep copy (the source rule package is
+        not mutated), records the verified fields, the pipeline applicability scope
+        and the external supplementary evidence, and returns an
+        :class:`~sigma.release.EndpointVerificationReport`. Use
+        :class:`sigma.release.ReleaseVerifier` with multiple
+        :class:`sigma.release.EndpointTarget` instances for the endpoint-by-endpoint
+        (main site / sub-site) gate.
+        """
+        from sigma.release import EndpointTarget, ReleaseVerifier
+
+        target = EndpointTarget(
+            name=endpoint_name,
+            label=label,
+            backend=self,
+            pipeline=pipeline,
+            field_mapping=field_mapping,
+            known_fields=known_fields,
+            verified_fields=verified_fields,
+            evidence=evidence or [],
+            required_inputs=required_inputs,
+            output_format=output_format,
+        )
+        return ReleaseVerifier([target]).verify(rules).endpoints[0]
+
+    verify_release = release_check
+    check_release = release_check
 
     def _format_template(
         self: Self,

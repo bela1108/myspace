@@ -407,6 +407,27 @@ class SigmaTagError(SigmaError):
     pass
 
 
+class SigmaReleaseCheckError(SigmaError):
+    """Error in release verification (publish check) configuration or execution."""
+
+    pass
+
+
+class SigmaReleaseApprovalError(SigmaReleaseCheckError):
+    """Raised when a rule package cannot be approved because one or more endpoints did not
+    pass the endpoint-by-endpoint release verification."""
+
+    def __init__(
+        self,
+        message: str = "Rule package release verification failed",
+        *,
+        report: Any | None = None,
+        **kwargs: Any,
+    ) -> None:
+        self.report = report
+        super().__init__(message, **kwargs)
+
+
 @dataclass
 class ExceptionOnUsage:
     """Raise an exception when the class is used."""
