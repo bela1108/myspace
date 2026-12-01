@@ -51,6 +51,7 @@ Table of Contents
    :caption: The pycose package (API)
 
    pycose/messages/index.rst
+   pycose/policy.rst
    pycose/keys/index.rst
    pycose/algorithms.rst
 

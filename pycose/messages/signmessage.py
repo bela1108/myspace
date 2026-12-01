@@ -96,3 +96,33 @@ class _SignMessage(CoseMessage, metaclass=abc.ABCMeta):
 class SignMessage(_SignMessage):
     cbor_tag = 98
     context = "Signature"
+
+    def verify_policy(
+        self,
+        approval_table,
+        *,
+        keys=None,
+        detached_payload: Optional[bytes] = None,
+        required_families=None,
+        require_cross_family_independence=None,
+        min_distinct_parties=None,
+    ):
+        """Verify all signatures and adjudicate an explicit approval policy.
+
+        This is a convenience wrapper around
+        :func:`pycose.policy.evaluate_signoff`.  The ordinary
+        :meth:`CoseSignature.verify_signature` behavior remains unchanged.
+        """
+        from pycose.policy import evaluate_signoff
+
+        return evaluate_signoff(
+            self,
+            approval_table,
+            keys=keys,
+            detached_payload=detached_payload,
+            required_families=required_families,
+            require_cross_family_independence=require_cross_family_independence,
+            min_distinct_parties=min_distinct_parties,
+        )
+
+    verify_signoff = verify_policy
