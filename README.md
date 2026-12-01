@@ -456,7 +456,27 @@ analytics:
   baseline. To be used with the statistics mode (--stats).
 
   --json        Outputs results in a machine-readable format.
+  ```
+
+### Offline Baseline Handoff
+
+When a reviewer leaves and historical baseline responsibility is split between employees, use
+`detect-secrets handoff` to export sanitized, plugin-scoped conclusions.  The workflow records
+explicit recipient scopes, conflicts, unclaimed findings, immutable signature receipts, and
+revocation events.  Signed history remains queryable after a transfer is revoked.
+
+```bash
+$ detect-secrets handoff export .secrets.baseline \
+    --source-reviewer contractor-chen \
+    --assign zhangsan=AWSKeyDetector,SlackDetector \
+    --assign lisi=KeywordDetector,PrivateKeyDetector \
+    --output baseline-handoff.json
+$ detect-secrets handoff sign baseline-handoff.json --recipient zhangsan
+$ detect-secrets handoff revoke baseline-handoff.json --recipient zhangsan --reason 'Reassigned'
+$ detect-secrets handoff history baseline-handoff.json --reviewer contractor-chen
 ```
+
+See [docs/handoff.md](docs/handoff.md) for the complete offline workflow and API.
 
 ## Configuration
 

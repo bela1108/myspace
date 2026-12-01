@@ -14,6 +14,7 @@ from .core.scan import scan_line
 from .core.secrets_collection import SecretsCollection
 from .core.usage import ParserBuilder
 from .exceptions import InvalidBaselineError
+from .handoff import cli as handoff_cli
 from .settings import get_plugins
 from .settings import get_settings
 
@@ -30,6 +31,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         handle_scan_action(args)
     elif args.action == 'audit':
         handle_audit_action(args)
+    elif args.action == 'handoff':
+        return handoff_cli.handle_handoff_action(args)
 
     return 0
 
