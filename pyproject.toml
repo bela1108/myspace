@@ -42,6 +42,10 @@ Homepage = "https://github.com/eliben/pyelftools"
 Repository = "https://github.com/eliben/pyelftools.git"
 Issues = "https://github.com/eliben/pyelftools/issues"
 
+[project.scripts]
+elf-build-diff = "elftools.elf.builddiff:main"
+elfdiff = "elftools.elf.builddiff:main"
+
 [dependency-groups]
 typing = [
     "mypy[reports]",
@@ -62,6 +66,8 @@ packages = [
 ]
 script-files = [
     "scripts/readelf.py",
+    "scripts/elf_build_diff.py",
+    "scripts/elfdiff.py",
 ]
 platforms = [
     'Cross Platform',
