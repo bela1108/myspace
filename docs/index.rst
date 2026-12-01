@@ -45,6 +45,7 @@ Contents:
 
    examples
    concepts
+   audit
    jks
    bks
    exceptions

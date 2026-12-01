@@ -8,6 +8,14 @@ submitted by active PyJKS users.
 
 PyJKS uses the [CalVer](https://calver.org) versioning scheme (`YY.MINOR.MICRO`).
 
+Unreleased
+----------
+
+* Add a read-only certificate audit API (`jks.audit`) for certificate
+  rollovers across JKS/JCEKS, BKS and UBER stores. Certificates are grouped by
+  canonical public-key identity while approval and retirement state remain
+  independent per store.
+
 v20.0.0
 -------
 *(April 18, 2020)*

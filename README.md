@@ -67,6 +67,24 @@ for alias, sk in ks.secret_keys.items():
 ```
 
 
+Auditing a certificate rollover across archived stores:
+```python
+import jks
+
+old = jks.StoreSource.from_file("old-jks", "old.jks", "old-password",
+                                store_type="jks", retired_at="2025-07-01")
+new = jks.StoreSource.from_file("new-bks", "new.bks", "new-password",
+                                store_type="bks",
+                                approval_start="2025-06-01",
+                                approval_end="2026-12-31")
+
+report = jks.audit_keystores([old, new], at="2025-08-01")
+for group in report.groups:
+    print(group.key_id, group.status_by_source)
+```
+See `docs/audit.rst` for the grouping, approval-window and retirement rules.
+
+
 Transforming an encrypted JKS/JCEKS file into an OpenSSL context:
 ```python
 import OpenSSL
