@@ -587,8 +587,10 @@ def write_options(stream, options):
         return
 
     for key in options:
-        code = options._field_names[key]
+        code = options._field_names.get(key, key)
         values = options.get_all_raw(key)
+        if not values:
+            continue
         if len(values) > 1 and not options.schema[code].multiple:
             strictness.problem(
                 "writing repeated option {} '{}' not permitted by pcapng spec".format(
@@ -733,7 +735,9 @@ class Options(Mapping):
     # -------------------- Nice interface :) --------------------
 
     def __eq__(self, other):
-        return self.data == other.data
+        if not isinstance(other, Options):
+            return NotImplemented
+        return dict(self._nonempty_items()) == dict(other._nonempty_items())
 
     def __getitem__(self, name):
         code = self._resolve_name(name)
@@ -744,10 +748,21 @@ class Options(Mapping):
         return self.data[code][0]
 
     def __len__(self):
-        return len(self.data)
+        return sum(1 for values in self.data.values() if values)
+
+    def _nonempty_items(self):
+        for key, values in self.data.items():
+            if values:
+                yield key, values
+
+    def __contains__(self, name):
+        code = self._resolve_name(name)
+        return bool(self.data.get(code))
 
     def __iter__(self):
-        for key in self.data:
+        for key, values in self.data.items():
+            if not values:
+                continue
             yield self._get_name_alias(key)
 
     def __setitem__(self, name, value):

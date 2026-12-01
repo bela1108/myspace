@@ -180,6 +180,39 @@ Circumstances that will result in strictness warnings include:
 
     * Writing EPB/SPB/PB/ISB before writing any IDBs
 
+Forensic section attribution
+============================
+
+Interface numbers are scoped to a section and restart from zero in each
+one. ``FileScanner.attribution_index`` therefore keeps section and interface
+identities as explicit records instead of merging interfaces by number.
+Proven identities carry their sensor identifier and proof flag; interfaces
+without proof, including references to a missing IDB, remain distinct and
+have ``sensor_id`` set to ``None``.
+
+Use ``write_pcapng`` to reorder sections while preserving those stable
+identities. Handoffs are supplied explicitly as section/interface pairs and
+are stored as repeatable local TLV options on the destination section. Each
+handoff includes both endpoint timestamp resolution bytes, so microsecond and
+nanosecond sections can be reordered without changing either identity or
+unproven attribution.
+
+.. code-block:: python
+
+    write_pcapng(
+        output,
+        sections,
+        section_order=[2, 1],
+        handoff_mappings=[
+            {
+                "from_section_id": 1,
+                "from_interface_id": 0,
+                "to_section_id": 2,
+                "to_interface_id": 0,
+            }
+        ],
+    )
+
 
 Creating a release
 ==================

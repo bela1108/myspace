@@ -14,6 +14,11 @@ import io
 import itertools
 
 from pcapng import strictness as strictness
+from pcapng.constants.attribution import (
+    INTERFACE_ATTRIBUTION_OPTION,
+    INTERFACE_HANDOFF_OPTION,
+    SECTION_ATTRIBUTION_OPTION,
+)
 from pcapng.constants import link_types
 from pcapng.structs import (
     IntField,
@@ -172,6 +177,7 @@ class SectionHeader(Block):
         "_interfaces_id",
         "interfaces",
         "interface_stats",
+        "member_blocks",
     ]
     schema = [
         ("version_major", IntField(16, False), 1),
@@ -181,6 +187,17 @@ class SectionHeader(Block):
             "options",
             OptionsField(
                 [
+                    Option(
+                        SECTION_ATTRIBUTION_OPTION,
+                        "section_attribution",
+                        "bytes",
+                    ),
+                    Option(
+                        INTERFACE_HANDOFF_OPTION,
+                        "interface_handoff",
+                        "bytes",
+                        multiple=True,
+                    ),
                     Option(2, "shb_hardware", "string"),
                     Option(3, "shb_os", "string"),
                     Option(4, "shb_userappl", "string"),
@@ -195,6 +212,7 @@ class SectionHeader(Block):
         self._interfaces_id = itertools.count(0)
         self.interfaces = {}
         self.interface_stats = {}
+        self.member_blocks = []
         super(SectionHeader, self).__init__(endianness=endianness, **kwargs)
 
     def _encode(self, outstream):
@@ -212,6 +230,7 @@ class SectionHeader(Block):
             self.register_interface(blk)
         elif isinstance(blk, InterfaceStatistics):
             self.add_interface_stats(blk)
+        self.member_blocks.append(blk)
         return blk
 
     def register_interface(self, interface):
@@ -271,6 +290,11 @@ class InterfaceDescription(SectionMemberBlock):
             "options",
             OptionsField(
                 [
+                    Option(
+                        INTERFACE_ATTRIBUTION_OPTION,
+                        "interface_attribution",
+                        "bytes",
+                    ),
                     Option(2, "if_name", "string"),
                     Option(3, "if_description", "string"),
                     Option(4, "if_IPv4addr", "ipv4+mask", multiple=True),

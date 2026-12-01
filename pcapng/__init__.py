@@ -6,3 +6,4 @@
 
 from .scanner import FileScanner  # noqa
 from .writer import FileWriter  # noqa
+from .attribution import AttributionIndex  # noqa

@@ -1,3 +1,7 @@
+from pcapng.attribution import (
+    AttributionIndex,
+    INTERFACE_HANDOFF_OPTION,
+)
 import pcapng.blocks as blocks
 from pcapng.constants.block_types import BLK_RESERVED, BLK_RESERVED_CORRUPTED
 from pcapng.exceptions import CorruptedFile, StreamEmpty
@@ -33,12 +37,13 @@ class FileScanner(object):
         just wrap it in a :py:class:`io.BytesIO` object.
     """
 
-    __slots__ = ["stream", "current_section", "endianness"]
+    __slots__ = ["stream", "current_section", "endianness", "attribution_index"]
 
     def __init__(self, stream):
         self.stream = stream
         self.current_section = None
         self.endianness = "="
+        self.attribution_index = AttributionIndex()
 
     def __iter__(self):
         while True:
@@ -54,6 +59,14 @@ class FileScanner(object):
             block = self._read_section_header()
             self.current_section = block
             self.endianness = block.endianness
+            try:
+                self.attribution_index.begin_section(block)
+                for payload in block.options.get_all_raw(
+                    INTERFACE_HANDOFF_OPTION
+                ):
+                    self.attribution_index.add_handoff(payload)
+            except ValueError as exc:
+                raise CorruptedFile(str(exc)) from exc
             return block
 
         if self.current_section is None:
@@ -86,9 +99,17 @@ class FileScanner(object):
 
         if block_type in blocks.KNOWN_BLOCKS:
             # This is a known block -- instantiate it
-            return self.current_section.new_member(
+            block = self.current_section.new_member(
                 blocks.KNOWN_BLOCKS[block_type], raw=data
             )
+            if type(block) is blocks.InterfaceDescription:
+                try:
+                    self.attribution_index.register_interface(block)
+                except ValueError as exc:
+                    raise CorruptedFile(str(exc)) from exc
+            elif isinstance(block, blocks.BlockWithInterfaceMixin):
+                self.attribution_index.register_block_interface(block)
+            return block
 
         if block_type in BLK_RESERVED_CORRUPTED:
             raise CorruptedFile(
