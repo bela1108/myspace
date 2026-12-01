@@ -12,6 +12,7 @@ msoffcrypto-tool is a Python tool and library for decrypting and encrypting MS O
 
 * [Installation](#installation)
 * [Examples](#examples)
+* [Resumable archive requisition with key-free receipts](#resumable-archive-requisition-with-key-free-receipts)
 * [Supported encryption methods](#supported-encryption-methods)
 * [Tests](#tests)
 * [Todo](#todo)
@@ -164,6 +165,49 @@ with open("plain.xlsx", "rb") as f:
 
 # Do stuff with encrypted buffer; it contains an OLE container with an encrypted stream
 ...
+```
+
+## Resumable archive requisition with key-free receipts
+
+`msoffcrypto.archive_job` provides an operator workflow for converting a
+selected batch of files into standard ECMA-376 encrypted archives and resuming
+an interrupted task without re-confirming completed items.
+
+- `ConversionApplication` is the requisition (申请单): it binds an
+  `ArchivePolicy` (scheme/cipher/hash/spin parameters plus a SHA-256
+  fingerprint, i.e. the conversion strategy) to `SourceIdentity` records
+  (source name, size and SHA-256).
+- `ArchiveJobRunner` converts each plain OOXML sample with the Agile
+  encryption stack, then verifies the archive before booking: password
+  verifier, Agile payload HMAC integrity and a decrypt round-trip whose
+  SHA-256 must match the source identity.
+- `ReceiptLedger` persists an atomic `state.json` snapshot plus an
+  append-only, hash-chained `receipts.journal.jsonl`. Booking issues an
+  `ArchiveReceipt` that binds the policy fingerprint, the source identity,
+  the archive result integrity and a unique, non-replayable
+  `confirmation_id`. Receipts are key-free: the encryption password is
+  only held in memory and is never written to the ledger, journal or receipt.
+- On rerun, already booked items return their original confirmation (no second
+  confirmation); unfinished items are retried and are booked only after
+  verification passes.
+
+Run the two-sample interruption/resume simulation (two normal samples, only
+one succeeds on the first pass; the rerun preserves the first confirmation and
+books the second file after verification):
+
+```bash
+python examples/archive_resume_demo.py
+# Optional explicit task directory and password:
+python examples/archive_resume_demo.py --workdir ./demo-run --password-env ARCHIVE_DEMO_PASSWORD
+```
+
+The scenario is covered by `tests/test_archive_job.py`. The same interface
+is available as a module CLI:
+
+```bash
+python -m msoffcrypto.archive_job run --workdir ./task --source a.docx --source b.xlsx
+python -m msoffcrypto.archive_job receipts --workdir ./task --json
+python -m msoffcrypto.archive_job verify --workdir ./task
 ```
 
 ## Supported encryption methods
