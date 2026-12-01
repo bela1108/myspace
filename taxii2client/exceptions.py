@@ -25,3 +25,9 @@ class ValidationError(TAXIIServiceException):
 class InvalidJSONError(TAXIIServiceException):
     """A server endpoint gave us invalid JSON"""
     pass
+
+
+class QuotaExceededError(TAXIIServiceException):
+    """A submission could not be reserved against a collection's time-window
+    object quota (or a shared quota pool)."""
+    pass

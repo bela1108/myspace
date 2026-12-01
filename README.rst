@@ -141,6 +141,42 @@ In addition to the object-specific properties and methods, all classes have a
 ``refresh()`` method that reloads the URL corresponding to that resource, to
 ensure properties have the most up-to-date values.
 
+Quota-aware publishing
+~~~~~~~~~~~~~~~~~~~~~~
+
+Cooperating partners may cap how many objects a collection accepts inside a
+sliding time window.  The :class:`taxii2client.quota.QuotaManager` tracks those
+windows and the :class:`taxii2client.publishing.QuotaAwarePublisher` wraps an
+existing collection with a reserve/confirm layer: capacity is held atomically
+before the objects are posted, successful objects confirm the hold, and failed
+or asynchronously rejected objects release exactly their share.  Several
+collections can be attached to a shared pool, in which case a reservation is
+only charged when every backing bucket has enough headroom, so concurrent
+submissions cannot both rely on the same remaining slots.
+
+Primary objects and their required dependencies can be passed as atomic
+``groups``; a group is admitted only when the whole group fits.
+
+.. code-block:: python
+
+   from taxii2client.publishing import QuotaAwarePublisher
+   from taxii2client.quota import QuotaManager
+
+   quotas = QuotaManager(default_window_seconds=3600)
+   quotas.configure_collection(collection.id, limit=10000)
+   quotas.create_shared_pool("partner-pool", limit=50000)
+   quotas.attach_to_shared_pool(collection.id, "partner-pool")
+
+   publisher = QuotaAwarePublisher(collection, quotas)
+   result = publisher.publish(
+       {"objects": objects},
+       groups=[[indicator, relationship, marking_definition]])
+
+For tests and offline replay, :class:`taxii2client.publishing.LocalTransport`
+is a network-free transport double with scriptable partial failures and
+idempotent object handling: replaying a partially successful submission only
+resends (and charges quota for) the objects that were not already received.
+
 Governance
 ----------
 
