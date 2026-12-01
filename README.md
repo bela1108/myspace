@@ -42,6 +42,25 @@ Note the length of the `evtx_dump.py` script: its only 20 lines.  Now, review th
 Working with python-evtx is really easy!
 
 
+Evidence manifests
+------------------
+
+Use `evtx_evidence_manifest` to compute the raw byte fragments required to render one or more events
+and the templates they reference. Each fragment records its source offset, length, SHA-256 hash,
+containment relationships, and optional descriptive metadata. Templates are keyed by chunk and offset,
+so two templates with the same template ID but different structures retain separate dependencies.
+
+Build a manifest and extract the physical fragments needed for records 10 and 11:
+
+    evtx_evidence_manifest build Security.evtx --record 10,11 --output-dir evidence/
+
+Verify the extracted bundle without relying on the original EVTX file, or verify directly against the
+source file:
+
+    evtx_evidence_manifest verify evidence/evidence_manifest.json --bundle-dir evidence/
+    evtx_evidence_manifest verify evidence/evidence_manifest.json --evtx Security.evtx
+
+
 Installation
 ------------
 Updates to python-evtx are pushed to PyPi, so you can install the module using `pip`.  For example:
@@ -71,4 +90,3 @@ Or use [just](https://github.com/casey/just) to run the linters:
 License
 -------
 python-evtx is licensed under the Apache License, Version 2.0.  This means it is freely available for use and modification in a personal and professional capacity.  
-
