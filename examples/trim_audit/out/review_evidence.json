@@ -1,0 +1,2673 @@
+{
+  "schema": "dnfile.trim_review/v1",
+  "analysis_mode": "static dnfile metadata review; assemblies are never loaded or executed",
+  "dnfile_version": "0.18.0",
+  "inputs": {
+    "before": {
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/Publisher.Metrics.Before.dll",
+      "role": "component_before",
+      "sha256": "e26b58951617c28d1edaed0bfe60204b3ae29799221faf0e5c48f7f5864ca78b",
+      "errors": []
+    },
+    "after": {
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/Publisher.Metrics.After.dll",
+      "role": "component_after",
+      "sha256": "3b84e2a9afc6a9f1373cfbce15cd3929d787fc42b5700adf875fb8c2a6db10be",
+      "errors": []
+    },
+    "declaration": {
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/caller-trim-declaration.json",
+      "caller": {
+        "name": "Publisher.OpsConsole",
+        "role": "caller",
+        "note": "调用方提供的裁剪根清单与预期删项"
+      },
+      "target_assembly": "Publisher.Metrics"
+    },
+    "role_assemblies": [
+      {
+        "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/refs/TrimAudit.Contracts.dll",
+        "role": "contract",
+        "sha256": "fc29d3cbfd316bc547806df47e26f2386bb583dd4444c9281b5c4304775cbe6b",
+        "errors": []
+      }
+    ]
+  },
+  "table_counts": {
+    "before": {
+      "Module": 1,
+      "TypeRef": 4,
+      "TypeDef": 5,
+      "Field": 3,
+      "MethodDef": 15,
+      "InterfaceImpl": 1,
+      "MemberRef": 2,
+      "PropertyMap": 1,
+      "Property": 2,
+      "MethodSemantics": 4,
+      "Assembly": 1,
+      "AssemblyRef": 3,
+      "GenericParam": 2
+    },
+    "after": {
+      "Module": 1,
+      "TypeRef": 4,
+      "TypeDef": 4,
+      "Field": 3,
+      "MethodDef": 13,
+      "InterfaceImpl": 1,
+      "MemberRef": 2,
+      "PropertyMap": 1,
+      "Property": 2,
+      "MethodSemantics": 4,
+      "Assembly": 1,
+      "AssemblyRef": 3,
+      "GenericParam": 2
+    }
+  },
+  "type_row_order": {
+    "before": [
+      {
+        "rid": 1,
+        "token": "0x02000001",
+        "name": "<Module>",
+        "arity": 0,
+        "public": false
+      },
+      {
+        "rid": 2,
+        "token": "0x02000002",
+        "name": "Publisher.Metrics.MetricCollector",
+        "arity": 0,
+        "public": true
+      },
+      {
+        "rid": 3,
+        "token": "0x02000003",
+        "name": "Publisher.Metrics.MetricOptions",
+        "arity": 0,
+        "public": true
+      },
+      {
+        "rid": 4,
+        "token": "0x02000004",
+        "name": "Publisher.Metrics.Bucket",
+        "arity": 1,
+        "public": true
+      },
+      {
+        "rid": 5,
+        "token": "0x02000005",
+        "name": "Publisher.Metrics.Internal.LegacyHelper",
+        "arity": 0,
+        "public": false
+      }
+    ],
+    "after": [
+      {
+        "rid": 1,
+        "token": "0x02000001",
+        "name": "<Module>",
+        "arity": 0,
+        "public": false
+      },
+      {
+        "rid": 2,
+        "token": "0x02000002",
+        "name": "Publisher.Metrics.MetricOptions",
+        "arity": 0,
+        "public": true
+      },
+      {
+        "rid": 3,
+        "token": "0x02000003",
+        "name": "Publisher.Metrics.Bucket",
+        "arity": 1,
+        "public": true
+      },
+      {
+        "rid": 4,
+        "token": "0x02000004",
+        "name": "Publisher.Metrics.MetricCollector",
+        "arity": 0,
+        "public": true
+      }
+    ]
+  },
+  "type_mappings": [
+    {
+      "kind": "type",
+      "semantic_key": [
+        "",
+        "<Module>",
+        0
+      ],
+      "status": "matched_token_unchanged",
+      "token_changed": false,
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 1,
+        "entry": "TypeDef[1]",
+        "token": "0x02000001",
+        "file_offset": 846
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 1,
+        "entry": "TypeDef[1]",
+        "token": "0x02000001",
+        "file_offset": 846
+      },
+      "before_name": "<Module>",
+      "after_name": "<Module>"
+    },
+    {
+      "kind": "type",
+      "semantic_key": [
+        "Publisher.Metrics",
+        "MetricCollector",
+        0
+      ],
+      "status": "matched_token_renumbered",
+      "token_changed": true,
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 4,
+        "entry": "TypeDef[4]",
+        "token": "0x02000004",
+        "file_offset": 888
+      },
+      "before_name": "MetricCollector",
+      "after_name": "MetricCollector"
+    },
+    {
+      "kind": "type",
+      "semantic_key": [
+        "Publisher.Metrics",
+        "MetricOptions",
+        0
+      ],
+      "status": "matched_token_renumbered",
+      "token_changed": true,
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 3,
+        "entry": "TypeDef[3]",
+        "token": "0x02000003",
+        "file_offset": 874
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "before_name": "MetricOptions",
+      "after_name": "MetricOptions"
+    },
+    {
+      "kind": "type",
+      "semantic_key": [
+        "Publisher.Metrics",
+        "Bucket",
+        1
+      ],
+      "status": "matched_token_renumbered",
+      "token_changed": true,
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 4,
+        "entry": "TypeDef[4]",
+        "token": "0x02000004",
+        "file_offset": 888
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 3,
+        "entry": "TypeDef[3]",
+        "token": "0x02000003",
+        "file_offset": 874
+      },
+      "before_name": "Bucket",
+      "after_name": "Bucket"
+    },
+    {
+      "kind": "type",
+      "semantic_key": [
+        "Publisher.Metrics.Internal",
+        "LegacyHelper",
+        0
+      ],
+      "status": "deleted",
+      "token_changed": false,
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 5,
+        "entry": "TypeDef[5]",
+        "token": "0x02000005",
+        "file_offset": 902
+      },
+      "after": null,
+      "before_name": "LegacyHelper",
+      "after_name": null
+    }
+  ],
+  "member_findings": {
+    "1": {
+      "methods": [],
+      "fields": [],
+      "properties": []
+    },
+    "2": {
+      "methods": [
+        {
+          "kind": "method",
+          "semantic_key": [
+            ".ctor",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 1,
+            "entry": "MethodDef[1]",
+            "token": "0x06000001",
+            "file_offset": 934
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 9,
+            "entry": "MethodDef[9]",
+            "token": "0x06000009",
+            "file_offset": 1032
+          },
+          "before_name": ".ctor",
+          "after_name": ".ctor",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void()",
+          "raw_blob_before": "200001",
+          "raw_blob_after": "200001"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "Emit",
+            0,
+            [
+              "string"
+            ]
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 2,
+            "entry": "MethodDef[2]",
+            "token": "0x06000002",
+            "file_offset": 948
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 10,
+            "entry": "MethodDef[10]",
+            "token": "0x0600000A",
+            "file_offset": 1046
+          },
+          "before_name": "Emit",
+          "after_name": "Emit",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void(string)",
+          "raw_blob_before": "2001010e",
+          "raw_blob_after": "2001010e"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "Record",
+            0,
+            [
+              "string",
+              "int64"
+            ]
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 3,
+            "entry": "MethodDef[3]",
+            "token": "0x06000003",
+            "file_offset": 962
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 11,
+            "entry": "MethodDef[11]",
+            "token": "0x0600000B",
+            "file_offset": 1060
+          },
+          "before_name": "Record",
+          "after_name": "Record",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void(string,int64)",
+          "raw_blob_before": "2002010e0a",
+          "raw_blob_after": "2002010e0a"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "FormatLegacy",
+            0,
+            [
+              "float64"
+            ]
+          ],
+          "status": "deleted",
+          "token_changed": false,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 4,
+            "entry": "MethodDef[4]",
+            "token": "0x06000004",
+            "file_offset": 976
+          },
+          "after": null,
+          "before_name": "FormatLegacy",
+          "after_name": null
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "Flush",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 5,
+            "entry": "MethodDef[5]",
+            "token": "0x06000005",
+            "file_offset": 990
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 12,
+            "entry": "MethodDef[12]",
+            "token": "0x0600000C",
+            "file_offset": 1074
+          },
+          "before_name": "Flush",
+          "after_name": "Flush",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void()",
+          "raw_blob_before": "200001",
+          "raw_blob_after": "200001"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "Wrap",
+            1,
+            [
+              "M#0"
+            ]
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 6,
+            "entry": "MethodDef[6]",
+            "token": "0x06000006",
+            "file_offset": 1004
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 13,
+            "entry": "MethodDef[13]",
+            "token": "0x0600000D",
+            "file_offset": 1088
+          },
+          "before_name": "Wrap",
+          "after_name": "Wrap",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance,generic TrimAudit.Contracts!TrimAudit.Contracts.Envelope<M#0>(M#0)",
+          "raw_blob_before": "300115120d011e001e00",
+          "raw_blob_after": "3001151211011e001e00"
+        }
+      ],
+      "fields": [],
+      "properties": []
+    },
+    "3": {
+      "methods": [
+        {
+          "kind": "method",
+          "semantic_key": [
+            ".ctor",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 7,
+            "entry": "MethodDef[7]",
+            "token": "0x06000007",
+            "file_offset": 1018
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 1,
+            "entry": "MethodDef[1]",
+            "token": "0x06000001",
+            "file_offset": 920
+          },
+          "before_name": ".ctor",
+          "after_name": ".ctor",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void()",
+          "raw_blob_before": "200001",
+          "raw_blob_after": "200001"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "get_Enabled",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 8,
+            "entry": "MethodDef[8]",
+            "token": "0x06000008",
+            "file_offset": 1032
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 2,
+            "entry": "MethodDef[2]",
+            "token": "0x06000002",
+            "file_offset": 934
+          },
+          "before_name": "get_Enabled",
+          "after_name": "get_Enabled",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance bool()",
+          "raw_blob_before": "200002",
+          "raw_blob_after": "200002"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "set_Enabled",
+            0,
+            [
+              "bool"
+            ]
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 9,
+            "entry": "MethodDef[9]",
+            "token": "0x06000009",
+            "file_offset": 1046
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 3,
+            "entry": "MethodDef[3]",
+            "token": "0x06000003",
+            "file_offset": 948
+          },
+          "before_name": "set_Enabled",
+          "after_name": "set_Enabled",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void(bool)",
+          "raw_blob_before": "20010102",
+          "raw_blob_after": "20010102"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "get_RetryCount",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 10,
+            "entry": "MethodDef[10]",
+            "token": "0x0600000A",
+            "file_offset": 1060
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 4,
+            "entry": "MethodDef[4]",
+            "token": "0x06000004",
+            "file_offset": 962
+          },
+          "before_name": "get_RetryCount",
+          "after_name": "get_RetryCount",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance int32()",
+          "raw_blob_before": "200008",
+          "raw_blob_after": "200008"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "set_RetryCount",
+            0,
+            [
+              "int32"
+            ]
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 11,
+            "entry": "MethodDef[11]",
+            "token": "0x0600000B",
+            "file_offset": 1074
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 5,
+            "entry": "MethodDef[5]",
+            "token": "0x06000005",
+            "file_offset": 976
+          },
+          "before_name": "set_RetryCount",
+          "after_name": "set_RetryCount",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void(int32)",
+          "raw_blob_before": "20010108",
+          "raw_blob_after": "20010108"
+        }
+      ],
+      "fields": [
+        {
+          "kind": "field",
+          "semantic_key": [
+            "_enabled",
+            "bool"
+          ],
+          "status": "matched_token_unchanged",
+          "token_changed": false,
+          "before": {
+            "label": "before",
+            "table": "Field",
+            "row": 1,
+            "entry": "Field[1]",
+            "token": "0x04000001",
+            "file_offset": 916
+          },
+          "after": {
+            "label": "after",
+            "table": "Field",
+            "row": 1,
+            "entry": "Field[1]",
+            "token": "0x04000001",
+            "file_offset": 902
+          },
+          "before_name": "_enabled",
+          "after_name": "_enabled"
+        },
+        {
+          "kind": "field",
+          "semantic_key": [
+            "_retryCount",
+            "int32"
+          ],
+          "status": "matched_token_unchanged",
+          "token_changed": false,
+          "before": {
+            "label": "before",
+            "table": "Field",
+            "row": 2,
+            "entry": "Field[2]",
+            "token": "0x04000002",
+            "file_offset": 922
+          },
+          "after": {
+            "label": "after",
+            "table": "Field",
+            "row": 2,
+            "entry": "Field[2]",
+            "token": "0x04000002",
+            "file_offset": 908
+          },
+          "before_name": "_retryCount",
+          "after_name": "_retryCount"
+        }
+      ],
+      "properties": [
+        {
+          "kind": "property",
+          "semantic_key": [
+            "Enabled",
+            "bool"
+          ],
+          "status": "matched_token_unchanged",
+          "token_changed": false,
+          "before": {
+            "label": "before",
+            "table": "Property",
+            "row": 1,
+            "entry": "Property[1]",
+            "token": "0x17000001",
+            "file_offset": 1164
+          },
+          "after": {
+            "label": "after",
+            "table": "Property",
+            "row": 1,
+            "entry": "Property[1]",
+            "token": "0x17000001",
+            "file_offset": 1122
+          },
+          "before_name": "Enabled",
+          "after_name": "Enabled"
+        },
+        {
+          "kind": "property",
+          "semantic_key": [
+            "RetryCount",
+            "int32"
+          ],
+          "status": "matched_token_unchanged",
+          "token_changed": false,
+          "before": {
+            "label": "before",
+            "table": "Property",
+            "row": 2,
+            "entry": "Property[2]",
+            "token": "0x17000002",
+            "file_offset": 1170
+          },
+          "after": {
+            "label": "after",
+            "table": "Property",
+            "row": 2,
+            "entry": "Property[2]",
+            "token": "0x17000002",
+            "file_offset": 1128
+          },
+          "before_name": "RetryCount",
+          "after_name": "RetryCount"
+        }
+      ]
+    },
+    "4": {
+      "methods": [
+        {
+          "kind": "method",
+          "semantic_key": [
+            ".ctor",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 12,
+            "entry": "MethodDef[12]",
+            "token": "0x0600000C",
+            "file_offset": 1088
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 6,
+            "entry": "MethodDef[6]",
+            "token": "0x06000006",
+            "file_offset": 990
+          },
+          "before_name": ".ctor",
+          "after_name": ".ctor",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void()",
+          "raw_blob_before": "200001",
+          "raw_blob_after": "200001"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "Add",
+            0,
+            [
+              "T#0"
+            ]
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 13,
+            "entry": "MethodDef[13]",
+            "token": "0x0600000D",
+            "file_offset": 1102
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 7,
+            "entry": "MethodDef[7]",
+            "token": "0x06000007",
+            "file_offset": 1004
+          },
+          "before_name": "Add",
+          "after_name": "Add",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance void(T#0)",
+          "raw_blob_before": "2001011300",
+          "raw_blob_after": "2001011300"
+        },
+        {
+          "kind": "method",
+          "semantic_key": [
+            "GetValue",
+            0,
+            []
+          ],
+          "status": "matched_token_renumbered",
+          "token_changed": true,
+          "before": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 14,
+            "entry": "MethodDef[14]",
+            "token": "0x0600000E",
+            "file_offset": 1116
+          },
+          "after": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 8,
+            "entry": "MethodDef[8]",
+            "token": "0x06000008",
+            "file_offset": 1018
+          },
+          "before_name": "GetValue",
+          "after_name": "GetValue",
+          "semantic_signature_equal": true,
+          "canonical_signature": "instance T#0()",
+          "raw_blob_before": "20001300",
+          "raw_blob_after": "20001300"
+        }
+      ],
+      "fields": [
+        {
+          "kind": "field",
+          "semantic_key": [
+            "_value",
+            "T#0"
+          ],
+          "status": "matched_token_unchanged",
+          "token_changed": false,
+          "before": {
+            "label": "before",
+            "table": "Field",
+            "row": 3,
+            "entry": "Field[3]",
+            "token": "0x04000003",
+            "file_offset": 928
+          },
+          "after": {
+            "label": "after",
+            "table": "Field",
+            "row": 3,
+            "entry": "Field[3]",
+            "token": "0x04000003",
+            "file_offset": 914
+          },
+          "before_name": "_value",
+          "after_name": "_value"
+        }
+      ],
+      "properties": []
+    }
+  },
+  "token_renumbering_evidence": [
+    {
+      "kind": "type",
+      "semantic_name": "Publisher.Metrics.MetricCollector",
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 4,
+        "entry": "TypeDef[4]",
+        "token": "0x02000004",
+        "file_offset": 888
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "type",
+      "semantic_name": "Publisher.Metrics.MetricOptions",
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 3,
+        "entry": "TypeDef[3]",
+        "token": "0x02000003",
+        "file_offset": 874
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "type",
+      "semantic_name": "Publisher.Metrics.Bucket",
+      "before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 4,
+        "entry": "TypeDef[4]",
+        "token": "0x02000004",
+        "file_offset": 888
+      },
+      "after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 3,
+        "entry": "TypeDef[3]",
+        "token": "0x02000003",
+        "file_offset": 874
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": ".ctor",
+      "owner": "Publisher.Metrics.MetricCollector",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 1,
+        "entry": "MethodDef[1]",
+        "token": "0x06000001",
+        "file_offset": 934
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 9,
+        "entry": "MethodDef[9]",
+        "token": "0x06000009",
+        "file_offset": 1032
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "Emit",
+      "owner": "Publisher.Metrics.MetricCollector",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 2,
+        "entry": "MethodDef[2]",
+        "token": "0x06000002",
+        "file_offset": 948
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 10,
+        "entry": "MethodDef[10]",
+        "token": "0x0600000A",
+        "file_offset": 1046
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "Record",
+      "owner": "Publisher.Metrics.MetricCollector",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 3,
+        "entry": "MethodDef[3]",
+        "token": "0x06000003",
+        "file_offset": 962
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 11,
+        "entry": "MethodDef[11]",
+        "token": "0x0600000B",
+        "file_offset": 1060
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "Flush",
+      "owner": "Publisher.Metrics.MetricCollector",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 5,
+        "entry": "MethodDef[5]",
+        "token": "0x06000005",
+        "file_offset": 990
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 12,
+        "entry": "MethodDef[12]",
+        "token": "0x0600000C",
+        "file_offset": 1074
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "Wrap",
+      "owner": "Publisher.Metrics.MetricCollector",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 6,
+        "entry": "MethodDef[6]",
+        "token": "0x06000006",
+        "file_offset": 1004
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 13,
+        "entry": "MethodDef[13]",
+        "token": "0x0600000D",
+        "file_offset": 1088
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": ".ctor",
+      "owner": "Publisher.Metrics.MetricOptions",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 7,
+        "entry": "MethodDef[7]",
+        "token": "0x06000007",
+        "file_offset": 1018
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 1,
+        "entry": "MethodDef[1]",
+        "token": "0x06000001",
+        "file_offset": 920
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "get_Enabled",
+      "owner": "Publisher.Metrics.MetricOptions",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 8,
+        "entry": "MethodDef[8]",
+        "token": "0x06000008",
+        "file_offset": 1032
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 2,
+        "entry": "MethodDef[2]",
+        "token": "0x06000002",
+        "file_offset": 934
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "set_Enabled",
+      "owner": "Publisher.Metrics.MetricOptions",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 9,
+        "entry": "MethodDef[9]",
+        "token": "0x06000009",
+        "file_offset": 1046
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 3,
+        "entry": "MethodDef[3]",
+        "token": "0x06000003",
+        "file_offset": 948
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "get_RetryCount",
+      "owner": "Publisher.Metrics.MetricOptions",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 10,
+        "entry": "MethodDef[10]",
+        "token": "0x0600000A",
+        "file_offset": 1060
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 4,
+        "entry": "MethodDef[4]",
+        "token": "0x06000004",
+        "file_offset": 962
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "set_RetryCount",
+      "owner": "Publisher.Metrics.MetricOptions",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 11,
+        "entry": "MethodDef[11]",
+        "token": "0x0600000B",
+        "file_offset": 1074
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 5,
+        "entry": "MethodDef[5]",
+        "token": "0x06000005",
+        "file_offset": 976
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": ".ctor",
+      "owner": "Publisher.Metrics.Bucket",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 12,
+        "entry": "MethodDef[12]",
+        "token": "0x0600000C",
+        "file_offset": 1088
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 6,
+        "entry": "MethodDef[6]",
+        "token": "0x06000006",
+        "file_offset": 990
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "Add",
+      "owner": "Publisher.Metrics.Bucket",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 13,
+        "entry": "MethodDef[13]",
+        "token": "0x0600000D",
+        "file_offset": 1102
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 7,
+        "entry": "MethodDef[7]",
+        "token": "0x06000007",
+        "file_offset": 1004
+      },
+      "token_changed": true
+    },
+    {
+      "kind": "method",
+      "semantic_name": "GetValue",
+      "owner": "Publisher.Metrics.Bucket",
+      "before": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 14,
+        "entry": "MethodDef[14]",
+        "token": "0x0600000E",
+        "file_offset": 1116
+      },
+      "after": {
+        "label": "after",
+        "table": "MethodDef",
+        "row": 8,
+        "entry": "MethodDef[8]",
+        "token": "0x06000008",
+        "file_offset": 1018
+      },
+      "token_changed": true
+    }
+  ],
+  "token_reuse": [
+    {
+      "token": "0x01000002",
+      "before_identity": {
+        "table": "TypeRef",
+        "semantic": "TrimAudit.Contracts.IReportSink"
+      },
+      "after_identity": {
+        "table": "TypeRef",
+        "semantic": "Vendor.Legacy.Telemetry.LegacyClient"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x01000003",
+      "before_identity": {
+        "table": "TypeRef",
+        "semantic": "TrimAudit.Contracts.Envelope"
+      },
+      "after_identity": {
+        "table": "TypeRef",
+        "semantic": "TrimAudit.Contracts.IReportSink"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x01000004",
+      "before_identity": {
+        "table": "TypeRef",
+        "semantic": "Vendor.Legacy.Telemetry.LegacyClient"
+      },
+      "after_identity": {
+        "table": "TypeRef",
+        "semantic": "TrimAudit.Contracts.Envelope"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x02000002",
+      "before_identity": {
+        "table": "TypeDef",
+        "semantic": "Publisher.Metrics.MetricCollector"
+      },
+      "after_identity": {
+        "table": "TypeDef",
+        "semantic": "Publisher.Metrics.MetricOptions"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x02000003",
+      "before_identity": {
+        "table": "TypeDef",
+        "semantic": "Publisher.Metrics.MetricOptions"
+      },
+      "after_identity": {
+        "table": "TypeDef",
+        "semantic": "Publisher.Metrics.Bucket"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x02000004",
+      "before_identity": {
+        "table": "TypeDef",
+        "semantic": "Publisher.Metrics.Bucket"
+      },
+      "after_identity": {
+        "table": "TypeDef",
+        "semantic": "Publisher.Metrics.MetricCollector"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000001",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::.ctor"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::.ctor"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000002",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Emit"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::get_Enabled"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000003",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Record"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::set_Enabled"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000004",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::FormatLegacy"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::get_RetryCount"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000005",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Flush"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::set_RetryCount"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000006",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Wrap"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.Bucket::.ctor"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000007",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::.ctor"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.Bucket::Add"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000008",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::get_Enabled"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.Bucket::GetValue"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x06000009",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::set_Enabled"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::.ctor"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x0600000A",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::get_RetryCount"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Emit"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x0600000B",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricOptions::set_RetryCount"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Record"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x0600000C",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.Bucket::.ctor"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Flush"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x0600000D",
+      "before_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.Bucket::Add"
+      },
+      "after_identity": {
+        "table": "MethodDef",
+        "semantic": "Publisher.Metrics.MetricCollector::Wrap"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x0A000001",
+      "before_identity": {
+        "table": "MemberRef",
+        "semantic": "TrimAudit.Contracts!TrimAudit.Contracts.IReportSink::Emit"
+      },
+      "after_identity": {
+        "table": "MemberRef",
+        "semantic": "Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient::Send"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    },
+    {
+      "token": "0x0A000002",
+      "before_identity": {
+        "table": "MemberRef",
+        "semantic": "Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient::Send"
+      },
+      "after_identity": {
+        "table": "MemberRef",
+        "semantic": "TrimAudit.Contracts!TrimAudit.Contracts.IReportSink::Emit"
+      },
+      "interpretation": "same numeric token/rid reused by a different semantic row after compaction/reordering; token equality is not identity"
+    }
+  ],
+  "reference_trace_after": [
+    {
+      "category": "external",
+      "member_ref": {
+        "label": "after",
+        "table": "MemberRef",
+        "row": 1,
+        "entry": "MemberRef[1]",
+        "token": "0x0A000001",
+        "file_offset": 1106
+      },
+      "member_name": "Send",
+      "canonical_signature": "static void(string)",
+      "class_identity": "Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient",
+      "class_type_ref": {
+        "label": "after",
+        "table": "TypeRef",
+        "row": 2,
+        "entry": "TypeRef[2]",
+        "token": "0x01000002",
+        "file_offset": 828
+      },
+      "assembly_ref": {
+        "label": "after",
+        "table": "AssemblyRef",
+        "row": 2,
+        "entry": "AssemblyRef[2]",
+        "token": "0x23000002",
+        "file_offset": 1200
+      },
+      "resolution": {
+        "status": "unresolved_external",
+        "disposition": "unproven",
+        "note": "no role-labeled assembly in the bundle provides this reference; the external member cannot be verified offline"
+      },
+      "call_sites": [
+        {
+          "caller_method": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 12,
+            "entry": "MethodDef[12]",
+            "token": "0x0600000C",
+            "file_offset": 1074
+          },
+          "caller_owner": {
+            "label": "after",
+            "table": "TypeDef",
+            "row": 4,
+            "entry": "TypeDef[4]",
+            "token": "0x02000004",
+            "file_offset": 888
+          },
+          "opcode": "call",
+          "il_rva": 12381,
+          "call_token": "0x0A000001"
+        }
+      ]
+    },
+    {
+      "category": "contract_reference",
+      "member_ref": {
+        "label": "after",
+        "table": "MemberRef",
+        "row": 2,
+        "entry": "MemberRef[2]",
+        "token": "0x0A000002",
+        "file_offset": 1112
+      },
+      "member_name": "Emit",
+      "canonical_signature": "instance void(string)",
+      "class_identity": "TrimAudit.Contracts!TrimAudit.Contracts.IReportSink",
+      "class_type_ref": {
+        "label": "after",
+        "table": "TypeRef",
+        "row": 3,
+        "entry": "TypeRef[3]",
+        "token": "0x01000003",
+        "file_offset": 834
+      },
+      "assembly_ref": {
+        "label": "after",
+        "table": "AssemblyRef",
+        "row": 3,
+        "entry": "AssemblyRef[3]",
+        "token": "0x23000003",
+        "file_offset": 1220
+      },
+      "resolution": {
+        "status": "resolved_to_role_assembly",
+        "disposition": "proven",
+        "role": "contract",
+        "match_basis": "semantic_signature",
+        "target_assembly": "TrimAudit.Contracts",
+        "target_owner": {
+          "label": "contract:TrimAudit.Contracts.dll",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 822
+        },
+        "target_member": {
+          "label": "contract:TrimAudit.Contracts.dll",
+          "table": "MethodDef",
+          "row": 1,
+          "entry": "MethodDef[1]",
+          "token": "0x06000001",
+          "file_offset": 856
+        }
+      },
+      "call_sites": [
+        {
+          "caller_method": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 11,
+            "entry": "MethodDef[11]",
+            "token": "0x0600000B",
+            "file_offset": 1060
+          },
+          "caller_owner": {
+            "label": "after",
+            "table": "TypeDef",
+            "row": 4,
+            "entry": "TypeDef[4]",
+            "token": "0x02000004",
+            "file_offset": 888
+          },
+          "opcode": "callvirt",
+          "il_rva": 12371,
+          "call_token": "0x0A000002"
+        }
+      ]
+    }
+  ],
+  "reference_trace_before": [
+    {
+      "category": "contract_reference",
+      "member_ref": {
+        "label": "before",
+        "table": "MemberRef",
+        "row": 1,
+        "entry": "MemberRef[1]",
+        "token": "0x0A000001",
+        "file_offset": 1148
+      },
+      "member_name": "Emit",
+      "canonical_signature": "instance void(string)",
+      "class_identity": "TrimAudit.Contracts!TrimAudit.Contracts.IReportSink",
+      "class_type_ref": {
+        "label": "before",
+        "table": "TypeRef",
+        "row": 2,
+        "entry": "TypeRef[2]",
+        "token": "0x01000002",
+        "file_offset": 828
+      },
+      "assembly_ref": {
+        "label": "before",
+        "table": "AssemblyRef",
+        "row": 2,
+        "entry": "AssemblyRef[2]",
+        "token": "0x23000002",
+        "file_offset": 1242
+      },
+      "resolution": {
+        "status": "resolved_to_role_assembly",
+        "disposition": "proven",
+        "role": "contract",
+        "match_basis": "semantic_signature",
+        "target_assembly": "TrimAudit.Contracts",
+        "target_owner": {
+          "label": "contract:TrimAudit.Contracts.dll",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 822
+        },
+        "target_member": {
+          "label": "contract:TrimAudit.Contracts.dll",
+          "table": "MethodDef",
+          "row": 1,
+          "entry": "MethodDef[1]",
+          "token": "0x06000001",
+          "file_offset": 856
+        }
+      },
+      "call_sites": [
+        {
+          "caller_method": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 3,
+            "entry": "MethodDef[3]",
+            "token": "0x06000003",
+            "file_offset": 962
+          },
+          "caller_owner": {
+            "label": "before",
+            "table": "TypeDef",
+            "row": 2,
+            "entry": "TypeDef[2]",
+            "token": "0x02000002",
+            "file_offset": 860
+          },
+          "opcode": "callvirt",
+          "il_rva": 12307,
+          "call_token": "0x0A000001"
+        }
+      ]
+    },
+    {
+      "category": "external",
+      "member_ref": {
+        "label": "before",
+        "table": "MemberRef",
+        "row": 2,
+        "entry": "MemberRef[2]",
+        "token": "0x0A000002",
+        "file_offset": 1154
+      },
+      "member_name": "Send",
+      "canonical_signature": "static void(string)",
+      "class_identity": "Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient",
+      "class_type_ref": {
+        "label": "before",
+        "table": "TypeRef",
+        "row": 4,
+        "entry": "TypeRef[4]",
+        "token": "0x01000004",
+        "file_offset": 840
+      },
+      "assembly_ref": {
+        "label": "before",
+        "table": "AssemblyRef",
+        "row": 3,
+        "entry": "AssemblyRef[3]",
+        "token": "0x23000003",
+        "file_offset": 1262
+      },
+      "resolution": {
+        "status": "unresolved_external",
+        "disposition": "unproven",
+        "note": "no role-labeled assembly in the bundle provides this reference; the external member cannot be verified offline"
+      },
+      "call_sites": [
+        {
+          "caller_method": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 5,
+            "entry": "MethodDef[5]",
+            "token": "0x06000005",
+            "file_offset": 990
+          },
+          "caller_owner": {
+            "label": "before",
+            "table": "TypeDef",
+            "row": 2,
+            "entry": "TypeDef[2]",
+            "token": "0x02000002",
+            "file_offset": 860
+          },
+          "opcode": "call",
+          "il_rva": 12325,
+          "call_token": "0x0A000002"
+        }
+      ]
+    }
+  ],
+  "declaration_checks": [
+    {
+      "kind": "root",
+      "type": "Publisher.Metrics.MetricCollector",
+      "preserve": null,
+      "declaration_source": "caller-trim-roots.xml#/linker/assembly/type[MetricCollector]",
+      "type_before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "type_after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 4,
+        "entry": "TypeDef[4]",
+        "token": "0x02000004",
+        "file_offset": 888
+      },
+      "type_status": "present",
+      "members": [
+        {
+          "member": ".ctor",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 9,
+            "entry": "MethodDef[9]",
+            "token": "0x06000009",
+            "file_offset": 1032
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 1,
+            "entry": "MethodDef[1]",
+            "token": "0x06000001",
+            "file_offset": 934
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "Emit",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 10,
+            "entry": "MethodDef[10]",
+            "token": "0x0600000A",
+            "file_offset": 1046
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 2,
+            "entry": "MethodDef[2]",
+            "token": "0x06000002",
+            "file_offset": 948
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "Record",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 11,
+            "entry": "MethodDef[11]",
+            "token": "0x0600000B",
+            "file_offset": 1060
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 3,
+            "entry": "MethodDef[3]",
+            "token": "0x06000003",
+            "file_offset": 962
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "Flush",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 12,
+            "entry": "MethodDef[12]",
+            "token": "0x0600000C",
+            "file_offset": 1074
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 5,
+            "entry": "MethodDef[5]",
+            "token": "0x06000005",
+            "file_offset": 990
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "Wrap",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 13,
+            "entry": "MethodDef[13]",
+            "token": "0x0600000D",
+            "file_offset": 1088
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 6,
+            "entry": "MethodDef[6]",
+            "token": "0x06000006",
+            "file_offset": 1004
+          },
+          "status": "root_present"
+        }
+      ]
+    },
+    {
+      "kind": "root",
+      "type": "Publisher.Metrics.MetricOptions",
+      "preserve": "all",
+      "declaration_source": "caller-trim-roots.xml#/linker/assembly/type[MetricOptions]",
+      "type_before": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 3,
+        "entry": "TypeDef[3]",
+        "token": "0x02000003",
+        "file_offset": 874
+      },
+      "type_after": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "type_status": "present",
+      "members": [
+        {
+          "member": ".ctor",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 1,
+            "entry": "MethodDef[1]",
+            "token": "0x06000001",
+            "file_offset": 920
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 7,
+            "entry": "MethodDef[7]",
+            "token": "0x06000007",
+            "file_offset": 1018
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "get_Enabled",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 2,
+            "entry": "MethodDef[2]",
+            "token": "0x06000002",
+            "file_offset": 934
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 8,
+            "entry": "MethodDef[8]",
+            "token": "0x06000008",
+            "file_offset": 1032
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "set_Enabled",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 3,
+            "entry": "MethodDef[3]",
+            "token": "0x06000003",
+            "file_offset": 948
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 9,
+            "entry": "MethodDef[9]",
+            "token": "0x06000009",
+            "file_offset": 1046
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "get_RetryCount",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 4,
+            "entry": "MethodDef[4]",
+            "token": "0x06000004",
+            "file_offset": 962
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 10,
+            "entry": "MethodDef[10]",
+            "token": "0x0600000A",
+            "file_offset": 1060
+          },
+          "status": "root_present"
+        },
+        {
+          "member": "set_RetryCount",
+          "observed_in_after": true,
+          "after_evidence": {
+            "label": "after",
+            "table": "MethodDef",
+            "row": 5,
+            "entry": "MethodDef[5]",
+            "token": "0x06000005",
+            "file_offset": 976
+          },
+          "before_evidence": {
+            "label": "before",
+            "table": "MethodDef",
+            "row": 11,
+            "entry": "MethodDef[11]",
+            "token": "0x0600000B",
+            "file_offset": 1074
+          },
+          "status": "root_present"
+        }
+      ]
+    },
+    {
+      "kind": "declared_removal",
+      "removal_kind": "method",
+      "type": "Publisher.Metrics.MetricCollector",
+      "member": "FormatLegacy",
+      "basis": "legacy numeric formatter is not rooted by the caller; the trimmer removed the member",
+      "declaration_source": "caller-trim-declaration.json#/declared_removals/0",
+      "before_type": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 2,
+        "entry": "TypeDef[2]",
+        "token": "0x02000002",
+        "file_offset": 860
+      },
+      "after_type": {
+        "label": "after",
+        "table": "TypeDef",
+        "row": 4,
+        "entry": "TypeDef[4]",
+        "token": "0x02000004",
+        "file_offset": 888
+      },
+      "before_member_evidence": {
+        "label": "before",
+        "table": "MethodDef",
+        "row": 4,
+        "entry": "MethodDef[4]",
+        "token": "0x06000004",
+        "file_offset": 976
+      },
+      "after_member_evidence": null,
+      "before_signature": "instance string(float64)",
+      "observed_removed": true,
+      "status": "declared_removal_observed"
+    },
+    {
+      "kind": "declared_removal",
+      "removal_kind": "type",
+      "type": "Publisher.Metrics.Internal.LegacyHelper",
+      "member": null,
+      "basis": "internal helper has no root and no surviving caller path",
+      "declaration_source": "caller-trim-declaration.json#/declared_removals/1",
+      "before_type": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 5,
+        "entry": "TypeDef[5]",
+        "token": "0x02000005",
+        "file_offset": 902
+      },
+      "after_type": null,
+      "before_evidence": {
+        "label": "before",
+        "table": "TypeDef",
+        "row": 5,
+        "entry": "TypeDef[5]",
+        "token": "0x02000005",
+        "file_offset": 902
+      },
+      "observed_removed": true,
+      "status": "declared_removal_observed"
+    }
+  ],
+  "verdict": {
+    "headline": "public_types_semantically_unchanged_token_renumbered",
+    "audit_question": "裁剪后的小程序集里，公开类型是真的变了，还是只是 token 换号？",
+    "answer": "公开类型集合未发生语义变化：3 个公开类型全部按 命名空间+名称+泛型元数 配对成功，两侧差异仅为 MetadataToken/RID 重排；其中 3 个类型 token 改变，0 个 token 不变。",
+    "public_type_counts": {
+      "before": 3,
+      "after": 3
+    },
+    "public_type_mappings": [
+      {
+        "semantic_name": "Publisher.Metrics.MetricCollector",
+        "status": "matched_token_renumbered",
+        "token_changed": true,
+        "before": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 860
+        },
+        "after": {
+          "label": "after",
+          "table": "TypeDef",
+          "row": 4,
+          "entry": "TypeDef[4]",
+          "token": "0x02000004",
+          "file_offset": 888
+        }
+      },
+      {
+        "semantic_name": "Publisher.Metrics.MetricOptions",
+        "status": "matched_token_renumbered",
+        "token_changed": true,
+        "before": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 3,
+          "entry": "TypeDef[3]",
+          "token": "0x02000003",
+          "file_offset": 874
+        },
+        "after": {
+          "label": "after",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 860
+        }
+      },
+      {
+        "semantic_name": "Publisher.Metrics.Bucket",
+        "status": "matched_token_renumbered",
+        "token_changed": true,
+        "before": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 4,
+          "entry": "TypeDef[4]",
+          "token": "0x02000004",
+          "file_offset": 888
+        },
+        "after": {
+          "label": "after",
+          "table": "TypeDef",
+          "row": 3,
+          "entry": "TypeDef[3]",
+          "token": "0x02000003",
+          "file_offset": 874
+        }
+      }
+    ],
+    "deleted_types": [
+      {
+        "name": "Publisher.Metrics.Internal.LegacyHelper",
+        "before": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 5,
+          "entry": "TypeDef[5]",
+          "token": "0x02000005",
+          "file_offset": 902
+        },
+        "arity": 0,
+        "public": false,
+        "declaration": {
+          "declaration_source": "caller-trim-declaration.json#/declared_removals/1",
+          "basis": "internal helper has no root and no surviving caller path",
+          "status": "declared_removal_observed"
+        }
+      }
+    ],
+    "real_member_deletions": [
+      {
+        "owner": "Publisher.Metrics.MetricCollector",
+        "member_kind": "method",
+        "name": "FormatLegacy",
+        "before": {
+          "label": "before",
+          "table": "MethodDef",
+          "row": 4,
+          "entry": "MethodDef[4]",
+          "token": "0x06000004",
+          "file_offset": 976
+        },
+        "canonical_signature": "instance string(float64)",
+        "declaration": {
+          "declaration_source": "caller-trim-declaration.json#/declared_removals/0",
+          "basis": "legacy numeric formatter is not rooted by the caller; the trimmer removed the member",
+          "status": "declared_removal_observed"
+        }
+      }
+    ],
+    "member_token_renumber_count": 13,
+    "generic_signature_semantic_comparisons": [
+      {
+        "owner": "Publisher.Metrics.MetricCollector",
+        "name": "Wrap",
+        "canonical_signature": "instance,generic TrimAudit.Contracts!TrimAudit.Contracts.Envelope<M#0>(M#0)",
+        "raw_blob_before": "300115120d011e001e00",
+        "raw_blob_after": "3001151211011e001e00",
+        "before_token": "0x06000006",
+        "after_token": "0x0600000D",
+        "blob_bytes_differ": true,
+        "semantic_equal": true
+      },
+      {
+        "owner": "Publisher.Metrics.Bucket",
+        "name": "Add",
+        "canonical_signature": "instance void(T#0)",
+        "raw_blob_before": "2001011300",
+        "raw_blob_after": "2001011300",
+        "before_token": "0x0600000D",
+        "after_token": "0x06000007",
+        "blob_bytes_differ": false,
+        "semantic_equal": true
+      },
+      {
+        "owner": "Publisher.Metrics.Bucket",
+        "name": "GetValue",
+        "canonical_signature": "instance T#0()",
+        "raw_blob_before": "20001300",
+        "raw_blob_after": "20001300",
+        "before_token": "0x0600000E",
+        "after_token": "0x06000008",
+        "blob_bytes_differ": false,
+        "semantic_equal": true
+      }
+    ],
+    "resolved_reference_chains": [
+      {
+        "member_ref": {
+          "label": "after",
+          "table": "MemberRef",
+          "row": 2,
+          "entry": "MemberRef[2]",
+          "token": "0x0A000002",
+          "file_offset": 1112
+        },
+        "class_identity": "TrimAudit.Contracts!TrimAudit.Contracts.IReportSink",
+        "signature": "instance void(string)",
+        "resolution": {
+          "status": "resolved_to_role_assembly",
+          "disposition": "proven",
+          "role": "contract",
+          "match_basis": "semantic_signature",
+          "target_assembly": "TrimAudit.Contracts",
+          "target_owner": {
+            "label": "contract:TrimAudit.Contracts.dll",
+            "table": "TypeDef",
+            "row": 2,
+            "entry": "TypeDef[2]",
+            "token": "0x02000002",
+            "file_offset": 822
+          },
+          "target_member": {
+            "label": "contract:TrimAudit.Contracts.dll",
+            "table": "MethodDef",
+            "row": 1,
+            "entry": "MethodDef[1]",
+            "token": "0x06000001",
+            "file_offset": 856
+          }
+        },
+        "call_sites": [
+          {
+            "caller_method": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 11,
+              "entry": "MethodDef[11]",
+              "token": "0x0600000B",
+              "file_offset": 1060
+            },
+            "caller_owner": {
+              "label": "after",
+              "table": "TypeDef",
+              "row": 4,
+              "entry": "TypeDef[4]",
+              "token": "0x02000004",
+              "file_offset": 888
+            },
+            "opcode": "callvirt",
+            "il_rva": 12371,
+            "call_token": "0x0A000002"
+          }
+        ]
+      }
+    ],
+    "unproven_external_members": [
+      {
+        "member_ref": {
+          "label": "after",
+          "table": "MemberRef",
+          "row": 1,
+          "entry": "MemberRef[1]",
+          "token": "0x0A000001",
+          "file_offset": 1106
+        },
+        "class_identity": "Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient",
+        "signature": "static void(string)",
+        "resolution": {
+          "status": "unresolved_external",
+          "disposition": "unproven",
+          "note": "no role-labeled assembly in the bundle provides this reference; the external member cannot be verified offline"
+        },
+        "call_sites": [
+          {
+            "caller_method": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 12,
+              "entry": "MethodDef[12]",
+              "token": "0x0600000C",
+              "file_offset": 1074
+            },
+            "caller_owner": {
+              "label": "after",
+              "table": "TypeDef",
+              "row": 4,
+              "entry": "TypeDef[4]",
+              "token": "0x02000004",
+              "file_offset": 888
+            },
+            "opcode": "call",
+            "il_rva": 12381,
+            "call_token": "0x0A000001"
+          }
+        ]
+      }
+    ],
+    "declaration_checks": [
+      {
+        "kind": "root",
+        "type": "Publisher.Metrics.MetricCollector",
+        "preserve": null,
+        "declaration_source": "caller-trim-roots.xml#/linker/assembly/type[MetricCollector]",
+        "type_before": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 860
+        },
+        "type_after": {
+          "label": "after",
+          "table": "TypeDef",
+          "row": 4,
+          "entry": "TypeDef[4]",
+          "token": "0x02000004",
+          "file_offset": 888
+        },
+        "type_status": "present",
+        "members": [
+          {
+            "member": ".ctor",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 9,
+              "entry": "MethodDef[9]",
+              "token": "0x06000009",
+              "file_offset": 1032
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 1,
+              "entry": "MethodDef[1]",
+              "token": "0x06000001",
+              "file_offset": 934
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "Emit",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 10,
+              "entry": "MethodDef[10]",
+              "token": "0x0600000A",
+              "file_offset": 1046
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 2,
+              "entry": "MethodDef[2]",
+              "token": "0x06000002",
+              "file_offset": 948
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "Record",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 11,
+              "entry": "MethodDef[11]",
+              "token": "0x0600000B",
+              "file_offset": 1060
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 3,
+              "entry": "MethodDef[3]",
+              "token": "0x06000003",
+              "file_offset": 962
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "Flush",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 12,
+              "entry": "MethodDef[12]",
+              "token": "0x0600000C",
+              "file_offset": 1074
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 5,
+              "entry": "MethodDef[5]",
+              "token": "0x06000005",
+              "file_offset": 990
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "Wrap",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 13,
+              "entry": "MethodDef[13]",
+              "token": "0x0600000D",
+              "file_offset": 1088
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 6,
+              "entry": "MethodDef[6]",
+              "token": "0x06000006",
+              "file_offset": 1004
+            },
+            "status": "root_present"
+          }
+        ]
+      },
+      {
+        "kind": "root",
+        "type": "Publisher.Metrics.MetricOptions",
+        "preserve": "all",
+        "declaration_source": "caller-trim-roots.xml#/linker/assembly/type[MetricOptions]",
+        "type_before": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 3,
+          "entry": "TypeDef[3]",
+          "token": "0x02000003",
+          "file_offset": 874
+        },
+        "type_after": {
+          "label": "after",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 860
+        },
+        "type_status": "present",
+        "members": [
+          {
+            "member": ".ctor",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 1,
+              "entry": "MethodDef[1]",
+              "token": "0x06000001",
+              "file_offset": 920
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 7,
+              "entry": "MethodDef[7]",
+              "token": "0x06000007",
+              "file_offset": 1018
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "get_Enabled",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 2,
+              "entry": "MethodDef[2]",
+              "token": "0x06000002",
+              "file_offset": 934
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 8,
+              "entry": "MethodDef[8]",
+              "token": "0x06000008",
+              "file_offset": 1032
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "set_Enabled",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 3,
+              "entry": "MethodDef[3]",
+              "token": "0x06000003",
+              "file_offset": 948
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 9,
+              "entry": "MethodDef[9]",
+              "token": "0x06000009",
+              "file_offset": 1046
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "get_RetryCount",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 4,
+              "entry": "MethodDef[4]",
+              "token": "0x06000004",
+              "file_offset": 962
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 10,
+              "entry": "MethodDef[10]",
+              "token": "0x0600000A",
+              "file_offset": 1060
+            },
+            "status": "root_present"
+          },
+          {
+            "member": "set_RetryCount",
+            "observed_in_after": true,
+            "after_evidence": {
+              "label": "after",
+              "table": "MethodDef",
+              "row": 5,
+              "entry": "MethodDef[5]",
+              "token": "0x06000005",
+              "file_offset": 976
+            },
+            "before_evidence": {
+              "label": "before",
+              "table": "MethodDef",
+              "row": 11,
+              "entry": "MethodDef[11]",
+              "token": "0x0600000B",
+              "file_offset": 1074
+            },
+            "status": "root_present"
+          }
+        ]
+      },
+      {
+        "kind": "declared_removal",
+        "removal_kind": "method",
+        "type": "Publisher.Metrics.MetricCollector",
+        "member": "FormatLegacy",
+        "basis": "legacy numeric formatter is not rooted by the caller; the trimmer removed the member",
+        "declaration_source": "caller-trim-declaration.json#/declared_removals/0",
+        "before_type": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 2,
+          "entry": "TypeDef[2]",
+          "token": "0x02000002",
+          "file_offset": 860
+        },
+        "after_type": {
+          "label": "after",
+          "table": "TypeDef",
+          "row": 4,
+          "entry": "TypeDef[4]",
+          "token": "0x02000004",
+          "file_offset": 888
+        },
+        "before_member_evidence": {
+          "label": "before",
+          "table": "MethodDef",
+          "row": 4,
+          "entry": "MethodDef[4]",
+          "token": "0x06000004",
+          "file_offset": 976
+        },
+        "after_member_evidence": null,
+        "before_signature": "instance string(float64)",
+        "observed_removed": true,
+        "status": "declared_removal_observed"
+      },
+      {
+        "kind": "declared_removal",
+        "removal_kind": "type",
+        "type": "Publisher.Metrics.Internal.LegacyHelper",
+        "member": null,
+        "basis": "internal helper has no root and no surviving caller path",
+        "declaration_source": "caller-trim-declaration.json#/declared_removals/1",
+        "before_type": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 5,
+          "entry": "TypeDef[5]",
+          "token": "0x02000005",
+          "file_offset": 902
+        },
+        "after_type": null,
+        "before_evidence": {
+          "label": "before",
+          "table": "TypeDef",
+          "row": 5,
+          "entry": "TypeDef[5]",
+          "token": "0x02000005",
+          "file_offset": 902
+        },
+        "observed_removed": true,
+        "status": "declared_removal_observed"
+      }
+    ],
+    "co_occurrence": {
+      "token_rearrangement_present": true,
+      "real_member_deletion_present": true,
+      "note": "小程序集中 token 重排与真实成员/类型删去同时成立；前者出处是行位置/token 映射，后者出处是裁剪前行证据加调用方声明对账。"
+    }
+  },
+  "errors": []
+}

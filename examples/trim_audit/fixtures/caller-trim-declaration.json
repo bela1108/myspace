@@ -1,0 +1,64 @@
+{
+  "schema": "trim-audit.caller-declaration/v1",
+  "caller": {
+    "name": "Publisher.OpsConsole",
+    "role": "caller",
+    "note": "调用方提供的裁剪根清单与预期删项"
+  },
+  "target_assembly": "Publisher.Metrics",
+  "artifacts": {
+    "before": {
+      "path": "Publisher.Metrics.Before.dll",
+      "role": "component_before"
+    },
+    "after": {
+      "path": "Publisher.Metrics.After.dll",
+      "role": "component_after"
+    },
+    "contract_refs": [
+      {
+        "path": "refs/TrimAudit.Contracts.dll",
+        "role": "contract"
+      }
+    ],
+    "illink_roots": {
+      "path": "caller-trim-roots.xml",
+      "role": "trim_roots"
+    }
+  },
+  "roots": [
+    {
+      "type": "Publisher.Metrics.MetricCollector",
+      "members": [
+        ".ctor",
+        "Emit",
+        "Record",
+        "Flush",
+        "Wrap"
+      ],
+      "source": "caller-trim-roots.xml#/linker/assembly/type[MetricCollector]"
+    },
+    {
+      "type": "Publisher.Metrics.MetricOptions",
+      "preserve": "all",
+      "source": "caller-trim-roots.xml#/linker/assembly/type[MetricOptions]"
+    }
+  ],
+  "declared_removals": [
+    {
+      "type": "Publisher.Metrics.MetricCollector",
+      "member": "FormatLegacy",
+      "kind": "method",
+      "basis": "legacy numeric formatter is not rooted by the caller; the trimmer removed the member",
+      "source": "caller-trim-declaration.json#/declared_removals/0"
+    },
+    {
+      "type": "Publisher.Metrics.Internal.LegacyHelper",
+      "member": null,
+      "kind": "type",
+      "basis": "internal helper has no root and no surviving caller path",
+      "source": "caller-trim-declaration.json#/declared_removals/1"
+    }
+  ],
+  "unresolved_policy": "mark_unproven"
+}

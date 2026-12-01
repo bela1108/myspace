@@ -1,0 +1,12 @@
+<linker>
+  <assembly fullname="Publisher.Metrics">
+    <type fullname="Publisher.Metrics.MetricCollector">
+      <method name=".ctor" />
+      <method name="Emit" />
+      <method name="Record" />
+      <method name="Flush" />
+      <method name="Wrap" />
+    </type>
+    <type fullname="Publisher.Metrics.MetricOptions" preserve="all" />
+  </assembly>
+</linker>

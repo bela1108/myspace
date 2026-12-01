@@ -1,0 +1,158 @@
+# 离线裁剪元数据复核报告 (dnfile.trim_review)
+
+模式: static dnfile metadata review; assemblies are never loaded or executed
+dnfile: 0.18.0
+
+## 输入与程序集角色
+- 裁剪前 (component_before): /Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/Publisher.Metrics.Before.dll
+  sha256=e26b58951617c28d1edaed0bfe60204b3ae29799221faf0e5c48f7f5864ca78b
+- 裁剪后/小程序集 (component_after): /Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/Publisher.Metrics.After.dll
+  sha256=3b84e2a9afc6a9f1373cfbce15cd3929d787fc42b5700adf875fb8c2a6db10be
+- 调用方裁剪声明: /Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/caller-trim-declaration.json (caller=Publisher.OpsConsole, target=Publisher.Metrics)
+- 角色程序集 (contract): /Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-021/examples/trim_audit/fixtures/refs/TrimAudit.Contracts.dll sha256=fc29d3cbfd316bc5...
+
+## 审计结论
+- 判定: public_types_semantically_unchanged_token_renumbered
+- 公开类型集合未发生语义变化：3 个公开类型全部按 命名空间+名称+泛型元数 配对成功，两侧差异仅为 MetadataToken/RID 重排；其中 3 个类型 token 改变，0 个 token 不变。
+- 同现核对: token 重排=True; 真实删去=True
+  小程序集中 token 重排与真实成员/类型删去同时成立；前者出处是行位置/token 映射，后者出处是裁剪前行证据加调用方声明对账。
+
+## 公开类型逐对核对（语义匹配，token 仅作出处）
+- Publisher.Metrics.MetricCollector [matched_token_renumbered/TOKEN 重排]
+    before: [before] TypeDef[2] token=0x02000002 file_offset=0x35C
+    after : [after] TypeDef[4] token=0x02000004 file_offset=0x378
+- Publisher.Metrics.MetricOptions [matched_token_renumbered/TOKEN 重排]
+    before: [before] TypeDef[3] token=0x02000003 file_offset=0x36A
+    after : [after] TypeDef[2] token=0x02000002 file_offset=0x35C
+- Publisher.Metrics.Bucket [matched_token_renumbered/TOKEN 重排]
+    before: [before] TypeDef[4] token=0x02000004 file_offset=0x378
+    after : [after] TypeDef[3] token=0x02000003 file_offset=0x36A
+
+## 出处 A：token 重排（行位置变化，语义同一）
+- [type] Publisher.Metrics.MetricCollector
+    before: [before] TypeDef[2] token=0x02000002 file_offset=0x35C
+    after : [after] TypeDef[4] token=0x02000004 file_offset=0x378
+- [type] Publisher.Metrics.MetricOptions
+    before: [before] TypeDef[3] token=0x02000003 file_offset=0x36A
+    after : [after] TypeDef[2] token=0x02000002 file_offset=0x35C
+- [type] Publisher.Metrics.Bucket
+    before: [before] TypeDef[4] token=0x02000004 file_offset=0x378
+    after : [after] TypeDef[3] token=0x02000003 file_offset=0x36A
+- [method] Publisher.Metrics.MetricCollector::.ctor
+    before: [before] MethodDef[1] token=0x06000001 file_offset=0x3A6
+    after : [after] MethodDef[9] token=0x06000009 file_offset=0x408
+- [method] Publisher.Metrics.MetricCollector::Emit
+    before: [before] MethodDef[2] token=0x06000002 file_offset=0x3B4
+    after : [after] MethodDef[10] token=0x0600000A file_offset=0x416
+- [method] Publisher.Metrics.MetricCollector::Record
+    before: [before] MethodDef[3] token=0x06000003 file_offset=0x3C2
+    after : [after] MethodDef[11] token=0x0600000B file_offset=0x424
+- [method] Publisher.Metrics.MetricCollector::Flush
+    before: [before] MethodDef[5] token=0x06000005 file_offset=0x3DE
+    after : [after] MethodDef[12] token=0x0600000C file_offset=0x432
+- [method] Publisher.Metrics.MetricCollector::Wrap
+    before: [before] MethodDef[6] token=0x06000006 file_offset=0x3EC
+    after : [after] MethodDef[13] token=0x0600000D file_offset=0x440
+- [method] Publisher.Metrics.MetricOptions::.ctor
+    before: [before] MethodDef[7] token=0x06000007 file_offset=0x3FA
+    after : [after] MethodDef[1] token=0x06000001 file_offset=0x398
+- [method] Publisher.Metrics.MetricOptions::get_Enabled
+    before: [before] MethodDef[8] token=0x06000008 file_offset=0x408
+    after : [after] MethodDef[2] token=0x06000002 file_offset=0x3A6
+- [method] Publisher.Metrics.MetricOptions::set_Enabled
+    before: [before] MethodDef[9] token=0x06000009 file_offset=0x416
+    after : [after] MethodDef[3] token=0x06000003 file_offset=0x3B4
+- [method] Publisher.Metrics.MetricOptions::get_RetryCount
+    before: [before] MethodDef[10] token=0x0600000A file_offset=0x424
+    after : [after] MethodDef[4] token=0x06000004 file_offset=0x3C2
+- [method] Publisher.Metrics.MetricOptions::set_RetryCount
+    before: [before] MethodDef[11] token=0x0600000B file_offset=0x432
+    after : [after] MethodDef[5] token=0x06000005 file_offset=0x3D0
+- [method] Publisher.Metrics.Bucket::.ctor
+    before: [before] MethodDef[12] token=0x0600000C file_offset=0x440
+    after : [after] MethodDef[6] token=0x06000006 file_offset=0x3DE
+- [method] Publisher.Metrics.Bucket::Add
+    before: [before] MethodDef[13] token=0x0600000D file_offset=0x44E
+    after : [after] MethodDef[7] token=0x06000007 file_offset=0x3EC
+- [method] Publisher.Metrics.Bucket::GetValue
+    before: [before] MethodDef[14] token=0x0600000E file_offset=0x45C
+    after : [after] MethodDef[8] token=0x06000008 file_offset=0x3FA
+
+## token 数值复用（同号不同行，禁止按 token 判同一）
+- 0x01000002: before=TypeRef:TrimAudit.Contracts.IReportSink -> after=TypeRef:Vendor.Legacy.Telemetry.LegacyClient
+- 0x01000003: before=TypeRef:TrimAudit.Contracts.Envelope -> after=TypeRef:TrimAudit.Contracts.IReportSink
+- 0x01000004: before=TypeRef:Vendor.Legacy.Telemetry.LegacyClient -> after=TypeRef:TrimAudit.Contracts.Envelope
+- 0x02000002: before=TypeDef:Publisher.Metrics.MetricCollector -> after=TypeDef:Publisher.Metrics.MetricOptions
+- 0x02000003: before=TypeDef:Publisher.Metrics.MetricOptions -> after=TypeDef:Publisher.Metrics.Bucket
+- 0x02000004: before=TypeDef:Publisher.Metrics.Bucket -> after=TypeDef:Publisher.Metrics.MetricCollector
+- 0x06000001: before=MethodDef:Publisher.Metrics.MetricCollector::.ctor -> after=MethodDef:Publisher.Metrics.MetricOptions::.ctor
+- 0x06000002: before=MethodDef:Publisher.Metrics.MetricCollector::Emit -> after=MethodDef:Publisher.Metrics.MetricOptions::get_Enabled
+- 0x06000003: before=MethodDef:Publisher.Metrics.MetricCollector::Record -> after=MethodDef:Publisher.Metrics.MetricOptions::set_Enabled
+- 0x06000004: before=MethodDef:Publisher.Metrics.MetricCollector::FormatLegacy -> after=MethodDef:Publisher.Metrics.MetricOptions::get_RetryCount
+- 0x06000005: before=MethodDef:Publisher.Metrics.MetricCollector::Flush -> after=MethodDef:Publisher.Metrics.MetricOptions::set_RetryCount
+- 0x06000006: before=MethodDef:Publisher.Metrics.MetricCollector::Wrap -> after=MethodDef:Publisher.Metrics.Bucket::.ctor
+- 0x06000007: before=MethodDef:Publisher.Metrics.MetricOptions::.ctor -> after=MethodDef:Publisher.Metrics.Bucket::Add
+- 0x06000008: before=MethodDef:Publisher.Metrics.MetricOptions::get_Enabled -> after=MethodDef:Publisher.Metrics.Bucket::GetValue
+- 0x06000009: before=MethodDef:Publisher.Metrics.MetricOptions::set_Enabled -> after=MethodDef:Publisher.Metrics.MetricCollector::.ctor
+- 0x0600000A: before=MethodDef:Publisher.Metrics.MetricOptions::get_RetryCount -> after=MethodDef:Publisher.Metrics.MetricCollector::Emit
+- 0x0600000B: before=MethodDef:Publisher.Metrics.MetricOptions::set_RetryCount -> after=MethodDef:Publisher.Metrics.MetricCollector::Record
+- 0x0600000C: before=MethodDef:Publisher.Metrics.Bucket::.ctor -> after=MethodDef:Publisher.Metrics.MetricCollector::Flush
+- 0x0600000D: before=MethodDef:Publisher.Metrics.Bucket::Add -> after=MethodDef:Publisher.Metrics.MetricCollector::Wrap
+- 0x0A000001: before=MemberRef:TrimAudit.Contracts!TrimAudit.Contracts.IReportSink::Emit -> after=MemberRef:Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient::Send
+- 0x0A000002: before=MemberRef:Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient::Send -> after=MemberRef:TrimAudit.Contracts!TrimAudit.Contracts.IReportSink::Emit
+
+## 出处 B：真实删去（语义缺失 + 裁剪声明对账）
+- [type non-public] Publisher.Metrics.Internal.LegacyHelper
+    裁剪前出处: [before] TypeDef[5] token=0x02000005 file_offset=0x386
+    裁剪声明: caller-trim-declaration.json#/declared_removals/1 status=declared_removal_observed basis=internal helper has no root and no surviving caller path
+- [method] Publisher.Metrics.MetricCollector::FormatLegacy
+    裁剪前出处: [before] MethodDef[4] token=0x06000004 file_offset=0x3D0
+    语义签名: instance string(float64)
+    裁剪声明: caller-trim-declaration.json#/declared_removals/0 status=declared_removal_observed basis=legacy numeric formatter is not rooted by the caller; the trimmer removed the member
+
+## 共享泛型签名语义比较（blob 字节可不同，语义树相等）
+- Publisher.Metrics.MetricCollector::Wrap 语义签名: instance,generic TrimAudit.Contracts!TrimAudit.Contracts.Envelope<M#0>(M#0)
+    blob before: 300115120d011e001e00  (0x06000006)
+    blob after : 3001151211011e001e00  (0x0600000D)
+    结论: semantic_equal=True blob_bytes_differ=True
+- Publisher.Metrics.Bucket::Add 语义签名: instance void(T#0)
+    blob before: 2001011300  (0x0600000D)
+    blob after : 2001011300  (0x06000007)
+    结论: semantic_equal=True blob_bytes_differ=False
+- Publisher.Metrics.Bucket::GetValue 语义签名: instance T#0()
+    blob before: 20001300  (0x0600000E)
+    blob after : 20001300  (0x06000008)
+    结论: semantic_equal=True blob_bytes_differ=False
+
+## 引用回查（按程序集角色）
+- [已解析/contract] TrimAudit.Contracts!TrimAudit.Contracts.IReportSink::MemberRef[2] instance void(string)
+    引用行: [after] MemberRef[2] token=0x0A000002 file_offset=0x458
+    目标: [contract:TrimAudit.Contracts.dll] MethodDef[1] token=0x06000001 file_offset=0x358 (owner [contract:TrimAudit.Contracts.dll] TypeDef[2] token=0x02000002 file_offset=0x336) match=semantic_signature
+    调用点: callvirt 0x0A000002 @IL RVA 0x3053 from [after] MethodDef[11] token=0x0600000B file_offset=0x424
+- [未证/unresolved_external] Vendor.Legacy!Vendor.Legacy.Telemetry.LegacyClient::MemberRef[1] static void(string)
+    引用行: [after] MemberRef[1] token=0x0A000001 file_offset=0x452
+    处置: unproven；no role-labeled assembly in the bundle provides this reference; the external member cannot be verified offline
+    调用点: call 0x0A000001 @IL RVA 0x305D from [after] MethodDef[12] token=0x0600000C file_offset=0x432
+
+## 调用方裁剪声明对账
+- ROOT Publisher.Metrics.MetricCollector (members) type_status=present src=caller-trim-roots.xml#/linker/assembly/type[MetricCollector]
+    - .ctor: root_present [after] MethodDef[9] token=0x06000009 file_offset=0x408
+    - Emit: root_present [after] MethodDef[10] token=0x0600000A file_offset=0x416
+    - Record: root_present [after] MethodDef[11] token=0x0600000B file_offset=0x424
+    - Flush: root_present [after] MethodDef[12] token=0x0600000C file_offset=0x432
+    - Wrap: root_present [after] MethodDef[13] token=0x0600000D file_offset=0x440
+- ROOT Publisher.Metrics.MetricOptions (all) type_status=present src=caller-trim-roots.xml#/linker/assembly/type[MetricOptions]
+    - .ctor: root_present [after] MethodDef[1] token=0x06000001 file_offset=0x398
+    - get_Enabled: root_present [after] MethodDef[2] token=0x06000002 file_offset=0x3A6
+    - set_Enabled: root_present [after] MethodDef[3] token=0x06000003 file_offset=0x3B4
+    - get_RetryCount: root_present [after] MethodDef[4] token=0x06000004 file_offset=0x3C2
+    - set_RetryCount: root_present [after] MethodDef[5] token=0x06000005 file_offset=0x3D0
+- REMOVAL [method] Publisher.Metrics.MetricCollector::FormatLegacy status=declared_removal_observed
+    before: [before] MethodDef[4] token=0x06000004 file_offset=0x3D0
+    after : <no semantic member in small assembly>; owner type still present: [after] TypeDef[4] token=0x02000004 file_offset=0x378
+    src: caller-trim-declaration.json#/declared_removals/0 basis=legacy numeric formatter is not rooted by the caller; the trimmer removed the member
+- REMOVAL [type] Publisher.Metrics.Internal.LegacyHelper:: status=declared_removal_observed
+    before: [before] TypeDef[5] token=0x02000005 file_offset=0x386
+    after : -
+    src: caller-trim-declaration.json#/declared_removals/1 basis=internal helper has no root and no surviving caller path
+
