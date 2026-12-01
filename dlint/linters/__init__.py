@@ -10,6 +10,7 @@ from . import helpers  # noqa F401
 
 from .bad_commands_use import BadCommandsUseLinter
 from .bad_compile_use import BadCompileUseLinter
+from .bad_config_cert_verification_use import BadConfigCertVerificationUseLinter
 from .bad_cryptography_module_attribute_use import BadCryptographyModuleAttributeUseLinter
 from .bad_defusedxml_use import BadDefusedxmlUseLinter
 from .bad_dl_use import BadDlUseLinter
@@ -51,6 +52,7 @@ from .twisted.yield_return_statement import YieldReturnStatementLinter
 ALL = (
     BadCommandsUseLinter,
     BadCompileUseLinter,
+    BadConfigCertVerificationUseLinter,
     BadCryptographyModuleAttributeUseLinter,
     BadDefusedxmlUseLinter,
     BadDlUseLinter,
