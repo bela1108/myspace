@@ -1,0 +1,74 @@
+{
+  "schema": "cfb-license-review/1",
+  "bundle_schema": "cfb-license-review-bundle/1",
+  "published_release": "report-2026.01",
+  "original_path": "Reports/Shared/SharedNote",
+  "licensed_sha256": "976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a",
+  "count": 2,
+  "licensed_sources": [
+    {
+      "context": "published_anchor",
+      "artifact": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-032/review_demo/published_report_v1.cfb",
+      "artifact_name": "published_report_v1.cfb",
+      "release": "report-2026.01",
+      "path": "Reports/Shared/SharedNote",
+      "path_parts": [
+        "Reports",
+        "Shared",
+        "SharedNote"
+      ],
+      "storage": "Reports/Shared",
+      "owner": "owner-report-publisher",
+      "size": 106,
+      "sha256": "976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a",
+      "role": "published_grant_anchor",
+      "topology_kind": "anchor",
+      "licensed": true,
+      "license_basis": [
+        "published_report_grant:report-2026.01",
+        "original_directory_location:Reports/Shared/SharedNote",
+        "content_sha256:976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a"
+      ],
+      "blockers": [],
+      "approval_id": null,
+      "approval_checks": [],
+      "explanation": "已发布报告 report-2026.01 明确许可目录原位置「Reports/Shared/SharedNote」的小流（sha256=976039350d2fab79），该出处就是许可锚点本身。"
+    },
+    {
+      "context": "target_occurrence",
+      "artifact": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-032/review_demo/new_report_v2.cfb",
+      "artifact_name": "new_report_v2.cfb",
+      "release": "report-2026.02",
+      "path": "IndependentVault/Moved/SharedNote",
+      "path_parts": [
+        "IndependentVault",
+        "Moved",
+        "SharedNote"
+      ],
+      "storage": "IndependentVault/Moved",
+      "owner": "owner-indie-vault",
+      "size": 106,
+      "sha256": "976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a",
+      "role": "relocated",
+      "topology_kind": "moved",
+      "licensed": true,
+      "license_basis": [
+        "published_report_grant:report-2026.01",
+        "original_directory_location:Reports/Shared/SharedNote",
+        "content_identity:sha256:976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a",
+        "owner_approval:APPROVAL-032"
+      ],
+      "blockers": [],
+      "approval_id": "APPROVAL-032",
+      "approval_checks": [
+        {
+          "approval_id": "APPROVAL-032",
+          "covers": true,
+          "failure_codes": [],
+          "reasons": []
+        }
+      ],
+      "explanation": "候选内容与发布版 report-2026.01 在原位置「Reports/Shared/SharedNote」被许可的流完全一致（sha256=976039350d2fab79）；它位于归属独立的 storage「IndependentVault/Moved」（owner=「owner-indie-vault」）。明确批准 APPROVAL-032 由该 owner 作出，绑定 storage=「IndependentVault」、content-sha256、source-path=「Reports/Shared/SharedNote」、published-release=report-2026.01，因此许可随流的搬迁或复制跟随到该出处。"
+    }
+  ]
+}

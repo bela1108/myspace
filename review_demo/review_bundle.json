@@ -1,0 +1,53 @@
+{
+  "schema": "cfb-license-review-bundle/1",
+  "description": "Canonical offline review: published report report-2026.01 licenses Reports/Shared/SharedNote; report-2026.02 genuinely moves the same small stream into independently owned IndependentVault; one explicit owner approval authorizes the follow.",
+  "published": {
+    "release": "report-2026.01",
+    "artifact": "published_report_v1.cfb",
+    "original_path": "Reports/Shared/SharedNote",
+    "content_sha256": "976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a",
+    "owner": "owner-report-publisher",
+    "license": {
+      "id": "PUBLISHED-REPORT-LICENSE-032",
+      "permission": "use",
+      "scope": "Use the identified CFB stream content in downstream reports."
+    }
+  },
+  "targets": [
+    {
+      "release": "report-2026.02",
+      "artifact": "new_report_v2.cfb",
+      "label": "new version where the stream was moved into another storage"
+    }
+  ],
+  "ownership": [
+    {
+      "storage": "Reports",
+      "owner": "owner-report-publisher"
+    },
+    {
+      "storage": "IndependentVault",
+      "owner": "owner-indie-vault"
+    }
+  ],
+  "approvals": [
+    {
+      "approval_id": "APPROVAL-032",
+      "decision": "approved",
+      "owner": "owner-indie-vault",
+      "storage": "IndependentVault",
+      "published_release": "report-2026.01",
+      "source_path": "Reports/Shared/SharedNote",
+      "content_sha256": "976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a",
+      "target_release": "report-2026.02",
+      "scope": [
+        "use"
+      ],
+      "issued_at": "2026-12-01T10:00:00+08:00",
+      "note": "IndependentVault 的归属 owner 明确批准：发布版 report-2026.01 中 Reports/Shared/SharedNote 这一共享小流迁入本独立 storage，许可随内容与目录锚点迁移到新出处。"
+    }
+  ],
+  "options": {
+    "now": "2026-12-02T09:00:00+08:00"
+  }
+}

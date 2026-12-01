@@ -1,0 +1,29 @@
+CFB 流许可跟随离线审查报告
+============================================================
+离线审查完成：锚点为明确发布版「report-2026.01」的目录原位置「Reports/Shared/SharedNote」流（sha256=976039350d2fab79）。版本 report-2026.02 判定为真正搬迁。最终有许可出处 2 个（含发布锚点），未许可出处 0 个；licensed_sources 只保留有许可的出处。
+
+[发布锚点]
+  明确发布版 : report-2026.01
+  发布 CFB   : /Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-032/review_demo/published_report_v1.cfb
+  目录原位置 : Reports/Shared/SharedNote
+  内容 SHA256: 976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a
+  归属 owner : owner-report-publisher
+
+[归属登记]
+  Reports                      -> owner-report-publisher
+  IndependentVault             -> owner-indie-vault
+
+[明确批准]
+  APPROVAL-032 decision=approved owner=owner-indie-vault storage=IndependentVault
+    note: IndependentVault 的归属 owner 明确批准：发布版 report-2026.01 中 Reports/Shared/SharedNote 这一共享小流迁入本独立 storage，许可随内容与目录锚点迁移到新出处。
+
+[受审版本 report-2026.02] new_report_v2.cfb
+  拓扑判定: moved | 目录原位置「Reports/Shared/SharedNote」已不存在；同一内容现在出现在 「IndependentVault/Moved/SharedNote」。原位置腾空或改作他用而内容迁移到新目录，判定为真正发生搬迁（共 1 个内容匹配出处）。
+  - [有许可] IndependentVault/Moved/SharedNote
+      storage=IndependentVault/Moved owner=owner-indie-vault role=relocated
+      候选内容与发布版 report-2026.01 在原位置「Reports/Shared/SharedNote」被许可的流完全一致（sha256=976039350d2fab79）；它位于归属独立的 storage「IndependentVault/Moved」（owner=「owner-indie-vault」）。明确批准 APPROVAL-032 由该 owner 作出，绑定 storage=「IndependentVault」、content-sha256、source-path=「Reports/Shared/SharedNote」、published-release=report-2026.01，因此许可随流的搬迁或复制跟随到该出处。
+      依据: published_report_grant:report-2026.01, original_directory_location:Reports/Shared/SharedNote, content_identity:sha256:976039350d2fab794f2c6ba46c7b1ee04aef9b767d11d80e8d4f2f18e4f7ec6a, owner_approval:APPROVAL-032
+
+[最终有许可的出处] (licensed_sources)
+  * [published_anchor/report-2026.01] published_report_v1.cfb!Reports/Shared/SharedNote (106 bytes, owner=owner-report-publisher, approval=发布授权)
+  * [target_occurrence/report-2026.02] new_report_v2.cfb!IndependentVault/Moved/SharedNote (106 bytes, owner=owner-indie-vault, approval=APPROVAL-032)
