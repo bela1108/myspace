@@ -5,6 +5,7 @@ from typing import List
 from typing import Optional
 
 from . import audit
+from .audit import signback
 from .core import baseline
 from .core import plugins
 from .core.log import log
@@ -30,6 +31,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         handle_scan_action(args)
     elif args.action == 'audit':
         handle_audit_action(args)
+    elif args.action == 'signback':
+        return handle_signback_action(args)
 
     return 0
 
@@ -152,3 +155,23 @@ def handle_audit_action(args: argparse.Namespace) -> None:
                 audit.audit_baseline(args.filename[0])
     except InvalidBaselineError:
         pass
+
+
+def handle_signback_action(args: argparse.Namespace) -> int:
+    try:
+        manifest = signback.load_manifest(args.filename)
+        if args.signback_action == 'submit':
+            receipt = signback.load_receipt(args.receipt)
+            ledger = signback.SignbackLedger.from_manifest(manifest)
+            ledger.submit(receipt, strict=True)
+            report = ledger.reconcile(as_of=args.as_of)
+        else:
+            report = signback.reconcile_signbacks(manifest, as_of=args.as_of)
+    except signback.SignbackError as error:
+        print(json.dumps(error.as_dict(), indent=2, sort_keys=True))
+        return 2
+
+    print(json.dumps(report, indent=2, sort_keys=True))
+    blockers = report['summary']['blockers']
+    warnings = report['summary']['warnings']
+    return 1 if blockers or (args.strict and warnings) else 0

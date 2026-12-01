@@ -263,3 +263,19 @@ $ detect-secrets audit --report --only-false .secret.baseline
     }
 ]
 ```
+
+## Offline sign-back reconciliation
+
+Receipts returned from an offline review are reconciled against the redacted
+release that issued them.  A receipt number is scoped to its batch and checked
+against the candidate identity, approval window, and replacement chain, so an
+old batch's receipt cannot be recorded on a new candidate merely because both
+show the same number.
+
+```bash
+detect-secrets signback verify signback.json
+detect-secrets signback submit signback.json receipt.json
+```
+
+See [signback.md](signback.md) for the manifest format, reason codes, and the
+append-only recomputation rules.
