@@ -73,6 +73,59 @@ The default value is a relatively conservative list found in
 .. autodata:: bleach.sanitizer.ALLOWED_TAGS
 
 
+Auditing table structure (``table_structure``)
+==============================================
+
+Tables are not enabled by default.  When rich text has been reviewed as a
+table, pass the approved table (or the record returned by
+``TableStructure.to_record()``) with ``table_structure``:
+
+.. code-block:: python
+
+   approved = (
+       '<table><tr><th colspan="2">Sales</th></tr>'
+       '<tr><td>1</td><td>2</td></tr></table>'
+   )
+   bleach.clean(approved, table_structure=approved)
+
+Enabling the check adds the structural table tags (``table``, ``caption``,
+``thead``, ``tbody``, ``tfoot``, ``tr``, ``th``, ``td``, ``colgroup``, and
+``col``) and the attributes needed to describe a grid (``rowspan``,
+``colspan``, ``scope``, ``id``, and ``headers``) to the caller allow-list.
+Other tags and attributes still follow the normal Bleach rules.
+
+Bleach parses the fragment with the HTML5 parser and compares the *effective*
+table: the grid after row and column spans are applied, the cell provenance, and
+the header cells that apply to each value.  A table that merely has the same
+text in the same order but assigns values to different headers does not match
+the record.  Invalid spans, unknown header ids, duplicate ids, overlapping
+cells, and other ambiguous structures also fail the check.
+
+When the structure cannot be verified, the table markup is escaped as safe
+text instead of being retained as a table.  The rest of the fragment is still
+sanitized normally.  Fragments with no table are unaffected, so ordinary
+articles can keep using the existing :py:func:`bleach.clean` entry point.
+
+The same check is available directly:
+
+.. code-block:: python
+
+   from bleach.table_structure import (
+       audit_tables,
+       check_table_structure,
+       parse_table,
+       table_signature,
+   )
+
+   table = parse_table(approved)
+   assert table.rows == (("Sales", "Sales"), ("1", "2"))
+   assert check_table_structure(approved, table_signature(approved))
+   assert audit_tables(unapproved, approved).ok is False
+
+``table_audit``, ``table_check``, ``table_record``, and ``audit_record`` are
+accepted aliases for the ``table_structure`` argument.
+
+
 Allowed Attributes (``attributes``)
 ===================================
 

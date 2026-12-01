@@ -6,6 +6,21 @@ from xml.sax.saxutils import unescape
 
 from bleach import html5lib_shim
 from bleach import parse_shim
+from bleach.table_structure import (
+    TABLE_ATTRIBUTES as TABLE_ATTRIBUTES,
+    TABLE_TAGS as TABLE_TAGS,
+    TableAuditResult as TableAuditResult,
+    TableCell as TableCell,
+    TableStructure as TableStructure,
+    TableStructureAuditor as TableStructureAuditor,
+    TableStructureError as TableStructureError,
+    audit_tables as audit_tables,
+    check_table_structure as check_table_structure,
+    parse_table as parse_table,
+    parse_tables as parse_tables,
+    table_signature as table_signature,
+    validate_table_structure as validate_table_structure,
+)
 
 
 #: Set of allowed tags
@@ -54,6 +69,86 @@ class NoCssSanitizerWarning(UserWarning):
     pass
 
 
+def _coalesce_table_option(
+    table_structure, table_audit, table_check, table_record, audit_record
+):
+    """Accept the small set of names used for the opt-in table check."""
+
+    provided = [
+        value
+        for value in (
+            table_structure,
+            table_audit,
+            table_check,
+            table_record,
+            audit_record,
+        )
+        if value is not None
+    ]
+    if not provided:
+        return None
+    if len(provided) > 1:
+        raise TypeError("only one table audit option may be set")
+
+    value = provided[0]
+    return None if value is False else value
+
+
+def _merge_table_attributes(attributes):
+    """Add the structural table attributes without widening other rules."""
+
+    def _table_attr_filter(base_filter):
+        def _attr_filter(tag, attr, value):
+            if tag in TABLE_ATTRIBUTES and attr in TABLE_ATTRIBUTES[tag]:
+                return True
+            return base_filter(tag, attr, value)
+
+        return _attr_filter
+
+    if callable(attributes):
+        return _table_attr_filter(attributes)
+
+    if isinstance(attributes, dict):
+        original_attributes = attributes
+        merged = {}
+        for tag, allowed in attributes.items():
+            if isinstance(allowed, (list, tuple, set, frozenset)):
+                merged[tag] = list(allowed)
+            else:
+                merged[tag] = allowed
+
+        for tag, allowed in TABLE_ATTRIBUTES.items():
+            if not allowed:
+                continue
+
+            if tag not in original_attributes and "*" in original_attributes:
+                wildcard = original_attributes["*"]
+                if callable(wildcard):
+                    merged[tag] = _table_attr_filter(wildcard)
+                elif isinstance(wildcard, (list, tuple, set, frozenset)):
+                    merged[tag] = list(
+                        dict.fromkeys(list(wildcard) + list(allowed))
+                    )
+                continue
+
+            existing = merged.get(tag, [])
+            if callable(existing):
+                merged[tag] = _table_attr_filter(existing)
+                continue
+            if isinstance(existing, (list, tuple, set, frozenset)):
+                merged[tag] = list(dict.fromkeys(list(existing) + list(allowed)))
+
+        return merged
+
+    if isinstance(attributes, (list, tuple, set, frozenset)):
+        table_attributes = [
+            attr for allowed in TABLE_ATTRIBUTES.values() for attr in allowed
+        ]
+        return list(dict.fromkeys(list(attributes) + table_attributes))
+
+    return attributes
+
+
 class Cleaner:
     """Cleaner for cleaning HTML fragments of malicious content
 
@@ -92,6 +187,11 @@ class Cleaner:
         strip_comments=True,
         filters=None,
         css_sanitizer=None,
+        table_structure=None,
+        table_audit=None,
+        table_check=None,
+        table_record=None,
+        audit_record=None,
     ):
         """Initializes a Cleaner
 
@@ -120,14 +220,31 @@ class Cleaner:
         :arg CSSSanitizer css_sanitizer: instance with a "sanitize_css" method for
             sanitizing style attribute values and style text; defaults to None
 
+        :arg table_structure: optional table review record.  When set, table
+            tags and structural attributes are enabled and the parsed table
+            grid must be unambiguous and match the record.  Otherwise the table
+            markup is escaped as text.  ``table_audit`` and ``table_check`` are
+            accepted as aliases.  Defaults to None.
+
         """
-        self.tags = tags
+        table_structure = _coalesce_table_option(
+            table_structure, table_audit, table_check, table_record, audit_record
+        )
+
+        if table_structure is not None:
+            self.tags = frozenset(tags) | TABLE_TAGS
+            attributes = _merge_table_attributes(attributes)
+        else:
+            self.tags = tags
+
         self.attributes = attributes
         self.protocols = protocols
         self.strip = strip
         self.strip_comments = strip_comments
         self.filters = filters or []
         self.css_sanitizer = css_sanitizer
+        self.table_structure = table_structure
+        self.last_table_audit = None
 
         self.parser = html5lib_shim.BleachHTMLParser(
             tags=self.tags,
@@ -189,6 +306,12 @@ class Cleaner:
             return ""
 
         dom = self.parser.parseFragment(text)
+
+        escape_table_tags = False
+        if self.table_structure is not None:
+            self.last_table_audit = audit_tables(text, self.table_structure)
+            escape_table_tags = not self.last_table_audit.ok
+
         filtered = BleachSanitizerFilter(
             source=self.walker(dom),
             allowed_tags=self.tags,
@@ -197,6 +320,7 @@ class Cleaner:
             strip_html_comments=self.strip_comments,
             css_sanitizer=self.css_sanitizer,
             allowed_protocols=self.protocols,
+            escape_table_tags=escape_table_tags,
         )
 
         # Apply any filters after the BleachSanitizerFilter
@@ -268,6 +392,7 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
         strip_disallowed_tags=False,
         strip_html_comments=True,
         css_sanitizer=None,
+        escape_table_tags=False,
     ):
         """Creates a BleachSanitizerFilter instance
 
@@ -298,6 +423,9 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
         :arg CSSSanitizer css_sanitizer: instance with a "sanitize_css" method for
             sanitizing style attribute values and style text; defaults to None
 
+        :arg bool escape_table_tags: whether to force table markup to be
+            escaped as text, even if table tags are allowed; defaults to False
+
         """
         # NOTE(willkg): This is the superclass of
         # html5lib.filters.sanitizer.Filter. We call this directly skipping the
@@ -312,6 +440,7 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
         self.attr_filter = attribute_filter_factory(attributes)
         self.strip_disallowed_tags = strip_disallowed_tags
         self.strip_html_comments = strip_html_comments
+        self.escape_table_tags = escape_table_tags
 
         self.attr_val_is_uri = attr_val_is_uri
         self.svg_attr_val_allows_ref = svg_attr_val_allows_ref
@@ -386,6 +515,9 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
         """
         token_type = token["type"]
         if token_type in ["StartTag", "EndTag", "EmptyTag"]:
+            if self.escape_table_tags and token["name"] in TABLE_TAGS:
+                return self.disallowed_token(token)
+
             if token["name"] in self.allowed_tags:
                 return self.allow_token(token)
 

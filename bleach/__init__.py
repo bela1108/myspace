@@ -8,6 +8,25 @@ from bleach.sanitizer import (
     ALLOWED_TAGS,
     Cleaner,
 )
+from bleach.table_structure import (
+    TableAuditResult,
+    TableCell,
+    TableStructure,
+    TableStructureAuditor,
+    TableStructureError,
+    audit_table,
+    audit_table_structure,
+    audit_tables,
+    check_table_structure,
+    clean_table,
+    clean_tables,
+    clean_with_table_audit,
+    clean_with_table_structure,
+    parse_table,
+    parse_tables,
+    table_signature,
+    validate_table_structure,
+)
 
 
 # yyyymmdd
@@ -16,7 +35,27 @@ __releasedate__ = "20260605"
 __version__ = "6.4.0"
 
 
-__all__ = ["clean", "linkify"]
+__all__ = [
+    "clean",
+    "linkify",
+    "TableAuditResult",
+    "TableCell",
+    "TableStructure",
+    "TableStructureAuditor",
+    "TableStructureError",
+    "audit_table",
+    "audit_table_structure",
+    "audit_tables",
+    "check_table_structure",
+    "clean_table",
+    "clean_tables",
+    "clean_with_table_audit",
+    "clean_with_table_structure",
+    "parse_table",
+    "parse_tables",
+    "table_signature",
+    "validate_table_structure",
+]
 
 
 def clean(
@@ -27,6 +66,11 @@ def clean(
     strip=False,
     strip_comments=True,
     css_sanitizer=None,
+    table_structure=None,
+    table_audit=None,
+    table_check=None,
+    table_record=None,
+    audit_record=None,
 ):
     """Clean an HTML fragment of malicious content and return it
 
@@ -68,6 +112,12 @@ def clean(
     :arg CSSSanitizer css_sanitizer: instance with a "sanitize_css" method for
         sanitizing style attribute values and style text; defaults to None
 
+    :arg table_structure: optional table review record.  When supplied, table
+        tags are enabled, the effective table grid (cells, spans, and header
+        relations) is compared with the record, and ambiguous or mismatching
+        tables are escaped as safe text.  ``table_audit`` and ``table_check``
+        are aliases.  Defaults to None.
+
     :returns: cleaned text as unicode
 
     """
@@ -78,6 +128,11 @@ def clean(
         strip=strip,
         strip_comments=strip_comments,
         css_sanitizer=css_sanitizer,
+        table_structure=table_structure,
+        table_audit=table_audit,
+        table_check=table_check,
+        table_record=table_record,
+        audit_record=audit_record,
     )
     return cleaner.clean(text)
 
