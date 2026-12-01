@@ -1,0 +1,15 @@
+{
+  "schema": "plyara.approval/1",
+  "approved_rules": [
+    "Plain_Alpha_086",
+    "Plain_Beta_086",
+    "Plain_Gamma_086",
+    "Public_Standalone_086",
+    "Public_With_Private_Rule_086",
+    "Public_With_Private_Module_086"
+  ],
+  "private_modules": [
+    "internal_private_086"
+  ],
+  "include_comment_fragments": true
+}

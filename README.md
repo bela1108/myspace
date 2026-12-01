@@ -134,6 +134,68 @@ JSON Output:
 ]
 ```
 
+## Approved Subset Fragment Manifests
+
+When only an approved subset of YARA rules is handed to downstream consumers,
+`plyara.fragments` builds a read-only fragment manifest. Each top-level
+fragment (a rule, an `import`/`include` directive or a standalone comment)
+keeps its exact UTF-8 byte boundaries, a SHA-256 of its original bytes, the
+source file version fingerprint and its dependency edges. Rule fragments are
+parsed in isolation, so a malformed fragment is reported as `incomplete`
+instead of hiding the valid rules around it.
+
+The manifest separates:
+
+- `groups.publishable` - approved rules that parse completely and whose
+  dependencies are resolved inside the delivered closure.
+- `groups.blocked` - complete approved rules with unresolved dependencies.
+  A public rule that still depends on a withheld private rule or an
+  unprovided private module is blocked and the sign-off receipt stays
+  unsigned.
+- `groups.incomplete` - fragments that failed to parse or segment.
+- `groups.not_approved` - inventory fragments outside the approval list.
+
+A delivery bundle is the exact concatenation of the selected fragment bytes in
+any requested order. Reordering never rewrites fragment bytes, and
+`verify_delivery` checks every bundle region against the manifest before
+re-reading the current source files to confirm which bytes come from the
+current version.
+
+```python
+import plyara
+
+approval = plyara.ApprovalSpec(
+    approved_rules=["Plain_Alpha_086", "Plain_Beta_086"],
+    private_modules=["internal_private"],
+)
+manifest, delivery = plyara.create_delivery(
+    ["tests/data/fragments/ordinary_rules.yar"], approval, order="dependency"
+)
+print(manifest["groups"])
+print(plyara.sign_delivery(manifest, delivery)["signed"])
+report = plyara.verify_delivery(manifest, bundle=delivery["bundle_text"])
+print(report["verified"])
+```
+
+The same workflow is available from the command line:
+
+```bash
+plyara-fragments build tests/data/fragments/*.yar \
+    --approval tests/data/fragments/approval_subset.json \
+    --manifest manifest.json \
+    --bundle approved-subset.yar \
+    --verify
+plyara-fragments verify --manifest manifest.json --bundle approved-subset.yar
+```
+
+`build` exits `0` when the delivery is signed, `3` when the approved
+subset contains blocked or incomplete rules (the manifest is still written),
+and `1` when post-build verification fails. The ordinary non-executable
+test rules in `tests/data/fragments/` together with
+`tests/test_fragments.py` cover byte-boundary provenance, comment and order
+changes, incomplete-fragment separation, and the private-dependency
+sign-off gate.
+
 # Additional Information
 
 ## Reusing The Parser
