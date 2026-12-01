@@ -1,0 +1,375 @@
+{
+  "approvals": [
+    {
+      "approval_id": "APR-2026-009",
+      "approver": "alice@example.com",
+      "approver_keyid": "alice-demo-key",
+      "change_id": "CHG-20261202-42",
+      "declared_lines": [
+        "prerelease",
+        "release"
+      ],
+      "issued_at": "2026-12-02T01:00:00Z",
+      "layouts": [
+        {
+          "hashes": {
+            "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+          },
+          "kind": "layout",
+          "ref": "layout-prerelease-v1"
+        },
+        {
+          "hashes": {
+            "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+          },
+          "kind": "layout",
+          "ref": "layout-release-v1"
+        }
+      ],
+      "materials": [
+        {
+          "hashes": {
+            "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+          },
+          "kind": "material",
+          "ref": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+          },
+          "kind": "material",
+          "ref": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "kind": "material",
+          "ref": "src/license.txt"
+        }
+      ],
+      "signature_keyid": "2f685fa7546f1856b123223ab086b3def14c89d24eef18f49c32508c2f60e241",
+      "signature_status": "verified"
+    }
+  ],
+  "change_id": "CHG-20261202-42",
+  "findings": [],
+  "lines": [
+    {
+      "approval_ids": [
+        "APR-2026-009"
+      ],
+      "bindings": [
+        {
+          "approval_id": "APR-2026-009",
+          "approved_layouts": [
+            {
+              "hashes": {
+                "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+              },
+              "kind": "layout",
+              "ref": "layout-prerelease-v1"
+            },
+            {
+              "hashes": {
+                "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+              },
+              "kind": "layout",
+              "ref": "layout-release-v1"
+            }
+          ],
+          "approved_materials": [
+            {
+              "hashes": {
+                "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+              },
+              "kind": "material",
+              "ref": "src/app.py"
+            },
+            {
+              "hashes": {
+                "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+              },
+              "kind": "material",
+              "ref": "src/app.py"
+            },
+            {
+              "hashes": {
+                "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+              },
+              "kind": "material",
+              "ref": "src/license.txt"
+            }
+          ],
+          "approver": "alice@example.com",
+          "approver_keyid": "alice-demo-key",
+          "declared_lines": [
+            "prerelease",
+            "release"
+          ],
+          "layout_basis": "exact-digest",
+          "layout_covered": true,
+          "signature_keyid": "2f685fa7546f1856b123223ab086b3def14c89d24eef18f49c32508c2f60e241",
+          "signature_status": "verified"
+        }
+      ],
+      "findings": [],
+      "items": [
+        {
+          "approval_id": "APR-2026-009",
+          "approved_same_name_digests": [
+            {
+              "approval_id": "APR-2026-009",
+              "approver": "alice@example.com",
+              "hashes": {
+                "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+              }
+            }
+          ],
+          "fact": {
+            "hashes": {
+              "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+            },
+            "kind": "material",
+            "ref": "src/app.py"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/app.py",
+          "match_basis": "approval-scope:exact-digest",
+          "message": "item 'dist/myapp-1.4.0-rc1.tar.gz::src/app.py' is covered by approval 'APR-2026-009' (exact-digest) within the line's approved layout scope",
+          "name": "src/app.py",
+          "package": "dist/myapp-1.4.0-rc1.tar.gz",
+          "permit_id": null,
+          "reasons": [],
+          "status": "usable"
+        },
+        {
+          "approval_id": "APR-2026-009",
+          "approved_same_name_digests": [],
+          "fact": {
+            "hashes": {
+              "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+            },
+            "kind": "material",
+            "ref": "src/license.txt"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/license.txt",
+          "match_basis": "approval-scope:exact-digest",
+          "message": "item 'dist/myapp-1.4.0-rc1.tar.gz::src/license.txt' is covered by approval 'APR-2026-009' (exact-digest) within the line's approved layout scope",
+          "name": "src/license.txt",
+          "package": "dist/myapp-1.4.0-rc1.tar.gz",
+          "permit_id": null,
+          "reasons": [],
+          "status": "usable"
+        }
+      ],
+      "label": "",
+      "layout": {
+        "hashes": {
+          "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+        },
+        "kind": "layout",
+        "ref": "layout-prerelease-v1"
+      },
+      "line_id": "prerelease",
+      "role": "prerelease",
+      "status": "pass"
+    },
+    {
+      "approval_ids": [
+        "APR-2026-009"
+      ],
+      "bindings": [
+        {
+          "approval_id": "APR-2026-009",
+          "approved_layouts": [
+            {
+              "hashes": {
+                "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+              },
+              "kind": "layout",
+              "ref": "layout-prerelease-v1"
+            },
+            {
+              "hashes": {
+                "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+              },
+              "kind": "layout",
+              "ref": "layout-release-v1"
+            }
+          ],
+          "approved_materials": [
+            {
+              "hashes": {
+                "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+              },
+              "kind": "material",
+              "ref": "src/app.py"
+            },
+            {
+              "hashes": {
+                "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+              },
+              "kind": "material",
+              "ref": "src/app.py"
+            },
+            {
+              "hashes": {
+                "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+              },
+              "kind": "material",
+              "ref": "src/license.txt"
+            }
+          ],
+          "approver": "alice@example.com",
+          "approver_keyid": "alice-demo-key",
+          "declared_lines": [
+            "prerelease",
+            "release"
+          ],
+          "layout_basis": "exact-digest",
+          "layout_covered": true,
+          "signature_keyid": "2f685fa7546f1856b123223ab086b3def14c89d24eef18f49c32508c2f60e241",
+          "signature_status": "verified"
+        }
+      ],
+      "findings": [],
+      "items": [
+        {
+          "approval_id": "APR-2026-009",
+          "approved_same_name_digests": [
+            {
+              "approval_id": "APR-2026-009",
+              "approver": "alice@example.com",
+              "hashes": {
+                "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+              }
+            }
+          ],
+          "fact": {
+            "hashes": {
+              "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+            },
+            "kind": "material",
+            "ref": "src/app.py"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/app.py",
+          "match_basis": "approval-scope:exact-digest",
+          "message": "item 'dist/myapp-1.4.0.tar.gz::src/app.py' is covered by approval 'APR-2026-009' (exact-digest) within the line's approved layout scope",
+          "name": "src/app.py",
+          "package": "dist/myapp-1.4.0.tar.gz",
+          "permit_id": null,
+          "reasons": [],
+          "status": "usable"
+        },
+        {
+          "approval_id": "APR-2026-009",
+          "approved_same_name_digests": [],
+          "fact": {
+            "hashes": {
+              "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+            },
+            "kind": "material",
+            "ref": "src/license.txt"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/license.txt",
+          "match_basis": "approval-scope:exact-digest",
+          "message": "item 'dist/myapp-1.4.0.tar.gz::src/license.txt' is covered by approval 'APR-2026-009' (exact-digest) within the line's approved layout scope",
+          "name": "src/license.txt",
+          "package": "dist/myapp-1.4.0.tar.gz",
+          "permit_id": null,
+          "reasons": [],
+          "status": "usable"
+        }
+      ],
+      "label": "",
+      "layout": {
+        "hashes": {
+          "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+        },
+        "kind": "layout",
+        "ref": "layout-release-v1"
+      },
+      "line_id": "release",
+      "role": "release",
+      "status": "pass"
+    }
+  ],
+  "name_digest_conflicts": [
+    {
+      "code": "SAME_NAME_DIFFERENT_SOURCE_DIGEST",
+      "kind": "material",
+      "occurrences": [
+        {
+          "digest": "sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956",
+          "hashes": {
+            "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/app.py",
+          "line_id": "prerelease"
+        },
+        {
+          "digest": "sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e",
+          "hashes": {
+            "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/app.py",
+          "line_id": "release"
+        }
+      ],
+      "ref": "src/app.py"
+    }
+  ],
+  "schema": "in-toto-approval-scope/v1",
+  "sharing_ledger": [
+    {
+      "basis": "approval-scope",
+      "fact": {
+        "hashes": {
+          "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+        },
+        "kind": "material",
+        "ref": "src/license.txt"
+      },
+      "from_line": "release",
+      "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/license.txt",
+      "permit_id": null,
+      "permitted": true,
+      "to_line": "prerelease"
+    },
+    {
+      "basis": "approval-scope",
+      "fact": {
+        "hashes": {
+          "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+        },
+        "kind": "material",
+        "ref": "src/license.txt"
+      },
+      "from_line": "prerelease",
+      "item_id": "dist/myapp-1.4.0.tar.gz::src/license.txt",
+      "permit_id": null,
+      "permitted": true,
+      "to_line": "release"
+    }
+  ],
+  "status": "pass",
+  "summary": {
+    "approvals": 1,
+    "approvals_signature_verified": 1,
+    "cross_line_fact_reliances": 2,
+    "cross_line_facts_permitted": 2,
+    "findings_error": 0,
+    "findings_info": 0,
+    "findings_warning": 0,
+    "items": 4,
+    "items_shared_permitted": 0,
+    "items_usable": 4,
+    "items_without_attestation": 0,
+    "lines": 2,
+    "lines_failed": 0,
+    "lines_passed": 2,
+    "name_digest_conflicts": 1
+  },
+  "verdict": "PASS: approval sharing scope reconciled across 2 build line(s)"
+}

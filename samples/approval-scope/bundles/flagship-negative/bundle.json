@@ -1,0 +1,131 @@
+{
+  "approvals": [
+    {
+      "approval_id": "APR-2026-009",
+      "approver": "alice@example.com",
+      "approver_keyid": "alice-demo-key",
+      "change_id": "CHG-20261202-42",
+      "issued_at": "2026-12-02T00:30:00Z",
+      "layouts": [
+        {
+          "hashes": {
+            "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+          },
+          "layout_id": "layout-prerelease-v1"
+        }
+      ],
+      "lines": [
+        "prerelease"
+      ],
+      "materials": [
+        {
+          "hashes": {
+            "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+          },
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "path": "src/license.txt"
+        }
+      ],
+      "signatures": [
+        {
+          "keyid": "2f685fa7546f1856b123223ab086b3def14c89d24eef18f49c32508c2f60e241",
+          "sig": "096dfe487edb50d719cf855cf82e0e8b30036cf7d3d2eef8e82eba7655abc4fa8f53880857342a92da03a3782bbf0433c8678ff96ef9cd0f28a0f420b176f9c5643063c6ec4c73320f007d4721050b913a6d3a1b5c255cff4d60aef5b26da4751cc24835640b1bd4894724dd2b05978013765529db4cdf91406f20117937a9688dfe16428a1b01a1f9431e9f3f875c93fe3263fb6ce867d3d2e52f7a8efb04c5cccaf62ed05e7750ed6a3000a9ec1963bc4932552cd350e598e868db2d3dc9dbe81a325f37b7f82fc22b85ab3673d32e51804452de8b7e334b23c43140385e9e22a2c11580539f7f709a81fff6c8b9805ab950944b865d18c1b70a7b5eaf0f2f"
+        }
+      ],
+      "summary": "Approval issued against the prerelease layout/materials"
+    }
+  ],
+  "change_id": "CHG-20261202-42",
+  "lines": [
+    {
+      "approval_ids": [
+        "APR-2026-009"
+      ],
+      "items": [
+        {
+          "hashes": {
+            "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/app.py",
+          "name": "src/app.py",
+          "package": "dist/myapp-1.4.0-rc1.tar.gz",
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/license.txt",
+          "name": "src/license.txt",
+          "package": "dist/myapp-1.4.0-rc1.tar.gz",
+          "path": "src/license.txt"
+        }
+      ],
+      "label": "Prerelease build line",
+      "layout": {
+        "hashes": {
+          "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+        },
+        "layout_id": "layout-prerelease-v1"
+      },
+      "line_id": "prerelease",
+      "role": "prerelease"
+    },
+    {
+      "approval_ids": [
+        "APR-2026-009"
+      ],
+      "items": [
+        {
+          "hashes": {
+            "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/app.py",
+          "name": "src/app.py",
+          "package": "dist/myapp-1.4.0.tar.gz",
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/license.txt",
+          "name": "src/license.txt",
+          "package": "dist/myapp-1.4.0.tar.gz",
+          "path": "src/license.txt"
+        }
+      ],
+      "label": "Formal release package line",
+      "layout": {
+        "hashes": {
+          "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+        },
+        "layout_id": "layout-release-v1"
+      },
+      "line_id": "release",
+      "role": "release"
+    }
+  ],
+  "sharing_policy": {
+    "permits": [
+      {
+        "from_line": "prerelease",
+        "granted_by": "compliance@example.com",
+        "hashes": {
+          "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+        },
+        "kind": "material",
+        "path": "src/license.txt",
+        "permit_id": "SHR-LICENSE",
+        "reason": "Unchanged third-party license may cross lines",
+        "to_line": "release"
+      }
+    ],
+    "policy_id": "SHARE-POLICY-1"
+  }
+}

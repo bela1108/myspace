@@ -27,6 +27,7 @@ in-toto-match-products: match local artifacts against link metadata products <in
 :maxdepth: 2
 
 in-toto-verify: perform final product supply chain verification <in-toto-verify>
+in-toto-approval-scope: reconcile shared approval scope across build lines <in-toto-approval-scope>
 ```
 
 ## Utilities

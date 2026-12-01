@@ -1,0 +1,142 @@
+{
+  "approvals": [
+    {
+      "approval_id": "APR-2026-009",
+      "approver": "alice@example.com",
+      "approver_keyid": "alice-demo-key",
+      "change_id": "CHG-20261202-42",
+      "issued_at": "2026-12-02T01:00:00Z",
+      "layouts": [
+        {
+          "hashes": {
+            "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+          },
+          "layout_id": "layout-prerelease-v1"
+        },
+        {
+          "hashes": {
+            "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+          },
+          "layout_id": "layout-release-v1"
+        }
+      ],
+      "lines": [
+        "prerelease",
+        "release"
+      ],
+      "materials": [
+        {
+          "hashes": {
+            "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+          },
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+          },
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "path": "src/license.txt"
+        }
+      ],
+      "signatures": [
+        {
+          "keyid": "2f685fa7546f1856b123223ab086b3def14c89d24eef18f49c32508c2f60e241",
+          "sig": "bc499f1da9c7a2735a02d681cffe77dc6806c74ce526ee87244f72da3f9def24e56c5b45b8daf4308335c027960c4f93697f47a11233506f5e32075d81454e1ce7c650f8c262c2a99c799b8ad27dff740a1abeefa5e5a3119eebf90c750ea3f02634a3eed75f6dad4b4aa6e0ecb9857ea11cc8b739f0308876367c1504b6880b1d17533fc835beaacfd713c2161d524b38d320267781c50d99dc108213096421452fe33cd14e232f8ba59c5f0f3eb72898378f5fb1de77ce201388a15e585ce78d7db85fd46c1e8273d6294403dedefd4809222b965ab113fc6d48f6a2d49814c22433a64b52ea9269c9e6867de3c90a756a88c8b0ccd6c5a3548de3a7d1e57a"
+        }
+      ],
+      "summary": "Approval covering both build lines and both source revs"
+    }
+  ],
+  "change_id": "CHG-20261202-42",
+  "lines": [
+    {
+      "approval_ids": [
+        "APR-2026-009"
+      ],
+      "items": [
+        {
+          "hashes": {
+            "sha256": "cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/app.py",
+          "name": "src/app.py",
+          "package": "dist/myapp-1.4.0-rc1.tar.gz",
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "item_id": "dist/myapp-1.4.0-rc1.tar.gz::src/license.txt",
+          "name": "src/license.txt",
+          "package": "dist/myapp-1.4.0-rc1.tar.gz",
+          "path": "src/license.txt"
+        }
+      ],
+      "layout": {
+        "hashes": {
+          "sha256": "3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1"
+        },
+        "layout_id": "layout-prerelease-v1"
+      },
+      "line_id": "prerelease",
+      "role": "prerelease"
+    },
+    {
+      "approval_ids": [
+        "APR-2026-009"
+      ],
+      "items": [
+        {
+          "hashes": {
+            "sha256": "f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/app.py",
+          "name": "src/app.py",
+          "package": "dist/myapp-1.4.0.tar.gz",
+          "path": "src/app.py"
+        },
+        {
+          "hashes": {
+            "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+          },
+          "item_id": "dist/myapp-1.4.0.tar.gz::src/license.txt",
+          "name": "src/license.txt",
+          "package": "dist/myapp-1.4.0.tar.gz",
+          "path": "src/license.txt"
+        }
+      ],
+      "layout": {
+        "hashes": {
+          "sha256": "83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a"
+        },
+        "layout_id": "layout-release-v1"
+      },
+      "line_id": "release",
+      "role": "release"
+    }
+  ],
+  "sharing_policy": {
+    "permits": [
+      {
+        "from_line": "prerelease",
+        "granted_by": "compliance@example.com",
+        "hashes": {
+          "sha256": "1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0"
+        },
+        "kind": "material",
+        "path": "src/license.txt",
+        "permit_id": "SHR-LICENSE",
+        "reason": "Unchanged third-party license may cross lines",
+        "to_line": "release"
+      }
+    ],
+    "policy_id": "SHARE-POLICY-1"
+  }
+}

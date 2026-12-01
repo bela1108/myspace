@@ -1,0 +1,42 @@
+in-toto approval-scope offline review
+schema: in-toto-approval-scope/v1
+change: CHG-20261202-42
+verdict: PASS: approval sharing scope reconciled across 2 build line(s)
+
+Approvals (who approved which material and layout set):
+  - APR-2026-009: approver=alice@example.com keyid=alice-demo-key signature=verified
+    issued_at: 2026-12-02T01:00:00Z
+    declared lines: prerelease, release
+    material: src/app.py [sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956]
+    material: src/app.py [sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e]
+    material: src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0]
+    layout:   layout-prerelease-v1 [sha256:3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1]
+    layout:   layout-release-v1 [sha256:83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a]
+
+Build line prerelease - PASS
+  layout used: layout-prerelease-v1 [sha256:3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1]
+  approval APR-2026-009 by alice@example.com (signature verified): layout COVERED via exact-digest
+    [USABLE] dist/myapp-1.4.0-rc1.tar.gz::src/app.py [sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956]
+        proof: approval APR-2026-009 / approval-scope:exact-digest
+    [USABLE] dist/myapp-1.4.0-rc1.tar.gz::src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0]
+        proof: approval APR-2026-009 / approval-scope:exact-digest
+
+Build line release - PASS
+  layout used: layout-release-v1 [sha256:83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a]
+  approval APR-2026-009 by alice@example.com (signature verified): layout COVERED via exact-digest
+    [USABLE] dist/myapp-1.4.0.tar.gz::src/app.py [sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e]
+        proof: approval APR-2026-009 / approval-scope:exact-digest
+    [USABLE] dist/myapp-1.4.0.tar.gz::src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0]
+        proof: approval APR-2026-009 / approval-scope:exact-digest
+
+Cross-line sharing ledger (only explicitly permitted facts may cross):
+  [PERMITTED] material src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0] release -> prerelease (basis=approval-scope, item=dist/myapp-1.4.0-rc1.tar.gz::src/license.txt)
+  [PERMITTED] material src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0] prerelease -> release (basis=approval-scope, item=dist/myapp-1.4.0.tar.gz::src/license.txt)
+
+Same-name / different-source-digest conflicts:
+  - material 'src/app.py': prerelease=sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956; release=sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e
+
+Findings:
+  (none)
+
+Conclusion: PASS: approval sharing scope reconciled across 2 build line(s)

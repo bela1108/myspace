@@ -1,0 +1,43 @@
+in-toto approval-scope offline review
+schema: in-toto-approval-scope/v1
+change: CHG-20261202-42
+verdict: FAIL: 1 package item(s) lack usable attestation: dist/myapp-1.4.0.tar.gz::src/app.py
+
+Approvals (who approved which material and layout set):
+  - APR-2026-009: approver=alice@example.com keyid=alice-demo-key signature=verified
+    issued_at: 2026-12-02T00:30:00Z
+    declared lines: prerelease
+    material: src/app.py [sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956]
+    material: src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0]
+    layout:   layout-prerelease-v1 [sha256:3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1]
+
+Build line prerelease - Prerelease build line - PASS
+  layout used: layout-prerelease-v1 [sha256:3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1]
+  approval APR-2026-009 by alice@example.com (signature verified): layout COVERED via exact-digest
+    [USABLE] dist/myapp-1.4.0-rc1.tar.gz::src/app.py [sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956]
+        proof: approval APR-2026-009 / approval-scope:exact-digest
+    [USABLE] dist/myapp-1.4.0-rc1.tar.gz::src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0]
+        proof: approval APR-2026-009 / approval-scope:exact-digest
+
+Build line release - Formal release package line - FAIL
+  layout used: layout-release-v1 [sha256:83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a]
+  approval APR-2026-009 by alice@example.com (signature verified): layout NOT COVERED
+    [MISSING USABLE ATTESTATION] dist/myapp-1.4.0.tar.gz::src/app.py [sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e]
+        -> formal/release package item 'dist/myapp-1.4.0.tar.gz::src/app.py' has no usable attestation: the item source 'src/app.py' uses sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e, but approval 'APR-2026-009' by alice@example.com pins sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956 (same digest observed on line(s): prerelease). The same-named file carries a different source digest, so the approval proves another source revision and cannot attest this item.
+    [SHARED-PERMITTED] dist/myapp-1.4.0.tar.gz::src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0]
+        proof: approval APR-2026-009 / explicit-permit:SHR-LICENSE
+        sharing permit: SHR-LICENSE
+
+Cross-line sharing ledger (only explicitly permitted facts may cross):
+  [PERMITTED] material src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0] release -> prerelease (basis=approval-scope, item=dist/myapp-1.4.0-rc1.tar.gz::src/license.txt)
+  [PERMITTED] material src/license.txt [sha256:1bd3d9466954e4eef70881d4cc5efd45e5eff2e277001c18177e860a14eeacb0] prerelease -> release (basis=SHR-LICENSE, item=dist/myapp-1.4.0.tar.gz::src/license.txt)
+
+Same-name / different-source-digest conflicts:
+  - material 'src/app.py': prerelease=sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956; release=sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e
+
+Findings:
+  [ERROR] LAYOUT_NOT_COVERED_BY_APPROVAL (release): line 'release' uses layout 'layout-release-v1' [sha256:83fb92bb99904dbd4f63140184fee5c286c68f5fe5b98907056f4d7faed7070a] but approval 'APR-2026-009' (alice@example.com) covers layout set: layout-prerelease-v1 [sha256:3969b7fac21b17b80ea8dc92af804478cf399e1a5b350f3ba67fc2f08c0d39f1]
+  [WARNING] APPROVAL_LINE_NOT_DECLARED (release): approval 'APR-2026-009' declares build lines ['prerelease']; line 'release' is not among them
+  [ERROR] ITEM_WITHOUT_USABLE_ATTESTATION (release/dist/myapp-1.4.0.tar.gz::src/app.py): formal/release package item 'dist/myapp-1.4.0.tar.gz::src/app.py' has no usable attestation: the item source 'src/app.py' uses sha256:f8862b2f72037ecfbd71f896620ad2e29a51395494bf77fee3652c359e68aa2e, but approval 'APR-2026-009' by alice@example.com pins sha256:cae0beb017e35d3bf9efe53cc97a7b2811d3589a4aeae1341da404bd0024b956 (same digest observed on line(s): prerelease). The same-named file carries a different source digest, so the approval proves another source revision and cannot attest this item.
+
+Conclusion: FAIL: 1 package item(s) lack usable attestation: dist/myapp-1.4.0.tar.gz::src/app.py

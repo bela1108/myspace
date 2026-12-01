@@ -41,3 +41,11 @@ documented [in-toto#663](https://github.com/in-toto/in-toto/issues/663).
 ```{eval-rst}
 .. autofunction:: in_toto.verifylib.in_toto_verify
 ```
+
+## Approval Sharing Scope Review
+
+```{eval-rst}
+.. autofunction:: in_toto.approval_scope.review_approval_sharing
+
+.. autofunction:: in_toto.approval_scope.render_text
+```
