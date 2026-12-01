@@ -63,6 +63,44 @@ To parse a STIX JSON string into a Python STIX object, use ``parse()``. To seria
 
     print(indicator.serialize(pretty=True))
 
+Controlled export
+-----------------
+
+Serialization alone does not decide whether content may be shared.  Use the
+release-policy helpers when objects are individually releasable but their
+combination would disclose an uncleared association:
+
+.. code-block:: python
+
+    from stix2 import (
+        ExportConstraintError, ExportPolicy, ForbiddenCombination,
+        RequiredField,
+    )
+
+    policy = ExportPolicy(
+        forbidden_combinations=[
+            ForbiddenCombination("ASSOC-001", ["malware", "indicator"]),
+        ],
+        required_fields=[
+            RequiredField("REQ-MALWARE", "malware:name"),
+            RequiredField("REQ-INDICATOR", "indicator:pattern"),
+        ],
+    )
+
+    # Each package passes on its own; the merged package reveals the link.
+    malware_bundle.export(policy)
+    indicator_bundle.export(policy)
+
+    try:
+        malware_bundle.merge(indicator_bundle, policy=policy)
+    except ExportConstraintError as exc:
+        print(exc.rule_id)  # ASSOC-001
+
+Optional fields can be redacted to satisfy a combination prohibition, while
+required fields and STIX references are kept valid.  See
+``examples/release_constraints.py`` and the ``stix2.export`` API docs for
+details.
+
 For more in-depth documentation, please see `https://stix2.readthedocs.io/ <https://stix2.readthedocs.io/>`__.
 
 STIX 2 Technical Specification Support

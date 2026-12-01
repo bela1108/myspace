@@ -43,6 +43,22 @@ class Bundle(_STIXBase21):
         else:
             raise KeyError("There are no objects in this empty bundle")
 
+    def export(self, policy=None, **kwargs):
+        """Export this bundle under a :class:`stix2.ExportPolicy`."""
+        from ..export import export_bundle
+
+        return export_bundle(self, policy, **kwargs)
+
+    def release(self, policy=None, **kwargs):
+        """Alias for :meth:`export`."""
+        return self.export(policy, **kwargs)
+
+    def merge(self, *others, **kwargs):
+        """Merge this bundle with other bundles, optionally enforcing a policy."""
+        from ..export import merge_bundles
+
+        return merge_bundles(self, *others, **kwargs)
+
     def __getitem__(self, key):
         try:
             return super(Bundle, self).__getitem__(key)

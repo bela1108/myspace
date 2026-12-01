@@ -8,6 +8,7 @@
    environment
    equivalence
    exceptions
+   export
    markings
    parsing
    pattern_visitor
@@ -35,6 +36,16 @@ from .datastore.taxii import (
     TAXIICollectionSink, TAXIICollectionSource, TAXIICollectionStore,
 )
 from .environment import Environment, ObjectFactory
+from .export import (
+    CombinationProhibition, CombinationRule, ConstraintViolation,
+    ExportBackend, ExportConstraintError, ExportPolicy, ExportPolicyError,
+    ExportRuleViolation, FieldRequirement, FieldSelector,
+    ForbiddenCombination, PolicyViolation, ReleaseBackend,
+    ReleaseConstraintError, ReleasePolicy, ReleasePolicyError, RequiredField,
+    RequiredFieldConstraint, RequiredFields, STIXExportBackend,
+    UnreleasableBundleError, check_bundle, export_bundle, merge, merge_bundles,
+    release_bundle, validate_bundle,
+)
 from .markings import (
     add_markings, clear_markings, get_markings, is_marked, remove_markings,
     set_markings,
@@ -56,6 +67,7 @@ from .patterns import (
     WithinQualifier,
 )
 from .registry import _collect_stix2_mappings
+from .serialization import fp_serialize, serialize
 from .v21 import *  # This import will always be the latest STIX 2.X version
 from .version import DEFAULT_VERSION, __version__
 from .versioning import new_version, revoke

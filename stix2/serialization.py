@@ -104,6 +104,48 @@ def fp_serialize(obj, fp, pretty=False, include_optional_defaults=False, **kwarg
         When ``pretty=True`` the following key-value pairs will be added or
         overridden: indent=4, separators=(",", ": "), item_sort_key=sort_by.
     """
+    policy = kwargs.pop("policy", None)
+    if policy is None:
+        release_policy = kwargs.pop("release_policy", None)
+        export_policy = kwargs.pop("export_policy", None)
+        policy = release_policy if release_policy is not None else export_policy
+    forbidden_combinations = kwargs.pop("forbidden_combinations", None)
+    required_fields = kwargs.pop("required_fields", None)
+    forbidden_fields = kwargs.pop("forbidden_fields", None)
+    mandatory_fields = kwargs.pop("mandatory_fields", None)
+    rules = kwargs.pop("rules", None)
+    constraints = kwargs.pop("constraints", None)
+    forbidden_alias = kwargs.pop("forbidden", None)
+    required_alias = kwargs.pop("required", None)
+    allow_object_removal = kwargs.pop("allow_object_removal", False)
+
+    if (
+        policy is not None
+        or forbidden_combinations is not None
+        or required_fields is not None
+        or forbidden_fields is not None
+        or mandatory_fields is not None
+        or rules is not None
+        or constraints is not None
+        or forbidden_alias is not None
+        or required_alias is not None
+    ):
+        from .export import ExportPolicy, export_bundle
+
+        if policy is None:
+            policy = ExportPolicy(
+                forbidden_combinations=forbidden_combinations,
+                required_fields=required_fields,
+                forbidden_fields=forbidden_fields,
+                mandatory_fields=mandatory_fields,
+                rules=rules,
+                constraints=constraints,
+                forbidden=forbidden_alias,
+                required=required_alias,
+                allow_object_removal=allow_object_removal,
+            )
+        obj = export_bundle(obj, policy, allow_object_removal=allow_object_removal)
+
     if pretty:
         def sort_by(element):
             return find_property_index(obj, *element)
