@@ -1,6 +1,21 @@
 CHANGES
 =======
 
+Unreleased
+==========
+
+- Added a staged CSP rollout compile/verify interface: csp.policy_compiler
+  compiles directive mappings or raw header strings into immutable
+  PolicySnapshot generations with explicit vs fallback provenance and
+  enforce/report-only mode, and verify_policies detects semantic relaxation
+  via effective-source coverage (including a config that textually deletes a
+  source or explicit directive but widens through fallback or report-only
+  delivery). Added csp.rollout with a thread-safe PolicyGenerationRegistry
+  and SnapshotCSPMiddleware that binds each request to one complete
+  generation, plus JSON endpoints in csp.urls (/csp/compile/ and
+  /csp/verify/) and an in-memory Django demonstration in
+  csp/tests/test_rollout.py. See docs/rollout.rst.
+
 4.0
 ===
 
