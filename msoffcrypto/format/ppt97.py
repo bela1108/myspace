@@ -8,6 +8,7 @@ from struct import pack, unpack
 import olefile
 
 from msoffcrypto import exceptions
+from msoffcrypto.atomic import AtomicOutput, DirectOutput
 from msoffcrypto.format import base
 from msoffcrypto.format.common import _parse_header_RC4CryptoAPI
 from msoffcrypto.method.rc4_cryptoapi import DocumentRC4CryptoAPI
@@ -525,6 +526,7 @@ class Ppt97File(base.BaseOfficeFile):
     """
 
     def __init__(self, file):
+        self.source_position = file.tell() if file.seekable() else None
         self.file = file
         ole = olefile.OleFileIO(file)  # do not close this, would close file
         self.ole = ole
@@ -604,7 +606,13 @@ class Ppt97File(base.BaseOfficeFile):
         else:
             raise exceptions.InvalidKeyError("Failed to verify password")
 
-    def decrypt(self, outfile):
+    def decrypt(
+        self,
+        outfile,
+        verify_integrity=False,
+        atomic=False,
+        diagnostic=None,
+    ):
         # Current User Stream
         self.data.currentuser.seek(0)
         currentuser = _parseCurrentUser(self.data.currentuser)
@@ -793,19 +801,34 @@ class Ppt97File(base.BaseOfficeFile):
         # TODO: Pictures Stream
         # TODO: Encrypted Summary Info Stream
 
-        with tempfile.TemporaryFile() as _outfile:
-            self.file.seek(0)
-            shutil.copyfileobj(self.file, _outfile)
-            outole = olefile.OleFileIO(_outfile, write_mode=True)
+        try:
+            if atomic:
+                delivery = AtomicOutput(outfile, diagnostic=diagnostic)
+            else:
+                delivery = DirectOutput(outfile)
 
-            outole.write_stream("Current User", currentuser_buf.read())
-            outole.write_stream(
-                "PowerPoint Document", powerpointdocument_dec_buf.read()
-            )
+            with delivery as destination:
+                with tempfile.TemporaryFile() as _outfile:
+                    self.file.seek(0)
+                    shutil.copyfileobj(self.file, _outfile)
+                    outole = olefile.OleFileIO(_outfile, write_mode=True)
 
-            # Finalize
-            _outfile.seek(0)
-            shutil.copyfileobj(_outfile, outfile)
+                    outole.write_stream("Current User", currentuser_buf.read())
+                    outole.write_stream(
+                        "PowerPoint Document", powerpointdocument_dec_buf.read()
+                    )
+
+                    _outfile.seek(0)
+                    if not olefile.isOleFile(_outfile):
+                        raise exceptions.DecryptionError(
+                            "Decrypted presentation is not a valid OLE file"
+                        )
+                    _outfile.seek(0)
+                    shutil.copyfileobj(_outfile, destination)
+        except Exception:
+            if self.source_position is not None:
+                self.file.seek(self.source_position)
+            raise
 
         return
 

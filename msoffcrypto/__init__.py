@@ -40,13 +40,16 @@ def OfficeFile(file):
     Given file handle will not be closed, the file position will most certainly
     change.
     """
+    source_position = file.tell() if file.seekable() else None
     file.seek(0)  # required by isOleFile
     if olefile.isOleFile(file):
         ole = olefile.OleFileIO(file)
     elif zipfile.is_zipfile(file):  # Heuristic
         from msoffcrypto.format.ooxml import OOXMLFile
 
-        return OOXMLFile(file)
+        office_file = OOXMLFile(file)
+        office_file.source_position = source_position
+        return office_file
     else:
         raise exceptions.FileFormatError("Unsupported file format")
 
@@ -55,24 +58,32 @@ def OfficeFile(file):
     if ole.exists("EncryptionInfo"):
         from msoffcrypto.format.ooxml import OOXMLFile
 
-        return OOXMLFile(file)
+        office_file = OOXMLFile(file)
+        office_file.source_position = source_position
+        return office_file
     # MS-DOC: The WordDocument stream MUST be present in the file.
     # https://msdn.microsoft.com/en-us/library/dd926131(v=office.12).aspx
     elif ole.exists("wordDocument"):
         from msoffcrypto.format.doc97 import Doc97File
 
-        return Doc97File(file)
+        office_file = Doc97File(file)
+        office_file.source_position = source_position
+        return office_file
     # MS-XLS: A file MUST contain exactly one Workbook Stream, ...
     # https://msdn.microsoft.com/en-us/library/dd911009(v=office.12).aspx
     elif ole.exists("Workbook"):
         from msoffcrypto.format.xls97 import Xls97File
 
-        return Xls97File(file)
+        office_file = Xls97File(file)
+        office_file.source_position = source_position
+        return office_file
     # MS-PPT: A required stream whose name MUST be "PowerPoint Document".
     # https://docs.microsoft.com/en-us/openspecs/office_file_formats/ms-ppt/1fc22d56-28f9-4818-bd45-67c2bf721ccf
     elif ole.exists("PowerPoint Document"):
         from msoffcrypto.format.ppt97 import Ppt97File
 
-        return Ppt97File(file)
+        office_file = Ppt97File(file)
+        office_file.source_position = source_position
+        return office_file
     else:
         raise exceptions.FileFormatError("Unrecognized file format")

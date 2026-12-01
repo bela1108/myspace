@@ -14,7 +14,13 @@ class BaseOfficeFile(ABC):
         pass
 
     @abc.abstractmethod
-    def decrypt(self, outfile):
+    def decrypt(
+        self,
+        outfile,
+        verify_integrity=False,
+        atomic=False,
+        diagnostic=None,
+    ):
         pass
 
     @abc.abstractmethod

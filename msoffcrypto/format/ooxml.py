@@ -8,6 +8,7 @@ from xml.dom.minidom import parseString
 import olefile
 
 from msoffcrypto import exceptions
+from msoffcrypto.atomic import AtomicOutput
 from msoffcrypto.format import base
 from msoffcrypto.format.common import _parse_encryptionheader, _parse_encryptionverifier
 from msoffcrypto.method.ecma376_agile import ECMA376Agile
@@ -148,6 +149,8 @@ class OOXMLFile(base.BaseOfficeFile):
 
     def __init__(self, file):
         self.format = "ooxml"
+        self.source_position = file.tell() if file.seekable() else None
+        self.source_file = file
 
         file.seek(0)  # TODO: Investigate the effect (required for olefile.isOleFile)
 
@@ -248,7 +251,13 @@ class OOXMLFile(base.BaseOfficeFile):
         else:
             raise exceptions.DecryptionError("No key specified")
 
-    def decrypt(self, outfile, verify_integrity=False):
+    def decrypt(
+        self,
+        outfile,
+        verify_integrity=False,
+        atomic=False,
+        diagnostic=None,
+    ):
         """
         >>> from msoffcrypto import exceptions
         >>> from io import BytesIO; outfile = BytesIO()
@@ -259,44 +268,53 @@ class OOXMLFile(base.BaseOfficeFile):
         Traceback (most recent call last):
         msoffcrypto.exceptions.DecryptionError: Document is not encrypted
         """
-        if self.type == "agile":
-            with self.file.openstream("EncryptedPackage") as stream:
-                if verify_integrity:
-                    verified = ECMA376Agile.verify_integrity(
+        try:
+            if self.type == "agile":
+                with self.file.openstream("EncryptedPackage") as stream:
+                    if verify_integrity:
+                        verified = ECMA376Agile.verify_integrity(
+                            self.secret_key,
+                            self.info["keyDataSalt"],
+                            self.info["keyDataHashAlgorithm"],
+                            self.info["keyDataBlockSize"],
+                            self.info["encryptedHmacKey"],
+                            self.info["encryptedHmacValue"],
+                            stream,
+                        )
+                        if not verified:
+                            raise exceptions.InvalidKeyError(
+                                "Payload integrity verification failed"
+                            )
+
+                    obuf = ECMA376Agile.decrypt(
                         self.secret_key,
                         self.info["keyDataSalt"],
                         self.info["keyDataHashAlgorithm"],
-                        self.info["keyDataBlockSize"],
-                        self.info["encryptedHmacKey"],
-                        self.info["encryptedHmacValue"],
                         stream,
                     )
-                    if not verified:
-                        raise exceptions.InvalidKeyError(
-                            "Payload integrity verification failed"
-                        )
+            elif self.type == "standard":
+                with self.file.openstream("EncryptedPackage") as stream:
+                    obuf = ECMA376Standard.decrypt(self.secret_key, stream)
+            elif self.type == "plain":
+                raise exceptions.DecryptionError("Document is not encrypted")
+            else:
+                raise exceptions.DecryptionError("Unsupported encryption method")
 
-                obuf = ECMA376Agile.decrypt(
-                    self.secret_key,
-                    self.info["keyDataSalt"],
-                    self.info["keyDataHashAlgorithm"],
-                    stream,
+            # If the file is successfully decrypted, there must be a valid OOXML file, i.e. a valid zip file
+            if not zipfile.is_zipfile(io.BytesIO(obuf)):
+                raise exceptions.InvalidKeyError(
+                    "The file could not be decrypted with this password"
                 )
-            outfile.write(obuf)
-        elif self.type == "standard":
-            with self.file.openstream("EncryptedPackage") as stream:
-                obuf = ECMA376Standard.decrypt(self.secret_key, stream)
-            outfile.write(obuf)
-        elif self.type == "plain":
-            raise exceptions.DecryptionError("Document is not encrypted")
-        else:
-            raise exceptions.DecryptionError("Unsupported encryption method")
 
-        # If the file is successfully decrypted, there must be a valid OOXML file, i.e. a valid zip file
-        if not zipfile.is_zipfile(io.BytesIO(obuf)):
-            raise exceptions.InvalidKeyError(
-                "The file could not be decrypted with this password"
-            )
+            if atomic:
+                with AtomicOutput(outfile, diagnostic=diagnostic) as destination:
+                    destination.write(obuf)
+            else:
+                outfile.write(obuf)
+        except Exception:
+            if self.source_position is not None:
+                self.source_file.seek(self.source_position)
+            raise
 
     def encrypt(self, password, outfile):
         """

@@ -38,6 +38,12 @@ Specify the password with `-p` flag:
 msoffcrypto-tool encrypted.docx decrypted.docx -p Passw0rd
 ```
 
+For archive destinations, use atomic delivery so the destination is replaced only after the decrypted Office file has been fully generated and validated:
+
+```
+msoffcrypto-tool --atomic encrypted.docx decrypted.docx -p Passw0rd
+```
+
 Password is prompted if you omit the password argument value:
 
 ```bash
@@ -84,6 +90,15 @@ with open("decrypted.docx", "wb") as f:
     file.decrypt(f)
 
 encrypted.close()
+
+Atomic path delivery writes to a temporary file in the destination directory and replaces the target only after validation succeeds:
+
+```python
+file.decrypt(
+    "archive/decrypted.docx",
+    atomic=True,
+    diagnostic=lambda event: print(event.stage, event.target),
+)
 ```
 
 In-memory:
@@ -121,6 +136,10 @@ file.load_key(secret_key=binascii.unhexlify("AE8C36E68B4BB9EA46E5544A5FDB6693875
 # Check the HMAC of the data payload before decryption (default: False)
 # Currently, the verify_integrity option is only meaningful for ECMA-376 Agile Encryption
 file.decrypt(open("decrypted.docx", "wb"), verify_integrity=True)
+
+# Atomic delivery also works with binary streams. The complete plaintext is buffered
+# first, so a short final write does not leave a partially written destination.
+file.decrypt(archive_stream, atomic=True, diagnostic=diagnostic_callback)
 ```
 
 Supported key types are

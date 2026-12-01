@@ -8,6 +8,7 @@ from struct import pack, unpack, unpack_from
 import olefile
 
 from msoffcrypto import exceptions
+from msoffcrypto.atomic import AtomicOutput, DirectOutput
 from msoffcrypto.format import base
 from msoffcrypto.format.common import _parse_header_RC4CryptoAPI
 from msoffcrypto.method.rc4 import DocumentRC4
@@ -277,6 +278,7 @@ class Doc97File(base.BaseOfficeFile):
     """
 
     def __init__(self, file):
+        self.source_position = file.tell() if file.seekable() else None
         self.file = file
         ole = olefile.OleFileIO(file)  # do not close this, would close file
         self.ole = ole
@@ -363,7 +365,13 @@ class Doc97File(base.BaseOfficeFile):
         else:
             raise exceptions.DecryptionError("File is not encrypted")
 
-    def decrypt(self, outfile):
+    def decrypt(
+        self,
+        outfile,
+        verify_integrity=False,
+        atomic=False,
+        diagnostic=None,
+    ):
         # fd, _outfile_path = tempfile.mkstemp()
 
         # shutil.copyfile(os.path.realpath(self.file.name), _outfile_path)
@@ -469,21 +477,34 @@ class Doc97File(base.BaseOfficeFile):
             obuf3.write(dec3.read())
             obuf3.seek(0)
 
-        with tempfile.TemporaryFile() as _outfile:
-            self.file.seek(0)
-            shutil.copyfileobj(self.file, _outfile)
-            outole = olefile.OleFileIO(_outfile, write_mode=True)
+        try:
+            if atomic:
+                delivery = AtomicOutput(outfile, diagnostic=diagnostic)
+            else:
+                delivery = DirectOutput(outfile)
 
-            outole.write_stream("wordDocument", obuf1.read())
-            outole.write_stream(self.info.tablename, obuf2.read())
-            if obuf3:
-                outole.write_stream("Data", obuf3.read())
+            with delivery as destination:
+                with tempfile.TemporaryFile() as _outfile:
+                    self.file.seek(0)
+                    shutil.copyfileobj(self.file, _outfile)
+                    outole = olefile.OleFileIO(_outfile, write_mode=True)
 
-            # _outfile = open(_outfile_path, 'rb')
+                    outole.write_stream("wordDocument", obuf1.read())
+                    outole.write_stream(self.info.tablename, obuf2.read())
+                    if obuf3:
+                        outole.write_stream("Data", obuf3.read())
 
-            _outfile.seek(0)
-
-            shutil.copyfileobj(_outfile, outfile)
+                    _outfile.seek(0)
+                    if not olefile.isOleFile(_outfile):
+                        raise exceptions.DecryptionError(
+                            "Decrypted document is not a valid OLE file"
+                        )
+                    _outfile.seek(0)
+                    shutil.copyfileobj(_outfile, destination)
+        except Exception:
+            if self.source_position is not None:
+                self.file.seek(self.source_position)
+            raise
 
     def is_encrypted(self):
         r"""

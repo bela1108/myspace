@@ -50,12 +50,25 @@ def is_encrypted(file):
 
 parser = argparse.ArgumentParser()
 group = parser.add_mutually_exclusive_group(required=True)
-group.add_argument("-p", "--password", nargs="?", const="", dest="password", help="password text")
-group.add_argument("-t", "--test", dest="test_encrypted", action="store_true", help="test if the file is encrypted")
+group.add_argument(
+    "-p", "--password", nargs="?", const="", dest="password", help="password text"
+)
+group.add_argument(
+    "-t",
+    "--test",
+    dest="test_encrypted",
+    action="store_true",
+    help="test if the file is encrypted",
+)
 parser.add_argument("-e", dest="encrypt", action="store_true", help="encryption mode (default is false)")
 parser.add_argument("-v", dest="verbose", action="store_true", help="print verbose information")
 parser.add_argument("infile", nargs="?", type=argparse.FileType("rb"), help="input file")
-parser.add_argument("outfile", nargs="?", type=argparse.FileType("wb"), help="output file (if blank, stdout is used)")
+parser.add_argument(
+    "--atomic",
+    action="store_true",
+    help="write output through a temporary file and replace it atomically",
+)
+parser.add_argument("outfile", nargs="?", help="output file (if blank, stdout is used)")
 
 
 def main():
@@ -86,6 +99,14 @@ def main():
             args.outfile = sys.stdout.buffer
         else:
             args.outfile = sys.stdout
+    elif not args.atomic:
+        args.outfile = open(args.outfile, "wb")
+
+    diagnostic = (
+        (lambda event: logger.debug("delivery %s: %s", event.stage, event))
+        if args.verbose
+        else None
+    )
 
     if args.encrypt:
         if not _is_ooxml(args.infile):
@@ -102,7 +123,7 @@ def main():
         file = OfficeFile(args.infile)
         file.load_key(password=password)
 
-        file.decrypt(args.outfile)
+        file.decrypt(args.outfile, atomic=args.atomic, diagnostic=diagnostic)
 
 
 if __name__ == "__main__":

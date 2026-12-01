@@ -14,6 +14,8 @@ msoffcrypto-tool --test inputs/example_password.docx && : ; [ $? = 0 ]
 msoffcrypto-tool --test outputs/example.docx && : ; [ $? = 1 ]
 msoffcrypto-tool -p Password1234_ inputs/example_password.docx /tmp/example.docx
 diff /tmp/example.docx outputs/example.docx
+msoffcrypto-tool --atomic -p Password1234_ inputs/example_password.docx /tmp/example-atomic.docx
+diff /tmp/example-atomic.docx outputs/example.docx
 
 msoffcrypto-tool --test inputs/example_password.xlsx && : ; [ $? = 0 ]
 msoffcrypto-tool --test outputs/example.xlsx && : ; [ $? = 1 ]
