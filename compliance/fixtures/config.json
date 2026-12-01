@@ -1,0 +1,41 @@
+{
+  "subscriber_nets": [
+    "10.0.0.0/24"
+  ],
+  "gap_tolerance_sec": 2.5,
+  "full_coverage_ratio": 0.99,
+  "capture_points": [
+    {
+      "name": "edge-a",
+      "pcap": "edge-a.pcap",
+      "responsibilities": [
+        "uplink",
+        "downlink"
+      ]
+    },
+    {
+      "name": "edge-b",
+      "pcap": "edge-b.pcap",
+      "responsibilities": [
+        "downlink"
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "name": "W1",
+      "start": 1700000000.0,
+      "end": 1700000060.0
+    },
+    {
+      "name": "W2",
+      "start": 1700000060.0,
+      "end": 1700000120.0
+    },
+    {
+      "name": "W3",
+      "start": 1700000120.0,
+      "end": 1700000180.0
+    }
+  ]
+}
