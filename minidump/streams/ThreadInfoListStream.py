@@ -8,7 +8,7 @@ import enum
 from minidump.common_structs import *
 
 # https://msdn.microsoft.com/en-us/library/windows/desktop/ms680510(v=vs.85).aspx
-class DumpFlags(enum.Enum):
+class DumpFlags(enum.IntFlag):
 	MINIDUMP_THREAD_INFO_ERROR_THREAD = 0x00000001 #A placeholder thread due to an error accessing the thread. No thread information exists beyond the thread identifier.
 	MINIDUMP_THREAD_INFO_EXITED_THREAD = 0x00000004 #The thread has exited (not running any code) at the time of the dump.
 	MINIDUMP_THREAD_INFO_INVALID_CONTEXT = 0x00000010 #Thread context could not be retrieved.
@@ -24,7 +24,7 @@ class MINIDUMP_THREAD_INFO_LIST:
 		self.NumberOfEntries = None
 
 	def to_bytes(self):
-		t = self.SizeOfHeader.value.to_bytes(4, byteorder = 'little', signed = False)
+		t = self.SizeOfHeader.to_bytes(4, byteorder = 'little', signed = False)
 		t += self.SizeOfEntry.to_bytes(4, byteorder = 'little', signed = False)
 		t += self.NumberOfEntries.to_bytes(4, byteorder = 'little', signed = False)
 		return t
@@ -54,7 +54,7 @@ class MINIDUMP_THREAD_INFO:
 		self.Affinity = None
 
 	def to_bytes(self):
-		t = self.ThreadId.value.to_bytes(4, byteorder = 'little', signed = False)
+		t = self.ThreadId.to_bytes(4, byteorder = 'little', signed = False)
 		if self.DumpFlags:
 			t += self.DumpFlags.value.to_bytes(4, byteorder = 'little', signed = False)
 		else:
@@ -73,10 +73,9 @@ class MINIDUMP_THREAD_INFO:
 	def parse(buff):
 		mti = MINIDUMP_THREAD_INFO()
 		mti.ThreadId = int.from_bytes(buff.read(4), byteorder = 'little', signed = False)
-		try:
-			mti.DumpFlags = DumpFlags(int.from_bytes(buff.read(4), byteorder = 'little', signed = False))
-		except:
-			pass
+		raw_dump_flags = int.from_bytes(buff.read(4), byteorder = 'little', signed = False)
+		if raw_dump_flags:
+			mti.DumpFlags = DumpFlags(raw_dump_flags)
 		mti.DumpError = int.from_bytes(buff.read(4), byteorder = 'little', signed = False)
 		mti.ExitStatus = int.from_bytes(buff.read(4), byteorder = 'little', signed = False)
 		mti.CreateTime = int.from_bytes(buff.read(8), byteorder = 'little', signed = False)

@@ -32,5 +32,41 @@ Those objects will be able to read and search the VA of the dumped process and h
 The ```createminidump.py``` script in the utils folder uses the Windows API to create minidump files. This script can also dump processes running on a different user context by enabling ```SeDebugPrivilege```.  
 Of course it only works if you are running it as administrator or a use that has ```SeDebugPrivilege```.
 
+# Comparing adjacent thread captures
+
+Thread IDs are not stable across process restarts. `minidump.thread_correlation`
+provides a read-only registry for capture registrations and compares threads by
+process generation first (PID **and** process create time), then by thread ID,
+create time and TEB.  Missing identity fields are reported as uncertain instead
+of being silently merged.
+
+```python
+from minidump.thread_correlation import ReadOnlyCaptureBackend
+
+backend = ReadOnlyCaptureBackend()
+backend.register_minidump("before.dmp", capture_id="before")
+backend.register_minidump("after.dmp", capture_id="after")
+
+for report in backend.compare_adjacent():
+    print(report.format_text())
+    # A thread ID reused by a new process generation is retained in
+    # report.id_reuse, with both observations and their anomaly evidence.
+    for pair in report.id_reuse:
+        print(pair.previous.anomaly_evidence)
+        print(pair.current.anomaly_evidence)
+```
+
+The same module can be used from the command line:
+
+```bash
+python -m minidump.thread_correlation --json before.dmp after.dmp
+```
+
+Registrations may also be supplied directly as JSON-compatible mappings through
+`backend.register_collection({...})`.  A registration contains `capture_id`,
+`collected_at`, `process` (`pid`, `create_time`, optional `boot_id`/`image_path`)
+and `threads` (thread ID, create/exit time, TEB, start address, dump flags and
+exception evidence).
+
 # Installing
 ```python3 setup.py install```
