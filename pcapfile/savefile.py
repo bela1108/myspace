@@ -97,6 +97,14 @@ def _load_savefile_header(file_h):
         print("\nMake sure the input file is opened in read binary, 'rb'\n")
         raise InvalidEncoding("Could not read file; it might not be opened in binary mode.")
 
+    return _parse_savefile_header(raw_savefile_header)
+
+
+def _parse_savefile_header(raw_savefile_header):
+    """Parse and validate a raw 24-byte global pcap header."""
+    if len(raw_savefile_header) != 24:
+        raise InvalidHeader("Invalid Header")
+
     # in case the capture file is not the same endianness as ours, we have to
     # use the correct byte order for the file header
     if raw_savefile_header[:4] in [struct.pack(">I", _MAGIC_NUMBER),
@@ -116,8 +124,7 @@ def _load_savefile_header(file_h):
                              magic == _MAGIC_NUMBER_NS)
     if not __validate_header__(header):
         raise InvalidHeader("Invalid Header")
-    else:
-        return header
+    return header
 
 
 def load_savefile(input_file, layers=0, verbose=False, lazy=False):

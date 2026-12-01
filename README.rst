@@ -152,6 +152,33 @@ and lastly:
   i.e. it
 | doesn't yet parse options or add in padding.
 
+Local byte-count review
+------------------------
+
+The ``pcapfile.audit`` module keeps evidence that normal loading discards
+when an offline file ends early. It distinguishes complete records, records
+that were truncated during capture, records truncated by the offline file,
+and missing bytes.
+
+.. code:: python
+
+    >>> from pcapfile import audit
+    >>> review = audit.audit_savefile(open('test.pcap', 'rb'))
+    >>> review.original_bytes
+    1234
+    >>> review.saved_bytes
+    1000
+    >>> review.reconcile_event_report(1234, 1000)
+    {'original_bytes_matches': True, 'saved_bytes_matches': True}
+
+For complete files, ``original_bytes`` is the sum of each packet header's
+original packet length and ``saved_bytes`` is the sum of its captured, saved
+length. After an offline-file truncation these exact totals may be unknown;
+use ``original_byte_bounds`` and ``saved_byte_bounds`` instead. ``findings``
+and ``notes`` retain the evidence source, while ``window`` contains the
+merged capture window or disjoint windows. A list of file objects is merged
+into one review.
+
 The interface is still a bit messy.
 
 Run Unit Tests
