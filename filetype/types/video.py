@@ -23,14 +23,11 @@ class Mp4(IsoBmff):
         if not self._is_isobmff(buf):
             return False
 
-        major_brand, minor_version, compatible_brands = self._get_ftyp(buf)
-        for brand in compatible_brands:
-            if brand in ['mp41', 'mp42', 'isom']:
-                return True
+        major_brand = self._get_ftyp(buf)[0]
         return major_brand in ['mp41', 'mp42', 'isom']
 
 
-class M4v(Type):
+class M4v(IsoBmff):
     """
     Implements the M4V video type matcher.
     """
@@ -44,13 +41,11 @@ class M4v(Type):
         )
 
     def match(self, buf):
-        return (len(buf) > 10 and
-                buf[0] == 0x0 and buf[1] == 0x0 and
-                buf[2] == 0x0 and buf[3] == 0x1C and
-                buf[4] == 0x66 and buf[5] == 0x74 and
-                buf[6] == 0x79 and buf[7] == 0x70 and
-                buf[8] == 0x4D and buf[9] == 0x34 and
-                buf[10] == 0x56)
+        if not self._is_isobmff(buf):
+            return False
+
+        major_brand = self._get_ftyp(buf)[0]
+        return major_brand == 'M4V '
 
 
 class Mkv(Type):
@@ -108,7 +103,7 @@ class Mov(IsoBmff):
         if not self._is_isobmff(buf):
             return False
 
-        major_brand, minor_version, compatible_brands = self._get_ftyp(buf)
+        major_brand = self._get_ftyp(buf)[0]
         return major_brand == 'qt  '
 
 
@@ -207,7 +202,7 @@ class Mpeg(Type):
                 buf[3] <= 0xbf)
 
 
-class M3gp(Type):
+class M3gp(IsoBmff):
     """Implements the 3gp video type matcher."""
 
     MIME = 'video/3gpp'
@@ -220,11 +215,8 @@ class M3gp(Type):
         )
 
     def match(self, buf):
-        return (len(buf) > 10 and
-                buf[4] == 0x66 and
-                buf[5] == 0x74 and
-                buf[6] == 0x79 and
-                buf[7] == 0x70 and
-                buf[8] == 0x33 and
-                buf[9] == 0x67 and
-                buf[10] == 0x70)
+        if not self._is_isobmff(buf):
+            return False
+
+        major_brand = self._get_ftyp(buf)[0]
+        return major_brand == '3gp '

@@ -3,6 +3,7 @@
 from __future__ import absolute_import
 
 from .base import Type
+from .isobmff import IsoBmff
 
 
 class Midi(Type):
@@ -61,7 +62,7 @@ class Mp3(Type):
         return False
 
 
-class M4a(Type):
+class M4a(IsoBmff):
     """
     Implements the M4A audio type matcher.
     """
@@ -75,18 +76,16 @@ class M4a(Type):
         )
 
     def match(self, buf):
-        return (len(buf) > 10 and
-                ((buf[4] == 0x66 and
-                    buf[5] == 0x74 and
-                    buf[6] == 0x79 and
-                    buf[7] == 0x70 and
-                    buf[8] == 0x4D and
-                    buf[9] == 0x34 and
-                    buf[10] == 0x41) or
-                (buf[0] == 0x4D and
-                    buf[1] == 0x34 and
-                    buf[2] == 0x41 and
-                    buf[3] == 0x20)))
+        if self._is_isobmff(buf):
+            major_brand = self._get_ftyp(buf)[0]
+            if major_brand == 'M4A ':
+                return True
+
+        return (len(buf) > 3 and
+                buf[0] == 0x4D and
+                buf[1] == 0x34 and
+                buf[2] == 0x41 and
+                buf[3] == 0x20)
 
 
 class Ogg(Type):
