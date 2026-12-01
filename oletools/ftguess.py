@@ -907,11 +907,78 @@ class FileTypeGuesser(object):
         """
         return issubclass(self.ftype, FType_Powerpoint)
 
+    def adjudicate(self):
+        """
+        Return an offline evidence report with all supported candidates.
+
+        Unlike the single ``ftype`` selected by the constructor, the report
+        preserves coarse container evidence together with finer format
+        evidence and nested containers (for example an OLE object inside an
+        OOXML package).
+        """
+        from oletools import adjudicate as adjudicate_module
+        return adjudicate_module.adjudicate(filepath=self.filepath,
+                                            data=self.data)
+
+    @property
+    def candidates(self):
+        """All independently supported format candidates."""
+        report = getattr(self, '_adjudication_report', None)
+        if report is None:
+            report = self.adjudicate()
+            self._adjudication_report = report
+        return report.candidates
+
+    @property
+    def evidence_report(self):
+        """Cached multi-layer evidence report for this input."""
+        report = getattr(self, '_adjudication_report', None)
+        if report is None:
+            report = self.adjudicate()
+            self._adjudication_report = report
+        return report
+
 
 # === FUNCTIONS ==============================================================
 
 def ftype_guess(filepath=None, data=None):
     return FileTypeGuesser(filepath, data)
+
+
+def adjudicate(filepath=None, data=None, source=None):
+    """
+    Offline adjudication entry point (see :mod:`oletools.adjudicate`).
+
+    Returns an evidence report containing every independently supported
+    candidate, including nested outer/inner containers.  No single guessed
+    file type is allowed to erase another candidate.
+    """
+    from oletools import adjudicate as adjudicate_module
+    return adjudicate_module.adjudicate(filepath=filepath, data=data,
+                                        source=source)
+
+
+def adjudicate_file(filepath):
+    return adjudicate(filepath=filepath)
+
+
+def adjudicate_many(items):
+    """Adjudicate several evidence artifacts into one layered report."""
+    from oletools import adjudicate as adjudicate_module
+    return adjudicate_module.adjudicate_many(items)
+
+
+def adjudicate_data(data, source=None):
+    return adjudicate(data=data, source=source)
+
+
+def candidates(filepath=None, data=None, source=None):
+    """Shortcut returning the candidate list from an adjudication report."""
+    return adjudicate(filepath=filepath, data=data, source=source).candidates
+
+
+#: alias kept short for interactive use
+analyze = adjudicate
 
 def process_file(container, filename, data):
     print('File       : %s' % filename)
@@ -927,16 +994,30 @@ def process_file(container, filename, data):
     print()
 
 
+def process_adjudication(container, filename, data, as_json=False):
+    """Print the multi-candidate evidence report for one input."""
+    from oletools import adjudicate as adjudicate_module
+    report = adjudicate_module.adjudicate(filepath=filename, data=data)
+    if as_json:
+        print(report.to_json())
+    else:
+        print(report.format_text())
+        print()
+    return report
+
+
 #=== MAIN =================================================================
 
 def main():
-    # print banner with version
-    python_version = '%d.%d.%d' % sys.version_info[0:3]
-    print ('ftguess %s on Python %s - http://decalage.info/python/oletools' %
-           (__version__, python_version))
-    print ('THIS IS WORK IN PROGRESS - Check updates regularly!')
-    print ('Please report any issue at https://github.com/decalage2/oletools/issues')
-    print ('')
+    # print banner with version (unless JSON output was requested on the
+    # command line, so that stdout stays machine-readable)
+    if '--json' not in sys.argv[1:]:
+        python_version = '%d.%d.%d' % sys.version_info[0:3]
+        print ('ftguess %s on Python %s - http://decalage.info/python/oletools' %
+               (__version__, python_version))
+        print ('THIS IS WORK IN PROGRESS - Check updates regularly!')
+        print ('Please report any issue at https://github.com/decalage2/oletools/issues')
+        print ('')
 
     DEFAULT_LOG_LEVEL = "warning" # Default log level
     LOG_LEVELS = {
@@ -959,6 +1040,10 @@ def main():
         help='if the file is a zip archive, file(s) to be opened within the zip. Wildcards * and ? are supported. (default:*)')
     parser.add_option('-l', '--loglevel', dest="loglevel", action="store", default=DEFAULT_LOG_LEVEL,
                             help="logging level debug/info/warning/error/critical (default=%default)")
+    parser.add_option('-a', '--adjudicate', dest='adjudicate', action='store_true',
+        default=False, help='report all supported candidates and nested evidence layers')
+    parser.add_option('--json', dest='as_json', action='store_true', default=False,
+        help='with --adjudicate, emit machine-readable JSON')
 
     (options, args) = parser.parse_args()
 
@@ -981,7 +1066,10 @@ def main():
         # ignore directory names stored in zip files:
         if container and filename.endswith('/'):
             continue
-        process_file(container, filename, data)
+        if options.adjudicate:
+            process_adjudication(container, filename, data, options.as_json)
+        else:
+            process_file(container, filename, data)
 
 
 if __name__ == '__main__':

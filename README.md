@@ -103,6 +103,28 @@ Tools:
 - [olemap](https://github.com/decalage2/oletools/wiki/olemap): to display a map of all the sectors in an OLE file.
 
 
+Offline evidence adjudication:
+------------------------------
+
+`ftguess` still returns one best file type for compatibility.  When an
+artifact may contain several formats at once (a polyglot or an OLE object
+nested in OOXML/Flat OPC), use the evidence report instead.  It keeps every
+candidate, the byte/subfile scope where it was observed, the verification
+entry that accepted it, and any missing required material:
+
+```python
+from oletools import ftguess
+
+report = ftguess.adjudicate(filepath='evidence.docx')
+for candidate in report.candidates:
+    print(candidate.layer, candidate.filetype, candidate.confirmed,
+          candidate.evidence_scope.path, candidate.missing_materials)
+```
+
+The same report is available on the command line with
+`ftguess --adjudicate [--json] FILE`, and as per-layer indicators in `oleid`.
+
+
 Projects using oletools:
 ------------------------
 

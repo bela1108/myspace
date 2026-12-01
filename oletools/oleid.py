@@ -98,7 +98,7 @@ if _parent_dir not in sys.path:
     sys.path.insert(0, _parent_dir)
 
 from oletools.thirdparty.tablestream import tablestream
-from oletools import crypto, ftguess, olevba, mraptor, oleobj, ooxml
+from oletools import crypto, ftguess, olevba, mraptor, oleobj, ooxml, adjudicate
 from oletools.common.log_helper import log_helper
 from oletools.common.codepages import get_codepage_name
 
@@ -246,6 +246,8 @@ class OleID(object):
             self.ole = None
         self.indicators = []
         self.suminfo_data = None
+        #: filled by :meth:`check` with the multi-layer evidence report
+        self.evidence_report = None
 
     def get_indicator(self, indicator_id):
         """Helper function: returns an indicator if present (or None)"""
@@ -276,6 +278,40 @@ class OleID(object):
         ct = Indicator('container', value=ftype.container, _type=str, name='Container format', risk=RISK.INFO,
                        description='Container type')
         self.indicators.append(ct)
+
+        # Keep every independently supported layer.  A generic ZIP/OLE
+        # observation must not be erased by a finer format, and a nested
+        # OLE object inside an OOXML package is reported as its own layer.
+        try:
+            evidence_report = adjudicate.adjudicate(filepath=self.filename,
+                                                    data=self.data)
+            self.evidence_report = evidence_report
+            for candidate in evidence_report.candidates:
+                layer = candidate.layer
+                scope = candidate.scope
+                if scope.path:
+                    location = '{0} in layer {1}'.format(scope.path, layer)
+                else:
+                    location = 'bytes {0}..{1} of layer {2}'.format(
+                        scope.offset, scope.end, layer)
+                description = 'Evidence scope: {0}; verified by: {1}'.format(
+                    location, candidate.verification_entry)
+                if candidate.missing_materials:
+                    description += '; missing: {0}'.format(
+                        ', '.join(candidate.missing_materials))
+                if not candidate.confirmed:
+                    description += '; candidate is not fully confirmed'
+                layer_indicator = Indicator(
+                    'layer_{0}_{1}'.format(layer, candidate.container),
+                    value='{0} ({1})'.format(candidate.filetype,
+                                             'confirmed' if candidate.confirmed
+                                             else 'unconfirmed'),
+                    _type=str,
+                    name='Layer {0} {1}'.format(layer, candidate.container),
+                    description=description, risk=RISK.INFO)
+                self.indicators.append(layer_indicator)
+        except Exception as exception:
+            log.debug('Evidence adjudication failed: %s', exception)
 
         # check if it is actually an OLE file:
         if self.ftg.container == ftguess.CONTAINER.OLE:
