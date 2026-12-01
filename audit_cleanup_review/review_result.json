@@ -1,0 +1,629 @@
+{
+  "tool": "audit_review.py",
+  "scope": "procedure-local bounded evidence review",
+  "contract_marker": "AUDIT_CLEANUP_CONTRACT",
+  "files": [
+    {
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/delegate.c",
+      "file": "delegate.c",
+      "contracts": [
+        {
+          "line": 11,
+          "text": "/*\n * Sample 1: delegation (委托).\n *\n * The temporary audit buffer is owned by audit_delegate_run and is handed to\n * the cleanup callback registered in struct audit_sink. Inside the reviewed\n * procedure the callback field is bound to the concrete function\n * audit_buf_release by an explicit assignment, and the buffer is bound to\n * sink.buf. Every successful exit invokes the registered callback exactly\n * once; the allocation-failure exit owns no buffer.\n *\n * AUDIT_CLEANUP_CONTRACT: audit_sink.release is the single cleanup entry for\n * the buffer bound to audit_sink.buf. The registered function releases that\n * buffer exactly once (its body calls free). The owner must invoke release\n * exactly once on every exit after allocation succeeds.\n */",
+          "refs": [
+            {
+              "base": "audit_sink",
+              "field": "buf"
+            },
+            {
+              "base": "audit_sink",
+              "field": "release"
+            },
+            {
+              "base": "sink",
+              "field": "buf"
+            }
+          ],
+          "tags": [
+            "audit_sink"
+          ]
+        }
+      ],
+      "functions_reviewed": [
+        "audit_delegate_run"
+      ],
+      "diagnostics": [
+        {
+          "file": "delegate.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/delegate.c",
+          "line": 32,
+          "col": 9,
+          "loc": "delegate.c:32:9",
+          "function": "audit_delegate_run",
+          "exit_kind": "return",
+          "verdict": "NOT_OWNED",
+          "verdict_zh": "分配失败出口",
+          "severity": "info",
+          "cleanup_count": 0,
+          "headline": "return@delegate.c:32:9：分配失败守卫出口，缓冲未取得所有权，无需清理",
+          "reasons": [],
+          "evidence": [],
+          "events": []
+        },
+        {
+          "file": "delegate.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/delegate.c",
+          "line": 41,
+          "col": 9,
+          "loc": "delegate.c:41:9",
+          "function": "audit_delegate_run",
+          "exit_kind": "return",
+          "verdict": "EXACTLY_ONE",
+          "verdict_zh": "恰一次清理",
+          "severity": "ok",
+          "cleanup_count": 1,
+          "headline": "return@delegate.c:41:9：恰一次清理 — 委托回调 sink.release，证据链闭合",
+          "reasons": [],
+          "evidence": [
+            "可证明字段绑定：sink.release = audit_buf_release（delegate.c:36:5）",
+            "回调实现 audit_buf_release 定义于 delegate.c:23:13",
+            "回调体内 delegate.c:25:5 对参数 「buffer」 调用 free，释放语义可证明",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 11），声明 audit_sink.release 负责恰好一次释放"
+          ],
+          "events": [
+            {
+              "eid": 1,
+              "kind": "delegated",
+              "status": "proven",
+              "callee": "sink.release",
+              "loc": "delegate.c:40:9",
+              "line": 40,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "可证明字段绑定：sink.release = audit_buf_release（delegate.c:36:5）",
+                "回调实现 audit_buf_release 定义于 delegate.c:23:13",
+                "回调体内 delegate.c:25:5 对参数 「buffer」 调用 free，释放语义可证明",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 11），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "delegate.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/delegate.c",
+          "line": 46,
+          "col": 9,
+          "loc": "delegate.c:46:9",
+          "function": "audit_delegate_run",
+          "exit_kind": "return",
+          "verdict": "EXACTLY_ONE",
+          "verdict_zh": "恰一次清理",
+          "severity": "ok",
+          "cleanup_count": 1,
+          "headline": "return@delegate.c:46:9：恰一次清理 — 委托回调 sink.release，证据链闭合",
+          "reasons": [],
+          "evidence": [
+            "可证明字段绑定：sink.release = audit_buf_release（delegate.c:36:5）",
+            "回调实现 audit_buf_release 定义于 delegate.c:23:13",
+            "回调体内 delegate.c:25:5 对参数 「buffer」 调用 free，释放语义可证明",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 11），声明 audit_sink.release 负责恰好一次释放"
+          ],
+          "events": [
+            {
+              "eid": 2,
+              "kind": "delegated",
+              "status": "proven",
+              "callee": "sink.release",
+              "loc": "delegate.c:45:9",
+              "line": 45,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "可证明字段绑定：sink.release = audit_buf_release（delegate.c:36:5）",
+                "回调实现 audit_buf_release 定义于 delegate.c:23:13",
+                "回调体内 delegate.c:25:5 对参数 「buffer」 调用 free，释放语义可证明",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 11），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "delegate.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/delegate.c",
+          "line": 50,
+          "col": 5,
+          "loc": "delegate.c:50:5",
+          "function": "audit_delegate_run",
+          "exit_kind": "return",
+          "verdict": "EXACTLY_ONE",
+          "verdict_zh": "恰一次清理",
+          "severity": "ok",
+          "cleanup_count": 1,
+          "headline": "return@delegate.c:50:5：恰一次清理 — 委托回调 sink.release，证据链闭合",
+          "reasons": [],
+          "evidence": [
+            "可证明字段绑定：sink.release = audit_buf_release（delegate.c:36:5）",
+            "回调实现 audit_buf_release 定义于 delegate.c:23:13",
+            "回调体内 delegate.c:25:5 对参数 「buffer」 调用 free，释放语义可证明",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 11），声明 audit_sink.release 负责恰好一次释放"
+          ],
+          "events": [
+            {
+              "eid": 3,
+              "kind": "delegated",
+              "status": "proven",
+              "callee": "sink.release",
+              "loc": "delegate.c:49:5",
+              "line": 49,
+              "col": 5,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "可证明字段绑定：sink.release = audit_buf_release（delegate.c:36:5）",
+                "回调实现 audit_buf_release 定义于 delegate.c:23:13",
+                "回调体内 delegate.c:25:5 对参数 「buffer」 调用 free，释放语义可证明",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 11），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/manual.c",
+      "file": "manual.c",
+      "contracts": [
+        {
+          "line": 10,
+          "text": "/*\n * Sample 2: manual release with a retained manual teardown (人工释放).\n *\n * The interim refactor registered audit_sink.release for the temporary audit\n * buffer, but the legacy direct free(audit_buffer) calls were kept. One exit\n * releases through both paths (multiple cleanup), one exit keeps manual\n * release only (exactly one), one exit drops cleanup entirely (zero), and\n * the common exit performs delegated plus manual release (multiple).\n *\n * AUDIT_CLEANUP_CONTRACT: audit_sink.release is a cleanup entry that frees the\n * buffer bound to audit_sink.buf exactly once. Reaching both\n * free(audit_buffer) and audit_sink.release(...) on one exit releases the\n * same buffer twice.\n */",
+          "refs": [
+            {
+              "base": "audit_sink",
+              "field": "buf"
+            },
+            {
+              "base": "audit_sink",
+              "field": "release"
+            }
+          ],
+          "tags": []
+        }
+      ],
+      "functions_reviewed": [
+        "audit_manual_run"
+      ],
+      "diagnostics": [
+        {
+          "file": "manual.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/manual.c",
+          "line": 31,
+          "col": 9,
+          "loc": "manual.c:31:9",
+          "function": "audit_manual_run",
+          "exit_kind": "return",
+          "verdict": "NOT_OWNED",
+          "verdict_zh": "分配失败出口",
+          "severity": "info",
+          "cleanup_count": 0,
+          "headline": "return@manual.c:31:9：分配失败守卫出口，缓冲未取得所有权，无需清理",
+          "reasons": [],
+          "evidence": [],
+          "events": []
+        },
+        {
+          "file": "manual.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/manual.c",
+          "line": 41,
+          "col": 9,
+          "loc": "manual.c:41:9",
+          "function": "audit_manual_run",
+          "exit_kind": "return",
+          "verdict": "MULTIPLE_CLEANUP",
+          "verdict_zh": "多次清理",
+          "severity": "error",
+          "cleanup_count": 2,
+          "headline": "return@manual.c:41:9：2 次清理（manual.c:39:9 + manual.c:40:9），同一缓冲被重复释放",
+          "reasons": [],
+          "evidence": [
+            "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（manual.c:39:9）",
+            "可证明字段绑定：sink.release = audit_buf_release（manual.c:35:5）",
+            "回调实现 audit_buf_release 定义于 manual.c:22:13",
+            "回调体内 manual.c:24:5 对参数 「buffer」 调用 free，释放语义可证明",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 10），声明 audit_sink.release 负责恰好一次释放"
+          ],
+          "events": [
+            {
+              "eid": 4,
+              "kind": "manual_free",
+              "status": "proven",
+              "callee": "free",
+              "loc": "manual.c:39:9",
+              "line": 39,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（manual.c:39:9）"
+              ]
+            },
+            {
+              "eid": 5,
+              "kind": "delegated",
+              "status": "proven",
+              "callee": "sink.release",
+              "loc": "manual.c:40:9",
+              "line": 40,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "可证明字段绑定：sink.release = audit_buf_release（manual.c:35:5）",
+                "回调实现 audit_buf_release 定义于 manual.c:22:13",
+                "回调体内 manual.c:24:5 对参数 「buffer」 调用 free，释放语义可证明",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 10），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "manual.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/manual.c",
+          "line": 46,
+          "col": 9,
+          "loc": "manual.c:46:9",
+          "function": "audit_manual_run",
+          "exit_kind": "return",
+          "verdict": "EXACTLY_ONE",
+          "verdict_zh": "恰一次清理",
+          "severity": "ok",
+          "cleanup_count": 1,
+          "headline": "return@manual.c:46:9：恰一次清理 — 人工 free(audit_buffer)，证据链闭合",
+          "reasons": [],
+          "evidence": [
+            "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（manual.c:45:9）"
+          ],
+          "events": [
+            {
+              "eid": 6,
+              "kind": "manual_free",
+              "status": "proven",
+              "callee": "free",
+              "loc": "manual.c:45:9",
+              "line": 45,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（manual.c:45:9）"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "manual.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/manual.c",
+          "line": 50,
+          "col": 9,
+          "loc": "manual.c:50:9",
+          "function": "audit_manual_run",
+          "exit_kind": "return",
+          "verdict": "ZERO_CLEANUP",
+          "verdict_zh": "零次清理",
+          "severity": "error",
+          "cleanup_count": 0,
+          "headline": "return@manual.c:50:9：路径上零次清理，审计缓冲在该出口泄漏",
+          "reasons": [],
+          "evidence": [],
+          "events": []
+        },
+        {
+          "file": "manual.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/manual.c",
+          "line": 55,
+          "col": 5,
+          "loc": "manual.c:55:5",
+          "function": "audit_manual_run",
+          "exit_kind": "return",
+          "verdict": "MULTIPLE_CLEANUP",
+          "verdict_zh": "多次清理",
+          "severity": "error",
+          "cleanup_count": 2,
+          "headline": "return@manual.c:55:5：2 次清理（manual.c:53:5 + manual.c:54:5），同一缓冲被重复释放",
+          "reasons": [],
+          "evidence": [
+            "可证明字段绑定：sink.release = audit_buf_release（manual.c:35:5）",
+            "回调实现 audit_buf_release 定义于 manual.c:22:13",
+            "回调体内 manual.c:24:5 对参数 「buffer」 调用 free，释放语义可证明",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 10），声明 audit_sink.release 负责恰好一次释放",
+            "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（manual.c:54:5）"
+          ],
+          "events": [
+            {
+              "eid": 7,
+              "kind": "delegated",
+              "status": "proven",
+              "callee": "sink.release",
+              "loc": "manual.c:53:5",
+              "line": 53,
+              "col": 5,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "可证明字段绑定：sink.release = audit_buf_release（manual.c:35:5）",
+                "回调实现 audit_buf_release 定义于 manual.c:22:13",
+                "回调体内 manual.c:24:5 对参数 「buffer」 调用 free，释放语义可证明",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 10），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            },
+            {
+              "eid": 8,
+              "kind": "manual_free",
+              "status": "proven",
+              "callee": "free",
+              "loc": "manual.c:54:5",
+              "line": 54,
+              "col": 5,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（manual.c:54:5）"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+      "file": "unknown_binding.c",
+      "contracts": [
+        {
+          "line": 12,
+          "text": "/*\n * Sample 3: unknown binding (未知绑定 -> 缺证).\n *\n * The audit_sink instance is supplied by the caller through a pointer\n * parameter, so its release field is not bound within this procedure. One\n * branch assigns the field from an opaque provider call whose target cannot\n * be resolved, and another branch merges a known binding with an unknown\n * provider binding. Exits through those targets must be reported as missing\n * evidence instead of a zero/one/multiple count. The direct free exit is\n * the provable contrast case.\n *\n * AUDIT_CLEANUP_CONTRACT: audit_sink.release is the cleanup entry that frees\n * the buffer bound to audit_sink.buf exactly once. The contract states what\n * the callback must do; it cannot prove which function the field points at.\n */",
+          "refs": [
+            {
+              "base": "audit_sink",
+              "field": "buf"
+            },
+            {
+              "base": "audit_sink",
+              "field": "release"
+            }
+          ],
+          "tags": []
+        }
+      ],
+      "functions_reviewed": [
+        "audit_unknown_run"
+      ],
+      "diagnostics": [
+        {
+          "file": "unknown_binding.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+          "line": 38,
+          "col": 9,
+          "loc": "unknown_binding.c:38:9",
+          "function": "audit_unknown_run",
+          "exit_kind": "return",
+          "verdict": "NOT_OWNED",
+          "verdict_zh": "分配失败出口",
+          "severity": "info",
+          "cleanup_count": 0,
+          "headline": "return@unknown_binding.c:38:9：分配失败守卫出口，缓冲未取得所有权，无需清理",
+          "reasons": [],
+          "evidence": [],
+          "events": []
+        },
+        {
+          "file": "unknown_binding.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+          "line": 45,
+          "col": 9,
+          "loc": "unknown_binding.c:45:9",
+          "function": "audit_unknown_run",
+          "exit_kind": "return",
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "verdict_zh": "缺证",
+          "severity": "unknown",
+          "cleanup_count": null,
+          "headline": "return@unknown_binding.c:45:9：缺证 — 字段 「sink->release」 在本过程内无可证明绑定，间接目标未知",
+          "reasons": [
+            "[unknown_binding.c:44:9] 字段 「sink->release」 在本过程内无可证明绑定，间接目标未知"
+          ],
+          "evidence": [
+            "字段调用 sink->release(...) 位于 unknown_binding.c:44:9",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放",
+            "本过程内没有 sink->release = 具名函数 的可证明绑定；结构体实例若由调用方传入，字段目标在本翻译单元内未知"
+          ],
+          "events": [
+            {
+              "eid": 9,
+              "kind": "indirect_unknown",
+              "status": "unknown",
+              "callee": "sink->release",
+              "loc": "unknown_binding.c:44:9",
+              "line": 44,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": "字段 「sink->release」 在本过程内无可证明绑定，间接目标未知",
+              "evidence": [
+                "字段调用 sink->release(...) 位于 unknown_binding.c:44:9",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放",
+                "本过程内没有 sink->release = 具名函数 的可证明绑定；结构体实例若由调用方传入，字段目标在本翻译单元内未知"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "unknown_binding.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+          "line": 50,
+          "col": 9,
+          "loc": "unknown_binding.c:50:9",
+          "function": "audit_unknown_run",
+          "exit_kind": "return",
+          "verdict": "EXACTLY_ONE",
+          "verdict_zh": "恰一次清理",
+          "severity": "ok",
+          "cleanup_count": 1,
+          "headline": "return@unknown_binding.c:50:9：恰一次清理 — 人工 free(audit_buffer)，证据链闭合",
+          "reasons": [],
+          "evidence": [
+            "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（unknown_binding.c:49:9）"
+          ],
+          "events": [
+            {
+              "eid": 10,
+              "kind": "manual_free",
+              "status": "proven",
+              "callee": "free",
+              "loc": "unknown_binding.c:49:9",
+              "line": 49,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": null,
+              "evidence": [
+                "直接调用 free(audit_buffer)，释放已登记缓冲 「audit_buffer」（unknown_binding.c:49:9）"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "unknown_binding.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+          "line": 56,
+          "col": 9,
+          "loc": "unknown_binding.c:56:9",
+          "function": "audit_unknown_run",
+          "exit_kind": "return",
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "verdict_zh": "缺证",
+          "severity": "unknown",
+          "cleanup_count": null,
+          "headline": "return@unknown_binding.c:56:9：缺证 — 字段 「sink->release」 绑定到不可证明目标：字段由调用表达式 [audit_cleanup_provider(7)] 赋值，返回的函数目标无法证明",
+          "reasons": [
+            "[unknown_binding.c:55:9] 字段 「sink->release」 绑定到不可证明目标：字段由调用表达式 [audit_cleanup_provider(7)] 赋值，返回的函数目标无法证明"
+          ],
+          "evidence": [
+            "字段绑定位置 unknown_binding.c:54:9：右值 audit_cleanup_provider(7)",
+            "字段由调用表达式 [audit_cleanup_provider(7)] 赋值，返回的函数目标无法证明",
+            "调用位置 unknown_binding.c:55:9",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放"
+          ],
+          "events": [
+            {
+              "eid": 11,
+              "kind": "indirect_unknown",
+              "status": "unknown",
+              "callee": "sink->release",
+              "loc": "unknown_binding.c:55:9",
+              "line": 55,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": "字段 「sink->release」 绑定到不可证明目标：字段由调用表达式 [audit_cleanup_provider(7)] 赋值，返回的函数目标无法证明",
+              "evidence": [
+                "字段绑定位置 unknown_binding.c:54:9：右值 audit_cleanup_provider(7)",
+                "字段由调用表达式 [audit_cleanup_provider(7)] 赋值，返回的函数目标无法证明",
+                "调用位置 unknown_binding.c:55:9",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "unknown_binding.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+          "line": 66,
+          "col": 9,
+          "loc": "unknown_binding.c:66:9",
+          "function": "audit_unknown_run",
+          "exit_kind": "return",
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "verdict_zh": "缺证",
+          "severity": "unknown",
+          "cleanup_count": null,
+          "headline": "return@unknown_binding.c:66:9：缺证 — 未知目标分支：「sink->release」 在不同分支绑定到不同目标，合并后无法证明唯一回调",
+          "reasons": [
+            "[unknown_binding.c:65:9] 未知目标分支：「sink->release」 在不同分支绑定到不同目标，合并后无法证明唯一回调"
+          ],
+          "evidence": [
+            "分支合并后字段 「sink->release」 绑定歧义：fn:audit_buf_release；unknown:字段由调用表达式 [audit_cleanup_provider(1)] 赋值，返回的函数目标无法证明",
+            "调用位置 unknown_binding.c:65:9",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放"
+          ],
+          "events": [
+            {
+              "eid": 12,
+              "kind": "indirect_unknown",
+              "status": "unknown",
+              "callee": "sink->release",
+              "loc": "unknown_binding.c:65:9",
+              "line": 65,
+              "col": 9,
+              "target": "audit_buffer",
+              "reason": "未知目标分支：「sink->release」 在不同分支绑定到不同目标，合并后无法证明唯一回调",
+              "evidence": [
+                "分支合并后字段 「sink->release」 绑定歧义：fn:audit_buf_release；unknown:字段由调用表达式 [audit_cleanup_provider(1)] 赋值，返回的函数目标无法证明",
+                "调用位置 unknown_binding.c:65:9",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "unknown_binding.c",
+          "path": "/Users/bill/领域专项项目/state/myspace-queue-20261202.eU0uCn7v/workspaces/ds20261201-myspace-py150-038/audit_cleanup_review/samples/unknown_binding.c",
+          "line": 70,
+          "col": 5,
+          "loc": "unknown_binding.c:70:5",
+          "function": "audit_unknown_run",
+          "exit_kind": "return",
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "verdict_zh": "缺证",
+          "severity": "unknown",
+          "cleanup_count": null,
+          "headline": "return@unknown_binding.c:70:5：缺证 — 字段 「sink->release」 在本过程内无可证明绑定，间接目标未知",
+          "reasons": [
+            "[unknown_binding.c:69:5] 字段 「sink->release」 在本过程内无可证明绑定，间接目标未知"
+          ],
+          "evidence": [
+            "字段调用 sink->release(...) 位于 unknown_binding.c:69:5",
+            "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放",
+            "本过程内没有 sink->release = 具名函数 的可证明绑定；结构体实例若由调用方传入，字段目标在本翻译单元内未知"
+          ],
+          "events": [
+            {
+              "eid": 13,
+              "kind": "indirect_unknown",
+              "status": "unknown",
+              "callee": "sink->release",
+              "loc": "unknown_binding.c:69:5",
+              "line": 69,
+              "col": 5,
+              "target": "audit_buffer",
+              "reason": "字段 「sink->release」 在本过程内无可证明绑定，间接目标未知",
+              "evidence": [
+                "字段调用 sink->release(...) 位于 unknown_binding.c:69:5",
+                "存在明示回调合同 AUDIT_CLEANUP_CONTRACT（注释标记行 12），声明 audit_sink.release 负责恰好一次释放",
+                "本过程内没有 sink->release = 具名函数 的可证明绑定；结构体实例若由调用方传入，字段目标在本翻译单元内未知"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total_exits": 15,
+    "by_verdict": {
+      "ZERO_CLEANUP": 1,
+      "EXACTLY_ONE": 5,
+      "MULTIPLE_CLEANUP": 2,
+      "INSUFFICIENT_EVIDENCE": 4,
+      "NOT_OWNED": 3
+    }
+  }
+}
