@@ -153,7 +153,7 @@ class CPESet2_3(CPESet):
         else:
             while ((start < len(source)) and
                    source.startswith(CPEComponent2_3_WFN.WILDCARD_ONE,
-                                     start, start)):
+                                     start, start + 1)):
                 # Source starts with one or more "?"
                 start += 1
                 begins += 1
@@ -167,6 +167,7 @@ class CPESet2_3(CPESet):
             ends = -1
         else:
             while ((end > 0) and
+                   (end > start) and
                    source.endswith(CPEComponent2_3_WFN.WILDCARD_ONE, end - 1, end) and
                    CPESet2_3._is_even_wildcards(source, end - 1)):
 
@@ -183,16 +184,22 @@ class CPESet2_3(CPESet):
             if (index == -1):
                 break
             escapes = target.count("\\", 0, index)
-            if ((index > 0) and (begins != -1) and
-               (begins < (index - escapes))):
-
-                break
+            if begins != -1:
+                prefix_length = index - escapes
+                if prefix_length < begins:
+                    continue
+                if prefix_length > begins:
+                    break
 
             escapes = target.count("\\", index + 1)
             source_escapes = source.count("\\", index + 1)
             leftover = len(target) - index + source_escapes - escapes - len(source)
-            if ((leftover > 0) and ((ends != -1) and (leftover > ends))):
-                continue
+            if ends != -1:
+                # Each trailing "?" consumes exactly one target character.
+                if leftover > ends:
+                    continue
+                if leftover < ends:
+                    break
 
             return CPESet2_3.LOGICAL_VALUE_SUPERSET
 
