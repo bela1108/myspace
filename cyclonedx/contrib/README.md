@@ -7,6 +7,7 @@ Unlike the modules in `../`, these features are not part of the official Cyclone
 - Utilities, helpers, and experimental features developed by the community
 - Optional add-ons that may facilitate or enhance use of the CycloneDX core library
 - Code that evolves independently of the CycloneDX specification
+- compliance/: independent write-off reconciliation for multiple CycloneDX manifests, source chains, batch-scoped license evidence, and resale responsibility attribution.
 
 ## Notes
 - Contrib modules are optional and not required for strict compliance with the CycloneDX standard.
