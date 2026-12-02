@@ -30,6 +30,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         handle_scan_action(args)
     elif args.action == 'audit':
         handle_audit_action(args)
+    elif args.action == 'permission':
+        handle_permission_action(args)
 
     return 0
 
@@ -152,3 +154,9 @@ def handle_audit_action(args: argparse.Namespace) -> None:
                 audit.audit_baseline(args.filename[0])
     except InvalidBaselineError:
         pass
+
+
+def handle_permission_action(args: argparse.Namespace) -> None:
+    from .permission.cli import run_permission_action
+
+    print(run_permission_action(args))
