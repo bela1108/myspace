@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+* Declarative qualification clauses (QUALIFIED with format, origin and
+  material-type keys) on MATCH artifact rules, checked against per-artifact
+  claims carried by signed links. Qualifications are purely additive,
+  propagate into sublayouts with an only-tighten rule, and report failing
+  steps and source links in RuleVerificationError.
+
 ## v3.1.0
 
 This release includes version bumpbs, as well as upgraded debian support , and

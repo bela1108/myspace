@@ -25,6 +25,7 @@ import securesystemslib.formats
 
 from in_toto.formats import _check_hash_dict
 from in_toto.models.common import Signable
+from in_toto.qualifiers import ARTIFACT_CLAIMS_ENV_KEY
 
 FILENAME_FORMAT = "{step_name}.{keyid:.8}.link"
 FILENAME_FORMAT_SHORT = "{step_name}.link"
@@ -174,3 +175,37 @@ class Link(Signable):
             raise securesystemslib.exceptions.FormatError(
                 f"Invalid Link: field `environment` must be of type dict, got: {type(self.environment)}"
             )
+
+        claims = self.environment.get(ARTIFACT_CLAIMS_ENV_KEY)
+        if claims is None:
+            return
+
+        if not isinstance(claims, dict):
+            raise securesystemslib.exceptions.FormatError(
+                "Invalid Link: environment field "
+                f"`{ARTIFACT_CLAIMS_ENV_KEY}` must be a dict of per-artifact"
+                f" claim dicts, got: {type(claims)}"
+            )
+
+        for artifact_path, artifact_claims in claims.items():
+            if not isinstance(artifact_path, str) or not isinstance(
+                artifact_claims, dict
+            ):
+                raise securesystemslib.exceptions.FormatError(
+                    "Invalid Link: each entry of environment field "
+                    f"`{ARTIFACT_CLAIMS_ENV_KEY}` must map an artifact path"
+                    f" string to a claims dict, got: {artifact_path!r} ->"
+                    f" {artifact_claims!r}"
+                )
+
+            for claim_key, claim_value in artifact_claims.items():
+                if (
+                    not isinstance(claim_key, str)
+                    or not isinstance(claim_value, str)
+                    or not claim_value
+                ):
+                    raise securesystemslib.exceptions.FormatError(
+                        "Invalid Link: artifact claims must be non-empty"
+                        f" string key/value pairs, got: {claim_key!r} ->"
+                        f" {claim_value!r}"
+                    )

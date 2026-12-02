@@ -39,6 +39,77 @@ COMPLEX_RULES = {
 }
 ALL_RULES = GENERIC_RULES | COMPLEX_RULES
 
+# Qualification clauses may be appended to a MATCH rule to additionally
+# constrain the artifacts that the rule is allowed to consume. The
+# constraints are checked against the claims carried by the destination
+# link's environment (see in_toto.qualifiers).
+QUALIFIER_KEYWORDS = {"format", "origin", "material-type"}
+
+
+def _unpack_qualifiers(rule, rule_lower, base_len):
+    """Parse the optional trailing ``QUALIFIED <key> IS <value>`` clauses of a
+    MATCH rule and return them as an ordered list of ``(key, value)`` tuples.
+
+    The elements before ``base_len`` make up the plain MATCH rule, i.e. up to
+    and including ``FROM <step>``. Everything after that must be one or more
+    qualification clauses, each four tokens long
+    (``QUALIFIED <key> IS <value>``).
+
+    Raises ``FormatError`` on malformed clauses, unknown qualifier keys or
+    duplicate qualifier keys.
+    """
+    tail = rule[base_len:]
+    tail_lower = rule_lower[base_len:]
+
+    if not tail:
+        return []
+
+    if len(tail) % 4 != 0:
+        raise securesystemslib.exceptions.FormatError(
+            "Wrong rule format, qualification clauses must have the format"
+            " 'QUALIFIED <key> IS <value>'.\n"
+            f"Got:\n\t{rule}"
+        )
+
+    qualifiers = []
+    seen = set()
+    for index in range(0, len(tail), 4):
+        keyword = tail_lower[index]
+        key = tail[index + 1]
+        is_keyword = tail_lower[index + 2]
+
+        if keyword != "qualified" or is_keyword != "is":
+            raise securesystemslib.exceptions.FormatError(
+                "Wrong rule format, qualification clauses must have the"
+                " format 'QUALIFIED <key> IS <value>'.\n"
+                f"Got:\n\t{rule}"
+            )
+
+        key_lower = key.lower()
+        if key_lower not in QUALIFIER_KEYWORDS:
+            raise securesystemslib.exceptions.FormatError(
+                "Wrong rule format, qualifier key must be one of '{}'.\n"
+                "Got:\n\t{}".format(", ".join(sorted(QUALIFIER_KEYWORDS)), rule)
+            )
+
+        if key_lower in seen:
+            raise securesystemslib.exceptions.FormatError(
+                f"Wrong rule format, duplicate qualifier key '{key}' in"
+                f" rule.\nGot:\n\t{rule}"
+            )
+
+        value = tail[index + 3]
+        if not value:
+            raise securesystemslib.exceptions.FormatError(
+                "Wrong rule format, qualifier value must not be empty.\n"
+                f"Got:\n\t{rule}"
+            )
+
+        seen.add(key_lower)
+        qualifiers.append((key_lower, value))
+
+    return qualifiers
+
 
 def unpack_rule(rule):
     """
@@ -49,7 +120,8 @@ def unpack_rule(rule):
       rule:
           The list of rule elements, in one of the following formats:
           MATCH <pattern> [IN <source-path-prefix>] WITH (MATERIALS|PRODUCTS)
-              [IN <destination-path-prefix>] FROM <step>,
+              [IN <destination-path-prefix>] FROM <step>
+              [QUALIFIED <key> IS <value> ...],
           CREATE <pattern>,
           DELETE <pattern>,
           MODIFY <pattern>,
@@ -81,7 +153,9 @@ def unpack_rule(rule):
         "source_prefix": path or empty string
         "dest_prefix": path or empty string
         "dest_type" : destination artifact type, ("MATERIAL"|"PRODUCT")
-        "dest_name": destination step/inspection name
+        "dest_name": destination step/inspection name,
+        "qualifiers": ordered list of (key, value) tuples, possibly empty;
+            valid keys are "format", "origin" and "material-type"
       }
 
     """
@@ -129,12 +203,13 @@ def unpack_rule(rule):
         # ... IN <source-path-prefix> WITH (MATERIALS|PRODUCTS)
         # IN <destination-path-prefix> FROM <step>
         if (
-            rule_len == 10
+            rule_len >= 10
             and rule_lower[2] == "in"
             and rule_lower[4] == "with"
             and rule_lower[6] == "in"
             and rule_lower[8] == "from"
         ):
+            base_len = 10
             source_prefix = rule[3]
             dest_type = rule_lower[5]
             dest_prefix = rule[7]
@@ -142,11 +217,12 @@ def unpack_rule(rule):
 
         # ... IN <source-path-prefix> WITH (MATERIALS|PRODUCTS) FROM <step>
         elif (
-            rule_len == 8
+            rule_len >= 8
             and rule_lower[2] == "in"
             and rule_lower[4] == "with"
             and rule_lower[6] == "from"
         ):
+            base_len = 8
             source_prefix = rule[3]
             dest_type = rule_lower[5]
             dest_prefix = ""
@@ -154,11 +230,12 @@ def unpack_rule(rule):
 
         # ... WITH (MATERIALS|PRODUCTS) IN <destination-path-prefix> FROM <step>
         elif (
-            rule_len == 8
+            rule_len >= 8
             and rule_lower[2] == "with"
             and rule_lower[4] == "in"
             and rule_lower[6] == "from"
         ):
+            base_len = 8
             source_prefix = ""
             dest_type = rule_lower[3]
             dest_prefix = rule[5]
@@ -166,10 +243,11 @@ def unpack_rule(rule):
 
         # ... WITH (MATERIALS|PRODUCTS) FROM <step>
         elif (
-            rule_len == 6
+            rule_len >= 6
             and rule_lower[2] == "with"
             and rule_lower[4] == "from"
         ):
+            base_len = 6
             source_prefix = ""
             dest_type = rule_lower[3]
             dest_prefix = ""
@@ -180,7 +258,8 @@ def unpack_rule(rule):
                 "Wrong rule format,"
                 " match rules must have the format:\n\t"
                 " MATCH <pattern> [IN <source-path-prefix>] WITH"
-                " (MATERIALS|PRODUCTS) [IN <destination-path-prefix>] FROM <step>.\n"
+                " (MATERIALS|PRODUCTS) [IN <destination-path-prefix>] FROM <step>"
+                " [QUALIFIED <key> IS <value> ...].\n"
                 f"Got: \n\t{rule}"
             )
 
@@ -192,6 +271,8 @@ def unpack_rule(rule):
                 f"Got: \n\t{rule}"
             )
 
+        qualifiers = _unpack_qualifiers(rule, rule_lower, base_len)
+
         return {
             "rule_type": rule_type,
             "pattern": pattern,
@@ -199,6 +280,7 @@ def unpack_rule(rule):
             "dest_prefix": dest_prefix,
             "dest_type": dest_type,
             "dest_name": dest_name,
+            "qualifiers": qualifiers,
         }
     return None
 
@@ -210,6 +292,7 @@ def pack_rule(  # noqa: PLR0913, PLR0917, RUF100
     dest_type=None,
     dest_prefix=None,
     dest_name=None,
+    qualifiers=None,
 ):
     """
     <Purpose>
@@ -239,8 +322,15 @@ def pack_rule(  # noqa: PLR0913, PLR0917, RUF100
               corresponding to the step identified by 'dest_name'.
 
       dest_name: (only for "MATCH" rules)
-              The name of the step whose corresponding link is used to match
-              artifacts.
+          The name of the step whose corresponding link is used to match
+          artifacts.
+
+      qualifiers: (only for "MATCH" rules)
+          An optional list of ``(key, value)`` tuples (or ``None``) that are
+          appended as trailing ``QUALIFIED <key> IS <value>`` clauses. Valid
+          keys are "format", "origin" and "material-type". The clauses add
+          declarative constraints on the destination link's claims and can
+          only further restrict (never relax) a plain MATCH rule.
 
 
     <Exceptions>
@@ -251,7 +341,8 @@ def pack_rule(  # noqa: PLR0913, PLR0917, RUF100
     <Returns>
       One of the following rule formats in as a list
         MATCH <pattern> [IN <source-path-prefix>] WITH (MATERIALS|PRODUCTS)
-            [IN <destination-path-prefix>] FROM <step>,
+            [IN <destination-path-prefix>] FROM <step>
+            [QUALIFIED <key> IS <value> ...],
         CREATE <pattern>,
         DELETE <pattern>,
         MODIFY <pattern>,
@@ -290,6 +381,8 @@ def pack_rule(  # noqa: PLR0913, PLR0917, RUF100
                 " destination name."
             )
 
+        packed_qualifiers = _check_qualifiers(qualifiers)
+
         # Construct rule
         rule = ["MATCH", pattern]
 
@@ -306,10 +399,62 @@ def pack_rule(  # noqa: PLR0913, PLR0917, RUF100
 
         rule += ["FROM", dest_name]
 
+        for key, value in packed_qualifiers:
+            rule += ["QUALIFIED", key, "IS", value]
+
     else:
         rule = [rule_type.upper(), pattern]
 
     return rule
+
+
+def _check_qualifiers(qualifiers):
+    """Validate the ``qualifiers`` argument of ``pack_rule`` and return a list
+    of normalized ``(key, value)`` tuples with lower-cased keys."""
+    if qualifiers is None:
+        return []
+
+    if not isinstance(qualifiers, (list, tuple)):
+        raise securesystemslib.exceptions.FormatError(
+            "'qualifiers' must be a list of (key, value) tuples or None,"
+            f" got '{qualifiers}'."
+        )
+
+    normalized = []
+    seen = set()
+    for qualifier in qualifiers:
+        if not isinstance(qualifier, (list, tuple)) or len(qualifier) != 2:
+            raise securesystemslib.exceptions.FormatError(
+                "Each qualifier must be a (key, value) tuple, got"
+                f" '{qualifier}'."
+            )
+
+        key, value = qualifier
+        _check_str(key)
+        _check_str(value)
+
+        key_lower = key.lower()
+        if key_lower not in QUALIFIER_KEYWORDS:
+            raise securesystemslib.exceptions.FormatError(
+                "'{}' is not a valid qualifier key, must be one of: {}.".format(
+                    key, ", ".join(sorted(QUALIFIER_KEYWORDS))
+                )
+            )
+
+        if not value:
+            raise securesystemslib.exceptions.FormatError(
+                f"Qualifier value for key '{key}' must not be empty."
+            )
+
+        if key_lower in seen:
+            raise securesystemslib.exceptions.FormatError(
+                f"Duplicate qualifier key '{key}'."
+            )
+
+        seen.add(key_lower)
+        normalized.append((key_lower, value))
+
+    return normalized
 
 
 def pack_rule_data(rule_data):

@@ -153,13 +153,14 @@ class TestArtifactRuleUnpack(unittest.TestCase):
             "step-name",
         ]
         rule_data = unpack_rule(rule)
-        self.assertEqual(len(list(rule_data.keys())), 6)
+        self.assertEqual(len(list(rule_data.keys())), 7)
         self.assertEqual(rule_data["rule_type"], "match")
         self.assertEqual(rule_data["pattern"], "foo")
         self.assertEqual(rule_data["source_prefix"], "source-path")
         self.assertEqual(rule_data["dest_prefix"], "dest-path")
         self.assertEqual(rule_data["dest_type"], "products")
         self.assertEqual(rule_data["dest_name"], "step-name")
+        self.assertEqual(rule_data["qualifiers"], [])
 
         self.assertEqual(rule, pack_rule_data(rule_data))
         self.assertEqual(
@@ -185,13 +186,14 @@ class TestArtifactRuleUnpack(unittest.TestCase):
             "step-name",
         ]
         rule_data = unpack_rule(rule)
-        self.assertEqual(len(list(rule_data.keys())), 6)
+        self.assertEqual(len(list(rule_data.keys())), 7)
         self.assertEqual(rule_data["rule_type"], "match")
         self.assertEqual(rule_data["pattern"], "foo")
         self.assertEqual(rule_data["source_prefix"], "source-path")
         self.assertEqual(rule_data["dest_prefix"], "")
         self.assertEqual(rule_data["dest_type"], "materials")
         self.assertEqual(rule_data["dest_name"], "step-name")
+        self.assertEqual(rule_data["qualifiers"], [])
 
         self.assertEqual(rule, pack_rule_data(rule_data))
         self.assertEqual(
@@ -216,13 +218,14 @@ class TestArtifactRuleUnpack(unittest.TestCase):
             "step-name",
         ]
         rule_data = unpack_rule(rule)
-        self.assertEqual(len(list(rule_data.keys())), 6)
+        self.assertEqual(len(list(rule_data.keys())), 7)
         self.assertEqual(rule_data["rule_type"], "match")
         self.assertEqual(rule_data["pattern"], "foo")
         self.assertEqual(rule_data["source_prefix"], "")
         self.assertEqual(rule_data["dest_prefix"], "dest-path")
         self.assertEqual(rule_data["dest_type"], "products")
         self.assertEqual(rule_data["dest_name"], "step-name")
+        self.assertEqual(rule_data["qualifiers"], [])
 
         self.assertEqual(rule, pack_rule_data(rule_data))
         self.assertEqual(
@@ -238,13 +241,14 @@ class TestArtifactRuleUnpack(unittest.TestCase):
 
         rule = ["MATCH", "foo", "WITH", "PRODUCTS", "FROM", "step-name"]
         rule_data = unpack_rule(rule)
-        self.assertEqual(len(list(rule_data.keys())), 6)
+        self.assertEqual(len(list(rule_data.keys())), 7)
         self.assertEqual(rule_data["rule_type"], "match")
         self.assertEqual(rule_data["pattern"], "foo")
         self.assertEqual(rule_data["source_prefix"], "")
         self.assertEqual(rule_data["dest_prefix"], "")
         self.assertEqual(rule_data["dest_type"], "products")
         self.assertEqual(rule_data["dest_name"], "step-name")
+        self.assertEqual(rule_data["qualifiers"], [])
 
         self.assertEqual(rule, pack_rule_data(rule_data))
         self.assertEqual(
@@ -427,6 +431,218 @@ class TestArtifactRuleUnpack(unittest.TestCase):
         ]
         with self.assertRaises(securesystemslib.exceptions.FormatError):
             unpack_rule(rule)
+
+    def test_unpack_and_pack_qualified_match_rule(self):
+        """Qualification clauses round-trip for all MATCH rule shapes."""
+        rules = [
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "step-name",
+                "QUALIFIED",
+                "format",
+                "IS",
+                "binary",
+            ],
+            [
+                "MATCH",
+                "foo",
+                "IN",
+                "src",
+                "WITH",
+                "PRODUCTS",
+                "FROM",
+                "step-name",
+                "QUALIFIED",
+                "origin",
+                "IS",
+                "repo-a",
+            ],
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "PRODUCTS",
+                "IN",
+                "dst",
+                "FROM",
+                "step-name",
+                "QUALIFIED",
+                "material-type",
+                "IS",
+                "tarball",
+            ],
+            [
+                "MATCH",
+                "foo",
+                "IN",
+                "src",
+                "WITH",
+                "MATERIALS",
+                "IN",
+                "dst",
+                "FROM",
+                "step-name",
+                "QUALIFIED",
+                "format",
+                "IS",
+                "source",
+                "QUALIFIED",
+                "origin",
+                "IS",
+                "repo-b",
+                "QUALIFIED",
+                "material-type",
+                "IS",
+                "sdist",
+            ],
+        ]
+
+        for rule in rules:
+            rule_data = unpack_rule(rule)
+            self.assertTrue(rule_data["qualifiers"])
+            self.assertEqual(rule, pack_rule_data(rule_data))
+
+    def test_unpack_qualified_match_rule_case_insensitive_keywords(self):
+        """QUALIFIED/IS tokens and qualifier keys are case insensitive."""
+        rule = [
+            "MATCH",
+            "foo",
+            "WITH",
+            "MATERIALS",
+            "FROM",
+            "step-name",
+            "qualified",
+            "Format",
+            "is",
+            "binary",
+        ]
+        rule_data = unpack_rule(rule)
+        self.assertEqual(rule_data["qualifiers"], [("format", "binary")])
+
+    def test_unpack_qualified_match_rule_wrong_syntax(self):
+        """Malformed qualification clauses are rejected."""
+        bad_rules = [
+            # dangling clause
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "s",
+                "QUALIFIED",
+                "format",
+                "IS",
+            ],
+            # wrong keyword
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "s",
+                "WHERE",
+                "format",
+                "IS",
+                "binary",
+            ],
+            # unknown qualifier key
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "s",
+                "QUALIFIED",
+                "color",
+                "IS",
+                "blue",
+            ],
+            # duplicate qualifier key
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "s",
+                "QUALIFIED",
+                "format",
+                "IS",
+                "a",
+                "QUALIFIED",
+                "format",
+                "IS",
+                "b",
+            ],
+            # empty value
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "s",
+                "QUALIFIED",
+                "format",
+                "IS",
+                "",
+            ],
+        ]
+        for rule in bad_rules:
+            with self.assertRaises(securesystemslib.exceptions.FormatError):
+                unpack_rule(rule)
+
+    def test_pack_rule_with_qualifiers(self):
+        """pack_rule accepts qualifiers and validates them."""
+        rule = pack_rule(
+            "MATCH",
+            "foo",
+            dest_type="MATERIALS",
+            dest_name="step-name",
+            qualifiers=[("format", "binary"), ("origin", "repo-a")],
+        )
+        self.assertEqual(
+            rule,
+            [
+                "MATCH",
+                "foo",
+                "WITH",
+                "MATERIALS",
+                "FROM",
+                "step-name",
+                "QUALIFIED",
+                "format",
+                "IS",
+                "binary",
+                "QUALIFIED",
+                "origin",
+                "IS",
+                "repo-a",
+            ],
+        )
+
+        for bad_qualifiers in [
+            "not-a-list",
+            [("format",)],
+            [("unknown-key", "value")],
+            [("format", "")],
+            [("format", "a"), ("FORMAT", "b")],
+        ]:
+            with self.assertRaises(securesystemslib.exceptions.FormatError):
+                pack_rule(
+                    "MATCH",
+                    "foo",
+                    dest_type="MATERIALS",
+                    dest_name="step-name",
+                    qualifiers=bad_qualifiers,
+                )
 
 
 if __name__ == "__main__":

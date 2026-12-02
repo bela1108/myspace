@@ -52,8 +52,10 @@ from in_toto.models.layout import (
 )
 from in_toto.models.link import FILENAME_FORMAT, Link
 from in_toto.models.metadata import Metablock
+from in_toto.qualifiers import merge_sublayout_qualifications
 from in_toto.rulelib import unpack_rule
 from in_toto.verifylib import (
+    _enforce_inherited_qualifications,
     _raise_on_bad_retval,
     get_summary_link,
     in_toto_verify,
@@ -746,6 +748,142 @@ class TestVerifyMatchRule(unittest.TestCase):
                 expected,
                 f"'result': {result}\n test {i}: {dict(zip(test_data_keys, test_data))}, 'links':{self.links}",
             )
+
+
+class TestVerifyQualifiedMatchRule(unittest.TestCase):
+    """Test declarative qualification clauses on MATCH rules."""
+
+    def setUp(self):
+        self.sha256_pkg = (
+            "d65165279105ca6773180500688df4bdc69a2c7b771752f0a46ef120b7fd8ec3"
+        )
+        self.path = "pkg.tar.gz"
+
+        def make_link(claims):
+            environment = {}
+            if claims is not None:
+                environment["in-toto-artifact-claims"] = {self.path: claims}
+            return Link(
+                name="publish",
+                materials={self.path: {"sha256": self.sha256_pkg}},
+                environment=environment,
+            )
+
+        self.binary_link = make_link(
+            {
+                "format": "binary",
+                "origin": "binary-repo",
+                "material-type": "tarball",
+            }
+        )
+        self.source_link = make_link(
+            {
+                "format": "source",
+                "origin": "source-repo",
+                "material-type": "sdist",
+            }
+        )
+        self.legacy_link = make_link(None)
+
+    def _verify(self, rule_string, link):
+        rule_data = unpack_rule(shlex.split(rule_string))
+        queue = {self.path}
+        artifacts = {self.path: {"sha256": self.sha256_pkg}}
+        return verify_match_rule(
+            rule_data,
+            queue,
+            artifacts,
+            {"publish": link},
+            source_name="release",
+            source_type="materials",
+        )
+
+    def test_legacy_match_rule_without_qualifiers(self):
+        """Links without claims and rules without qualifiers behave as before."""
+        rule = "MATCH pkg.tar.gz WITH MATERIALS FROM publish"
+        self.assertEqual(self._verify(rule, self.legacy_link), {self.path})
+        self.assertEqual(self._verify(rule, self.binary_link), {self.path})
+
+    def test_qualified_match_rule_consumes_matching_claims(self):
+        """An artifact is consumed only when all claims match exactly."""
+        rule = (
+            "MATCH pkg.tar.gz WITH MATERIALS FROM publish"
+            " QUALIFIED format IS binary"
+            " QUALIFIED origin IS binary-repo"
+        )
+        self.assertEqual(self._verify(rule, self.binary_link), {self.path})
+
+    def test_same_name_different_purpose_not_authorized(self):
+        """Same path and hash do not authorize the source package as binary."""
+        rule = (
+            "MATCH pkg.tar.gz WITH MATERIALS FROM publish"
+            " QUALIFIED format IS binary"
+            " QUALIFIED origin IS binary-repo"
+        )
+        with self.assertRaises(RuleVerificationError) as ctx:
+            self._verify(rule, self.source_link)
+
+        message = str(ctx.exception)
+        # The error pinpoints the item, the rule and the offending link
+        self.assertIn("release", message)
+        self.assertIn("expected_materials", message)
+        self.assertIn("publish", message)
+        self.assertIn("format='binary'", message)
+        self.assertIn("origin='binary-repo'", message)
+        self.assertIn("'source'", message)
+        self.assertIn("'source-repo'", message)
+
+    def test_qualified_rule_on_link_without_claims_fails(self):
+        """A legacy link cannot satisfy a qualified rule."""
+        rule = (
+            "MATCH pkg.tar.gz WITH MATERIALS FROM publish"
+            " QUALIFIED material-type IS tarball"
+        )
+        with self.assertRaises(RuleVerificationError) as ctx:
+            self._verify(rule, self.legacy_link)
+        self.assertIn("declares no claims", str(ctx.exception))
+        self.assertIn("publish", str(ctx.exception))
+
+    def test_material_type_qualifier(self):
+        """The material-type qualifier reads the link-declared material type."""
+        rule = (
+            "MATCH pkg.tar.gz WITH MATERIALS FROM publish"
+            " QUALIFIED material-type IS sdist"
+        )
+        self.assertEqual(self._verify(rule, self.source_link), {self.path})
+        with self.assertRaises(RuleVerificationError):
+            self._verify(rule, self.binary_link)
+
+    def test_qualified_match_rule_with_prefixes(self):
+        """Qualifications combine with source and destination path prefixes."""
+        rule_data = unpack_rule(
+            shlex.split(
+                "MATCH pkg.tar.gz IN out WITH MATERIALS IN stage"
+                " FROM publish QUALIFIED format IS binary"
+            )
+        )
+        prefixed_link = Link(
+            name="publish",
+            materials={"stage/pkg.tar.gz": {"sha256": self.sha256_pkg}},
+            environment={
+                "in-toto-artifact-claims": {
+                    "stage/pkg.tar.gz": {
+                        "format": "binary",
+                        "origin": "binary-repo",
+                        "material-type": "tarball",
+                    }
+                }
+            },
+        )
+        consumed = verify_match_rule(
+            rule_data,
+            {"out/pkg.tar.gz"},
+            {"out/pkg.tar.gz": {"sha256": self.sha256_pkg}},
+            {"publish": prefixed_link},
+            source_name="release",
+            source_type="materials",
+        )
+        self.assertEqual(consumed, {"out/pkg.tar.gz"})
 
 
 class TestVerifyItemRules(unittest.TestCase):
@@ -1708,6 +1846,458 @@ class TestInTotoVerifyMultiLevelSublayouts(unittest.TestCase, TmpDirMixin):
         in_toto_verify(root_layout, root_layout_pub_key_dict)
 
         self.tear_down_test_dir()
+
+
+class TestQualifiedMatchRuleEndToEnd(unittest.TestCase, TmpDirMixin):
+    """End-to-end verification with three tiny locally signed links.
+
+    The source and the binary release flow share the in-toto step name
+    ``publish`` and produce an artifact with the same path and hash. Only the
+    declarative qualifications can tell which authorization applies.
+    """
+
+    ARTIFACT = "pkg.tar.gz"
+    SHA256 = "d65165279105ca6773180500688df4bdc69a2c7b771752f0a46ef120b7fd8ec3"
+
+    def _signed_link(self, name, signer, claims):
+        environment = {"in-toto-artifact-claims": {self.ARTIFACT: claims}}
+        link = Metablock(
+            signed=Link(
+                name=name,
+                materials={self.ARTIFACT: {"sha256": self.SHA256}},
+                environment=environment,
+            )
+        )
+        link.create_signature(signer)
+        return link
+
+    def _write_link(self, link, step_name, key):
+        link.dump(
+            FILENAME_FORMAT.format(step_name=step_name, keyid=key["keyid"])
+        )
+
+    def _make_layout(self, signer, pub_key, rule):
+        layout = Metablock(
+            signed=Layout(
+                keys={pub_key["keyid"]: pub_key},
+                steps=[
+                    Step(
+                        name="publish",
+                        pubkeys=[pub_key["keyid"]],
+                        expected_materials=[rule, ["DISALLOW", "*"]],
+                    )
+                ],
+            )
+        )
+        layout.create_signature(signer)
+        return layout
+
+    def setUp(self):
+        self.set_up_test_dir()
+
+        # Owner signs the layout, three functionaries sign the three links
+        self.owner = SignerStore.rsa
+        self.owner_pub = SignerStore.rsa_pub
+        self.binary_signer = SignerStore.ecdsa
+        self.binary_pub = SignerStore.ecdsa_pub
+
+        self.binary_claims = {
+            "format": "binary",
+            "origin": "binary-repo",
+            "material-type": "tarball",
+        }
+        self.source_claims = {
+            "format": "source",
+            "origin": "source-repo",
+            "material-type": "sdist",
+        }
+
+        # Link 1: same-named artifact authorized as a binary release
+        self.binary_link = self._signed_link(
+            "publish", self.binary_signer, self.binary_claims
+        )
+        # Link 2: same-named artifact authorized as a source release. It is
+        # signed by the same functionary as the binary link, so signature
+        # authorization cannot distinguish the two purposes -- only the
+        # claims can.
+        self.source_link = self._signed_link(
+            "publish", self.binary_signer, self.source_claims
+        )
+        # Link 3: a legacy link that records name and hash but no claims
+        self.legacy_link = Metablock(
+            signed=Link(
+                name="publish",
+                materials={self.ARTIFACT: {"sha256": self.SHA256}},
+            )
+        )
+        self.legacy_link.create_signature(self.binary_signer)
+
+    def tearDown(self):
+        self.tear_down_test_dir()
+
+    def _binary_rule(self):
+        return [
+            "MATCH",
+            self.ARTIFACT,
+            "WITH",
+            "MATERIALS",
+            "FROM",
+            "publish",
+            "QUALIFIED",
+            "format",
+            "IS",
+            "binary",
+            "QUALIFIED",
+            "origin",
+            "IS",
+            "binary-repo",
+            "QUALIFIED",
+            "material-type",
+            "IS",
+            "tarball",
+        ]
+
+    def test_same_name_alone_does_not_authorize_both_purposes(self):
+        """The binary rule accepts only the binary-authorized link."""
+        layout = self._make_layout(
+            self.owner, self.binary_pub, self._binary_rule()
+        )
+
+        # The binary link's claims satisfy the rule.
+        self._write_link(self.binary_link, "publish", self.binary_pub)
+        in_toto_verify(layout, {self.owner_pub["keyid"]: self.owner_pub})
+
+        # The source link has the same artifact name and hash but declares a
+        # different purpose and therefore must not be accepted.
+        os.unlink(
+            FILENAME_FORMAT.format(
+                step_name="publish", keyid=self.binary_pub["keyid"]
+            )
+        )
+        self._write_link(self.source_link, "publish", self.binary_pub)
+
+        with self.assertRaises(RuleVerificationError) as ctx:
+            in_toto_verify(layout, {self.owner_pub["keyid"]: self.owner_pub})
+
+        message = str(ctx.exception)
+        self.assertIn("publish", message)
+        self.assertIn("expected_materials", message)
+        self.assertIn("format='binary'", message)
+        self.assertIn("'source'", message)
+
+    def test_legacy_layout_and_legacy_link_verify_unchanged(self):
+        """Old layouts and links without qualifications remain valid."""
+        legacy_rule = [
+            "MATCH",
+            self.ARTIFACT,
+            "WITH",
+            "MATERIALS",
+            "FROM",
+            "publish",
+        ]
+        layout = self._make_layout(self.owner, self.binary_pub, legacy_rule)
+        self._write_link(self.legacy_link, "publish", self.binary_pub)
+        in_toto_verify(layout, {self.owner_pub["keyid"]: self.owner_pub})
+
+    def test_qualified_rule_rejects_legacy_link(self):
+        """A qualified rule cannot be satisfied by a link without claims."""
+        layout = self._make_layout(
+            self.owner, self.binary_pub, self._binary_rule()
+        )
+        self._write_link(self.legacy_link, "publish", self.binary_pub)
+
+        with self.assertRaises(RuleVerificationError) as ctx:
+            in_toto_verify(layout, {self.owner_pub["keyid"]: self.owner_pub})
+        self.assertIn("declares no claims", str(ctx.exception))
+
+    def test_source_purpose_is_authorized_by_its_own_rule(self):
+        """The same mechanism also authorizes the source release purpose."""
+        source_rule = [
+            "MATCH",
+            self.ARTIFACT,
+            "WITH",
+            "MATERIALS",
+            "FROM",
+            "publish",
+            "QUALIFIED",
+            "format",
+            "IS",
+            "source",
+            "QUALIFIED",
+            "origin",
+            "IS",
+            "source-repo",
+            "QUALIFIED",
+            "material-type",
+            "IS",
+            "sdist",
+        ]
+        layout = self._make_layout(self.owner, self.binary_pub, source_rule)
+        self._write_link(self.source_link, "publish", self.binary_pub)
+        in_toto_verify(layout, {self.owner_pub["keyid"]: self.owner_pub})
+
+
+class TestSublayoutQualificationInheritance(unittest.TestCase, TmpDirMixin):
+    """Sublayouts may only tighten inherited qualifications."""
+
+    def test_merge_sublayout_qualifications(self):
+        super_q = [("format", "binary"), ("origin", "repo-a")]
+
+        # Identical constraints are preserved
+        self.assertEqual(
+            merge_sublayout_qualifications(
+                super_q, [("format", "binary"), ("origin", "repo-a")]
+            ),
+            [("format", "binary"), ("origin", "repo-a")],
+        )
+
+        # Additional constraints are a valid tightening
+        self.assertEqual(
+            merge_sublayout_qualifications(
+                super_q,
+                [
+                    ("format", "binary"),
+                    ("origin", "repo-a"),
+                    ("material-type", "tarball"),
+                ],
+            ),
+            [
+                ("format", "binary"),
+                ("origin", "repo-a"),
+                ("material-type", "tarball"),
+            ],
+        )
+
+        # Dropping an inherited constraint is rejected
+        with self.assertRaises(RuleVerificationError):
+            merge_sublayout_qualifications(super_q, [("format", "binary")])
+
+        # Changing an inherited value is rejected
+        with self.assertRaises(RuleVerificationError):
+            merge_sublayout_qualifications(
+                super_q,
+                [("format", "source"), ("origin", "repo-a")],
+            )
+
+    def test_sublayout_that_relaxes_inherited_qualification_fails(self):
+        """End-to-end: a sublayout dropping an inherited qualifier is rejected."""
+        inherited = [("format", "binary"), ("origin", "binary-repo")]
+
+        tight_layout = Layout(
+            steps=[
+                Step(
+                    name="inner",
+                    expected_materials=[
+                        [
+                            "MATCH",
+                            "pkg",
+                            "WITH",
+                            "MATERIALS",
+                            "FROM",
+                            "upstream",
+                            "QUALIFIED",
+                            "format",
+                            "IS",
+                            "binary",
+                            "QUALIFIED",
+                            "origin",
+                            "IS",
+                            "binary-repo",
+                            "QUALIFIED",
+                            "material-type",
+                            "IS",
+                            "tarball",
+                        ]
+                    ],
+                )
+            ]
+        )
+        # Tightening (extra material-type constraint) passes
+        _enforce_inherited_qualifications(tight_layout, inherited)
+
+        weak_layout = Layout(
+            steps=[
+                Step(
+                    name="inner",
+                    expected_materials=[
+                        [
+                            "MATCH",
+                            "pkg",
+                            "WITH",
+                            "MATERIALS",
+                            "FROM",
+                            "upstream",
+                            "QUALIFIED",
+                            "format",
+                            "IS",
+                            "binary",
+                        ]
+                    ],
+                )
+            ]
+        )
+        with self.assertRaises(RuleVerificationError) as ctx:
+            _enforce_inherited_qualifications(weak_layout, inherited)
+        self.assertIn("origin", str(ctx.exception))
+
+
+class TestSublayoutQualificationInheritanceEndToEnd(
+    unittest.TestCase, TmpDirMixin
+):
+    """Recursive verification propagates inherited qualifications and only
+    accepts sublayouts that tighten them."""
+
+    def setUp(self):
+        self.set_up_test_dir()
+        self.owner = SignerStore.rsa
+        self.owner_pub = SignerStore.rsa_pub
+        self.functionary = SignerStore.ecdsa
+        self.functionary_pub = SignerStore.ecdsa_pub
+
+        self.sha = (
+            "d65165279105ca6773180500688df4bdc69a2c7b771752f0a46ef120b7fd8ec3"
+        )
+        self.step_name = "delegated-release"
+        self.sublayout_filename = FILENAME_FORMAT.format(
+            step_name=self.step_name,
+            keyid=self.functionary_pub["keyid"],
+        )
+        self.sub_link_dir = SUBLAYOUT_LINK_DIR_FORMAT.format(
+            name=self.step_name,
+            keyid=self.functionary_pub["keyid"],
+        )
+        os.mkdir(self.sub_link_dir)
+
+    def tearDown(self):
+        self.tear_down_test_dir()
+
+    def _root_layout(self, with_qualifiers):
+        rule = ["MATCH", "pkg", "WITH", "PRODUCTS", "FROM", self.step_name]
+        if with_qualifiers:
+            rule += ["QUALIFIED", "format", "IS", "binary"]
+
+        root_layout = Metablock(
+            signed=Layout(
+                keys={self.functionary_pub["keyid"]: self.functionary_pub},
+                steps=[
+                    Step(
+                        name=self.step_name,
+                        pubkeys=[self.functionary_pub["keyid"]],
+                        expected_products=[rule, ["DISALLOW", "*"]],
+                    )
+                ],
+            )
+        )
+        root_layout.create_signature(self.owner)
+        return root_layout
+
+    def _sublayout(self, inner_qualifiers):
+        # Inner chain: build creates the claimed artifact, release matches it.
+        # The release MATCH rule is what carries the inherited constraints.
+        inner_rule = [
+            "MATCH",
+            "pkg",
+            "WITH",
+            "PRODUCTS",
+            "FROM",
+            "build",
+        ] + inner_qualifiers
+
+        sublayout = Metablock(
+            signed=Layout(
+                keys={self.functionary_pub["keyid"]: self.functionary_pub},
+                steps=[
+                    Step(
+                        name="build",
+                        pubkeys=[self.functionary_pub["keyid"]],
+                        expected_products=[
+                            ["CREATE", "pkg"],
+                        ],
+                    ),
+                    Step(
+                        name="release",
+                        pubkeys=[self.functionary_pub["keyid"]],
+                        expected_materials=[inner_rule, ["DISALLOW", "*"]],
+                        expected_products=[["CREATE", "pkg"]],
+                    ),
+                ],
+            )
+        )
+        sublayout.create_signature(self.functionary)
+        return sublayout
+
+    def _write_sublayout_links(self):
+        claims = {
+            "in-toto-artifact-claims": {
+                "pkg": {
+                    "format": "binary",
+                    "origin": "binary-repo",
+                    "material-type": "tarball",
+                }
+            }
+        }
+        for step_name in ("build", "release"):
+            link = Metablock(
+                signed=Link(
+                    name=step_name,
+                    materials={"pkg": {"sha256": self.sha}},
+                    products={"pkg": {"sha256": self.sha}},
+                    environment=claims,
+                )
+            )
+            link.create_signature(self.functionary)
+            link.dump(
+                os.path.join(
+                    self.sub_link_dir,
+                    FILENAME_FORMAT.format(
+                        step_name=step_name,
+                        keyid=self.functionary_pub["keyid"],
+                    ),
+                )
+            )
+
+    def test_sublayout_tightening_inherited_qualifiers_passes(self):
+        root_layout = self._root_layout(with_qualifiers=True)
+        # The sublayout keeps the format constraint and adds one more
+        sublayout = self._sublayout(
+            [
+                "QUALIFIED",
+                "format",
+                "IS",
+                "binary",
+                "QUALIFIED",
+                "origin",
+                "IS",
+                "binary-repo",
+            ]
+        )
+        sublayout.dump(self.sublayout_filename)
+        self._write_sublayout_links()
+
+        in_toto_verify(root_layout, {self.owner_pub["keyid"]: self.owner_pub})
+
+    def test_sublayout_relaxing_inherited_qualifiers_fails(self):
+        root_layout = self._root_layout(with_qualifiers=True)
+        # The sublayout drops the inherited format constraint entirely
+        sublayout = self._sublayout([])
+        sublayout.dump(self.sublayout_filename)
+        self._write_sublayout_links()
+
+        with self.assertRaises(RuleVerificationError) as ctx:
+            in_toto_verify(
+                root_layout, {self.owner_pub["keyid"]: self.owner_pub}
+            )
+        message = str(ctx.exception)
+        self.assertIn("format", message)
+        self.assertIn("only tighten", message)
+
+    def test_legacy_root_layout_accepts_plain_sublayout(self):
+        root_layout = self._root_layout(with_qualifiers=False)
+        sublayout = self._sublayout([])
+        sublayout.dump(self.sublayout_filename)
+        self._write_sublayout_links()
+
+        in_toto_verify(root_layout, {self.owner_pub["keyid"]: self.owner_pub})
 
 
 class TestSublayoutVerificationMatchRule(unittest.TestCase, TmpDirMixin):

@@ -128,6 +128,42 @@ class TestLinkValidator(unittest.TestCase):
         with self.assertRaises(FormatError):
             test_link.validate()
 
+    def test_validate_artifact_claims(self):
+        """Per-artifact claims in environment are validated if present."""
+        claims_key = "in-toto-artifact-claims"
+
+        # Well-formed claims
+        link = Link(
+            environment={
+                claims_key: {
+                    "pkg": {
+                        "format": "binary",
+                        "origin": "repo-a",
+                        "material-type": "tarball",
+                    }
+                }
+            }
+        )
+        link.validate()
+
+        bad_environments = [
+            # claims section is not a dict
+            {claims_key: "not-a-dict"},
+            # artifact path is not a string
+            {claims_key: {1: {"format": "binary"}}},
+            # per-artifact claims are not a dict
+            {claims_key: {"pkg": "not-a-dict"}},
+            # claim value is not a string
+            {claims_key: {"pkg": {"format": 1}}},
+            # claim value is empty
+            {claims_key: {"pkg": {"format": ""}}},
+        ]
+        for environment in bad_environments:
+            link = Link()
+            link.environment = environment
+            with self.assertRaises(FormatError):
+                link.validate()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,6 +39,7 @@ from securesystemslib._gpg.exceptions import KeyExpirationError
 import in_toto.formats
 import in_toto.models.layout
 import in_toto.models.link
+import in_toto.qualifiers
 import in_toto.rulelib
 import in_toto.runlib
 import in_toto.settings
@@ -642,7 +643,14 @@ def verify_all_steps_command_alignment(layout, chain_link_dict):
             verify_command_alignment(command, expected_command)
 
 
-def verify_match_rule(rule_data, artifacts_queue, source_artifacts, links):
+def verify_match_rule(  # noqa: PLR0913
+    rule_data,
+    artifacts_queue,
+    source_artifacts,
+    links,
+    source_name=None,
+    source_type=None,
+):
     """
     <Purpose>
       Filters artifacts from artifact queue using rule pattern and optional rule
@@ -650,6 +658,13 @@ def verify_match_rule(rule_data, artifacts_queue, source_artifacts, links):
       artifact, filtered using the same rule pattern and an optional rule
       destination prefix, and source and destination artifacts have matching
       hashes.
+
+      If the MATCH rule carries declarative qualification clauses, a candidate
+      artifact is additionally only consumed when the destination link claims
+      the exact same values for every qualifier key (see
+      ``in_toto.qualifiers``). Qualification failures raise
+      ``RuleVerificationError`` pinpointing the rule, the source item and the
+      destination link whose claims did not satisfy the constraints.
 
       NOTE: The destination artifacts are extracted from the links dictionary,
       using destination name and destination type from the rule data. The source
@@ -677,8 +692,18 @@ def verify_match_rule(rule_data, artifacts_queue, source_artifacts, links):
                 ...
               }
 
+      source_name (optional):
+              Name of the step or inspection whose rules are verified, used
+              for actionable qualification error messages.
+
+      source_type (optional):
+              One of "materials" or "products", used for actionable
+              qualification error messages.
+
     <Exceptions>
-      None.
+      RuleVerificationError:
+              if a hash-matching destination artifact fails the rule's
+              declarative qualification constraints.
 
     <Side Effects>
       None.
@@ -688,6 +713,7 @@ def verify_match_rule(rule_data, artifacts_queue, source_artifacts, links):
 
     """
     consumed = set()
+    qualification_failures = []
 
     # The rule can only consume artifacts if the destination link exists
     dest_link = links.get(rule_data["dest_name"])
@@ -759,8 +785,33 @@ def verify_match_rule(rule_data, artifacts_queue, source_artifacts, links):
         if source_artifact != dest_artifact:
             continue
 
+        # Enforce declarative qualifications against the destination link's
+        # claims. A plain MATCH rule (no qualifiers) incurs no checks, so old
+        # layouts and links verify unchanged.
+        failures = in_toto.qualifiers.check_artifact_qualification(
+            rule_data,
+            {
+                "source_name": source_name,
+                "source_type": source_type,
+                "dest_link_name": rule_data["dest_name"],
+                "dest_artifact_path": full_dest_path,
+            },
+            dest_link,
+        )
+        if failures:
+            qualification_failures.extend(failures)
+            continue
+
         # Source and destination matched, consume artifact
         consumed.add(full_source_path)
+
+    if qualification_failures:
+        in_toto.qualifiers.raise_qualification_error(
+            rule_data=rule_data,
+            source_name=source_name,
+            source_type=source_type,
+            failures=qualification_failures,
+        )
 
     return consumed
 
@@ -1111,7 +1162,12 @@ def verify_item_rules(source_name, source_type, rules, links):
 
         if _type == "match":
             consumed = verify_match_rule(
-                rule_data, artifacts_queue, artifacts, links
+                rule_data,
+                artifacts_queue,
+                artifacts,
+                links,
+                source_name=source_name,
+                source_type=source_type,
             )
 
         elif _type == "create":
@@ -1323,8 +1379,31 @@ def reduce_chain_links(chain_link_dict):
     return reduced_chain_link_dict
 
 
+def _collect_step_qualifiers(step):
+    """Collect the declarative qualifiers of all MATCH rules on a step.
+
+    The returned list preserves rule order and is used to propagate
+    constraints into delegated sublayouts. Returns an empty list for steps
+    without qualified MATCH rules.
+    """
+    if step is None:
+        return []
+
+    qualifiers = []
+    for rules in (step.expected_materials, step.expected_products):
+        for rule in rules:
+            rule_data = in_toto.rulelib.unpack_rule(rule)
+            if rule_data["rule_type"] == "match":
+                qualifiers.extend(rule_data.get("qualifiers") or [])
+    return qualifiers
+
+
 def verify_sublayouts(
-    layout, steps_metadata, superlayout_link_dir_path, inspect_timeout
+    layout,
+    steps_metadata,
+    superlayout_link_dir_path,
+    inspect_timeout,
+    inherited_qualifiers=None,
 ):
     """
     <Purpose>
@@ -1355,8 +1434,13 @@ def verify_sublayouts(
               in_toto.models.layout.SUBLAYOUT_LINK_DIR_FORMAT.
 
       inspect_timeout:
-              Integer value that is the number of seconds to pass to the run
-              command to timeout the subprocess within.
+            Integer value that is the number of seconds to pass to the run
+            command to timeout the subprocess within.
+
+      inherited_qualifiers (optional):
+              Ordered list of ``(key, value)`` qualifier tuples inherited from
+              a superlayout. Sublayout MATCH rules may only tighten these
+              constraints (see ``in_toto.qualifiers``).
 
     <Exceptions>
       raises an Exception if verification of the delegated step fails.
@@ -1391,6 +1475,23 @@ def verify_sublayouts(
                 # corresponding to the link
                 layout_key_dict = {keyid: layout.keys.get(keyid)}
 
+                # The step that delegates to this sublayout may itself carry
+                # qualified MATCH rules. The sublayout inherits those
+                # constraints (plus any constraints inherited from further
+                # up the delegation chain) and may only tighten them.
+                sub_qualifiers = list(inherited_qualifiers or [])
+                inherited_keys = {key for key, _ in sub_qualifiers}
+                for key, value in _collect_step_qualifiers(
+                    layout.get_step_by_name(step_name)
+                ):
+                    if key not in inherited_keys:
+                        sub_qualifiers.append((key, value))
+                        inherited_keys.add(key)
+
+                # Reject sublayouts whose own MATCH rules relax the inherited
+                # constraints before recursing into them.
+                _enforce_inherited_qualifications(payload, sub_qualifiers)
+
                 # Sublayout links are expected to be in a directory with the following
                 # name relative the the current link directory path, i.e. if there
                 # are multiple levels of sublayout nesting, the links are expected to
@@ -1413,6 +1514,7 @@ def verify_sublayouts(
                     link_dir_path=sublayout_link_dir_path,
                     step_name=step_name,
                     inspect_timeout=inspect_timeout,
+                    inherited_qualifiers=sub_qualifiers,
                 )
 
                 # Replace the layout object with the link object returned
@@ -1478,7 +1580,58 @@ def get_summary_link(layout, reduced_chain_link_dict, name):
         summary_link.byproducts = last_step_link.byproducts
         summary_link.command = last_step_link.command
 
+        # Propagate the artifact claims of the boundary links so that a
+        # superlayout's qualified MATCH rules can be evaluated against the
+        # summary link. Material claims come from the first step, product
+        # claims from the last step, mirroring the artifact aggregation.
+        summary_claims = {}
+        for boundary_link in (first_step_link, last_step_link):
+            summary_claims.update(
+                in_toto.qualifiers.get_artifact_claims(boundary_link)
+            )
+        if summary_claims:
+            summary_link.environment = {
+                in_toto.qualifiers.ARTIFACT_CLAIMS_ENV_KEY: summary_claims
+            }
+
     return summary_link
+
+
+def _enforce_inherited_qualifications(layout, inherited_qualifiers):
+    """Ensure that MATCH rules of a sublayout do not relax the qualification
+    constraints inherited from its superlayout.
+
+    Every qualifier key required by the superlayout must appear with the same
+    value on each MATCH rule of the sublayout; sublayout rules may freely add
+    further qualifiers. A sublayout that has inherited constraints but no
+    MATCH rule to carry them is rejected as well. Layouts without inherited
+    constraints are untouched, which keeps legacy layouts valid.
+    """
+    if not inherited_qualifiers:
+        return
+
+    match_rule_count = 0
+    for item in list(layout.steps) + list(layout.inspect):
+        for rules in (item.expected_materials, item.expected_products):
+            for rule in rules:
+                rule_data = in_toto.rulelib.unpack_rule(rule)
+                if rule_data["rule_type"] != "match":
+                    continue
+
+                match_rule_count += 1
+                in_toto.qualifiers.merge_sublayout_qualifications(
+                    inherited_qualifiers, rule_data.get("qualifiers")
+                )
+
+    if match_rule_count == 0:
+        constraints = in_toto.qualifiers.explain_qualifiers(
+            inherited_qualifiers
+        )
+        raise RuleVerificationError(
+            f"Sublayout inherits qualification constraints {constraints} but"
+            " declares no MATCH rule to carry them. Sublayouts may only"
+            " tighten inherited qualifications."
+        )
 
 
 def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
@@ -1489,6 +1642,7 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     step_name="",
     persist_inspection_links=True,
     inspect_timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+    inherited_qualifiers=None,
 ):
     """Performs complete in-toto supply chain verification for a final product.
 
@@ -1547,6 +1701,11 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
           in_toto.settings.LINK_CMD_EXEC_TIMEOUT in seconds which ends up timing
           out the run command subprocess if it runs over.
 
+      inherited_qualifiers (optional): Ordered list of ``(key, value)``
+          qualifier tuples inherited from a superlayout during sublayout
+          verification. The sublayout's own MATCH rules may only tighten
+          these constraints. Top-level verification always passes ``None``.
+
     Raises:
       securesystemslib.exceptions.FormatError: Passed parameters are malformed.
 
@@ -1592,6 +1751,11 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     LOG.info("Verifying layout expiration...")
     verify_layout_expiration(layout)
 
+    # Sublayouts inherit the superlayout's qualification constraints and may
+    # only tighten them. Legacy layouts (no inherited qualifiers) are read
+    # unchanged.
+    _enforce_inherited_qualifications(layout, inherited_qualifiers)
+
     # If there are parameters sent to the translation layer, substitute them
     if substitution_parameters is not None:
         LOG.info("Performing parameter substitution...")
@@ -1605,7 +1769,11 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
 
     LOG.info("Verifying sublayouts...")
     chain_link_dict = verify_sublayouts(
-        layout, steps_metadata, link_dir_path, inspect_timeout
+        layout,
+        steps_metadata,
+        link_dir_path,
+        inspect_timeout,
+        inherited_qualifiers=inherited_qualifiers,
     )
 
     LOG.info("Verifying alignment of reported commands...")
