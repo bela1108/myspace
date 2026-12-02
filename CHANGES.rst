@@ -5,6 +5,11 @@ Version 3.2.0
 
 Unreleased
 
+-   Add an opt-in disclosure policy for rendered output. Callers can mark
+    sensitive sources with :class:`~jinja2.Sensitive` or declare field names on
+    :class:`~jinja2.DisclosureMeter`, limit the number of distinct sources, and
+    choose continue, truncate, or raise behavior when the limit is exceeded.
+    The accounting is shared by ``render``, ``generate``, and the async variants.
 -   Drop support for Python 3.7, 3.8, and 3.9.
 -   Update minimum MarkupSafe version to >= 3.0.
 -   Update minimum Babel version to >= 2.17.

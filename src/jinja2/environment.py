@@ -17,6 +17,7 @@ from markupsafe import Markup
 
 from . import nodes
 from .compiler import CodeGenerator
+from .compiler import DisclosureCodeGenerator
 from .compiler import generate
 from .defaults import BLOCK_END_STRING
 from .defaults import BLOCK_START_STRING
@@ -34,6 +35,10 @@ from .defaults import NEWLINE_SEQUENCE
 from .defaults import TRIM_BLOCKS
 from .defaults import VARIABLE_END_STRING
 from .defaults import VARIABLE_START_STRING
+from .disclosure import DisclosureMeter
+from .disclosure import get_current_session
+from .disclosure import reset_current_session
+from .disclosure import set_current_session
 from .exceptions import TemplateNotFound
 from .exceptions import TemplateRuntimeError
 from .exceptions import TemplatesNotFound
@@ -262,6 +267,11 @@ class Environment:
         `enable_async`
             If set to true this enables async template execution which
             allows using async functions and generators.
+
+        `disclosure`
+            An optional :class:`~jinja2.DisclosureMeter` that limits how many
+            distinct sensitive sources may appear in rendered output.  See
+            :doc:`disclosure` for details.  If not set, rendering is unchanged.
     """
 
     #: if this environment is sandboxed.  Modifying this variable won't make
@@ -316,6 +326,7 @@ class Environment:
         auto_reload: bool = True,
         bytecode_cache: t.Optional["BytecodeCache"] = None,
         enable_async: bool = False,
+        disclosure: DisclosureMeter | None = None,
     ):
         # !!Important notice!!
         #   The constructor accepts quite a few arguments that should be
@@ -347,6 +358,10 @@ class Environment:
         self.optimized = optimized
         self.finalize = finalize
         self.autoescape = autoescape
+        self.disclosure = disclosure
+
+        if disclosure is not None:
+            self.code_generator_class = DisclosureCodeGenerator
 
         # defaults
         self.filters = DEFAULT_FILTERS.copy()
@@ -408,6 +423,7 @@ class Environment:
         auto_reload: bool = missing,
         bytecode_cache: t.Optional["BytecodeCache"] = missing,
         enable_async: bool = missing,
+        disclosure: DisclosureMeter | None = missing,
     ) -> "te.Self":
         """Create a new overlay environment that shares all the data with the
         current environment except for cache and the overridden attributes.
@@ -453,6 +469,14 @@ class Environment:
         if enable_async is not missing:
             rv.is_async = enable_async
 
+        if disclosure is not missing:
+            rv.disclosure = disclosure
+
+            if disclosure is None:
+                rv.code_generator_class = type(rv).code_generator_class
+            else:
+                rv.code_generator_class = DisclosureCodeGenerator
+
         return _environment_config_check(rv)
 
     @property
@@ -467,7 +491,7 @@ class Environment:
     def getitem(self, obj: t.Any, argument: str | t.Any) -> t.Any | Undefined:
         """Get an item or attribute of an object but prefer the item."""
         try:
-            return obj[argument]
+            value = obj[argument]
         except (AttributeError, TypeError, LookupError):
             if isinstance(argument, str):
                 try:
@@ -476,23 +500,38 @@ class Environment:
                     pass
                 else:
                     try:
-                        return getattr(obj, attr)
+                        value = getattr(obj, attr)
                     except AttributeError:
                         pass
+                    else:
+                        return self._wrap_disclosure_attribute(value, obj, attr)
             return self.undefined(obj=obj, name=argument)
+
+        return self._wrap_disclosure_attribute(value, obj, argument)
 
     def getattr(self, obj: t.Any, attribute: str) -> t.Any:
         """Get an item or attribute of an object but prefer the attribute.
         Unlike :meth:`getitem` the attribute *must* be a string.
         """
         try:
-            return getattr(obj, attribute)
+            value = getattr(obj, attribute)
         except AttributeError:
             pass
+        else:
+            return self._wrap_disclosure_attribute(value, obj, attribute)
         try:
-            return obj[attribute]
+            value = obj[attribute]
         except (TypeError, LookupError, AttributeError):
             return self.undefined(obj=obj, name=attribute)
+
+        return self._wrap_disclosure_attribute(value, obj, attribute)
+
+    def _wrap_disclosure_attribute(
+        self, value: t.Any, obj: t.Any, name: t.Any
+    ) -> t.Any:
+        if self.disclosure is None:
+            return value
+        return self.disclosure.wrap_attribute(value, obj, str(name))
 
     def _filter_test_common(
         self,
@@ -1182,6 +1221,7 @@ class Template:
         finalize: t.Callable[..., t.Any] | None = None,
         autoescape: bool | t.Callable[[str | None], bool] = False,
         enable_async: bool = False,
+        disclosure: DisclosureMeter | None = None,
     ) -> t.Any:  # it returns a `Template`, but this breaks the sphinx build...
         env = get_spontaneous_environment(
             cls.environment_class,  # type: ignore
@@ -1207,6 +1247,7 @@ class Template:
             False,
             None,
             enable_async,
+            disclosure,
         )
         return env.from_string(source, template_class=cls)
 
@@ -1284,12 +1325,23 @@ class Template:
 
             return asyncio.run(self.render_async(*args, **kwargs))
 
-        ctx = self.new_context(dict(*args, **kwargs))
+        policy = self.environment.disclosure
+        token = (
+            set_current_session(policy.new_session()) if policy is not None else None
+        )
 
         try:
-            return self.environment.concat(self.root_render_func(ctx))  # type: ignore
+            ctx = self.new_context(dict(*args, **kwargs))
+            concat_func = (
+                ctx.disclosure_concat if policy is not None else self.environment.concat
+            )
+            rv = concat_func(self.root_render_func(ctx))  # type: ignore
+            return str(rv) if policy is not None else rv
         except Exception:
             self.environment.handle_exception()
+        finally:
+            if token is not None:
+                reset_current_session(token)
 
     async def render_async(self, *args: t.Any, **kwargs: t.Any) -> str:
         """This works similar to :meth:`render` but returns a coroutine
@@ -1305,14 +1357,25 @@ class Template:
                 "The environment was not created with async mode enabled."
             )
 
-        ctx = self.new_context(dict(*args, **kwargs))
+        policy = self.environment.disclosure
+        token = (
+            set_current_session(policy.new_session()) if policy is not None else None
+        )
 
         try:
-            return self.environment.concat(  # type: ignore
+            ctx = self.new_context(dict(*args, **kwargs))
+            concat_func = (
+                ctx.disclosure_concat if policy is not None else self.environment.concat
+            )
+            rv = concat_func(  # type: ignore
                 [n async for n in self.root_render_func(ctx)]  # type: ignore
             )
+            return str(rv) if policy is not None else rv
         except Exception:
             return self.environment.handle_exception()
+        finally:
+            if token is not None:
+                reset_current_session(token)
 
     def stream(self, *args: t.Any, **kwargs: t.Any) -> "TemplateStream":
         """Works exactly like :meth:`generate` but returns a
@@ -1337,12 +1400,27 @@ class Template:
             yield from asyncio.run(to_list())
             return
 
-        ctx = self.new_context(dict(*args, **kwargs))
+        policy = self.environment.disclosure
+        token = (
+            set_current_session(policy.new_session()) if policy is not None else None
+        )
 
         try:
-            yield from self.root_render_func(ctx)
+            ctx = self.new_context(dict(*args, **kwargs))
+            session = get_current_session()
+            for event in self.root_render_func(ctx):
+                if session is not None:
+                    event = session.finalize_chunk(event)
+                yield event
+                if session is not None and (
+                    session.truncated or getattr(event, "stop", False)
+                ):
+                    break
         except Exception:
             yield self.environment.handle_exception()
+        finally:
+            if token is not None:
+                reset_current_session(token)
 
     async def generate_async(
         self, *args: t.Any, **kwargs: t.Any
@@ -1355,16 +1433,30 @@ class Template:
                 "The environment was not created with async mode enabled."
             )
 
-        ctx = self.new_context(dict(*args, **kwargs))
+        policy = self.environment.disclosure
+        token = (
+            set_current_session(policy.new_session()) if policy is not None else None
+        )
 
         try:
+            ctx = self.new_context(dict(*args, **kwargs))
+            session = get_current_session()
             agen: t.AsyncGenerator[str, None] = self.root_render_func(ctx)  # type: ignore[assignment]
 
             async with aclosing(agen):
                 async for event in agen:
+                    if session is not None:
+                        event = session.finalize_chunk(event)
                     yield event
+                    if session is not None and (
+                        session.truncated or getattr(event, "stop", False)
+                    ):
+                        break
         except Exception:
             yield self.environment.handle_exception()
+        finally:
+            if token is not None:
+                reset_current_session(token)
 
     def new_context(
         self,

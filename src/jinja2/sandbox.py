@@ -303,9 +303,13 @@ class SandboxedEnvironment(Environment):
                     else:
                         fmt = self.wrap_str_format(value)
                         if fmt is not None:
-                            return fmt
+                            return self._wrap_disclosure_attribute(
+                                fmt, obj, str(argument)
+                            )
                         if self.is_safe_attribute(obj, argument, value):
-                            return value
+                            return self._wrap_disclosure_attribute(
+                                value, obj, str(argument)
+                            )
                         return self.unsafe_undefined(obj, argument)
         return self.undefined(obj=obj, name=argument)
 
@@ -323,9 +327,9 @@ class SandboxedEnvironment(Environment):
         else:
             fmt = self.wrap_str_format(value)
             if fmt is not None:
-                return fmt
+                return self._wrap_disclosure_attribute(fmt, obj, attribute)
             if self.is_safe_attribute(obj, attribute, value):
-                return value
+                return self._wrap_disclosure_attribute(value, obj, attribute)
             return self.unsafe_undefined(obj, attribute)
         return self.undefined(obj=obj, name=attribute)
 

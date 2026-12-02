@@ -12,6 +12,11 @@ from .bccache import FileSystemBytecodeCache as FileSystemBytecodeCache
 from .bccache import MemcachedBytecodeCache as MemcachedBytecodeCache
 from .environment import Environment as Environment
 from .environment import Template as Template
+from .disclosure import DisclosureChunk as DisclosureChunk
+from .disclosure import DisclosureLimitExceeded as DisclosureLimitExceeded
+from .disclosure import DisclosureMeter as DisclosureMeter
+from .disclosure import DisclosurePolicy as DisclosurePolicy
+from .disclosure import Sensitive as Sensitive
 from .exceptions import TemplateAssertionError as TemplateAssertionError
 from .exceptions import TemplateError as TemplateError
 from .exceptions import TemplateNotFound as TemplateNotFound

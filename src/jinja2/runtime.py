@@ -12,6 +12,11 @@ from markupsafe import soft_str
 
 from .async_utils import auto_aiter
 from .async_utils import auto_await  # noqa: F401
+from .disclosure import concat_for_context
+from .disclosure import concat_values
+from .disclosure import DisclosureChunk
+from .disclosure import get_current_session
+from .disclosure import render_value
 from .exceptions import TemplateNotFound  # noqa: F401
 from .exceptions import TemplateRuntimeError  # noqa: F401
 from .exceptions import UndefinedError
@@ -177,6 +182,7 @@ class Context:
         self.exported_vars: set[str] = set()
         self.name = name
         self.globals_keys = set() if globals is None else set(globals)
+        self.disclosure_session = get_current_session()
 
         # create the initial mapping of blocks.  Whenever template inheritance
         # takes place the runtime will update this mapping with the new blocks
@@ -237,12 +243,33 @@ class Context:
         :param key: The variable name to look up.
         """
         if key in self.vars:
-            return self.vars[key]
+            rv = self.vars[key]
+        elif key in self.parent:
+            rv = self.parent[key]
+        else:
+            return missing
 
-        if key in self.parent:
-            return self.parent[key]
+        meter = self.environment.disclosure
 
-        return missing
+        if meter is None:
+            return rv
+
+        return meter.wrap_lookup(rv, key)
+
+    def disclosure_output(self, value: t.Any, source_path: str) -> str:
+        """Convert an output expression through the active disclosure policy."""
+
+        return render_value(self, value, source_path)
+
+    def disclosure_concat(self, seq: t.Iterable[t.Any]) -> str:
+        """Join fragments while honoring the active disclosure policy."""
+
+        return concat_for_context(self, seq)
+
+    def disclosure_join(self, seq: t.Iterable[t.Any]) -> str:
+        """Join ``~`` operands while honoring the active disclosure policy."""
+
+        return concat_values(self, seq)
 
     def get_exported(self) -> dict[str, t.Any]:
         """Get a new dict with the exported variables."""
@@ -773,6 +800,8 @@ class Macro:
         rv = await self._func(*arguments)  # type: ignore
 
         if autoescape:
+            if isinstance(rv, DisclosureChunk):
+                return DisclosureChunk(rv, rv.source_key, rv.stop, rv.escaped)
             return Markup(rv)
 
         return rv  # type: ignore
@@ -784,6 +813,8 @@ class Macro:
         rv = self._func(*arguments)
 
         if autoescape:
+            if isinstance(rv, DisclosureChunk):
+                return DisclosureChunk(rv, rv.source_key, rv.stop, rv.escaped)
             rv = Markup(rv)
 
         return rv

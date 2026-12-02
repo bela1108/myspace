@@ -1990,3 +1990,84 @@ class CodeGenerator(NodeVisitor):
             self.visit(child, frame)
         frame.eval_ctx.revert(saved_ctx)
         self.writeline(f"context.eval_ctx.revert({old_ctx_name})")
+
+
+def _disclosure_source_path(node: nodes.Node) -> str:
+    """Build a stable, readable path for a dynamic output expression."""
+
+    if isinstance(node, nodes.Name):
+        return node.name
+
+    if isinstance(node, nodes.Getattr):
+        return f"{_disclosure_source_path(node.node)}.{node.attr}"
+
+    if isinstance(node, nodes.Getitem):
+        if isinstance(node.arg, nodes.Const):
+            return f"{_disclosure_source_path(node.node)}[{node.arg.value!r}]"
+        return f"{_disclosure_source_path(node.node)}[...]"
+
+    if isinstance(node, nodes.Filter):
+        return f"{_disclosure_source_path(node.node)}|{node.name}"
+
+    if isinstance(node, nodes.Test):
+        return f"{_disclosure_source_path(node.node)}?{node.name}"
+
+    if isinstance(node, nodes.Call):
+        return f"{_disclosure_source_path(node.node)}(...)"
+
+    if isinstance(node, nodes.Concat):
+        return "~".join(_disclosure_source_path(child) for child in node.nodes)
+
+    if isinstance(node, nodes.BinExpr):
+        return (
+            f"({_disclosure_source_path(node.left)} {node.operator}"
+            f" {_disclosure_source_path(node.right)})"
+        )
+
+    if isinstance(node, nodes.UnaryExpr):
+        return f"{node.operator}{_disclosure_source_path(node.node)}"
+
+    if isinstance(node, nodes.Const):
+        return repr(node.value)
+
+    return type(node).__name__
+
+
+class DisclosureCodeGenerator(CodeGenerator):
+    """Code generator that routes dynamic output through a disclosure session.
+
+    Only environments with a ``disclosure`` policy use this generator.  Every
+    runtime output expression is evaluated by ``context.disclosure_output``,
+    which applies the policy and then performs the normal escaping/string
+    conversion.  Macro and filter buffers receive the result as well, so a
+    loop inside a macro cannot hide a sensitive fragment in a larger string.
+    """
+
+    def write_commons(self) -> None:
+        super().write_commons()
+        self.writeline("concat = context.disclosure_concat")
+
+    def _output_child_pre(
+        self, node: nodes.Expr, frame: Frame, finalize: CodeGenerator._FinalizeInfo
+    ) -> None:
+        self.write("context.disclosure_output(")
+
+        if finalize.src is not None:
+            self.write(finalize.src)
+
+    def _output_child_post(
+        self, node: nodes.Expr, frame: Frame, finalize: CodeGenerator._FinalizeInfo
+    ) -> None:
+        if finalize.src is not None:
+            self.write(")")
+
+        self.write(f", {_disclosure_source_path(node)!r})")
+
+    def visit_Concat(self, node: nodes.Concat, frame: Frame) -> None:
+        self.write("context.disclosure_join((")
+
+        for arg in node.nodes:
+            self.visit(arg, frame)
+            self.write(", ")
+
+        self.write("))")
