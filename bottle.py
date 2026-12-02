@@ -685,6 +685,7 @@ class Bottle:
         def mountpoint_wrapper():
             try:
                 request.path_shift(path_depth)
+                request.environ['bottle.mount.prefix'] = request.script_name
                 rs = HTTPResponse([])
 
                 def start_response(status, headerlist, exc_info=None):
@@ -945,6 +946,7 @@ class Bottle:
         environ['PATH_INFO'] = _wsgi_recode(path)
 
         environ['bottle.app'] = self
+        environ.pop('bottle.logout', None)
         request.bind(environ)
         response.bind()
         out = None
@@ -963,7 +965,12 @@ class Bottle:
                 if isinstance(out, HTTPResponse):
                     out.apply(response)
                 try:
-                    self.trigger_hook('after_request')
+                    hook_results = self.trigger_hook('after_request') or ()
+                    for hook_result in hook_results:
+                        if isinstance(hook_result, Logout):
+                            hook_result.apply(response)
+                            if hook_result._has_payload():
+                                out = hook_result
                 except HTTPResponse as E:
                     out = E
                     out.apply(response)
@@ -979,6 +986,10 @@ class Bottle:
             out = HTTPError(500, "Internal Server Error", E, stacktrace)
             out.apply(response)
 
+        state = environ.get('bottle.logout')
+        if state is not None and state.error is not None:
+            _try_close(out)
+            out = state.error
         return out
 
     def _cast(self, out, peek=None):
@@ -1061,6 +1072,7 @@ class Bottle:
         out = None
         try:
             out = self._cast(self._handle(environ))
+            _finalize_logout()
             # rfc2616 section 4.3
             if response._status_code in (100, 101, 204, 304) \
                or environ['REQUEST_METHOD'] == 'HEAD':
@@ -1592,6 +1604,85 @@ class HeaderProperty:
         del obj[self.name]
 
 
+class _CookieJar:
+    """Ordered cookie store used by :class:`BaseResponse`.
+
+    ``http.cookies.SimpleCookie`` is keyed by cookie name only.  A response can
+    legitimately contain several cookies with the same name as long as their
+    ``Path`` or ``Domain`` differs (this is common when applications are
+    mounted below different prefixes).  The jar keeps those identities apart
+    while still offering the small mapping interface used by Bottle itself.
+    """
+
+    def __init__(self, morsels=None):
+        self._morsels = []
+        for morsel in morsels or ():
+            self.add(morsel)
+
+    @staticmethod
+    def _identity(morsel):
+        return (morsel.key, morsel.get('path', ''), morsel.get('domain', ''))
+
+    def add(self, morsel):
+        identity = self._identity(morsel)
+        for index, current in enumerate(self._morsels):
+            if self._identity(current) == identity:
+                self._morsels[index] = morsel
+                return
+        self._morsels.append(morsel)
+
+    def drop(self, name, path='', domain=''):
+        """Remove all entries matching a cookie identity."""
+        identity = (name, path or '', domain or '')
+        self._morsels = [m for m in self._morsels
+                         if self._identity(m) != identity]
+
+    def values(self):
+        return list(self._morsels)
+
+    def items(self):
+        return [(morsel.key, morsel) for morsel in self._morsels]
+
+    def keys(self):
+        return [morsel.key for morsel in self._morsels]
+
+    def get(self, name, default=None):
+        try:
+            return self[name]
+        except KeyError:
+            return default
+
+    def copy(self):
+        return _CookieJar(morsel.copy() for morsel in self._morsels)
+
+    def __iter__(self):
+        return iter(self._morsels)
+
+    def __len__(self):
+        return len(self._morsels)
+
+    def __bool__(self):
+        return bool(self._morsels)
+
+    def __contains__(self, name):
+        return any(morsel.key == name for morsel in self._morsels)
+
+    def __getitem__(self, name):
+        for morsel in reversed(self._morsels):
+            if morsel.key == name:
+                return morsel
+        raise KeyError(name)
+
+    def __setitem__(self, name, value):
+        morsel = Morsel()
+        real_value, coded_value = SimpleCookie().value_encode(value)
+        morsel.set(name, real_value, coded_value)
+        self.add(morsel)
+
+    def __delitem__(self, name):
+        self._morsels = [m for m in self._morsels if m.key != name]
+
+
 class BaseResponse:
     """ Storage class for a response body as well as headers and cookies.
 
@@ -1644,10 +1735,7 @@ class BaseResponse:
         copy.status = self.status
         copy._headers = dict((k, v[:]) for (k, v) in self._headers.items())
         if self._cookies:
-            cookies = copy._cookies = SimpleCookie()
-            for k, v in self._cookies.items():
-                cookies[k] = v.value
-                cookies[k].update(v)  # also copy cookie attributes
+            copy._cookies = self._cookies.copy()
         return copy
 
     def __iter__(self):
@@ -1809,7 +1897,7 @@ class BaseResponse:
             save, not to store secret information at client side.
         """
         if not self._cookies:
-            self._cookies = SimpleCookie()
+            self._cookies = _CookieJar()
 
         # Monkey-patch Cookie lib to support 'SameSite' parameter
         # https://tools.ietf.org/html/draft-west-first-party-cookies-07#section-4.1
@@ -1832,8 +1920,9 @@ class BaseResponse:
         if len(name) + len(value) > 3800:
             raise ValueError('Content does not fit into a cookie.')
 
-        self._cookies[name] = value
-
+        morsel = Morsel()
+        real_value, coded_value = SimpleCookie().value_encode(value)
+        morsel.set(name, real_value, coded_value)
         for key, value in options.items():
             if key in ('max_age', 'maxage'):  # 'maxage' variant added in 0.13
                 key = 'max-age'
@@ -1847,7 +1936,8 @@ class BaseResponse:
                     raise CookieError("Invalid value for SameSite")
             if key in ('secure', 'httponly') and not value:
                 continue
-            self._cookies[name][key] = value
+            morsel[key] = value
+        self._cookies.add(morsel)
 
     def delete_cookie(self, key, **kwargs):
         """ Delete a cookie. Be sure to use the same `domain` and `path`
@@ -1855,6 +1945,18 @@ class BaseResponse:
         kwargs['max_age'] = -1
         kwargs['expires'] = 0
         self.set_cookie(key, '', **kwargs)
+
+    def logout(self, *cookies, **kwargs):
+        """ Register an explicit logout on this response.
+
+            The returned :class:`Logout` result is also usable from a request
+            handler.  Calling this method directly is convenient from hooks,
+            but returning or raising :class:`Logout` makes the intent clearer.
+        """
+        result = Logout(cookies[0] if len(cookies) == 1 else list(cookies),
+                        **kwargs)
+        result.apply(self)
+        return result
 
     def __repr__(self):
         out = ''
@@ -1942,6 +2044,472 @@ class HTTPError(HTTPResponse):
         self.exception = exception
         self.traceback = traceback
         super(HTTPError, self).__init__(body, status, **more_headers)
+
+
+def _normalize_mount_path(path):
+    segments = [segment for segment in (path or '').split('/') if segment]
+    return '/' + '/'.join(segments) + ('/' if segments else '')
+
+
+def _mount_path(app):
+    """Return the full path prefix an application is mounted below."""
+    prefixes, seen = [], set()
+    while app is not None and id(app) not in seen:
+        seen.add(id(app))
+        config = getattr(app, 'config', None)
+        if config is None:
+            break
+        prefix = config.get('_mount.prefix')
+        if prefix:
+            prefixes.append(prefix)
+        app = config.get('_mount.app')
+    segments = []
+    for prefix in reversed(prefixes):
+        segments.extend(part for part in prefix.split('/') if part)
+    return '/' + '/'.join(segments) + ('/' if segments else '')
+
+
+def _current_route_app():
+    try:
+        route = request.environ.get('bottle.route')
+    except RuntimeError:
+        return None
+    return getattr(route, 'app', None)
+
+
+def _cookie_owner_info(owner=None):
+    """Resolve an explicit owner into ``(default_path, receipt_source)``."""
+    if owner is None:
+        try:
+            mount_prefix = request.environ.get('bottle.mount.prefix')
+            script = _normalize_mount_path(mount_prefix or request.script_name)
+        except RuntimeError:
+            script = '/'
+        app = _current_route_app()
+        if app is not None:
+            app_prefix = _mount_path(app)
+            if app_prefix == '/':
+                prefix = script
+            elif script == '/':
+                prefix = app_prefix
+            else:
+                prefix = script.rstrip('/') + app_prefix
+            return (None if prefix == '/' else prefix, prefix)
+        return (None if script == '/' else script, script)
+
+    if isinstance(owner, str):
+        if owner.startswith('/'):
+            prefix = _normalize_mount_path(owner)
+            return (None if prefix == '/' else prefix, prefix)
+        return (None, owner)
+
+    if hasattr(owner, 'rule') and hasattr(owner, 'app'):
+        owner = owner.app
+    if getattr(owner, 'config', None) is not None:
+        prefix = _mount_path(owner)
+        return (None if prefix == '/' else prefix, prefix)
+    return (None, str(owner))
+
+
+def _logout_cookie_spec(spec, default_owner=None):
+    """Normalize one explicit logout item without hiding its origin."""
+    options = {}
+    path = domain = None
+    owner = default_owner
+
+    if isinstance(spec, str):
+        name = spec
+    elif isinstance(spec, (tuple, list)):
+        if not 1 <= len(spec) <= 3:
+            raise ValueError('A cookie tuple must contain name, path and domain')
+        name = spec[0]
+        path = spec[1] if len(spec) > 1 else None
+        domain = spec[2] if len(spec) > 2 else None
+    elif hasattr(spec, 'keys'):
+        options = dict(spec)
+        name = options.pop('name', None)
+        if name is None:
+            name = options.pop('key', None)
+        path = options.pop('path', None)
+        domain = options.pop('domain', None)
+        owner = options.pop('owner', None)
+        if owner is None:
+            owner = options.pop('source', None)
+        if owner is None:
+            owner = options.pop('mount', None)
+        if owner is None:
+            owner = options.pop('app', None)
+        if owner is None:
+            owner = default_owner
+    elif hasattr(spec, 'name'):
+        name = spec.name
+        path = getattr(spec, 'path', None)
+        domain = getattr(spec, 'domain', None)
+        owner = getattr(spec, 'owner', default_owner)
+        options = dict(getattr(spec, 'options', {}) or {})
+    else:
+        raise TypeError('Unsupported logout cookie declaration: %r' % (spec,))
+
+    if not isinstance(name, str) or not name:
+        raise ValueError('Cookie names must be non-empty strings')
+    if len(name) > 3800:
+        raise ValueError('Cookie name does not fit into a cookie')
+    if re.search(r'[\x00-\x20\x7f;=,]', name):
+        raise ValueError('Invalid cookie name: %r' % name)
+    if path is not None and not isinstance(path, str):
+        raise TypeError('Cookie path must be a string')
+    if domain is not None and not isinstance(domain, str):
+        raise TypeError('Cookie domain must be a string')
+    for label, value in (('path', path), ('domain', domain)):
+        if value is not None and re.search(r'[\x00-\x1f\x7f]', value):
+            raise ValueError('Invalid cookie %s: %r' % (label, value))
+
+    owner_path, source = _cookie_owner_info(owner)
+    if path is None:
+        path = owner_path
+    if source is None:
+        source = path or '/'
+
+    attributes = {}
+    for key in ('secure', 'httponly', 'samesite', 'same_site'):
+        if key in options:
+            attributes[key] = options.pop(key)
+    return {
+        'name': name,
+        'path': path,
+        'domain': domain,
+        'source': source,
+        'attributes': attributes,
+    }
+
+
+def _declared_cookie_field(spec, field):
+    """Return an explicitly declared path/domain without inferring one."""
+    if isinstance(spec, str):
+        return None
+    if isinstance(spec, (tuple, list)):
+        index = 1 if field == 'path' else 2
+        return spec[index] if len(spec) > index else None
+    if hasattr(spec, 'keys'):
+        return spec.get(field)
+    return getattr(spec, field, None)
+
+
+def _validate_logout_specs(specs):
+    identities = set()
+    for spec in specs:
+        identity = (spec['name'], spec['path'] or '', spec['domain'] or '')
+        if identity in identities:
+            raise ValueError('Duplicate logout cookie identity: %s%s' % (
+                spec['name'], '; Path=%s' % spec['path'] if spec['path'] else ''))
+        identities.add(identity)
+
+
+def _receipt_value(value):
+    return urlquote(str(value), safe='/._~-')
+
+
+def _logout_receipt(index, spec):
+    parts = ['index=%d' % index, 'name=%s' % _receipt_value(spec['name'])]
+    if spec['path'] is not None:
+        parts.append('path=%s' % _receipt_value(spec['path']))
+    if spec['domain']:
+        parts.append('domain=%s' % _receipt_value(spec['domain']))
+    parts.append('source=%s' % _receipt_value(spec['source']))
+    parts.append('result=deleted')
+    return '; '.join(parts)
+
+
+def _apply_logout_results(target, results):
+    """Apply logout items in declaration order and return matching receipts."""
+    entries, positions, headers = [], {}, []
+    for result in results:
+        if getattr(result, '_failed', False):
+            continue
+        header = result.receipt_header
+        if header not in headers:
+            headers.append(header)
+        for spec in result._specs:
+            identity = (spec['name'], spec['path'] or '', spec['domain'] or '')
+            if identity in positions:
+                entries[positions[identity]] = (spec, header)
+            else:
+                positions[identity] = len(entries)
+                entries.append((spec, header))
+
+    for header in headers:
+        target._headers.pop(_hkey(header), None)
+        target._headers.pop(_hkey(header + '-Count'), None)
+
+    identities = set((spec['name'], spec['path'] or '', spec['domain'] or '')
+                     for spec, _header in entries)
+    raw_cookies = target._headers.get('Set-Cookie')
+    if raw_cookies:
+        kept = []
+        for value in raw_cookies:
+            parsed = SimpleCookie()
+            try:
+                parsed.load(value)
+            except CookieError:
+                kept.append(value)
+                continue
+            matches = any(
+                (morsel.key, morsel.get('path', ''), morsel.get('domain', ''))
+                in identities for morsel in parsed.values())
+            if not matches:
+                kept.append(value)
+        if kept:
+            target._headers['Set-Cookie'] = kept
+        else:
+            target._headers.pop('Set-Cookie', None)
+
+    if target._cookies:
+        for spec, _header in entries:
+            target._cookies.drop(spec['name'], spec['path'] or '',
+                                 spec['domain'] or '')
+
+    counts, receipts = {}, []
+    for index, (spec, header) in enumerate(entries, 1):
+        kwargs = dict(spec['attributes'])
+        if spec['path'] is not None:
+            kwargs['path'] = spec['path']
+        if spec['domain'] is not None:
+            kwargs['domain'] = spec['domain']
+        target.delete_cookie(spec['name'], **kwargs)
+        receipt = _logout_receipt(index, spec)
+        receipts.append(receipt)
+        target.add_header(header, receipt)
+        counts[header] = counts.get(header, 0) + 1
+    for header, count in counts.items():
+        target.set_header(header + '-Count', str(count))
+    return receipts
+
+
+class _LogoutState:
+    def __init__(self):
+        self.results = []
+        self.error = None
+
+    def add(self, result):
+        if result not in self.results:
+            self.results.append(result)
+
+
+def _logout_state(create=False):
+    try:
+        environ = request.environ
+    except RuntimeError:
+        return None
+    state = environ.get('bottle.logout')
+    if state is None and create:
+        state = environ['bottle.logout'] = _LogoutState()
+    return state
+
+
+def _finalize_logout(target=None):
+    state = _logout_state()
+    if state is not None:
+        _apply_logout_results(target or response, state.results)
+
+
+class LogoutCookie:
+    """Declarative cookie origin for a :class:`Logout` batch.
+
+        ``owner`` may be a mounted :class:`Bottle` application, a route or a
+        mount prefix.  When no ``path`` is supplied, the full owner prefix is
+        used so cookies with the same name in different mounts stay distinct.
+    """
+
+    def __init__(self, name, path=None, domain=None, owner=None, **options):
+        self.name = name
+        self.path = path
+        self.domain = domain
+        self.owner = owner
+        self.options = options
+
+    def __repr__(self):
+        return '<LogoutCookie %r path=%r owner=%r>' % (
+            self.name, self.path, self.owner)
+
+
+class Logout(HTTPResponse):
+    """A business-declared, confirmed logout result.
+
+        Return or raise it from a handler or an ``after_request`` hook.  Each
+        declared cookie is deleted with its own ``Path``/``Domain`` identity and
+        an accompanying low-sensitivity receipt header is emitted.  Unlike a
+        plain :class:`HTTPResponse`, a ``Logout`` merges with the response a
+        hook may already have prepared, so redirects and later hook responses
+        do not silently drop the cleanup.
+
+        ``cookies`` accepts names, ``(name, path[, domain])`` tuples, mappings
+        or :class:`LogoutCookie` instances.  A partial batch failure raises the
+        caller-selected error through ``error_status`` (and optionally
+        ``error_body`` or ``error_page``), so the application's registered error
+        handler renders the designated page.
+    """
+
+    default_status = 200
+    receipt_header = 'X-Logout-Receipt'
+
+    def __init__(self, cookies=None, status=None, headers=None, body=None,
+                 location=None, redirect=None, url=None, code=None,
+                 owner=None,
+                 path=None, domain=None,
+                 error_status=500, error_body=None, error_page=None,
+                 error_handler=None,
+                 receipt_header=None, **more_headers):
+        if redirect is not None:
+            location = redirect
+        if url is not None:
+            location = url
+        if status is None and code is not None:
+            status = code
+        if isinstance(error_page, int):
+            error_status, error_page = error_page, None
+        if error_handler is not None and error_page is None:
+            error_page = error_handler
+        super(Logout, self).__init__(
+            body='' if body is None else body,
+            status=status, headers=headers, **more_headers)
+        self._explicit_body = body is not None
+        self._explicit_status = status is not None
+        self._location = location
+        self._owner = owner
+        self._path = path
+        self._domain = domain
+        self._raw_cookies = self._cookie_list(cookies)
+        self._specs = []
+        self._receipts = []
+        self._failed = False
+        self.error_status = error_status
+        self.error_body = error_body
+        self.error_page = error_page
+        if receipt_header is not None:
+            self.receipt_header = receipt_header
+
+    @staticmethod
+    def _cookie_list(cookies):
+        if cookies is None:
+            return []
+        if isinstance(cookies, dict) and not ('name' in cookies or
+                                              'key' in cookies):
+            specs = []
+            for name, value in cookies.items():
+                if isinstance(value, dict):
+                    spec = {'name': name}
+                    spec.update(value)
+                elif value is None:
+                    spec = {'name': name}
+                elif isinstance(value, str) and value.startswith('/'):
+                    spec = {'name': name, 'path': value}
+                else:
+                    spec = {'name': name, 'owner': value}
+                specs.append(spec)
+            return specs
+        if isinstance(cookies, (str, dict)) or hasattr(cookies, 'name'):
+            return [cookies]
+        if isinstance(cookies, tuple) and 2 <= len(cookies) <= 3:
+            if isinstance(cookies[0], str) and \
+                    all(v is None or isinstance(v, str) for v in cookies[1:]):
+                return [cookies]
+        return list(cookies)
+
+    @property
+    def receipts(self):
+        """Low-sensitivity receipts, in the same order as the deletions."""
+        return list(self._receipts)
+
+    def _has_payload(self):
+        return (self._explicit_status or self._explicit_body or
+                self._location is not None or
+                self._status_code != self.default_status or bool(self.body))
+
+    def _make_error(self, error):
+        body = self.error_body
+        if callable(self.error_page):
+            body = self.error_page(error)
+        elif self.error_page is not None and body is None:
+            body = self.error_page
+        if body is None:
+            body = 'Logout failed: %s' % error
+        return HTTPError(self.error_status, body, exception=error)
+
+    def _mark_failed(self, error):
+        self._failed = True
+        self._specs = []
+        self._receipts = []
+        failure = self._make_error(error)
+        state = _logout_state(create=True)
+        if state is not None:
+            state.add(self)
+            state.error = failure
+            return
+        raise failure
+
+    def apply(self, other):
+        """Merge this logout into ``other`` and register it for finalization."""
+        try:
+            specs = []
+            for spec in self._raw_cookies:
+                declared_path = _declared_cookie_field(spec, 'path')
+                declared_domain = _declared_cookie_field(spec, 'domain')
+                spec = _logout_cookie_spec(spec, self._owner)
+                if declared_path is None and self._path is not None:
+                    spec['path'] = self._path
+                if declared_domain is None and self._domain is not None:
+                    spec['domain'] = self._domain
+                specs.append(spec)
+            _validate_logout_specs(specs)
+        except Exception as error:
+            return self._mark_failed(error)
+
+        explicit_status = (self._explicit_status or
+                           self._status_code != self.default_status)
+        if self._location is not None:
+            try:
+                location = urljoin(request.url, self._location)
+                status = 303 if request.get('SERVER_PROTOCOL') == 'HTTP/1.1' \
+                    else 302
+            except RuntimeError:
+                location, status = self._location, 303
+            other.set_header('Location', location)
+            if not explicit_status:
+                other.status = status
+        if explicit_status:
+            other._status_code = self._status_code
+            other._status_line = self._status_line
+
+        if self._headers:
+            for name, values in self._headers.items():
+                other._headers[name] = values[:]
+        if self._cookies:
+            if not other._cookies:
+                other._cookies = _CookieJar()
+            for morsel in self._cookies.values():
+                other._cookies.add(morsel.copy())
+        if self._explicit_body or self.body:
+            other.body = self.body
+
+        self._failed = False
+        self._specs = specs
+        state = _logout_state(create=True)
+        if state is not None:
+            state.add(self)
+
+        old_cookies = other._cookies.copy() if other._cookies else None
+        old_headers = dict((key, values[:]) for key, values
+                           in other._headers.items())
+        try:
+            self._receipts = _apply_logout_results(other, [self])
+        except Exception as error:
+            other._cookies = old_cookies
+            other._headers = old_headers
+            return self._mark_failed(error)
+
+
+LogoutResponse = Logout
+LogoutResult = Logout
 
 ###############################################################################
 # Plugins ######################################################################
@@ -2722,6 +3290,15 @@ def redirect(url, code=None):
     res.body = ""
     res.set_header('Location', urljoin(request.url, url))
     raise res
+
+
+def logout(cookies=None, **kwargs):
+    """ Return an explicit :class:`Logout` result.
+
+        The result may either be returned from a handler or raised like a
+        regular :class:`HTTPResponse`.
+    """
+    return Logout(cookies, **kwargs)
 
 
 def _rangeiter(fp, offset, limit, bufsize=1024 * 1024):

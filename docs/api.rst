@@ -71,6 +71,8 @@ Helper Functions
 
 .. autofunction:: redirect
 
+.. autofunction:: logout
+
 .. autofunction:: static_file
 
 
@@ -84,6 +86,12 @@ Exceptions
    :members:
 
 .. autoexception:: HTTPError
+   :members:
+
+.. autoexception:: Logout
+   :members:
+
+.. autoclass:: LogoutCookie
    :members:
 
 
@@ -228,4 +236,3 @@ Misc utilities
 .. autofunction:: load
 
 .. autofunction:: load_app
-   
