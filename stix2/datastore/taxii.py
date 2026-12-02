@@ -9,6 +9,7 @@ from stix2.datastore import (
 )
 from stix2.datastore.filters import Filter, FilterSet, apply_common_filters
 from stix2.parsing import parse
+from stix2.time_coverage import filter_by_time_coverage
 from stix2.utils import deduplicate
 
 try:
@@ -259,7 +260,7 @@ class TAXIICollectionSource(DataSource):
 
         return all_data_clean
 
-    def query(self, query=None, version=None, _composite_filters=None):
+    def query(self, query=None, version=None, _composite_filters=None, time_coverage=None):
         """Search and retreive STIX objects based on the complete query
 
         A "complete query" includes the filters from the query, the filters
@@ -326,6 +327,8 @@ class TAXIICollectionSource(DataSource):
 
         # parse python STIX objects from the STIX object dicts
         stix_objs = [parse(stix_obj_dict, allow_custom=self.allow_custom, version=version) for stix_obj_dict in all_data]
+        if time_coverage is not None:
+            stix_objs = filter_by_time_coverage(stix_objs, time_coverage)
 
         return stix_objs
 

@@ -10,6 +10,7 @@ from stix2.base import _STIXBase
 from stix2.datastore import DataSink, DataSource, DataStoreMixin
 from stix2.datastore.filters import FilterSet, apply_common_filters
 from stix2.parsing import parse
+from stix2.time_coverage import filter_by_time_coverage
 
 
 def _add(store, stix_data, allow_custom=True, version=None):
@@ -324,7 +325,7 @@ class MemorySource(DataSource):
 
         return results
 
-    def query(self, query=None, _composite_filters=None):
+    def query(self, query=None, _composite_filters=None, time_coverage=None):
         """Search and retrieve STIX objects based on the complete query.
 
         A "complete query" includes the filters from the query, the filters
@@ -356,6 +357,8 @@ class MemorySource(DataSource):
 
         # Apply STIX common property filters.
         all_data = list(apply_common_filters(all_objs, query))
+        if time_coverage is not None:
+            all_data = filter_by_time_coverage(all_data, time_coverage)
 
         return all_data
 

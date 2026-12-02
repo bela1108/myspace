@@ -56,6 +56,11 @@ from .patterns import (
     WithinQualifier,
 )
 from .registry import _collect_stix2_mappings
+from .time_coverage import (
+    CONFIRMED_COLLECTION_GAP, CONFIRMED_OBSERVATION, UNCONFIRMED_GAP,
+    TIME_COVERAGE_PROPERTY, filter_by_time_coverage, has_full_time_coverage,
+    make_time_coverage, query_time_coverage, with_time_coverage,
+)
 from .v21 import *  # This import will always be the latest STIX 2.X version
 from .version import DEFAULT_VERSION, __version__
 from .versioning import new_version, revoke

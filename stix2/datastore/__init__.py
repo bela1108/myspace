@@ -16,6 +16,7 @@ from abc import ABCMeta, abstractmethod
 import uuid
 
 from stix2.datastore.filters import Filter, FilterSet
+from stix2.time_coverage import TIME_COVERAGE_PROPERTY, filter_by_time_coverage
 from stix2.utils import deduplicate
 
 
@@ -292,7 +293,7 @@ class DataSource(metaclass=ABCMeta):
         """
 
     @abstractmethod
-    def query(self, query=None):
+    def query(self, query=None, time_coverage=None):
         """
         Implement: The specific data source API calls, processing,
         functionality required for retrieving query from the data source
@@ -300,6 +301,8 @@ class DataSource(metaclass=ABCMeta):
         Args:
             query (list): a list of filters (which collectively are the query)
                 to conduct search on.
+            time_coverage (str): if set, only return observed-data objects with
+                this x_time_coverage coverage_status.
 
         Returns:
             list: The STIX objects that matched the query.
@@ -532,7 +535,7 @@ class CompositeDataSource(DataSource):
 
         return all_data
 
-    def query(self, query=None, _composite_filters=None):
+    def query(self, query=None, _composite_filters=None, time_coverage=None):
         """Retrieve STIX objects that match a query.
 
         Federate the query to all DataSources attached to the
@@ -563,6 +566,14 @@ class CompositeDataSource(DataSource):
 
         if _composite_filters:
             all_filters.add(_composite_filters)
+        if time_coverage is not None:
+            all_filters.add(
+                Filter(
+                    "{}.coverage_status".format(TIME_COVERAGE_PROPERTY),
+                    "=",
+                    time_coverage,
+                ),
+            )
 
         # federate query to all attached data sources,
         # pass composite filters to id
@@ -574,6 +585,9 @@ class CompositeDataSource(DataSource):
         # objects with the same 'id' and 'modified' values)
         if len(all_data) > 0:
             all_data = deduplicate(all_data)
+
+        if time_coverage is not None:
+            all_data = filter_by_time_coverage(all_data, time_coverage)
 
         return all_data
 

@@ -14,6 +14,7 @@ from stix2.datastore import (
 from stix2.datastore.filters import Filter, FilterSet, apply_common_filters
 from stix2.parsing import parse
 from stix2.serialization import fp_serialize
+from stix2.time_coverage import filter_by_time_coverage
 from stix2.utils import format_datetime, get_type_from_id, parse_into_datetime
 
 
@@ -719,7 +720,7 @@ class FileSystemSource(DataSource):
         query = [Filter("id", "=", stix_id)]
         return self.query(query, version=version, _composite_filters=_composite_filters)
 
-    def query(self, query=None, version=None, _composite_filters=None):
+    def query(self, query=None, version=None, _composite_filters=None, time_coverage=None):
         """Search and retrieve STIX objects based on the complete query.
 
         A "complete query" includes the filters from the query, the filters
@@ -770,5 +771,8 @@ class FileSystemSource(DataSource):
                     self.encoding,
                 )
             all_data.extend(type_results)
+
+        if time_coverage is not None:
+            return filter_by_time_coverage(all_data, time_coverage)
 
         return all_data
