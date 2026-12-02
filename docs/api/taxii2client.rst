@@ -32,6 +32,14 @@ taxii2client.exceptions module
    :undoc-members:
    :show-inheritance:
 
+taxii2client.receipts module
+****************************
+
+.. automodule:: taxii2client.receipts
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 taxii2client.version module
 ***************************
 
