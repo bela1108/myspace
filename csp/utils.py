@@ -90,7 +90,10 @@ def build_policy(
 
     csp = {}
 
-    for k in set(chain(config, replace)):
+    # Preserve declaration order while still visiting keys contributed only by
+    # ``replace``.  Apart from being easier to assert in tests and logs, this
+    # keeps generated error-page policies stable across processes.
+    for k in dict.fromkeys(chain(config, replace)):
         if k in replace:
             v = replace[k]
         else:

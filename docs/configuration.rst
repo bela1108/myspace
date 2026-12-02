@@ -321,6 +321,42 @@ The policy can be changed on a per-view (or even per-request) basis. See
 the :ref:`decorator documentation <decorator-chapter>` for more details.
 
 
+Error page policies
+~~~~~~~~~~~~~~~~~~~
+
+Responses with an error status (4xx or 5xx) are resolved separately from normal pages.  An
+explicit page-level override such as ``csp()``, ``csp_update()`` or ``csp_replace()`` always wins.  If
+there is no override, django-csp can distinguish the error response source so that known error pages
+can opt in to a different policy.  Any response that is not explicitly approved uses the strict error
+fallback, which consists of ``default-src 'none'`` and a nonced ``script-src``.  The middleware adds
+a small nonced inline script to the fallback HTML page, so the nonce in the header always matches the
+nonce in the page body.
+
+An application can mark the source on the response (or on the request) with
+``_csp_error_source``.  The built-in source values are ``middleware``, ``template``,
+``exception``, and ``fallback``.  ``TemplateResponse`` instances are also recognised as template
+sources.  The fallback directives can be configured alongside the normal policy:
+
+.. code-block:: python
+
+    CONTENT_SECURITY_POLICY = {
+        "DIRECTIVES": {"default-src": ["'self'"], "script-src": ["'self'"], "script-src-elem": [NONCE]},
+        # Strict policy used for errors that were not explicitly approved.
+        "ERROR_DIRECTIVES": {"default-src": [NONE], "script-src": [NONCE]},
+        # Explicit exceptions.  A policy dict selects that source; a list or tuple of source
+        # names lets those sources use the ordinary policy above.
+        "ERROR_PAGE_EXCEPTIONS": {
+            "middleware": {"DIRECTIVES": {"default-src": [NONE], "script-src": [NONCE]}},
+            "template": True,
+        },
+    }
+
+The same configuration can also be supplied through the standalone
+``CONTENT_SECURITY_POLICY_ERROR`` and ``CONTENT_SECURITY_POLICY_ERROR_PAGE_EXCEPTIONS`` settings.
+The report-only policy has equivalent ``ERROR_DIRECTIVES_REPORT_ONLY`` and
+``ERROR_PAGE_EXCEPTIONS_REPORT_ONLY`` keys.
+
+
 .. _Content-Security-Policy: https://www.w3.org/TR/CSP/
 .. _Content-Security-Policy-L3: https://w3c.github.io/webappsec-csp/
 .. _spec: Content-Security-Policy_

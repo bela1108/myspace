@@ -1,5 +1,8 @@
+import re
+
 from django.http import (
     HttpResponse,
+    HttpResponseBadRequest,
     HttpResponseNotFound,
     HttpResponseServerError,
 )
@@ -9,7 +12,7 @@ from django.test.utils import override_settings
 
 import pytest
 
-from csp.constants import HEADER, HEADER_REPORT_ONLY, SELF
+from csp.constants import HEADER, HEADER_REPORT_ONLY, NONCE, NONE, SELF
 from csp.exceptions import CSPNonceError
 from csp.middleware import CheckableLazyObject, CSPMiddleware
 from csp.tests.utils import response
@@ -287,3 +290,80 @@ def test_set_nonce_access_after_middleware_is_ok() -> None:
     mw.process_response(request, HttpResponse())
     assert bool(getattr(request, "csp_nonce", False)) is True
     assert str(getattr(request, "csp_nonce")) == nonce
+
+
+def _script_nonce(text: str | bytes) -> str:
+    if isinstance(text, bytes):
+        text = text.decode()
+    match = re.search(r"<script\b[^>]*\bnonce=\"([^\"]+)\"", text)
+    assert match is not None
+    return match.group(1)
+
+
+def test_error_fallback_uses_minimal_policy_and_matches_builtin_script() -> None:
+    request = rf.get("/")
+    mw.process_request(request)
+    response = HttpResponseNotFound(b"<html><body><p>Not found</p></body></html>")
+    mw.process_response(request, response)
+
+    policy = response[HEADER]
+    nonce = _script_nonce(response.content)
+    assert "default-src 'none'" in policy
+    assert f"script-src 'nonce-{nonce}'" in policy
+    assert response.status_code == 404
+
+
+@override_settings(
+    CONTENT_SECURITY_POLICY={
+        "DIRECTIVES": {"default-src": [SELF, NONCE]},
+        "ERROR_DIRECTIVES": {"default-src": [NONE], "script-src": [NONCE]},
+        "ERROR_PAGE_EXCEPTIONS": {"template": {"DIRECTIVES": {"default-src": [NONE], "script-src": [NONCE]}}},
+    }
+)
+def test_configured_error_page_exception_has_its_own_policy() -> None:
+    request = rf.get("/")
+    mw.process_request(request)
+    response = HttpResponseNotFound(b'<html><body><script nonce="template-nonce">showError()</script></body></html>')
+    setattr(response, "_csp_error_source", "template")
+    mw.process_response(request, response)
+
+    assert "default-src 'none'" in response[HEADER]
+    assert f"script-src 'nonce-{_script_nonce(response.content)}'" in response[HEADER]
+    assert response.status_code == 404
+
+
+@override_settings(
+    CONTENT_SECURITY_POLICY={
+        "DIRECTIVES": {"default-src": [SELF, NONCE]},
+        "ERROR_DIRECTIVES": {"default-src": [NONE], "script-src": [NONCE]},
+        "ERROR_PAGE_EXCEPTIONS": ["template"],
+    }
+)
+def test_approved_error_page_can_use_the_normal_policy() -> None:
+    request = rf.get("/")
+    mw.process_request(request)
+    response = HttpResponseServerError(b'<html><body><script nonce="approved-nonce">showError()</script></body></html>')
+    setattr(response, "_csp_error_source", "template")
+    mw.process_response(request, response)
+
+    assert response[HEADER] == "default-src 'self' 'nonce-approved-nonce'"
+    assert response.status_code == 500
+
+
+def test_normal_override_wins_for_an_error_response() -> None:
+    request = rf.get("/")
+    response = HttpResponseBadRequest()
+    setattr(response, "_csp_config", {"default-src": ["example.com"]})
+    mw.process_response(request, response)
+
+    assert response[HEADER] == "default-src example.com"
+    assert response.status_code == 400
+
+
+def test_exceptions_are_not_swallowed_by_the_error_policy_entrypoint() -> None:
+    def raises(request: object) -> HttpResponse:
+        raise ValueError("view failed")
+
+    wrapped = CSPMiddleware(raises)
+    with pytest.raises(ValueError, match="view failed"):
+        wrapped(rf.get("/"))
