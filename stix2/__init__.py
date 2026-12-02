@@ -61,3 +61,10 @@ from .version import DEFAULT_VERSION, __version__
 from .versioning import new_version, revoke
 
 _collect_stix2_mappings()
+
+from .jointreview import (  # noqa: E402
+    CONTRACT, UNKNOWN, ApprovedMapping, JointReviewSession, LabelSemantics,
+    NamespaceContract, RegistrationRecord, ReviewedObject, SemanticConflict,
+    find_semantic_conflicts, get_contract, parse_reviewed, register_contract,
+    review_envelope, serialize_reviewed, unregister_contract,
+)

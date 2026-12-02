@@ -287,3 +287,46 @@ class DuplicateRegistrationError(STIXError):
     def __str__(self):
         msg = "A(n) {0} with type '{1}' already exists and cannot be registered again"
         return msg.format(self.obj_type, self.reg_obj_type)
+
+
+class NamespaceContractError(STIXError):
+    """Base class for joint-review namespace contract errors."""
+    pass
+
+
+class UnregisteredNamespaceError(NamespaceContractError):
+    """No namespace contract is registered for a review namespace."""
+
+    def __init__(self, namespace):
+        super(UnregisteredNamespaceError, self).__init__(
+            "No namespace contract is registered for namespace '%s'." % namespace,
+        )
+        self.namespace = namespace
+
+
+class NamespaceConflictError(NamespaceContractError):
+    """
+    A merge tried to combine managed fields whose labels have conflicting
+    cross-source semantics and no approved mapping yet.
+    """
+
+    def __init__(self, blocked, partial):
+        """
+        Args:
+            blocked: A list of ``(field, label)`` pairs whose merge was
+                blocked.
+            partial: The partially merged mapping, containing everything
+                except the blocked managed fields.
+        """
+        super(NamespaceConflictError, self).__init__()
+        self.blocked = list(blocked)
+        self.partial = partial
+
+    def __str__(self):
+        labels = sorted({label for _, label in self.blocked})
+        fields = sorted(field for field, _ in self.blocked)
+        return (
+            "Merge blocked for managed field(s) %s: cross-source semantic "
+            "conflict on label(s) %s. Approve a mapping for the conflicting "
+            "label(s) before merging." % (fields, labels)
+        )
