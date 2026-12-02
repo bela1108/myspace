@@ -338,6 +338,48 @@ it when possible, and always counts the body bytes received from the ASGI server
 This also supports requests without `Content-Length` and prevents an understated
 header from bypassing the limit.
 
+## RequestAuditMiddleware
+
+Records the final status, the response bytes confirmed by the ASGI server, and the
+stage at which the request finished. It is intended for audit SDKs that must not
+count a chunk merely because the application attempted to send it.
+
+The callback runs once, after the response and any background task have finished.
+It can be synchronous or asynchronous and receives an `AuditRecord`. Body bytes are
+added only after the wrapped `send` returns successfully. A failed `send` appears in
+`record.failures` with its attempted byte count, while `record.bytes_sent` contains
+only the chunks that were actually accepted by the ASGI server. A background task
+failure is reported with the `background` stage, and a client departure is exposed
+through `record.client_disconnected` as well as the final stage.
+
+If the callback raises while an application exception is already propagating, the
+application exception is preserved. Otherwise the callback exception propagates only
+after the already-built response has been delivered.
+
+```python
+from starlette.applications import Starlette
+from starlette.middleware.audit import RequestAuditMiddleware
+
+
+def on_request_finished(record):
+    audit_sdk.emit(record)
+
+
+app = RequestAuditMiddleware(Starlette(routes=...), callback=on_request_finished)
+```
+
+Wrapping the complete application keeps the audit callback outside the default
+`ServerErrorMiddleware`, so a 500 error page produced for an unhandled exception is
+also counted. The record contains bounded low-sensitivity context: the HTTP method
+and request path. Query strings, headers, cookies, and request or response bodies are
+never copied into the context.
+
+The following arguments are supported:
+
+* `callback` - The synchronous or asynchronous report callback.
+* `context` - Optional additional low-sensitivity values to merge into the bounded context.
+* `max_context_length` - Maximum length of each context and error-message value. Defaults to `256`.
+
 ## GZipMiddleware
 
 Handles GZip responses for any request that includes `"gzip"` in the `Accept-Encoding` header.
