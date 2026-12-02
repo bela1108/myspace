@@ -20,6 +20,7 @@ from sigma.exceptions import (
 from sigma.filters import SigmaFilter
 from sigma.rule import SigmaRule, SigmaRuleBase
 from sigma.rule.base import check_alias_expansion
+from sigma.review import ReviewState, RuleReviewDiff, diff_rule_reviews
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -410,6 +411,50 @@ class SigmaCollection:
             raise SigmaRuleNotFoundError(f"Rule at position { i } not found in rule collection")
         except KeyError:
             raise SigmaRuleNotFoundError(f"Rule '{ i }' not found in rule collection")
+
+    @staticmethod
+    def _rule_identity(rule: SigmaRuleBase) -> tuple[str, str | UUID]:
+        if rule.id is not None:
+            return ("id", rule.id)
+        if rule.name is not None:
+            return ("name", rule.name)
+        return ("title", rule.title)
+
+    def _review_rule_index(
+        self: Self,
+    ) -> dict[tuple[str, str | UUID], SigmaRule | SigmaCorrelationRule]:
+        index = {}
+        for rule in self.rules:
+            identity = self._rule_identity(rule)
+            if identity in index:
+                raise SigmaCollectionError(
+                    f"Duplicate review rule identity '{ identity[1] }' in collection"
+                )
+            index[identity] = rule
+        return index
+
+    def review_diffs(
+        self: Self,
+        updated_rules: SigmaCollection,
+        review_state: ReviewState | None = None,
+    ) -> list[RuleReviewDiff]:
+        """Return evidence-backed review diffs for rules represented in both collections."""
+        updated_index = updated_rules._review_rule_index()
+        diffs = []
+        for identity, old_rule in self._review_rule_index().items():
+            new_rule = updated_index.get(identity)
+            if new_rule is None:
+                continue
+            diffs.append(diff_rule_reviews(old_rule, new_rule, review_state))
+        return diffs
+
+    def reopened_reviews(
+        self: Self,
+        updated_rules: SigmaCollection,
+        review_state: ReviewState | None = None,
+    ) -> list[RuleReviewDiff]:
+        """Return only review diffs containing evidence that reopens review work."""
+        return [diff for diff in self.review_diffs(updated_rules, review_state) if diff.reopened]
 
 
 def deep_dict_update(dest: dict[Any, Any], src: dict[Any, Any]) -> dict[Any, Any]:

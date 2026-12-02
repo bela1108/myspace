@@ -395,6 +395,61 @@ class SigmaCondition(ProcessingItemTrackingMixin):
         return self.parse(True)
 
 
+def condition_identifiers(condition: ConditionItem | None) -> list[str]:
+    """Return detection identifiers referenced by an unpostprocessed condition in order."""
+    if condition is None:
+        return []
+    if isinstance(condition, ConditionIdentifier):
+        return [condition.identifier]
+    if isinstance(condition, ConditionItem):
+        return [
+            identifier
+            for arg in condition.args
+            if isinstance(arg, ConditionItem)
+            for identifier in condition_identifiers(arg)
+        ]
+    return []
+
+
+def condition_selectors(condition: ConditionItem | None) -> list[ConditionSelector]:
+    """Return selectors contained in an unpostprocessed condition in order."""
+    if condition is None:
+        return []
+    if isinstance(condition, ConditionSelector):
+        return [condition]
+    if isinstance(condition, ConditionItem):
+        return [
+            selector
+            for arg in condition.args
+            if isinstance(arg, ConditionItem)
+            for selector in condition_selectors(arg)
+        ]
+    return []
+
+
+def selector_detection_names(
+    selector: ConditionSelector, detections: "SigmaDetections"
+) -> list[str]:
+    """Resolve a selector to concrete detection names without postprocessing its condition tree."""
+    return [
+        identifier.identifier
+        for identifier in selector.resolve_referenced_detections(detections)
+    ]
+
+
+def condition_detection_names(
+    condition: ConditionItem | None, detections: "SigmaDetections"
+) -> list[str]:
+    """Resolve all direct identifiers and selector patterns to concrete detection names."""
+    names = condition_identifiers(condition)
+    names.extend(
+        name
+        for selector in condition_selectors(condition)
+        for name in selector_detection_names(selector, detections)
+    )
+    return list(dict.fromkeys(names))
+
+
 ConditionType = (
     ConditionOR
     | ConditionAND
