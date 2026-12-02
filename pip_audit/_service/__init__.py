@@ -3,6 +3,14 @@ Vulnerability service interfaces and implementations for `pip-audit`.
 """
 
 from .esms import EcosystemsService
+from .evidence import (
+    EvidenceReport,
+    EvidenceStatus,
+    ProviderEvidence,
+    ReadScopePolicy,
+    RequestEvidence,
+    RunStatus,
+)
 from .interface import (
     ConnectionError,
     Dependency,
@@ -26,4 +34,10 @@ __all__ = [
     "VulnerabilityService",
     "OsvService",
     "PyPIService",
+    "EvidenceReport",
+    "EvidenceStatus",
+    "ProviderEvidence",
+    "ReadScopePolicy",
+    "RequestEvidence",
+    "RunStatus",
 ]

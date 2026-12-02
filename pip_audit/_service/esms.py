@@ -15,6 +15,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 from pip_audit._cache import caching_session
+from pip_audit._service.evidence import EvidenceStatus, ReadScopePolicy
 from pip_audit._service.interface import (
     ConnectionError,
     Dependency,
@@ -38,6 +39,7 @@ class EcosystemsService(VulnerabilityService):
         self,
         cache_dir: Path | None = None,
         timeout: int | None = None,
+        scope_policy: ReadScopePolicy | None = None,
     ):
         """
         Create a new `EcosystemsService`.
@@ -50,6 +52,8 @@ class EcosystemsService(VulnerabilityService):
         """
         self.session = caching_session(cache_dir, use_pip=False)
         self.timeout = timeout
+        self.scope_policy = scope_policy
+        self.provider_name = "esms"
 
     def query(self, spec: Dependency) -> tuple[Dependency, list[VulnerabilityResult]]:
         """
@@ -60,23 +64,60 @@ class EcosystemsService(VulnerabilityService):
         url = "https://advisories.ecosyste.ms/api/v1/advisories"
 
         if spec.is_skipped():
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.UNKNOWN,
+                reason=f"dependency skipped before query: {spec.skip_reason}",
+            )
             return spec, []
         spec = cast(ResolvedDependency, spec)
+
+        if self.scope_policy is not None:
+            violation = self.scope_policy.violation_reason(spec, ecosystem="pypi")
+            if violation is not None:
+                self._record_query_evidence(spec, EvidenceStatus.OUT_OF_SCOPE, reason=violation)
+                return spec, []
 
         query = {
             "ecosystem": "pypi",
             "package_name": spec.canonical_name,
         }
+        request_url = f"{url}?{urlencode(query)}"
 
         try:
             response: requests.Response = self.session.get(
-                f"{url}?{urlencode(query)}",
+                request_url,
                 timeout=self.timeout,
             )
             response.raise_for_status()
         except requests.ConnectTimeout:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=request_url,
+                reason="connection_timeout: could not connect to ESMS' vulnerability feed",
+            )
+            raise ConnectionError("Could not connect to ESMS' vulnerability feed")
+        except requests.ConnectionError:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=request_url,
+                reason="connection_error: could not reach ESMS' vulnerability feed",
+            )
             raise ConnectionError("Could not connect to ESMS' vulnerability feed")
         except requests.HTTPError as http_error:
+            status_code = getattr(getattr(http_error, "response", None), "status_code", None)
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=request_url,
+                http_status=status_code,
+                reason=f"http_error: {status_code or 'unknown status'}",
+            )
             raise ServiceError from http_error
 
         # If the response is empty, that means that the package/version pair doesn't have any
@@ -86,8 +127,19 @@ class EcosystemsService(VulnerabilityService):
         results: list[VulnerabilityResult] = []
         response_json = response.json()
         if not response_json:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.EMPTY,
+                method="GET",
+                url=request_url,
+                http_status=getattr(response, "status_code", None),
+                reason="provider returned an empty list",
+                vuln_count=0,
+                detail={"response_shape": "empty_list"},
+            )
             return spec, results
 
+        raw_vuln_count = len(response_json)
         vuln: dict[str, Any]
         for vuln in response_json:
             # Get the IDs, prioritising PYSEC and CVE.
@@ -152,4 +204,14 @@ class EcosystemsService(VulnerabilityService):
                 )
             )
 
+        self._record_query_evidence(
+            spec,
+            EvidenceStatus.FOUND if results else EvidenceStatus.EMPTY,
+            method="GET",
+            url=request_url,
+            http_status=getattr(response, "status_code", None),
+            reason=None if results else "no applicable vulnerabilities after filtering",
+            vuln_count=len(results),
+            detail={"raw_vuln_count": raw_vuln_count},
+        )
         return spec, results

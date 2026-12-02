@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import pip_audit._fix as fix
 import pip_audit._service as service
+from pip_audit._service.evidence import EvidenceReport
 
 from .interface import VulnerabilityFormat
 
@@ -19,7 +20,12 @@ class JsonFormat(VulnerabilityFormat):
     JSON objects.
     """
 
-    def __init__(self, output_desc: bool, output_aliases: bool):
+    def __init__(
+        self,
+        output_desc: bool,
+        output_aliases: bool,
+        evidence: EvidenceReport | None = None,
+    ):
         """
         Create a new `JsonFormat`.
 
@@ -28,9 +34,14 @@ class JsonFormat(VulnerabilityFormat):
 
         `output_aliases` is a flag to determine whether aliases (such as CVEs) for each
         vulnerability should be included in the output.
+
+        `evidence` is an optional provider evidence report to embed as a top-level
+        `evidence` object. When omitted, the formatter emits the legacy two-key
+        JSON document, preserving compatibility with older consumers.
         """
         self.output_desc = output_desc
         self.output_aliases = output_aliases
+        self.evidence = evidence
 
     @property
     def is_manifest(self) -> bool:
@@ -54,6 +65,8 @@ class JsonFormat(VulnerabilityFormat):
             "dependencies": [self._format_dep(dep, vulns) for dep, vulns in result.items()],
             "fixes": [self._format_fix(f) for f in fixes],
         }
+        if self.evidence is not None:
+            output_json["evidence"] = self.evidence.to_dict()
         return json.dumps(output_json)
 
     def _format_dep(

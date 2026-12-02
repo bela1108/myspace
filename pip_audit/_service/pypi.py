@@ -13,6 +13,7 @@ import requests
 from packaging.version import InvalidVersion, Version
 
 from pip_audit._cache import caching_session
+from pip_audit._service.evidence import EvidenceStatus, ReadScopePolicy
 from pip_audit._service.interface import (
     ConnectionError,
     Dependency,
@@ -33,7 +34,11 @@ class PyPIService(VulnerabilityService):
     """
 
     def __init__(
-        self, cache_dir: Path | None = None, timeout: int | None = None, **kwargs: dict
+        self,
+        cache_dir: Path | None = None,
+        timeout: int | None = None,
+        scope_policy: ReadScopePolicy | None = None,
+        **kwargs: dict,
     ) -> None:
         """
         Create a new `PyPIService`.
@@ -47,6 +52,8 @@ class PyPIService(VulnerabilityService):
         """
         self.session = caching_session(cache_dir)
         self.timeout = timeout
+        self.scope_policy = scope_policy
+        self.provider_name = "pypi"
 
     def query(self, spec: Dependency) -> tuple[Dependency, list[VulnerabilityResult]]:
         """
@@ -55,25 +62,59 @@ class PyPIService(VulnerabilityService):
         See `VulnerabilityService.query`.
         """
         if spec.is_skipped():
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.UNKNOWN,
+                reason=f"dependency skipped before query: {spec.skip_reason}",
+            )
             return spec, []
         spec = cast(ResolvedDependency, spec)
 
         url = f"https://pypi.org/pypi/{spec.canonical_name}/{str(spec.version)}/json"
 
+        if self.scope_policy is not None:
+            violation = self.scope_policy.violation_reason(spec, ecosystem="pypi")
+            if violation is not None:
+                self._record_query_evidence(spec, EvidenceStatus.OUT_OF_SCOPE, reason=violation)
+                return spec, []
+
         try:
             response: requests.Response = self.session.get(url=url, timeout=self.timeout)
             response.raise_for_status()
         except requests.TooManyRedirects:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=url,
+                reason="too_many_redirects: PyPI is not redirecting properly",
+            )
             # This should never happen with a healthy PyPI instance, but might
             # happen during an outage or network event.
             # Ref 2022-06-10: https://status.python.org/incidents/lgpr13fy71bk
             raise ConnectionError("PyPI is not redirecting properly")
         except requests.ConnectTimeout:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=url,
+                reason="connection_timeout: could not connect to PyPI's vulnerability feed",
+            )
             # Apart from a normal network outage, this can happen for two main
             # reasons:
             # 1. PyPI's APIs are offline
             # 2. The user is behind a firewall or corporate network that blocks
             #    PyPI (and they're probably using custom indices)
+            raise ConnectionError("Could not connect to PyPI's vulnerability feed")
+        except requests.ConnectionError:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=url,
+                reason="connection_error: could not reach PyPI's vulnerability feed",
+            )
             raise ConnectionError("Could not connect to PyPI's vulnerability feed")
         except requests.HTTPError as http_error:
             if response.status_code == 404:
@@ -82,7 +123,24 @@ class PyPIService(VulnerabilityService):
                     f"{spec.canonical_name} ({spec.version})"
                 )
                 logger.debug(skip_reason)
+                self._record_query_evidence(
+                    spec,
+                    EvidenceStatus.NO_RECORD,
+                    method="GET",
+                    url=url,
+                    http_status=404,
+                    reason="package or version not found on PyPI",
+                )
                 return SkippedDependency(name=spec.name, skip_reason=skip_reason), []
+            status_code = getattr(getattr(http_error, "response", None), "status_code", None)
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.ERROR,
+                method="GET",
+                url=url,
+                http_status=getattr(response, "status_code", None) or status_code,
+                reason=(f"http_error: {response.status_code or status_code or 'unknown status'}"),
+            )
             raise ServiceError from http_error
 
         response_json = response.json()
@@ -91,7 +149,18 @@ class PyPIService(VulnerabilityService):
 
         # No `vulnerabilities` key means that there are no vulnerabilities for any version
         if vulns is None:
+            self._record_query_evidence(
+                spec,
+                EvidenceStatus.EMPTY,
+                method="GET",
+                url=url,
+                http_status=getattr(response, "status_code", None),
+                reason="response has no vulnerabilities key",
+                vuln_count=0,
+                detail={"response_shape": "missing_vulnerabilities_key"},
+            )
             return spec, results
+        raw_vuln_count = len(vulns)
 
         for v in vulns:
             id = v["id"]
@@ -106,6 +175,14 @@ class PyPIService(VulnerabilityService):
             try:
                 fix_versions = [Version(fixed_in) for fixed_in in v["fixed_in"]]
             except InvalidVersion as iv:
+                self._record_query_evidence(
+                    spec,
+                    EvidenceStatus.ERROR,
+                    method="GET",
+                    url=url,
+                    http_status=getattr(response, "status_code", None),
+                    reason=f"malformed version from PyPI: {v['fixed_in']}",
+                )
                 raise ServiceError(f"Received malformed version from PyPI: {v['fixed_in']}") from iv
 
             # The ranges aren't guaranteed to come in chronological order
@@ -133,4 +210,14 @@ class PyPIService(VulnerabilityService):
                 )
             )
 
+        self._record_query_evidence(
+            spec,
+            EvidenceStatus.FOUND if results else EvidenceStatus.EMPTY,
+            method="GET",
+            url=url,
+            http_status=getattr(response, "status_code", None),
+            reason=None if results else "no applicable vulnerabilities after filtering",
+            vuln_count=len(results),
+            detail={"raw_vuln_count": raw_vuln_count},
+        )
         return spec, results

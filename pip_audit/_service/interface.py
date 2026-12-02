@@ -14,6 +14,14 @@ from typing import Any, NewType
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
+from .evidence import (
+    EvidenceReport,
+    EvidenceStatus,
+    ProviderEvidence,
+    RequestEvidence,
+    sanitize_error_message,
+)
+
 VulnerabilityID = NewType("VulnerabilityID", str)
 
 
@@ -157,6 +165,14 @@ class VulnerabilityService(ABC):
     Represents an abstract provider of Python package vulnerability information.
     """
 
+    #: Short, stable identifier for this provider, used in evidence records.
+    provider_name: str = "service"
+
+    #: Optional shared evidence report. When set, adapters record per-query
+    #: ProviderEvidence into it; the CLI and Auditor wire this to one report
+    #: per audit run.
+    evidence_report: EvidenceReport | None = None
+
     @abstractmethod
     def query(
         self, spec: Dependency
@@ -177,7 +193,65 @@ class VulnerabilityService(ABC):
         a more optimized one, if they support batched or bulk requests.
         """
         for spec in specs:
-            yield self.query(spec)
+            yield self._query_one(spec)
+
+    def _query_one(self, spec: Dependency) -> tuple[Dependency, list[VulnerabilityResult]]:
+        """
+        Query a single dependency, optionally converting a failure into ERROR
+        evidence plus an empty result when failure capture is enabled.
+        """
+        try:
+            return self.query(spec)
+        except Exception as exc:
+            report = self.evidence_report
+            if report is None or not report.capture_failures:
+                raise
+            if report.for_dep(spec) is None:
+                report.record(
+                    provider=self.provider_name,
+                    package=spec.canonical_name,
+                    version=(str(spec.version) if isinstance(spec, ResolvedDependency) else None),
+                    status=EvidenceStatus.ERROR,
+                    reason=sanitize_error_message(f"{type(exc).__name__}: {exc}"),
+                )
+            return spec, []
+
+    def _record_query_evidence(
+        self,
+        spec: Dependency,
+        status: EvidenceStatus,
+        *,
+        method: str | None = None,
+        url: str | None = None,
+        body: Any = None,
+        http_status: int | None = None,
+        reason: str | None = None,
+        vuln_count: int | None = None,
+        detail: dict[str, Any] | None = None,
+        provider: str | None = None,
+    ) -> ProviderEvidence | None:
+        """
+        Record provider evidence for a query when an evidence report is attached.
+
+        The request is reduced to redacted RequestEvidence (method, endpoint
+        without a query string and a digest); the full request is never stored.
+        """
+        report = self.evidence_report
+        if report is None:
+            return None
+        request = RequestEvidence.capture(method, url, body) if url is not None else None
+        version = str(spec.version) if isinstance(spec, ResolvedDependency) else None
+        return report.record(
+            provider=provider or self.provider_name,
+            package=spec.canonical_name,
+            version=version,
+            status=status,
+            http_status=http_status,
+            reason=reason,
+            request=request,
+            vuln_count=vuln_count,
+            detail=detail,
+        )
 
     @staticmethod
     def _parse_rfc3339(dt: str | None) -> datetime | None:

@@ -33,6 +33,7 @@ from pip_audit._format import (
     VulnerabilityFormat,
 )
 from pip_audit._service import EcosystemsService, OsvService, PyPIService
+from pip_audit._service.evidence import EvidenceReport
 from pip_audit._service.interface import ConnectionError as VulnServiceConnectionError
 from pip_audit._service.interface import (
     Dependency,
@@ -455,9 +456,20 @@ def audit() -> None:  # pragma: no cover
     else:
         assert_never(args.vulnerability_service)  # pragma: no cover
 
+    # One provider-evidence report per run. Adapters record the detailed
+    # outcome of each query (no_record / empty / out_of_scope / error); the
+    # JSON formatter embeds the report for offline reconciliation.
+    evidence_report = EvidenceReport(provider=args.vulnerability_service.value)
+    # For JSON output, tolerate per-package failures so that a partial-failure
+    # report is still emitted; other formats retain the fail-fast behavior.
+    evidence_report.capture_failures = args.format is OutputFormatChoice.Json
+    service.evidence_report = evidence_report
+
     output_desc = args.desc.to_bool(args.format)
     output_aliases = args.aliases.to_bool(args.format)
     formatter = args.format.to_format(output_desc, output_aliases)
+    if isinstance(formatter, JsonFormat):
+        formatter.evidence = evidence_report
 
     # Check for flags that are only valid with project paths
     if args.project_path is None:
@@ -542,7 +554,11 @@ def audit() -> None:  # pragma: no cover
         # `--dry-run` only affects the auditor if `--fix` is also not supplied,
         # since the combination of `--dry-run` and `--fix` implies that the user
         # wants to dry-run the "fix" step instead of the "audit" step
-        auditor = Auditor(service, options=AuditOptions(dry_run=args.dry_run and not args.fix))
+        auditor = Auditor(
+            service,
+            options=AuditOptions(dry_run=args.dry_run and not args.fix),
+            evidence=evidence_report,
+        )
 
         result: dict[Dependency, list[VulnerabilityResult]] = {}
         pkg_count = 0
@@ -580,6 +596,19 @@ def audit() -> None:  # pragma: no cover
             _fatal(
                 "Tip: your network may be blocking this service. "
                 "Try another service with `-s SERVICE`"
+            )
+
+        evidence_error_count = len(evidence_report.error_records())
+        if evidence_error_count:
+            for record in evidence_report.error_records():
+                logger.error(
+                    f"Provider query failed for {record.package} "
+                    f"({record.version or 'version unknown'}): "
+                    f"{record.reason or record.status.value}"
+                )
+            logger.error(
+                f"Provider evidence reports {evidence_error_count} failed query(ies) "
+                f"with run status '{evidence_report.overall_status().value}'"
             )
 
         # If the `--fix` flag has been applied, find a set of suitable fix versions and upgrade the
@@ -631,6 +660,11 @@ def audit() -> None:  # pragma: no cover
                 f"in {fixed_pkg_count} "
                 f"{'package' if fixed_pkg_count == 1 else 'packages'}"
             )
+        if evidence_error_count:
+            summary_msg += (
+                f"; {evidence_error_count} provider query(ies) failed "
+                "(see the evidence section in the JSON report)"
+            )
         print(summary_msg, file=sys.stderr)
         with _output_io(args.output) as io:
             print(formatter.format(result, fixes), file=io)
@@ -640,6 +674,11 @@ def audit() -> None:  # pragma: no cover
         summary_msg = "No known vulnerabilities found"
         if vuln_ignore_count:
             summary_msg += f", {vuln_ignore_count} ignored"
+        if evidence_error_count:
+            summary_msg += (
+                f"; {evidence_error_count} provider query(ies) failed "
+                "(see the evidence section in the JSON report)"
+            )
 
         print(
             summary_msg,
@@ -650,3 +689,8 @@ def audit() -> None:  # pragma: no cover
         if skip_count > 0 or formatter.is_manifest:
             with _output_io(args.output) as io:
                 print(formatter.format(result, fixes), file=io)
+
+    if evidence_error_count:
+        # The audit is incomplete: signal failure to CI while the
+        # evidence-bearing report has already been emitted.
+        sys.exit(1)
