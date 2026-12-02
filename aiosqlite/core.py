@@ -8,20 +8,36 @@ Core implementation of aiosqlite proxies
 import asyncio
 import logging
 import sqlite3
+import sys
 from collections.abc import AsyncIterator, Generator, Iterable
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
-from threading import Thread
+from threading import RLock, Thread
 from typing import Any, Callable, Literal, Optional, Union
 from warnings import warn
 
+from .authorizer import (
+    AuthorizerCallback,
+    AuthorizerConflictError,
+    AuthorizerIdentity,
+    AuthorizerScope,
+    _CURRENT_AUTHORIZER,
+    authorize,
+)
 from .context import contextmanager
 from .cursor import Cursor
 
-__all__ = ["connect", "Connection", "Cursor"]
-
-AuthorizerCallback = Callable[[int, str, str, str, str], int]
+__all__ = [
+    "connect",
+    "Connection",
+    "Cursor",
+    "AuthorizerCallback",
+    "AuthorizerConflictError",
+    "AuthorizerIdentity",
+    "AuthorizerScope",
+]
 
 LOG = logging.getLogger("aiosqlite")
 
@@ -88,6 +104,19 @@ class Connection:
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._authorizer_callback: Optional[AuthorizerCallback] = None
+        self._authorizer_identity: Optional[AuthorizerIdentity] = None
+        self._worker_closed = False
+        self._authorizer_scopes: dict[
+            tuple[str, int, Optional[int]], AuthorizerScope
+        ] = {}
+        self._authorizer_scope_counts: dict[
+            tuple[str, int, Optional[int]], int
+        ] = {}
+        self._authorizer_scope_lock = RLock()
+        self._authorizer_scope_var: ContextVar[Optional[AuthorizerScope]] = ContextVar(
+            f"aiosqlite_authorizer_scope_{id(self)}", default=None
+        )
 
         if loop is not None:
             warn(
@@ -147,8 +176,145 @@ class Connection:
         cursor = self._conn.execute(sql, parameters)
         return cursor.fetchall()
 
+    @staticmethod
+    def _allow_all(*_args: Any) -> int:
+        return sqlite3.SQLITE_OK
+
+    def _apply_authorizer(self, callback: Optional[AuthorizerCallback]) -> None:
+        if self._worker_closed:
+            return
+        if callback is None:
+            if sys.version_info >= (3, 11):
+                self._conn.set_authorizer(None)
+            else:
+                # Python < 3.11 cannot remove an authorizer with None.
+                self._conn.set_authorizer(self._allow_all)
+        else:
+            self._conn.set_authorizer(callback)
+
+    def _restore_authorizer(self, callback: Optional[AuthorizerCallback]) -> None:
+        if self._worker_closed:
+            return
+        self._apply_authorizer(callback)
+
+    def _run_normal(self, fn, args, kwargs, report_identity):
+        # Resolve the base identity in the worker, after all earlier queued
+        # set_authorizer operations have completed.
+        identity = self._authorizer_identity
+        token = _CURRENT_AUTHORIZER.set(identity)
+        try:
+            result = fn(*args, **kwargs)
+            if report_identity:
+                return result, identity
+            return result
+        finally:
+            _CURRENT_AUTHORIZER.reset(token)
+
+    def _run_in_authorizer_scope(
+        self, identity: AuthorizerIdentity, fn, args, kwargs, report_identity
+    ):
+        previous = self._authorizer_callback
+        token = _CURRENT_AUTHORIZER.set(identity)
+        try:
+            self._apply_authorizer(identity.callback)
+            result = fn(*args, **kwargs)
+            if report_identity:
+                return result, identity
+            return result
+        finally:
+            try:
+                self._restore_authorizer(previous)
+            finally:
+                _CURRENT_AUTHORIZER.reset(token)
+
+    def _current_authorizer_scope(self) -> Optional[AuthorizerScope]:
+        scope = self._authorizer_scope_var.get()
+        if scope is None:
+            return None
+        if scope._owner_task is not asyncio.current_task():
+            # Context variables are inherited by child tasks. Authorizer scopes
+            # are deliberately task-local so a normal writer cannot inherit a
+            # reviewer's permissions merely by being created inside the scope.
+            return None
+        return scope
+
+    def _identity_for_current_task(self) -> Optional[AuthorizerIdentity]:
+        scope = self._current_authorizer_scope()
+        if scope is not None:
+            return scope.identity
+        return self._authorizer_identity
+
+    def _enter_authorizer_scope(self, scope: AuthorizerScope) -> None:
+        key = scope.identity._key()
+        with self._authorizer_scope_lock:
+            active_key = next(iter(self._authorizer_scopes), None)
+            if active_key is not None and active_key != key:
+                raise AuthorizerConflictError(
+                    self._authorizer_scopes[active_key].identity, scope.identity
+                )
+            self._authorizer_scopes.setdefault(key, scope)
+            self._authorizer_scope_counts[key] = (
+                self._authorizer_scope_counts.get(key, 0) + 1
+            )
+
+    def _exit_authorizer_scope(self, key: tuple[str, int, Optional[int]]) -> None:
+        with self._authorizer_scope_lock:
+            count = self._authorizer_scope_counts.get(key, 0) - 1
+            if count <= 0:
+                self._authorizer_scope_counts.pop(key, None)
+                self._authorizer_scopes.pop(key, None)
+            else:
+                self._authorizer_scope_counts[key] = count
+
+    def _set_base_authorizer(
+        self,
+        callback: Optional[AuthorizerCallback],
+        name: Optional[str],
+    ) -> None:
+        self._apply_authorizer(callback)
+        self._authorizer_callback = callback
+        self._authorizer_identity = (
+            None if callback is None else AuthorizerIdentity(callback, name)
+        )
+
+    def _close_connection(self) -> None:
+        self._worker_closed = True
+        self._authorizer_callback = None
+        self._authorizer_identity = None
+        self._conn.close()
+
+    async def _queue_operation(self, fn, args, kwargs, report_identity):
+        if not self._running or not self._connection:
+            raise ValueError("Connection closed")
+
+        scope = self._current_authorizer_scope()
+        if scope is None:
+            function = partial(self._run_normal, fn, args, kwargs, report_identity)
+        else:
+            function = partial(
+                self._run_in_authorizer_scope,
+                scope.identity,
+                fn,
+                args,
+                kwargs,
+                report_identity,
+            )
+        future = asyncio.get_event_loop().create_future()
+
+        self._tx.put_nowait((future, function))
+
+        return await future
+
     async def _execute(self, fn, *args, **kwargs):
         """Queue a function with the given arguments for execution."""
+        return await self._queue_operation(fn, args, kwargs, False)
+
+    async def _execute_with_identity(self, fn, *args, **kwargs):
+        """Queue an operation and return its result with its execution identity."""
+        return await self._queue_operation(fn, args, kwargs, True)
+
+    async def _execute_unscoped(self, fn, *args, **kwargs):
+        """Queue a connection-management function without an authorizer scope."""
         if not self._running or not self._connection:
             raise ValueError("Connection closed")
 
@@ -186,7 +352,8 @@ class Connection:
     @contextmanager
     async def cursor(self) -> Cursor:
         """Create an aiosqlite cursor wrapping a sqlite3 cursor object."""
-        return Cursor(self, await self._execute(self._conn.cursor))
+        cursor, identity = await self._execute_with_identity(self._conn.cursor)
+        return Cursor(self, cursor, identity)
 
     async def commit(self) -> None:
         """Commit the current transaction."""
@@ -203,12 +370,15 @@ class Connection:
             return
 
         try:
-            await self._execute(self._conn.close)
+            await self._execute_unscoped(self._close_connection)
         except Exception:
             LOG.info("exception occurred while closing connection")
             raise
         finally:
             self._connection = None
+            with self._authorizer_scope_lock:
+                self._authorizer_scopes.clear()
+                self._authorizer_scope_counts.clear()
             future = self.stop()
             if future:
                 await future
@@ -220,8 +390,10 @@ class Connection:
         """Helper to create a cursor and execute the given query."""
         if parameters is None:
             parameters = []
-        cursor = await self._execute(self._conn.execute, sql, parameters)
-        return Cursor(self, cursor)
+        cursor, identity = await self._execute_with_identity(
+            self._conn.execute, sql, parameters
+        )
+        return Cursor(self, cursor, identity)
 
     @contextmanager
     async def execute_insert(
@@ -246,14 +418,18 @@ class Connection:
         self, sql: str, parameters: Iterable[Iterable[Any]]
     ) -> Cursor:
         """Helper to create a cursor and execute the given multiquery."""
-        cursor = await self._execute(self._conn.executemany, sql, parameters)
-        return Cursor(self, cursor)
+        cursor, identity = await self._execute_with_identity(
+            self._conn.executemany, sql, parameters
+        )
+        return Cursor(self, cursor, identity)
 
     @contextmanager
     async def executescript(self, sql_script: str) -> Cursor:
         """Helper to create a cursor and execute a user script."""
-        cursor = await self._execute(self._conn.executescript, sql_script)
-        return Cursor(self, cursor)
+        cursor, identity = await self._execute_with_identity(
+            self._conn.executescript, sql_script
+        )
+        return Cursor(self, cursor, identity)
 
     async def interrupt(self) -> None:
         """Interrupt pending queries."""
@@ -328,7 +504,9 @@ class Connection:
         await self._execute(self._conn.set_trace_callback, handler)
 
     async def set_authorizer(
-        self, authorizer_callback: Optional[AuthorizerCallback]
+        self,
+        authorizer_callback: Optional[AuthorizerCallback],
+        name: Optional[str] = None,
     ) -> None:
         """
         Set an authorizer callback to control database access.
@@ -368,8 +546,36 @@ class Connection:
             - ``SQLITE_IGNORE`` (2): Treat operation as no-op
 
             Pass ``None`` to remove the authorizer.
+
+        :param name: Optional label included in the authorizer identity.
         """
-        await self._execute(self._conn.set_authorizer, authorizer_callback)
+        await self._execute_unscoped(
+            self._set_base_authorizer, authorizer_callback, name
+        )
+
+    def authorize(
+        self,
+        authorizer: Union[AuthorizerCallback, AuthorizerIdentity, None],
+        *,
+        name: Optional[str] = None,
+    ) -> AuthorizerScope:
+        """Return a task-local, per-operation SQLite authorizer scope."""
+        return authorize(self, authorizer, name=name)
+
+    authorizer = authorize
+    scoped_authorizer = authorize
+    authorizer_scope = authorize
+    authorized = authorize
+
+    @property
+    def authorizer_identity(self) -> Optional[AuthorizerIdentity]:
+        """Identity for the current task, including an active scope."""
+        return self._identity_for_current_task()
+
+    @property
+    def authorizer_name(self) -> Optional[str]:
+        identity = self.authorizer_identity
+        return None if identity is None else identity.label
 
     async def iterdump(self) -> AsyncIterator[str]:
         """

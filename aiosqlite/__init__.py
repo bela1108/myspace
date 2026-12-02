@@ -21,6 +21,21 @@ from sqlite3 import (  # pylint: disable=redefined-builtin
 
 __author__ = "Amethyst Reese"
 from .__version__ import __version__
+from .authorizer import (
+    AuthorizerCallback,
+    AuthorizerConflict,
+    AuthorizerConflictError,
+    AuthorizerIdentity,
+    AuthorizerScope,
+    AuthorizerScopeConflictError,
+    ScopedAuthorizer,
+    authorizer_identity,
+    authorizer_scope,
+    authorize,
+    current_authorizer,
+    get_current_authorizer,
+    scoped_authorizer,
+)
 from .core import connect, Connection, Cursor
 
 __all__ = [
@@ -33,6 +48,19 @@ __all__ = [
     "connect",
     "Connection",
     "Cursor",
+    "AuthorizerCallback",
+    "authorize",
+    "authorizer_scope",
+    "scoped_authorizer",
+    "AuthorizerScope",
+    "AuthorizerIdentity",
+    "AuthorizerConflict",
+    "AuthorizerConflictError",
+    "AuthorizerScopeConflictError",
+    "ScopedAuthorizer",
+    "get_current_authorizer",
+    "current_authorizer",
+    "authorizer_identity",
     "Row",
     "Warning",
     "Error",

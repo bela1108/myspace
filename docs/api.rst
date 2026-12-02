@@ -18,6 +18,25 @@ Cursors
 .. autoclass:: aiosqlite.cursor.Cursor
     :special-members: __aiter__, __anext__, __aenter__, __aexit__
 
+Scoped Authorizers
+------------------
+
+.. autofunction:: aiosqlite.authorize
+
+.. autofunction:: aiosqlite.scoped_authorizer
+
+.. autoclass:: aiosqlite.AuthorizerScope
+    :members:
+    :special-members: __aenter__, __aexit__
+
+.. autoclass:: aiosqlite.AuthorizerIdentity
+    :members:
+
+.. autofunction:: aiosqlite.get_current_authorizer
+
+.. autoexception:: aiosqlite.AuthorizerConflictError
+    :members:
+
 Errors
 ------
 
@@ -48,4 +67,3 @@ Advanced
 .. autofunction:: register_adapter
 
 .. autofunction:: register_converter
-
