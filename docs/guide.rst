@@ -662,6 +662,48 @@ For more information, see the following API docs:
 * :py:meth:`TaskWrapper.is_revoked` for checking the status of the task
   function itself.
 
+Authorization generations
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For workflows in which an approver may rescind a task's permission while it
+is queued or running, tasks can opt-in to *authorization generations* by
+passing ``authorize=True``. When an authorized task is enqueued, the job
+declares the current generation. For periodic tasks, the approval comes from
+the declaration made when the scheduler enqueues each job.
+
+.. code-block:: python
+
+    @huey.task(authorize=True)
+    def batch_import(batch_id):
+        import_batch(batch_id)
+
+When the approver rescinds authorization, the generation is advanced and any
+tasks that declared an earlier generation become stale:
+
+.. code-block:: python
+
+    # Rescind authorization for all outstanding batch_import() tasks.
+    huey.rescind_authorization(batch_import)
+
+    # The current generation can be inspected:
+    huey.current_generation(batch_import)
+
+A stale task will not be executed. If authorization is rescinded after the
+task function has returned but before its result has been written, ownership
+is verified again and the stale result is not stored -- a neutral terminal
+state (``huey.utils.SKIPPED``) is recorded instead, so consumers waiting on
+the result do not block forever and never see the revoked content. Tasks
+enqueued after the rescission declare the new generation and run normally.
+
+The generation check at result-write time is fenced at the storage layer
+(atomic for the memory and sqlite backends), so a late write from an old
+worker process also leaves the neutral terminal state.
+
+When a task stops due to a stale generation, ``SIGNAL_REVOKED`` is emitted
+with an extra ``stage`` argument indicating where the task stopped:
+``'execute'`` (before running) or ``'store'`` (after the function returned,
+before the result was stored).
+
 Canceling from within a Task
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

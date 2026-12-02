@@ -3,6 +3,14 @@ Changelog
 
 ## Master
 
+* Add optional authorization generations for tasks (``authorize=True``),
+  allowing an approver to rescind permission for outstanding tasks via
+  ``Huey.rescind_authorization()``. Stale tasks are not executed, and result
+  writes are fenced on the declared generation so revoked content is never
+  exposed -- a neutral ``SKIPPED`` terminal state is stored instead.
+  ``SIGNAL_REVOKED`` carries a ``stage`` argument indicating where the task
+  stopped.
+
 [View commits](https://github.com/coleifer/huey/compare/3.5.4...master)
 
 ## 3.5.4

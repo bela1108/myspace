@@ -311,6 +311,13 @@ class Huey(object):
         if task.expires:
             task.resolve_expires(self.utc)
 
+        # Tasks that require authorization declare the current generation
+        # when they are enqueued. For periodic tasks this means each job's
+        # approval comes from the declaration made when the job itself is
+        # enqueued by the scheduler.
+        if task.authorize and task.auth_generation is None:
+            task.auth_generation = self.current_generation(type(task))
+
         self._emit(S.SIGNAL_ENQUEUED, task)
 
         if self._immediate:
@@ -382,6 +389,24 @@ class Huey(object):
         return self.storage.put_data(key, self.serializer.serialize(data),
                                      is_result=True)
 
+    def _store_result_fenced(self, task, task_value):
+        """
+        Store the task's result fenced on the authorization generation the
+        task declared when it was enqueued. If the generation no longer
+        matches (i.e. authorization was rescinded after the task function
+        returned), a neutral terminal state (``SKIPPED``) is stored instead
+        of the task's return value.
+
+        :return: True if the result was stored, False if the write was stale.
+        """
+        return self.storage.put_data_if_generation(
+            task.id,
+            self.serializer.serialize(task_value),
+            self._generation_key(type(task)),
+            task.auth_generation,
+            self.serializer.serialize(SKIPPED),
+            is_result=True)
+
     def put_if_empty(self, key, data, ttl=None):
         return self.storage.put_if_empty(key, self.serializer.serialize(data),
                                          ttl)
@@ -419,6 +444,10 @@ class Huey(object):
         elif self.is_revoked(task, timestamp, False):
             logger.warning('Task %s was revoked, not executing', task)
             self._emit(S.SIGNAL_REVOKED, task)
+            self._abort_chord_member(task, SKIPPED)
+        elif self._is_stale(task):
+            logger.warning('Task %s authorization stale, not executing', task)
+            self._emit(S.SIGNAL_REVOKED, task, 'execute')
             self._abort_chord_member(task, SKIPPED)
         elif task.expires_resolved and task.expires_resolved < timestamp:
             logger.info('Task %s expired, not executing.', task)
@@ -510,8 +539,28 @@ class Huey(object):
 
         store = self.results and not isinstance(task, PeriodicTask)
         if exception is None:
+            stale = False
             if store and (task_value is not None or self.store_none):
-                self.put_result(task.id, task_value)
+                if task.authorize:
+                    # Verify ownership after the task function returned,
+                    # fencing the result write on the declared generation.
+                    # A stale (late) write leaves a neutral terminal state.
+                    stale = not self._store_result_fenced(task, task_value)
+                else:
+                    self.put_result(task.id, task_value)
+            elif task.authorize:
+                # Nothing to store, but still verify ownership so that the
+                # emitted signal reflects where the task stopped.
+                stale = self._is_stale(task)
+
+            if stale:
+                logger.warning('Task %s authorization rescinded before '
+                               'result stored.', task.id)
+                self._run_post_execute(task, task_value, exception)
+                self._emit(S.SIGNAL_REVOKED, task, 'store')
+                self._abort_chord_member(task, SKIPPED)
+                return task_value
+
             self._run_post_execute(task, task_value, exception)
             self._emit(S.SIGNAL_COMPLETE, task)
             if task.on_complete:
@@ -625,6 +674,34 @@ class Huey(object):
         if isinstance(task_class, TaskWrapper):
             task_class = task_class.task_class
         return ':'.join((key, self._registry.task_to_string(task_class)))
+
+    def _generation_key(self, task_class):
+        return self._task_key(task_class, 'authgen')
+
+    def current_generation(self, task_class):
+        """
+        Return the current authorization generation for the given task class.
+        Only meaningful for tasks declared with ``authorize=True``.
+        """
+        return self.storage.incr(self._generation_key(task_class), 0)
+
+    def rescind_authorization(self, task_class):
+        """
+        Rescind authorization for the given task class by advancing its
+        authorization generation. Any tasks that were enqueued under an
+        earlier generation become stale: they will not execute, and if a
+        stale task already ran, its result will not be stored (a neutral
+        terminal state is recorded instead). Tasks enqueued afterwards
+        declare the new generation and run normally.
+
+        :return: the new authorization generation.
+        """
+        return self.storage.incr(self._generation_key(task_class))
+
+    def _is_stale(self, task):
+        if not task.authorize or task.auth_generation is None:
+            return False
+        return self.current_generation(type(task)) != task.auth_generation
 
     def revoke_all(self, task_class, revoke_until=None, revoke_once=False):
         if revoke_until is not None:
@@ -793,6 +870,7 @@ class Huey(object):
 
 
 class Task(object):
+    authorize = False
     default_expires = None
     default_priority = None
     default_retries = 0
@@ -803,12 +881,14 @@ class Task(object):
     def __init__(self, args=None, kwargs=None, id=None, eta=None, retries=None,
                  retry_delay=None, priority=None, expires=None,
                  on_complete=None, on_error=None, expires_resolved=None,
-                 timeout=None, chord_config=None, retry_backoff=None):
+                 timeout=None, chord_config=None, retry_backoff=None,
+                 auth_generation=None):
         self.name = type(self).__name__
         self.args = () if args is None else args
         self.kwargs = {} if kwargs is None else kwargs
         self.id = id or self.create_id()
         self.revoke_id = 'r:%s' % self.id
+        self.auth_generation = auth_generation
         self.eta = eta
         self.retries = retries if retries is not None else self.default_retries
         self.retry_delay = retry_delay if retry_delay is not None else \

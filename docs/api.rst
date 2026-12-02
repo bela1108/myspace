@@ -829,6 +829,28 @@ Huey object
 
         .. seealso:: Use :py:meth:`TaskWrapper.restore` instead.
 
+    .. py:method:: current_generation(task_class)
+
+        :param task_class: a task class or :py:class:`TaskWrapper` declared
+            with ``authorize=True``.
+        :returns: the current authorization generation (int).
+
+        Return the current authorization generation for the given task. Only
+        meaningful for tasks declared with ``authorize=True``.
+
+    .. py:method:: rescind_authorization(task_class)
+
+        :param task_class: a task class or :py:class:`TaskWrapper` declared
+            with ``authorize=True``.
+        :returns: the new authorization generation.
+
+        Rescind authorization for the given task by advancing its
+        authorization generation. Outstanding tasks that declared an earlier
+        generation become stale: they will not be executed, and if a stale
+        task already ran, its result is replaced with a neutral terminal
+        state (``huey.utils.SKIPPED``) rather than being stored. Tasks
+        enqueued afterwards declare the new generation and run normally.
+
     .. py:method:: is_revoked(task, timestamp=None, peek=True)
 
         :param task: either a task instance, a task ID, a Result, or a Task class.
@@ -2543,4 +2565,3 @@ Huey comes with several built-in storage implementations:
 
 .. autoclass:: huey.storage.BaseStorage
    :members:
-

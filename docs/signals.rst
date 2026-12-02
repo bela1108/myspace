@@ -50,7 +50,10 @@ handler beyond the standard ``(signal, task)`` pair.
    * - ``SIGNAL_REVOKED``
      - Task was revoked and will not be executed. No further signals are
        emitted for this task.
-     - None
+     - ``stage``: only present when the task's authorization generation was
+       rescinded (``authorize=True`` tasks). Either ``'execute'`` (stopped
+       before running) or ``'store'`` (stopped after the task function
+       returned, before the result was stored).
    * - ``SIGNAL_EXPIRED``
      - Task's expiration time has passed, so it will not be executed.
      - None

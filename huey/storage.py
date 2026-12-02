@@ -252,6 +252,33 @@ class BaseStorage(object):
         self.put_data(key, value)
         return True
 
+    def put_data_if_generation(self, key, value, gen_key, generation,
+                               fallback, is_result=False):
+        """
+        Fenced write: store ``value`` at ``key`` only if the counter at
+        ``gen_key`` currently equals ``generation``. Otherwise store
+        ``fallback`` instead, so a stale writer leaves a neutral terminal
+        state rather than its own (out-of-date) value.
+
+        :param bytes key: lookup key
+        :param bytes value: value to store when the generation matches
+        :param bytes gen_key: counter key tracking the current generation
+        :param int generation: the generation declared by the writer
+        :param bytes fallback: neutral value stored when the generation does
+            not match
+        :param bool is_result: indicate if we are storing a (volatile) task
+            result versus metadata like a task revocation key or lock.
+        :return: True if ``value`` was stored, False if ``fallback`` was.
+
+        The default implementation is not atomic. Backends may override this
+        method to provide atomic compare-and-store semantics.
+        """
+        if self.incr(gen_key, 0) == generation:
+            self.put_data(key, value, is_result=is_result)
+            return True
+        self.put_data(key, fallback, is_result=is_result)
+        return False
+
     def incr(self, key, amount=1):
         """
         Atomically increment a counter, returning the new value. If the key
@@ -416,6 +443,15 @@ class MemoryStorage(BaseStorage):
                 return False
             self._results[key] = value
             return True
+
+    def put_data_if_generation(self, key, value, gen_key, generation,
+                               fallback, is_result=False):
+        with self._lock:
+            if self._counters.get(gen_key, 0) == generation:
+                self._results[key] = value
+                return True
+            self._results[key] = fallback
+            return False
 
     def incr(self, key, amount=1):
         with self._lock:
@@ -1046,6 +1082,22 @@ class SqliteStorage(BaseSqlStorage):
             return False
         else:
             return True
+
+    def put_data_if_generation(self, key, value, gen_key, generation,
+                               fallback, is_result=False):
+        with self.db(commit=True) as curs:
+            curs.execute('select value from counter where queue=? and key=?',
+                         (self.name, gen_key))
+            row = curs.fetchone()
+            current = row[0] if row is not None else 0
+            if current == generation:
+                stored = value
+            else:
+                stored = fallback
+            curs.execute('insert or replace into kv (queue, key, value) '
+                         'values (?, ?, ?)',
+                         (self.name, key, self.to_blob(stored)))
+        return current == generation
 
     def incr(self, key, amount=1):
         with self.db(commit=True) as curs:
