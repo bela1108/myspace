@@ -30,6 +30,9 @@ from ..utils import cached_property
 from .utils import get_current_url
 from .utils import get_host
 
+if t.TYPE_CHECKING:
+    from ..sites import TrustedSites
+
 
 class Request:
     """Represents the non-IO parts of a HTTP request, including the
@@ -112,6 +115,15 @@ class Request:
     #:
     #: .. versionadded:: 0.9
     trusted_hosts: list[str] | None = None
+
+    #: An optional :class:`~werkzeug.sites.TrustedSites` mapping of
+    #: business-declared site identities. If set, the hosts declared as
+    #: service entries are used to validate :attr:`host` instead of
+    #: :attr:`trusted_hosts`, and routing entry points use the mapping to
+    #: decide which hosts may appear in generated absolute links.
+    #:
+    #: .. versionadded:: 3.2
+    trusted_sites: TrustedSites | None = None
 
     def __init__(
         self,
@@ -255,8 +267,13 @@ class Request:
 
         See :func:`.get_host` for a detailed explanation.
         """
+        trusted_hosts = self.trusted_hosts
+
+        if self.trusted_sites is not None:
+            trusted_hosts = self.trusted_sites.serve_hosts
+
         return get_host(
-            self.scheme, self.headers.get("Host"), self.server, self.trusted_hosts
+            self.scheme, self.headers.get("Host"), self.server, trusted_hosts
         )
 
     @cached_property

@@ -26,6 +26,7 @@ from .security import _windows_device_files
 from .security import safe_join
 
 if t.TYPE_CHECKING:
+    from .sites import TrustedSites
     from .wrappers.response import Response
 
 T = t.TypeVar("T")
@@ -209,7 +210,11 @@ def secure_filename(filename: str) -> str:
 
 
 def redirect(
-    location: str, code: int = 303, Response: type[Response] | None = None
+    location: str,
+    code: int = 303,
+    Response: type[Response] | None = None,
+    *,
+    trusted_sites: TrustedSites | None = None,
 ) -> Response:
     """Create a response that redirects the client to the target location.
 
@@ -237,6 +242,15 @@ def redirect(
         the next request. Defaults to ``303``.
     :param Response: The response class. Defaults to
         :class:`werkzeug.wrappers.Response`.
+    :param trusted_sites: An optional :class:`~werkzeug.sites.TrustedSites`
+        mapping. If given, an absolute ``location`` must name an approved
+        link destination, and a legacy host is switched to its declared
+        canonical host. Relative locations pass through unchanged.
+        :class:`~werkzeug.exceptions.SecurityError` is raised for any other
+        host, so an unknown host is never written into the response.
+
+    .. versionchanged:: 3.2
+        Added the ``trusted_sites`` parameter.
 
     .. versionchanged:: 3.2
         ``code`` defaults to 303 instead of 302.
@@ -249,6 +263,9 @@ def redirect(
     """
     if Response is None:
         from .wrappers import Response
+
+    if trusted_sites is not None:
+        location = trusted_sites.check_redirect(location)
 
     html_location = escape(location)
     response = Response(  # type: ignore[misc]

@@ -8,6 +8,7 @@ from pprint import pformat
 from threading import Lock
 from urllib.parse import quote
 from urllib.parse import urljoin
+from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 
 from ..datastructures import HeaderSet
@@ -32,6 +33,7 @@ from .rules import _simple_rule_re
 from .rules import Rule
 
 if t.TYPE_CHECKING:
+    from ..sites import TrustedSites
     from .rules import RuleFactory
 
 
@@ -68,6 +70,14 @@ class Map:
         of each :class:`Rule`, which defaults to ``default_subdomain``, which
         defaults to empty. Enabled by default, but always disabled if
         ``host_matching`` is enabled.
+    :param trusted_sites: An optional :class:`~werkzeug.sites.TrustedSites`
+        mapping of business-declared site identities. If set, absolute links
+        are only generated to declared link destinations, legacy hosts are
+        switched to their canonical host, and redirect or error responses
+        never write an undeclared host into their ``Location``.
+
+    .. versionadded:: 3.2
+        The ``trusted_sites`` parameter was added.
 
     .. versionchanged:: 3.2
         The ``subdomain_matching`` parameter was added.
@@ -121,6 +131,7 @@ class Map:
         host_matching: bool = False,
         *,
         subdomain_matching: bool = True,
+        trusted_sites: TrustedSites | None = None,
     ) -> None:
         self._matcher = StateMachineMatcher(merge_slashes)
         self._rules_by_endpoint: dict[t.Any, list[Rule]] = {}
@@ -132,6 +143,7 @@ class Map:
         self.redirect_defaults = redirect_defaults
         self.subdomain_matching = subdomain_matching and not host_matching
         self.host_matching = host_matching
+        self.trusted_sites = trusted_sites
 
         self.converters = dict(self.default_converters)
 
@@ -210,6 +222,7 @@ class Map:
         default_method: str = "GET",
         path_info: str | None = None,
         query_args: t.Mapping[str, t.Any] | str | None = None,
+        trusted_sites: TrustedSites | None = None,
     ) -> MapAdapter:
         """Create a :class:`MapAdapter` to match and build URLs based on the
         given request information. Typically, you should call
@@ -232,6 +245,12 @@ class Map:
             rules. Defaults to the base ``/``.
         :param query_args: The part of the URL after ``?``. Used to preserve the
             args when redirecting during matching, not used to match or build.
+        :param trusted_sites: An optional
+            :class:`~werkzeug.sites.TrustedSites` mapping overriding the one
+            configured on the :class:`Map`.
+
+        .. versionadded:: 3.2
+            The ``trusted_sites`` parameter was added.
 
         .. versionchanged:: 1.0
             If ``url_scheme`` is ``ws`` or ``wss``, only WebSocket rules
@@ -277,6 +296,9 @@ class Map:
             script_name=script_name,
             path_info=path_info,
             query_args=query_args,
+            trusted_sites=(
+                trusted_sites if trusted_sites is not None else self.trusted_sites
+            ),
         )
 
     def bind_to_environ(
@@ -436,6 +458,11 @@ class Map:
             script_name=request.root_path,
             path_info=request.path,
             query_args=request.query_string.decode(),
+            trusted_sites=(
+                self.trusted_sites
+                if self.trusted_sites is not None
+                else getattr(request, "trusted_sites", None)
+            ),
         )
 
     def update(self) -> None:
@@ -474,6 +501,7 @@ class MapAdapter:
         path_info: str,
         default_method: str,
         query_args: t.Mapping[str, t.Any] | str | None = None,
+        trusted_sites: TrustedSites | None = None,
     ):
         self.map = map
         self.server_name = server_name
@@ -488,6 +516,7 @@ class MapAdapter:
         self.default_method = default_method
         self.query_args = query_args
         self.websocket = self.url_scheme in {"ws", "wss"}
+        self.trusted_sites = trusted_sites
 
     def dispatch(
         self,
@@ -738,12 +767,13 @@ class MapAdapter:
                     netloc = self.server_name
 
                 raise RequestRedirect(
-                    urljoin(
-                        f"{self.url_scheme or 'http'}://{netloc}{self.script_name}",
-                        redirect_url,
+                    self._response_url(
+                        urljoin(
+                            f"{self.url_scheme or 'http'}://{netloc}{self.script_name}",
+                            redirect_url,
+                        )
                     )
                 )
-
             if return_rule:
                 return rule, rv
             else:
@@ -830,6 +860,31 @@ class MapAdapter:
             return _urlencode(query_args)
         return query_args
 
+    def _response_url(self, url: str) -> str:
+        """Ensure a URL used in a redirect or error response does not name
+        an undeclared host. If a :class:`~werkzeug.sites.TrustedSites`
+        mapping is set and the URL's host is not a declared service entry,
+        the host is stripped, leaving a relative URL.
+
+        :internal:
+        """
+        sites = self.trusted_sites
+
+        if sites is None:
+            return url
+
+        parts = urlsplit(url)
+
+        if not parts.netloc:
+            return url
+
+        entry = sites.for_host(parts.netloc)
+
+        if entry is not None and entry.serve:
+            return url
+
+        return urlunsplit(("", "", parts.path, parts.query, ""))
+
     def make_redirect_url(
         self,
         path_info: str,
@@ -851,7 +906,7 @@ class MapAdapter:
         scheme = self.url_scheme or "http"
         host = self.get_host(domain_part)
         path = "/".join((self.script_name.strip("/"), path_info.lstrip("/")))
-        return urlunsplit((scheme, host, path, query_str, None))
+        return self._response_url(urlunsplit((scheme, host, path, query_str, None)))
 
     def make_alias_redirect_url(
         self,
@@ -962,6 +1017,15 @@ class MapAdapter:
         :param url_scheme: Scheme to use for absolute URLs. Defaults to
             :attr:`url_scheme`.
 
+        If a :class:`~werkzeug.sites.TrustedSites` mapping is set, absolute
+        URLs are only generated to declared link destinations, and legacy
+        hosts are switched to their declared canonical host. Otherwise a
+        :class:`.BuildError` is raised.
+
+        .. versionchanged:: 3.2
+            Absolute URLs are validated against the ``trusted_sites``
+            mapping if one is configured.
+
         .. versionchanged:: 2.0
             Added the ``url_scheme`` parameter.
 
@@ -1011,6 +1075,14 @@ class MapAdapter:
             or (self.map.host_matching and host == self.server_name)
         ):
             return f"{self.script_name.rstrip('/')}/{path.lstrip('/')}"
+
+        if self.trusted_sites is not None:
+            link_host = self.trusted_sites.link_host_for(host)
+
+            if link_host is None:
+                raise BuildError(endpoint, values, method, self)
+
+            host = link_host
 
         scheme = f"{url_scheme}:" if url_scheme else ""
         return f"{scheme}//{host}{self.script_name[:-1]}/{path.lstrip('/')}"

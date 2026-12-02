@@ -3,6 +3,16 @@
 Version 3.2.0
 -------------
 
+-   Add an optional :class:`werkzeug.sites.TrustedSites` mapping of
+    business-declared site identities. It distinguishes hosts that may
+    serve requests, hosts approved as destinations of generated absolute
+    links, and legacy hosts that switch to a canonical host. The mapping
+    is consulted by :attr:`Request.trusted_sites`, by ``Map`` and
+    ``MapAdapter`` when building absolute URLs and redirect or error
+    responses, and by :func:`werkzeug.utils.redirect`. Relative URLs are
+    unaffected, and undeclared hosts are never written into response
+    links.
+
 -   Drop support for Python 3.9 and 3.10. :pr:`3098`
 -   Remove previous deprecated code: :pr:`3099`
 
