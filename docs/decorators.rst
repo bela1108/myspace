@@ -5,10 +5,43 @@ Modifying the Policy with Decorators
 ====================================
 
 Content Security Policies should be restricted and paranoid by default.  You may, on some views,
-need to expand or change the policy. django-csp includes four decorators to help.
+need to expand or change the policy. django-csp includes decorators to help, including the
+time-boxed per-tenant :func:`~csp.decorators.csp_lease`.
 
 All decorators take an optional keyword argument, ``REPORT_ONLY``, which defaults to ``False``. If
 set to ``True``, the decorator will update the report-only policy instead of the enforced policy.
+
+``@csp_lease``
+==============
+
+The ``@csp_lease`` decorator attaches one or more temporary
+:class:`~csp.leases.Lease` approvals to a view. The middleware adjudicates
+each lease against the request's tenant, its resource directive and the
+current clock, then records every decision (applied, expired, mismatched or
+superseded) on the response's policy audit. Leases only relax the enforced
+policy; the report-only policy keeps tracking the global template. See
+:ref:`the lease documentation <leases-chapter>` for the full reference.
+
+.. code-block:: python
+
+    from datetime import datetime, timedelta, timezone
+
+    from csp.decorators import csp_lease
+    from csp.leases import Lease
+
+    now = datetime.now(timezone.utc)
+
+    @csp_lease(
+        Lease(
+            lease_id="TA-2026-0007",
+            tenant="tenant-42",
+            directive="style-src",
+            sources=("styles.cdn.example.com",),
+            valid_from=now,
+            valid_until=now + timedelta(days=7),
+        )
+    )
+    def migrated_report_view(request): ...
 
 ``@csp_exempt``
 ===============

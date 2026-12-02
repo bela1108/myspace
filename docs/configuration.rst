@@ -124,6 +124,11 @@ policy.
     list of sources for that directive. The following is a list of all the directives that can be
     configured.
 
+``POLICY_GENERATION``
+    An optional integer identifying which version of the global policy is currently in effect. It
+    is recorded on every response's policy audit (see :ref:`leases-chapter`) so violation reports
+    can be correlated with the exact global rule generation that acted on a page. Defaults to ``1``.
+
     .. note::
 
        The CSP keyword values of ``'self'``, ``'unsafe-inline'``, ``'strict-dynamic'``, etc. must be

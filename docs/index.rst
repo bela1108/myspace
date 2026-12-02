@@ -21,6 +21,7 @@ Contents:
    configuration
    migration-guide
    decorators
+   leases
    nonce
    trusted_types
    reports

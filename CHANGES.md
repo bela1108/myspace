@@ -1,6 +1,24 @@
 CHANGES
 =======
 
+Unreleased
+==========
+
+## New Features and Improvements
+
+- **Temporary per-tenant policy leases**: Add optional, time-boxed `csp.leases.Lease` approvals
+that relax a single resource directive for a single tenant. Leases are supplied with the new
+`@csp_lease` decorator and/or a configurable `CSP_LEASE_PROVIDER`, and are adjudicated by
+`CSPMiddleware` against the request tenant, the lease directive and a single per-response clock
+reading. The report-only policy always keeps tracking the global template.
+- **Policy audit records**: Every response now carries an immutable `PolicyAudit` recording the
+global policy generation and every lease decision with its reason (`lease-applied`,
+`lease-expired`, `lease-not-started`, `lease-tenant-mismatch`, `lease-superseded`,
+`tenant-unmarked`, `no-leases`, `global-only`). Enable `CSP_POLICY_AUDIT_HEADER` to also expose
+it as a `Content-Security-Policy-Audit` JSON header so report pipelines can correlate which
+temporary approval and which global rule generation acted on the same page. Global policy
+generations are configurable with the optional `POLICY_GENERATION` policy key.
+
 4.0
 ===
 

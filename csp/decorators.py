@@ -3,12 +3,63 @@ from __future__ import annotations
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Callable
 
+from csp.leases import Lease
+from csp.middleware import CSP_LEASES_ATTR
+
 if TYPE_CHECKING:
     from django.http import HttpResponseBase
 
     # A generic Django view function
     _VIEW_T = Callable[..., HttpResponseBase]
     _VIEW_DECORATOR_T = Callable[[_VIEW_T], _VIEW_T]
+
+
+def csp_lease(*leases: Lease) -> _VIEW_DECORATOR_T:
+    """Attach one or more temporary lease approvals to a view's responses.
+
+    The middleware adjudicates the leases against the request's tenant, the
+    affected resource directive and the current clock. Leases that are
+    expired, not yet valid or granted to another tenant are recorded on the
+    response's policy audit but do not modify the enforced policy.
+
+    Decorators can be stacked; leases from every decorator are combined.
+
+    .. code-block:: python
+
+        from datetime import datetime, timezone
+        from csp.decorators import csp_lease
+        from csp.leases import Lease
+
+
+        @csp_lease(
+            Lease(
+                lease_id="TA-2026-0007",
+                tenant="tenant-42",
+                directive="style-src",
+                sources=("cdn.example.com",),
+                valid_from=datetime(2026, 12, 1, tzinfo=timezone.utc),
+                valid_until=datetime(2026, 12, 8, tzinfo=timezone.utc),
+            )
+        )
+        def report_view(request): ...
+    """
+    if not leases:
+        raise ValueError("csp_lease requires at least one Lease.")
+    for lease in leases:
+        if not isinstance(lease, Lease):
+            raise TypeError("csp_lease only accepts csp.leases.Lease instances.")
+
+    def decorator(f: _VIEW_T) -> _VIEW_T:
+        @wraps(f)
+        def _wrapped(*a: Any, **kw: Any) -> HttpResponseBase:
+            resp = f(*a, **kw)
+            existing = tuple(getattr(resp, CSP_LEASES_ATTR, ()))
+            setattr(resp, CSP_LEASES_ATTR, existing + tuple(leases))
+            return resp
+
+        return _wrapped
+
+    return decorator
 
 
 def csp_exempt(REPORT_ONLY: bool | None = None) -> _VIEW_DECORATOR_T:
