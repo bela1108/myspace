@@ -33,6 +33,35 @@ See the [tutorial](https://python-json-patch.readthedocs.io/en/latest/tutorial.h
 for examples.
 Both sender and receiver must support the extension.
 
+Scoped review patches
+----------------------
+`ReadPolicy` binds a receiver's field/item read permission to the output
+transformation used for both trusted snapshots. `build_scoped_patch()`
+projects the old and new snapshots through that same policy, aligns arrays by
+business identity (the `id` member by default), and returns a `ScopedPatch`.
+Its `patch` only contains operations on the receiver-visible projection: list
+reorders become `move` operations at projected indices, withdrawn visible
+fields become `remove` operations, and collapsed items contribute no values or
+positions at all. `verify_replay()` checks the reviewed copy's fingerprint and
+replays the patch into the published target projection.
+
+    import jsonpatch
+
+    policy = jsonpatch.ReadPolicy([
+        ('report_id',),
+        ('rows', jsonpatch.ANY_ITEM, 'id'),
+        ('rows', jsonpatch.ANY_ITEM, 'amount'),
+    ], deny=[('rows', jsonpatch.ItemRef('internal'))])
+
+    scoped = jsonpatch.build_scoped_patch(src, dst, policy)
+    scoped.verify_replay(scoped.source_view)
+
+The demo in `scoped_patch_demo.py` publishes the same snapshot pair to two
+receivers with different permissions and shows their different patches:
+
+    python scoped_patch_demo.py
+    python tests_scoped_patch.py
+
 Type hints
 ----------
 jsonpatch ships type stubs (in the `jsonpatch-stubs` directory, as

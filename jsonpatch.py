@@ -36,6 +36,7 @@ import bisect
 import collections
 import copy
 import functools
+import hashlib
 import json
 from collections.abc import (Mapping, MutableMapping, MutableSequence,
                              Sequence)
@@ -1867,3 +1868,644 @@ def _to_existing_last(pointer, doc):
         raise JsonPointerException("invalid array index '{0}'".format(part))
 
     return subobj, part
+
+
+# Scoped review projections -------------------------------------------------
+#
+# A scoped patch is derived from two trusted snapshots, but only from the
+# projection that a receiver is allowed to read. Array elements are addressed
+# by business identity while the snapshot is projected, and again while the
+# patch is built, but the operations themselves only contain ordinary JSON
+# Pointer array indices of the projected array. Operations for collapsed
+# items therefore never enter the patch.
+
+_SCOPE_OMIT = object()
+_SCOPE_NO_ID = object()
+
+
+class ScopedPatchError(JsonPatchException):
+    """Raised when a scoped projection or patch cannot be produced safely."""
+
+
+class ScopedPatchVerificationError(JsonPatchException):
+    """Raised when a receiver cannot replay the published patch.
+
+    Messages are deliberately generic: they contain neither hidden values nor
+    hidden paths.
+    """
+
+
+class _AnySegment:
+    __slots__ = ()
+
+    def __repr__(self):
+        return 'ANY'
+
+
+class _AnyItem:
+    __slots__ = ()
+
+    def __repr__(self):
+        return 'ANY_ITEM'
+
+
+ANY = _AnySegment()
+ANY_ITEM = _AnyItem()
+
+
+class ItemRef:
+    """A path segment for an array element with a business identity.
+
+    ``ItemRef('north')`` addresses the element whose configured identity is
+    ``'north'`` in permission patterns. It never appears in a patch path.
+    """
+
+    __slots__ = ('value',)
+
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, ItemRef) and self.value == other.value
+
+    def __hash__(self):
+        return hash((ItemRef, self.value))
+
+    def __repr__(self):
+        return 'ItemRef({0!r})'.format(self.value)
+
+
+class IndexRef:
+    """A path segment for an array element without a business identity."""
+
+    __slots__ = ('index',)
+
+    def __init__(self, index):
+        self.index = index
+
+    def __eq__(self, other):
+        return isinstance(other, IndexRef) and self.index == other.index
+
+    def __hash__(self):
+        return hash((IndexRef, self.index))
+
+    def __repr__(self):
+        return 'IndexRef({0!r})'.format(self.index)
+
+
+def _scope_canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'),
+                      ensure_ascii=False, allow_nan=True, default=repr)
+
+
+def _scope_digest(value):
+    return hashlib.sha256(_scope_canonical(value).encode('utf-8')).hexdigest()
+
+
+def _scope_equal(left, right):
+    try:
+        return _scope_canonical(left) == _scope_canonical(right)
+    except (TypeError, ValueError, RecursionError):
+        return left == right
+
+
+def _scope_pattern(pattern):
+    if isinstance(pattern, str) or pattern is ANY or pattern is ANY_ITEM \
+            or isinstance(pattern, (ItemRef, IndexRef)):
+        pattern = (pattern,)
+    return tuple(pattern)
+
+
+def _scope_atom_matches(atom, segment):
+    if atom is ANY:
+        return True
+    if atom is ANY_ITEM:
+        return isinstance(segment, (ItemRef, IndexRef))
+    if isinstance(atom, ItemRef):
+        return isinstance(segment, ItemRef) and segment.value == atom.value
+    if isinstance(atom, IndexRef):
+        return isinstance(segment, IndexRef) and segment.index == atom.index
+    return isinstance(segment, str) and atom == segment
+
+
+def _scope_pattern_matches(pattern, path):
+    if len(pattern) > len(path):
+        return False
+    return all(_scope_atom_matches(atom, segment)
+               for atom, segment in zip(pattern, path))
+
+
+def _scope_patterns_json(patterns):
+    return [_scope_atom_json(atom) for atom in patterns]
+
+
+def _scope_atom_json(atom):
+    if atom is ANY:
+        return '*'
+    if atom is ANY_ITEM:
+        return {'any_item': True}
+    if isinstance(atom, ItemRef):
+        return {'item': atom.value}
+    if isinstance(atom, IndexRef):
+        return {'index': atom.index}
+    return atom
+
+
+class _Projection:
+    __slots__ = ('value', 'members', 'elements', 'item_identity')
+
+    def __init__(self, value, members=None, elements=None):
+        self.value = value
+        self.members = members
+        self.elements = elements
+        self.item_identity = _SCOPE_NO_ID
+
+
+class ReadPolicy:
+    """A receiver's read permission and output transformation.
+
+    ``allow`` and ``deny`` are sequences of path patterns. A pattern is a
+    tuple of object member names and array-element atoms, such as
+
+    - ``('report_id',)`` for an object member,
+    - ``('branches', ANY_ITEM, 'revenue')`` for a member of every branch,
+    - ``('branches', ItemRef('hq-only'))`` to grant or, in ``deny``, withdraw
+      an element and everything below it.
+
+    Patterns grant (or deny) the matching location and its whole subtree.
+    Object containers on the way to a visible value are retained even when
+    they are not themselves named by a pattern. A container with no visible
+    value is omitted, which is how collapsed array elements disappear from
+    the receiver's copy. ``deny`` takes precedence over ``allow``.
+
+    ``identity`` selects the business identity of array elements. It can be a
+    member name, a sequence of member names to try in order, a callable, or
+    ``None``. Elements without an identity fall back to positional array
+    replacement. ``transform``, if given, is called as ``transform(path,
+    value)`` for every visible scalar and its result is placed in the
+    projection; it must not change the shape of a visible container.
+    """
+
+    def __init__(self, allow, deny=(), *, identity='id', transform=None,
+                 name=None, version=1):
+        self.allow = tuple(_scope_pattern(pattern) for pattern in allow)
+        self.deny = tuple(_scope_pattern(pattern) for pattern in deny)
+        self.identity = identity
+        self.transform = transform
+        self.name = name
+        self.version = version
+
+    def _allows(self, path):
+        if any(_scope_pattern_matches(pattern, path)
+               for pattern in self.deny):
+            return False
+        return any(_scope_pattern_matches(pattern, path)
+                   for pattern in self.allow)
+
+    def _identity_of(self, item):
+        if self.identity is None:
+            return _SCOPE_NO_ID
+        if callable(self.identity):
+            identity = self.identity(item)
+        else:
+            if not isinstance(item, Mapping):
+                return _SCOPE_NO_ID
+            keys = (self.identity,) if isinstance(self.identity, str) \
+                else tuple(self.identity)
+            identity = _SCOPE_NO_ID
+            for key in keys:
+                if key in item:
+                    identity = item[key]
+                    break
+        if identity is _SCOPE_NO_ID or identity is None:
+            return _SCOPE_NO_ID
+        try:
+            hash(identity)
+        except TypeError:
+            return _SCOPE_NO_ID
+        return identity
+
+    def _transform(self, path, value):
+        if self.transform is None:
+            return value
+        return self.transform(path, value)
+
+    def _project(self, value, path):
+        if isinstance(value, Mapping):
+            members = {}
+            for key, child in value.items():
+                projected = self._project(child, path + (key,))
+                if projected is not _SCOPE_OMIT:
+                    members[key] = projected
+            if members or self._allows(path) or not path:
+                return _Projection(
+                    {key: child.value for key, child in members.items()},
+                    members=members,
+                )
+            return _SCOPE_OMIT
+
+        if isinstance(value, Sequence) and not isinstance(
+                value, (str, bytes, bytearray)):
+            elements = []
+            for index, item in enumerate(value):
+                identity = self._identity_of(item)
+                if identity is _SCOPE_NO_ID:
+                    item_path = path + (IndexRef(index),)
+                else:
+                    item_path = path + (ItemRef(identity),)
+                projected = self._project(item, item_path)
+                if projected is not _SCOPE_OMIT:
+                    projected.item_identity = identity
+                    elements.append(projected)
+            if elements or self._allows(path) or not path:
+                return _Projection(
+                    [element.value for element in elements],
+                    elements=elements,
+                )
+            return _SCOPE_OMIT
+
+        if not self._allows(path):
+            return _SCOPE_OMIT
+        return _Projection(self._transform(path, value))
+
+    def project(self, document):
+        """Return the receiver-visible value of a trusted snapshot."""
+        projection = self._project(document, ())
+        if projection is _SCOPE_OMIT:
+            raise ScopedPatchError(
+                'the read policy grants no access to the document root')
+        return projection.value
+
+    def _project_node(self, document):
+        projection = self._project(document, ())
+        if projection is _SCOPE_OMIT:
+            raise ScopedPatchError(
+                'the read policy grants no access to the document root')
+        return projection
+
+    def _descriptor(self):
+        if callable(self.identity):
+            identity = {'callable': '{0}.{1}'.format(
+                getattr(self.identity, '__module__', ''),
+                getattr(self.identity, '__qualname__', repr(self.identity)))}
+        elif isinstance(self.identity, str) or self.identity is None:
+            identity = self.identity
+        else:
+            identity = list(self.identity)
+        return {
+            'allow': [_scope_patterns_json(pattern)
+                      for pattern in self.allow],
+            'deny': [_scope_patterns_json(pattern)
+                     for pattern in self.deny],
+            'identity': identity,
+            'version': self.version,
+            'name': self.name,
+        }
+
+    @property
+    def policy_id(self):
+        if self.name:
+            return '{0}@{1}'.format(self.name, self.version)
+        public = {
+            'allow': [_scope_patterns_json(pattern)
+                      for pattern in self.allow],
+            'version': self.version,
+        }
+        return 'policy-' + _scope_digest(public)[:16]
+
+    def _digest(self):
+        return _scope_digest(self._descriptor())
+
+
+ReadPermission = ReadPolicy
+
+
+def _scope_alignable(src_elements, dst_elements):
+    src_ids = [element.item_identity for element in src_elements]
+    dst_ids = [element.item_identity for element in dst_elements]
+    if any(identity is _SCOPE_NO_ID for identity in src_ids + dst_ids):
+        return False
+    try:
+        return len(set(src_ids)) == len(src_ids) and \
+            len(set(dst_ids)) == len(dst_ids)
+    except TypeError:
+        return False
+
+
+class _ScopedDiffBuilder:
+    """Builds RFC 6902 operations between two receiver projections."""
+
+    def __init__(self, pointer_cls):
+        self.pointer_cls = pointer_cls
+        self.operations = []
+
+    def _path(self, parts):
+        return path_join(parts, self.pointer_cls)
+
+    def _add(self, parts, value):
+        self.operations.append({
+            'op': 'add',
+            'path': self._path(parts),
+            'value': _json_copy(value),
+        })
+
+    def _remove(self, parts):
+        self.operations.append({'op': 'remove', 'path': self._path(parts)})
+
+    def _replace(self, parts, value):
+        self.operations.append({
+            'op': 'replace',
+            'path': self._path(parts),
+            'value': _json_copy(value),
+        })
+
+    def _move(self, parts, source, target):
+        self.operations.append({
+            'op': 'move',
+            'from': self._path(parts + (source,)),
+            'path': self._path(parts + (target,)),
+        })
+
+    def build(self, src, dst):
+        self._compare(src, dst, ())
+        return self.operations
+
+    def _compare(self, src, dst, path):
+        src_shape = 'mapping' if src.members is not None else \
+            'array' if src.elements is not None else 'value'
+        dst_shape = 'mapping' if dst.members is not None else \
+            'array' if dst.elements is not None else 'value'
+
+        if src_shape != dst_shape:
+            if not _scope_equal(src.value, dst.value):
+                self._replace(path, dst.value)
+            return
+
+        if src_shape == 'mapping':
+            self._compare_members(src.members, dst.members, path)
+        elif src_shape == 'array':
+            self._compare_elements(src.elements, dst.elements, path)
+        elif not _scope_equal(src.value, dst.value):
+            self._replace(path, dst.value)
+
+    def _compare_members(self, src, dst, path):
+        for key in src:
+            if key not in dst:
+                self._remove(path + (key,))
+        for key in dst:
+            if key not in src:
+                self._add(path + (key,), dst[key].value)
+        for key in src:
+            if key in dst:
+                self._compare(src[key], dst[key], path + (key,))
+
+    def _compare_elements(self, src, dst, path):
+        if not _scope_alignable(src, dst):
+            if not _scope_equal(
+                    [element.value for element in src],
+                    [element.value for element in dst]):
+                self._replace(path, [element.value for element in dst])
+            return
+
+        src_by_id = {element.item_identity: element for element in src}
+        dst_by_id = {element.item_identity: element for element in dst}
+        dst_ids = [element.item_identity for element in dst]
+        dst_set = set(dst_ids)
+        current = [element.item_identity for element in src]
+
+        for index in reversed(range(len(current))):
+            if current[index] not in dst_set:
+                self._remove(path + (index,))
+                del current[index]
+
+        added = set()
+        for index, identity in enumerate(dst_ids):
+            if identity not in current:
+                self._add(path + (index,), dst_by_id[identity].value)
+                current.insert(index, identity)
+                added.add(identity)
+                continue
+            position = current.index(identity)
+            if position != index:
+                self._move(path, position, index)
+                current.pop(position)
+                current.insert(index, identity)
+
+        for index, identity in enumerate(dst_ids):
+            if identity not in added:
+                self._compare(src_by_id[identity], dst_by_id[identity],
+                              path + (index,))
+
+
+def _scope_first_difference(expected, actual, path=()):
+    """Return the first differing path of two visible projections."""
+    if _scope_equal(expected, actual):
+        return None
+    if isinstance(expected, Mapping) and isinstance(actual, Mapping):
+        for key in expected:
+            if key not in actual:
+                return path + (key,)
+        for key in actual:
+            if key not in expected:
+                return path + (key,)
+        for key in expected:
+            difference = _scope_first_difference(
+                expected[key], actual[key], path + (key,))
+            if difference is not None:
+                return difference
+        return path
+    if isinstance(expected, Sequence) and not isinstance(
+            expected, (str, bytes, bytearray)) and \
+            isinstance(actual, Sequence) and not isinstance(
+                actual, (str, bytes, bytearray)):
+        for index in range(min(len(expected), len(actual))):
+            difference = _scope_first_difference(
+                expected[index], actual[index], path + (index,))
+            if difference is not None:
+                return difference
+        if len(expected) != len(actual):
+            return path + (min(len(expected), len(actual)),)
+        return path
+    return path
+
+
+class ScopedPatch:
+    """A JSON Patch bound to one receiver's reviewed copy.
+
+    The patch transforms the receiver's old projection into its new
+    projection. ``verify_replay`` checks the reviewed copy's fingerprint,
+    applies the patch, and validates the result against the published target
+    projection fingerprint. No hidden value or hidden array position is part
+    of this object's public manifest.
+    """
+
+    def __init__(self, patch, *, source_view, target_view, receiver,
+                 policy_id, policy_digest, source_snapshot_digest,
+                 target_snapshot_digest, pointer_cls):
+        self.patch = patch
+        self.receiver = receiver
+        self.policy_id = policy_id
+        self.pointer_cls = pointer_cls
+        self._source_view = _json_copy(source_view)
+        self._target_view = _json_copy(target_view)
+        self._source_view_digest = _scope_digest(source_view)
+        self._target_view_digest = _scope_digest(target_view)
+        self._patch_digest = _scope_digest(patch.patch)
+        self._policy_digest = policy_digest
+        self._source_snapshot_digest = source_snapshot_digest
+        self._target_snapshot_digest = target_snapshot_digest
+        self._binding_digest = _scope_digest({
+            'source_view': self._source_view_digest,
+            'target_view': self._target_view_digest,
+            'policy_id': policy_id,
+            'patch': self._patch_digest,
+        })
+
+    @classmethod
+    def from_snapshots(cls, src, dst, policy, *, receiver=None,
+                       pointer_cls=JsonPointer):
+        return build_scoped_patch(src, dst, policy, receiver=receiver,
+                                  pointer_cls=pointer_cls)
+
+    @property
+    def source_view(self):
+        return _json_copy(self._source_view)
+
+    @property
+    def target_view(self):
+        return _json_copy(self._target_view)
+
+    @property
+    def publish_id(self):
+        return self._binding_digest
+
+    def verify_replay(self, reviewed_copy, expected_target=None):
+        """Verify that the patch replays to the published projection.
+
+        ``reviewed_copy`` is the receiver's old projection. If
+        ``expected_target`` is given it must be a receiver-visible projection;
+        otherwise the published target fingerprint is used.
+        """
+        if _scope_digest(reviewed_copy) != self._source_view_digest:
+            raise ScopedPatchVerificationError(
+                'reviewed copy does not match the published base')
+        try:
+            result = self.patch.apply(reviewed_copy)
+        except JsonPatchException:
+            raise ScopedPatchVerificationError(
+                'patch cannot be applied to the reviewed copy') from None
+        if expected_target is not None:
+            if not _scope_equal(result, expected_target):
+                raise ScopedPatchVerificationError(
+                    'replayed copy does not match the expected projection')
+        elif _scope_digest(result) != self._target_view_digest:
+            raise ScopedPatchVerificationError(
+                'replayed copy does not match the published projection')
+        return True
+
+    def diagnose_replay(self, reviewed_copy):
+        """Return a replay diagnosis that only names visible locations.
+
+        The diagnosis is always computed against the stored receiver-visible
+        target projection, never against a full snapshot, so a collapsed
+        item's position or value cannot appear in the result.
+        """
+        if _scope_digest(reviewed_copy) != self._source_view_digest:
+            return {'ok': False, 'visible_path': None,
+                    'reason': 'reviewed copy does not match the published base'}
+        try:
+            result = self.patch.apply(reviewed_copy)
+        except JsonPatchException:
+            return {'ok': False, 'visible_path': None,
+                    'reason': 'patch cannot be applied to the reviewed copy'}
+        difference = _scope_first_difference(self._target_view, result)
+        if difference is None:
+            return {'ok': True, 'visible_path': None, 'reason': 'replay matches'}
+        visible_path = path_join(difference, self.pointer_cls)
+        return {'ok': False, 'visible_path': visible_path,
+                'reason': 'replay differs from the published projection'}
+
+    def to_manifest(self):
+        return {
+            'format': 'jsonpatch-scoped/1',
+            'receiver': self.receiver,
+            'policy_id': self.policy_id,
+            'publish_id': self.publish_id,
+            'source_view_sha256': self._source_view_digest,
+            'target_view_sha256': self._target_view_digest,
+            'patch_sha256': self._patch_digest,
+            'patch': _json_copy(self.patch.patch),
+        }
+
+    def to_manifest_string(self):
+        return json.dumps(self.to_manifest(), sort_keys=True,
+                          ensure_ascii=False, default=repr)
+
+    def __bool__(self):
+        return bool(self.patch)
+
+    def __repr__(self):
+        return 'ScopedPatch(receiver={0!r}, operations={1})'.format(
+            self.receiver, len(self.patch.patch))
+
+
+def build_scoped_patch(src, dst, policy, *, receiver=None,
+                       pointer_cls=JsonPointer):
+    """Derive a verified JSON Patch for one receiver's reviewed copy.
+
+    :param src: Old trusted snapshot.
+    :param dst: New trusted snapshot.
+    :param policy: A :class:`ReadPolicy` binding field/item visibility and the
+                   output transformation used for both snapshots.
+    :param receiver: Optional receiver label stored in the manifest.
+    :param pointer_cls: JSON pointer class for operation paths.
+    """
+    if not isinstance(policy, ReadPolicy):
+        raise TypeError('policy must be a ReadPolicy')
+
+    src_node = policy._project_node(src)
+    dst_node = policy._project_node(dst)
+    src_view = src_node.value
+    dst_view = dst_node.value
+
+    operations = _ScopedDiffBuilder(pointer_cls).build(src_node, dst_node)
+    patch = JsonPatch(operations, pointer_cls=pointer_cls)
+
+    try:
+        replayed = patch.apply(src_view)
+    except JsonPatchException:
+        raise ScopedPatchError(
+            'the derived patch cannot be replayed on the reviewed copy') \
+            from None
+    if not _scope_equal(replayed, dst_view):
+        raise ScopedPatchError(
+            'the derived patch does not reproduce the target projection')
+
+    return ScopedPatch(
+        patch,
+        source_view=src_view,
+        target_view=dst_view,
+        receiver=receiver if receiver is not None else policy.name,
+        policy_id=policy.policy_id,
+        policy_digest=policy._digest(),
+        source_snapshot_digest=_scope_digest(src),
+        target_snapshot_digest=_scope_digest(dst),
+        pointer_cls=pointer_cls,
+    )
+
+
+def make_scoped_patch(src, dst, policy, **kwargs):
+    """Alias of :func:`build_scoped_patch`."""
+    return build_scoped_patch(src, dst, policy, **kwargs)
+
+
+def derive_scoped_patch(src, dst, policy, **kwargs):
+    """Alias of :func:`build_scoped_patch`."""
+    return build_scoped_patch(src, dst, policy, **kwargs)
+
+
+def _jsonpatch_from_scoped_diff(cls, src, dst, policy, **kwargs):
+    return build_scoped_patch(src, dst, policy, **kwargs).patch
+
+
+JsonPatch.from_scoped_diff = classmethod(_jsonpatch_from_scoped_diff)

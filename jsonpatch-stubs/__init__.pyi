@@ -122,8 +122,124 @@ class JsonPatch:
     ) -> Self: ...
     def to_string(self, dumps: Callable[[Any], str] | None = None) -> str: ...
     def apply(self, obj: Any, in_place: bool = False, atomic: bool = False) -> Any: ...
+    @classmethod
+    def from_scoped_diff(
+        cls,
+        src: Any,
+        dst: Any,
+        policy: ReadPolicy,
+        **kwargs: Any,
+    ) -> Self: ...
 
 class JsonPatchWithAppend(JsonPatch): ...
+
+# Scoped review projections. ReadPolicy binds a receiver's field/item
+# visibility to the output transformation; ScopedPatch is the verified
+# artifact for that receiver's reviewed copy.
+ANY: Any
+ANY_ITEM: Any
+
+class ItemRef:
+    value: Any
+    def __init__(self, value: Any) -> None: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
+    def __repr__(self) -> str: ...
+
+class IndexRef:
+    index: int
+    def __init__(self, index: int) -> None: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
+    def __repr__(self) -> str: ...
+
+class ReadPolicy:
+    allow: tuple[tuple[Any, ...], ...]
+    deny: tuple[tuple[Any, ...], ...]
+    identity: Any
+    transform: Callable[[tuple[Any, ...], Any], Any] | None
+    name: str | None
+    version: int
+    def __init__(
+        self,
+        allow: Iterable[Any],
+        deny: Iterable[Any] = ...,
+        *,
+        identity: Any = ...,
+        transform: Callable[[tuple[Any, ...], Any], Any] | None = ...,
+        name: str | None = ...,
+        version: int = ...,
+    ) -> None: ...
+    def project(self, document: Any) -> Any: ...
+    @property
+    def policy_id(self) -> str: ...
+
+class ScopedPatchError(JsonPatchException): ...
+class ScopedPatchVerificationError(JsonPatchException): ...
+
+ReadPermission = ReadPolicy
+
+class ScopedPatch:
+    patch: JsonPatch
+    receiver: str | None
+    policy_id: str
+    pointer_cls: type[JsonPointer]
+    def __init__(
+        self,
+        patch: JsonPatch,
+        *,
+        source_view: Any,
+        target_view: Any,
+        receiver: str | None,
+        policy_id: str,
+        policy_digest: str,
+        source_snapshot_digest: str,
+        target_snapshot_digest: str,
+        pointer_cls: type[JsonPointer],
+    ) -> None: ...
+    @classmethod
+    def from_snapshots(
+        cls,
+        src: Any,
+        dst: Any,
+        policy: ReadPolicy,
+        *,
+        receiver: str | None = ...,
+        pointer_cls: type[JsonPointer] = ...,
+    ) -> Self: ...
+    @property
+    def source_view(self) -> Any: ...
+    @property
+    def target_view(self) -> Any: ...
+    @property
+    def publish_id(self) -> str: ...
+    def verify_replay(self, reviewed_copy: Any, expected_target: Any = ...) -> bool: ...
+    def diagnose_replay(self, reviewed_copy: Any) -> dict[str, Any]: ...
+    def to_manifest(self) -> dict[str, Any]: ...
+    def to_manifest_string(self) -> str: ...
+    def __bool__(self) -> bool: ...
+    def __repr__(self) -> str: ...
+
+def build_scoped_patch(
+    src: Any,
+    dst: Any,
+    policy: ReadPolicy,
+    *,
+    receiver: str | None = ...,
+    pointer_cls: type[JsonPointer] = ...,
+) -> ScopedPatch: ...
+def make_scoped_patch(
+    src: Any,
+    dst: Any,
+    policy: ReadPolicy,
+    **kwargs: Any,
+) -> ScopedPatch: ...
+def derive_scoped_patch(
+    src: Any,
+    dst: Any,
+    policy: ReadPolicy,
+    **kwargs: Any,
+) -> ScopedPatch: ...
 
 # Computes the operations for JsonPatch.from_diff; mostly an implementation
 # detail, so its internal methods are typed loosely.
