@@ -9,9 +9,10 @@ import types
 import warnings
 from collections.abc import Awaitable, Callable, Collection, Generator, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, asynccontextmanager
+from dataclasses import dataclass
 from enum import Enum
 from re import Pattern
-from typing import Any, TypeVar
+from typing import Any, TypeVar, overload
 
 from starlette._exception_handler import wrap_app_handling_exceptions
 from starlette._utils import get_route_path, is_async_callable, parse_host_header
@@ -42,6 +43,124 @@ class Match(Enum):
     NONE = 0
     PARTIAL = 1
     FULL = 2
+
+
+class RouteMatchOutcome(Enum):
+    """
+    The terminal disposition of route matching for a request, as recorded
+    on `RouteLineage.outcome`.
+
+    * `FULL`: A route fully matched and took over the request.
+    * `PARTIAL`: A route matched the path but not the request method,
+      resulting in a "405 Method Not Allowed" response.
+    * `REDIRECT`: No route matched, but a trailing-slash redirect was issued.
+    * `NONE`: No route took over the request. This includes requests that
+      matched a `Mount` or `Host` but fell through to the default handler
+      of the next routing layer.
+    """
+
+    FULL = "full"
+    PARTIAL = "partial"
+    REDIRECT = "redirect"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class RouteMatch:
+    """
+    A single node in the route matching lineage.
+
+    One entry is recorded for each routing node (`Route`, `WebSocketRoute`,
+    `Mount` or `Host`) that took over the request, from the outermost node
+    to the innermost one. Nodes that were only probed during matching are
+    not recorded.
+    """
+
+    route: BaseRoute
+    match: Match
+    path_params: dict[str, Any]
+    root_path: str
+    method: str | None
+    via: str | None
+
+    @property
+    def name(self) -> str | None:
+        """The name of the matched routing node, if any."""
+        return getattr(self.route, "name", None)
+
+    @property
+    def endpoint(self) -> Any:
+        """The endpoint of a matched route, or the application of a `Mount` or `Host`."""
+        return getattr(self.route, "endpoint", getattr(self.route, "app", None))
+
+
+class RouteLineage(Sequence[RouteMatch]):
+    """
+    The matching lineage of a request: the ordered chain of routing nodes
+    that took over the request, available as `scope["route_lineage"]`.
+
+    The lineage is shared across nested routers, so a request that travels
+    through several `Mount` or `Host` layers accumulates one `RouteMatch`
+    entry per layer, outermost first. The terminal `outcome` distinguishes
+    a full match from a partial ("405") match, a trailing-slash redirect,
+    and a fall-through to the default handler.
+    """
+
+    def __init__(self) -> None:
+        self.entries: list[RouteMatch] = []
+        self.outcome: RouteMatchOutcome | None = None
+
+    @overload
+    def __getitem__(self, index: int) -> RouteMatch: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[RouteMatch]: ...
+
+    def __getitem__(self, index: int | slice) -> RouteMatch | list[RouteMatch]:
+        return self.entries[index]
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+    @property
+    def route(self) -> BaseRoute | None:
+        """The innermost routing node that took over the request, if any."""
+        if not self.entries:
+            return None
+        return self.entries[-1].route
+
+    @property
+    def endpoint(self) -> Any:
+        """The endpoint of the innermost routing node, if any."""
+        if not self.entries:
+            return None
+        return self.entries[-1].endpoint
+
+    def record(self, scope: Scope, route: BaseRoute, match: Match) -> RouteMatch:
+        """
+        Append the routing node that took over the request to the lineage.
+
+        A `HEAD` request served by a route through Starlette's implicit
+        `HEAD` support is annotated with `via="GET"`, pointing at the
+        method whose route lent its match.
+        """
+        method = scope.get("method")
+        via: str | None = None
+        if method == "HEAD" and isinstance(route, Route) and route.methods and "GET" in route.methods:
+            via = "GET"
+        entry = RouteMatch(
+            route=route,
+            match=match,
+            path_params=dict(scope.get("path_params", {})),
+            root_path=scope.get("root_path", ""),
+            method=method,
+            via=via,
+        )
+        self.entries.append(entry)
+        return entry
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(outcome={self.outcome}, entries={self.entries!r})"
 
 
 def request_response(
@@ -190,7 +309,11 @@ class BaseRoute:
         within a Router, but could be useful for some tooling and minimal apps.
         """
         match, child_scope = self.matches(scope)
+        if "route_lineage" not in scope:
+            scope["route_lineage"] = RouteLineage()
+        lineage = scope["route_lineage"]
         if match is Match.NONE:
+            lineage.outcome = RouteMatchOutcome.NONE
             if scope["type"] == "http":
                 response = PlainTextResponse("Not Found", status_code=404)
                 await response(scope, receive, send)
@@ -200,6 +323,8 @@ class BaseRoute:
             return
 
         scope.update(child_scope)
+        lineage.record(scope, self, match)
+        lineage.outcome = RouteMatchOutcome.FULL if match is Match.FULL else RouteMatchOutcome.PARTIAL
         await self.handle(scope, receive, send)
 
 
@@ -692,6 +817,10 @@ class Router:
             await self.lifespan(scope, receive, send)
             return
 
+        if "route_lineage" not in scope:
+            scope["route_lineage"] = RouteLineage()
+        lineage = scope["route_lineage"]
+
         partial = None
 
         for route in self.routes:
@@ -701,6 +830,8 @@ class Router:
             if match is Match.FULL:
                 scope["route"] = route
                 scope.update(child_scope)
+                lineage.record(scope, route, Match.FULL)
+                lineage.outcome = RouteMatchOutcome.FULL
                 await route.handle(scope, receive, send)
                 return
             elif match is Match.PARTIAL and partial is None:
@@ -713,6 +844,8 @@ class Router:
             # We use this in particular to deal with "405 Method Not Allowed".
             scope["route"] = partial
             scope.update(partial_scope)
+            lineage.record(scope, partial, Match.PARTIAL)
+            lineage.outcome = RouteMatchOutcome.PARTIAL
             await partial.handle(scope, receive, send)
             return
 
@@ -727,11 +860,13 @@ class Router:
             for route in self.routes:
                 match, child_scope = route.matches(redirect_scope)
                 if match is not Match.NONE:
+                    lineage.outcome = RouteMatchOutcome.REDIRECT
                     redirect_url = URL(scope=redirect_scope)
                     response = RedirectResponse(url=str(redirect_url))
                     await response(scope, receive, send)
                     return
 
+        lineage.outcome = RouteMatchOutcome.NONE
         await self.default(scope, receive, send)
 
     def __eq__(self, other: Any) -> bool:

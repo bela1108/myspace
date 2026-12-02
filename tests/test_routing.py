@@ -14,7 +14,17 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
-from starlette.routing import Host, Mount, NoMatchFound, Route, Router, WebSocketRoute
+from starlette.routing import (
+    Host,
+    Match,
+    Mount,
+    NoMatchFound,
+    Route,
+    RouteLineage,
+    RouteMatchOutcome,
+    Router,
+    WebSocketRoute,
+)
 from starlette.testclient import TestClient
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -1264,3 +1274,277 @@ def test_host_routing_is_case_insensitive(test_client_factory: TestClientFactory
     response = test_client_factory(router).get("/", headers={"host": "Sub.example.ORG"})
     assert response.status_code == 200
     assert response.text == "sub"
+
+
+def audit_endpoint(request: Request) -> Response:
+    return PlainTextResponse("audited")
+
+
+class CaptureLineageMiddleware:
+    """
+    Raw ASGI middleware that records the scope of each request, so that tests
+    can inspect the route matching lineage once routing has completed.
+    """
+
+    def __init__(self, app: ASGIApp, scopes: list[Scope]) -> None:
+        self.app = app
+        self.scopes = scopes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if scope["type"] != "lifespan":
+                self.scopes.append(scope)
+
+
+def test_route_lineage_nested_mounts(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    inner = Route("/users/{user_id:int}", endpoint=audit_endpoint, methods=["GET"])
+    app = Starlette(routes=[Mount("/api", routes=[Mount("/v1", routes=[inner])])])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    response = client.get("/api/v1/users/42")
+    assert response.status_code == 200
+
+    lineage = scopes[-1]["route_lineage"]
+    assert isinstance(lineage, RouteLineage)
+    assert lineage.outcome is RouteMatchOutcome.FULL
+    assert len(lineage) == 3
+
+    outer, middle, leaf = lineage
+    assert isinstance(outer.route, Mount)
+    assert outer.route.path == "/api"
+    assert outer.root_path == "/api"
+    assert outer.path_params == {}
+    assert outer.match is Match.FULL
+    assert isinstance(middle.route, Mount)
+    assert middle.route.path == "/v1"
+    assert middle.root_path == "/api/v1"
+    assert leaf.route is inner
+    assert leaf.match is Match.FULL
+    assert leaf.path_params == {"user_id": 42}
+    assert leaf.root_path == "/api/v1"
+    assert leaf.method == "GET"
+    assert leaf.via is None
+    assert leaf.name == "audit_endpoint"
+    assert leaf.endpoint is audit_endpoint
+    assert lineage.route is inner
+    assert lineage.endpoint is audit_endpoint
+    assert repr(lineage).startswith("RouteLineage(outcome=RouteMatchOutcome.FULL, ")
+
+
+def test_route_lineage_shared_sub_application(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    shared_route = Route("/info", endpoint=audit_endpoint)
+    shared_app = Router(routes=[shared_route])
+    app = Starlette(routes=[Mount("/a", app=shared_app), Mount("/b", app=shared_app)])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    assert client.get("/a/info").status_code == 200
+    lineage_a = scopes[-1]["route_lineage"]
+    assert client.get("/b/info").status_code == 200
+    lineage_b = scopes[-1]["route_lineage"]
+
+    # Both entries land on the same callable, but each keeps its own Mount node.
+    assert lineage_a.endpoint is lineage_b.endpoint is audit_endpoint
+    assert lineage_a[0].route is app.routes[0]
+    assert lineage_b[0].route is app.routes[1]
+    for lineage, mount_path in ((lineage_a, "/a"), (lineage_b, "/b")):
+        assert lineage.outcome is RouteMatchOutcome.FULL
+        assert len(lineage) == 2
+        assert isinstance(lineage[0].route, Mount)
+        assert lineage[0].route.path == mount_path
+        assert lineage[0].root_path == mount_path
+        assert lineage[1].route is shared_route
+
+
+def test_route_lineage_host_and_mount_share_endpoint(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    shared_route = Route("/info", endpoint=audit_endpoint)
+    shared_app = Router(routes=[shared_route])
+    app = Starlette(
+        routes=[
+            Host("{org}.example.org", app=Router(routes=[Mount("/svc", app=shared_app)]), name="org-host"),
+            Mount("/direct", app=shared_app),
+        ]
+    )
+
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes), base_url="http://acme.example.org")
+    response = client.get("/svc/info")
+    assert response.status_code == 200
+    host_lineage = scopes[-1]["route_lineage"]
+    assert [type(entry.route) for entry in host_lineage] == [Host, Mount, Route]
+    host_entry, mount_entry, leaf = host_lineage
+    assert host_entry.route.host == "{org}.example.org"
+    assert host_entry.name == "org-host"
+    assert host_entry.path_params == {"org": "acme"}
+    assert mount_entry.route.path == "/svc"
+    assert leaf.route is shared_route
+
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes), base_url="http://example.org")
+    response = client.get("/direct/info")
+    assert response.status_code == 200
+    direct_lineage = scopes[-1]["route_lineage"]
+    assert [type(entry.route) for entry in direct_lineage] == [Mount, Route]
+    assert direct_lineage[0].route.path == "/direct"
+    assert direct_lineage[1].route is shared_route
+    assert host_lineage.endpoint is direct_lineage.endpoint is audit_endpoint
+
+
+def test_route_lineage_head_borrows_get_route(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    get_route = Route("/thing", endpoint=audit_endpoint, methods=["GET"])
+    head_route = Route("/explicit", endpoint=audit_endpoint, methods=["HEAD"])
+    app = Starlette(routes=[Mount("/api", routes=[get_route]), head_route])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    response = client.head("/api/thing")
+    assert response.status_code == 200
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.FULL
+    mount_entry, leaf = lineage
+    assert isinstance(mount_entry.route, Mount)
+    assert mount_entry.method == "HEAD"
+    assert mount_entry.via is None
+    assert leaf.route is get_route
+    assert leaf.method == "HEAD"
+    assert leaf.via == "GET"
+
+    response = client.head("/explicit")
+    assert response.status_code == 200
+    leaf = scopes[-1]["route_lineage"][-1]
+    assert leaf.route is head_route
+    assert leaf.method == "HEAD"
+    assert leaf.via is None
+
+    response = client.get("/api/thing")
+    assert response.status_code == 200
+    leaf = scopes[-1]["route_lineage"][-1]
+    assert leaf.method == "GET"
+    assert leaf.via is None
+
+
+def test_route_lineage_partial_match(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    route = Route("/thing", endpoint=audit_endpoint, methods=["GET"])
+    app = Starlette(routes=[Mount("/api", routes=[route])])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    response = client.post("/api/thing")
+    assert response.status_code == 405
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.PARTIAL
+    assert len(lineage) == 2
+    assert isinstance(lineage[0].route, Mount)
+    assert lineage[0].match is Match.FULL
+    assert lineage[1].route is route
+    assert lineage[1].match is Match.PARTIAL
+    assert lineage[1].method == "POST"
+
+
+def test_route_lineage_trailing_slash_redirect(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    app = Starlette(routes=[Mount("/api", routes=[Route("/users/", endpoint=audit_endpoint)])])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    response = client.get("/api/users", follow_redirects=False)
+    assert response.status_code == 307
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.REDIRECT
+    # The router issued the redirect itself: only the mount that took over is recorded.
+    assert len(lineage) == 1
+    assert isinstance(lineage[0].route, Mount)
+    assert lineage[0].route.path == "/api"
+
+
+def test_route_lineage_mount_fallthrough(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    app = Starlette(routes=[Mount("/sub", routes=[Route("/known", endpoint=audit_endpoint)])])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    response = client.get("/sub/unknown")
+    assert response.status_code == 404
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.NONE
+    # The mount took over, but the next routing layer fell back to its default handler.
+    assert len(lineage) == 1
+    assert isinstance(lineage[0].route, Mount)
+    assert lineage[0].route.path == "/sub"
+    assert lineage.route is lineage[0].route
+
+    response = client.get("/nowhere")
+    assert response.status_code == 404
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.NONE
+    assert len(lineage) == 0
+    assert lineage.route is None
+    assert lineage.endpoint is None
+
+
+def test_route_lineage_websocket(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+
+    async def ws_endpoint(websocket: WebSocket) -> None:
+        await websocket.accept()
+        await websocket.send_text("ok")
+        await websocket.close()
+
+    route = WebSocketRoute("/ws", endpoint=ws_endpoint)
+    app = Starlette(routes=[route])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    with client.websocket_connect("/ws") as websocket:
+        assert websocket.receive_text() == "ok"
+
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.FULL
+    assert len(lineage) == 1
+    assert lineage[0].route is route
+    assert lineage[0].method is None
+    assert lineage[0].via is None
+    assert lineage[0].endpoint is ws_endpoint
+
+
+def test_route_lineage_standalone_route(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    route = Route("/thing", endpoint=audit_endpoint, methods=["GET"])
+    client = test_client_factory(CaptureLineageMiddleware(route, scopes))
+
+    response = client.get("/thing")
+    assert response.status_code == 200
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.FULL
+    assert len(lineage) == 1
+    assert lineage[0].route is route
+    assert lineage[0].match is Match.FULL
+
+    response = client.post("/thing")
+    assert response.status_code == 405
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.PARTIAL
+    assert lineage[0].match is Match.PARTIAL
+
+    response = client.get("/elsewhere")
+    assert response.status_code == 404
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.NONE
+    assert len(lineage) == 0
+
+
+def test_route_lineage_mount_wrapping_single_route(test_client_factory: TestClientFactory) -> None:
+    scopes: list[Scope] = []
+    route = Route("/thing", endpoint=audit_endpoint, methods=["GET"])
+    app = Starlette(routes=[Mount("/sub", app=route)])
+    client = test_client_factory(CaptureLineageMiddleware(app, scopes))
+
+    response = client.get("/sub/thing")
+    assert response.status_code == 200
+    lineage = scopes[-1]["route_lineage"]
+    assert lineage.outcome is RouteMatchOutcome.FULL
+    assert len(lineage) == 2
+    assert isinstance(lineage[0].route, Mount)
+    assert lineage[0].route.path == "/sub"
+    assert lineage[1].route is route
+    assert lineage[1].root_path == "/sub"
+    assert lineage.endpoint is audit_endpoint

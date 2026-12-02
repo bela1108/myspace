@@ -362,6 +362,62 @@ app = Router(routes=[
 ])
 ```
 
+## Inspecting the matching lineage
+
+Routing records the chain of routing nodes that took over each request in
+`scope["route_lineage"]`, as a `RouteLineage` instance. Middleware that wraps
+the router, such as authentication or auditing middleware, can read the lineage
+from the scope once the downstream application has returned, and make decisions
+based on the endpoint, method and host chain that were actually selected,
+rather than on the raw request path.
+
+Each entry in the lineage is a `RouteMatch` describing one node, ordered from
+the outermost `Host` or `Mount` down to the innermost `Route` or
+`WebSocketRoute`:
+
+* `route`: The routing node that took over the request.
+* `match`: `Match.FULL` or `Match.PARTIAL`. A partial match means the path
+  matched but the request method did not, resulting in a "405 Method Not Allowed".
+* `path_params`: The cumulative path parameters at the node, including any
+  host or mount parameters.
+* `root_path`: The `root_path` in effect below the node, accumulated across mounts.
+* `method`: The request method, or `None` for WebSockets.
+* `via`: For a `HEAD` request served through a route's implicit `HEAD`
+  support this is `"GET"`, identifying the method whose route lent its match.
+  Otherwise `None`.
+
+Only nodes that actually took over the request are recorded. The terminal
+`outcome` of the lineage is one of `RouteMatchOutcome.FULL`, `PARTIAL`,
+`REDIRECT` or `NONE`, distinguishing a full match from a partial match, a
+trailing-slash redirect, and a fall-through to the default handler, such as
+when a `Mount` matched but the next routing layer found no route.
+
+```python
+from starlette.routing import Host, Mount, RouteMatchOutcome
+
+
+class AuditMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        await self.app(scope, receive, send)
+        if scope["type"] not in ("http", "websocket"):
+            return
+        lineage = scope.get("route_lineage")
+        if lineage is None or lineage.outcome is not RouteMatchOutcome.FULL:
+            return
+        hosts = [entry.route.host for entry in lineage if isinstance(entry.route, Host)]
+        mounts = [entry.route.path for entry in lineage if isinstance(entry.route, Mount)]
+        endpoint = lineage.endpoint
+        ...
+```
+
+Because the lineage is stored on the shared scope, a sub-application mounted
+under several `Host` or `Mount` nodes still reports the distinct chain each
+request travelled through, even when every chain lands on the same endpoint
+callable.
+
 ## Request body size limits
 
 Use a non-negative `max_body_size` to limit the total number of request body
