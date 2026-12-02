@@ -12,6 +12,7 @@ from .interface import (
     VulnerabilityResult,
     VulnerabilityService,
 )
+from .offline import OfflineVulnerabilityRecord, OfflineVulnerabilityService
 from .osv import OsvService
 from .pypi import PyPIService
 
@@ -19,6 +20,8 @@ __all__ = [
     "EcosystemsService",
     "ConnectionError",
     "Dependency",
+    "OfflineVulnerabilityRecord",
+    "OfflineVulnerabilityService",
     "ResolvedDependency",
     "ServiceError",
     "SkippedDependency",
