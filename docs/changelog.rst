@@ -44,7 +44,7 @@ Release 0.14 (in development)
 
 * Dropped support for Python 2 (EOL: 2020-01-01) and removed workarounds or helpers that only make sense in a Python 2/3 dual codebase.
 * Dropped support for Python 3.8 (EOL: 2024-10-07).
-* Removed the ``RouteReset`` exception and associated logic.
+* The ``RouteReset`` exception was removed during the 0.14 development cycle and reintroduced in the same release to support safe plugin hot updates.
 * Removed the `bottle.py` console script entrypoint in favour of the new `bottle` script. You can still execute `bottle.py` directly or via `python -m bottle`. The only change is that the command installed by pip or similar tools into the bin/Scripts folder of the (virtual) environment is now called `bottle` to avoid circular import errors.
 
 .. rubric:: Changes
@@ -54,6 +54,9 @@ Release 0.14 (in development)
 .. rubric:: New features
 
 * ``bottle.HTTPError`` raised on invalid JSON now include the underlying exception in the ``exception`` field.
+* Added :class:`bottle.RouteReview` and :meth:`Bottle.review_plugins` to preview, per route, the plugins that will actually run, their execution order and the explicit reason why each skipped plugin (instance, class, name or ``skip=True``) is not applied. Both plugin instances and plugin names remain supported everywhere.
+* Routes can now be marked as protected via ``protected=True`` together with a ``requires`` list of plugin instances or names, and applications can define application-wide protection plugins in ``Bottle.required_plugins``. On plugin install/uninstall the new stack is validated as candidates first; if a single protected route would lose a required plugin, the whole update is rejected with :class:`bottle.PluginError` and the previous plugin stack is kept. Route-specific plugin overrides on ordinary routes continue to work.
+* Reintroduced the ``RouteReset`` exception. A plugin may raise it while a route callback is being built to force the cached callback to be rebuilt with the current plugin stack; endless reset loops raise :class:`bottle.PluginError`.
 
 
 Release 0.13
@@ -272,4 +275,3 @@ This is an incomplete list of new features and improved functionality.
 * New :func:`get`, :func:`post`, :func:`put` and :func:`delete` decorators.
 * The :class:`SimpleTemplate` engine got full unicode support.
 * Lots of non-critical bugfixes.
-

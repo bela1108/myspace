@@ -249,6 +249,35 @@ class RouteBuildError(RouteError):
     """ The route could not be built. """
 
 
+class RouteReset(BottleException):
+    """ Plugins may raise this while a route callback is built to force a
+        re-application of all plugins. The cached callback is discarded and
+        rebuilt immediately, so plugins can adapt to a hot-swapped plugin
+        stack without an explicit reset of the route. """
+    def __init__(self, plugin=None):
+        self.plugin = plugin
+
+
+def _plugin_label(plugin):
+    """ Human-readable label for a plugin instance, callable or name. """
+    name = getattr(plugin, 'name', None)
+    if name:
+        return name
+    if isinstance(plugin, str):
+        return plugin
+    return getattr(plugin, '__name__', None) or type(plugin).__name__
+
+
+def _plugin_matches(plugin, entry):
+    """ Match a plugin against an instance, class, name or ``True``. """
+    if entry is True:
+        return True
+    if isinstance(entry, str):
+        return getattr(plugin, 'name', None) == entry
+    return entry is plugin or (
+        isinstance(entry, type) and isinstance(plugin, entry))
+
+
 def _re_flatten(p):
     """ Turn all capturing groups in a regular expression pattern into
         non-capturing groups. """
@@ -464,6 +493,51 @@ class Router:
         raise HTTPError(404, "Not found: " + repr(path))
 
 
+class RouteReview:
+    """ Immutable pre-request snapshot of the plugins a route will run.
+
+        The snapshot is computed by :meth:`Route.review` through the exact same
+        plugin resolution path used to build the real callback, so the plugin
+        order shown here matches the order of the next actual request. It
+        exposes the route name and method, the selected plugins (in execution
+        order), one ``(plugin, reason)`` tuple per skipped plugin and the
+        protection plugins still required by the route. """
+
+    def __init__(self, route, app_plugins=None):
+        self.route = route
+        selected, skipped = route._candidate_plugins(app_plugins)
+        self.name = route.name
+        self.method = route.method
+        self.rule = route.rule
+        self.protected = route.is_protected()
+        self.required = route.required_plugins()
+        self.plugins = selected
+        self.skipped = skipped
+        self.missing = [entry for entry in self.required
+                        if not any(_plugin_matches(plugin, entry)
+                                   for plugin in selected)]
+
+    @property
+    def plugin_names(self):
+        """ Labels of the selected plugins, in execution order. """
+        return [_plugin_label(plugin) for plugin in self.plugins]
+
+    @property
+    def skipped_reasons(self):
+        """ ``(plugin_label, reason)`` tuples for every skipped plugin. """
+        return [(_plugin_label(plugin), reason)
+                for plugin, reason in self.skipped]
+
+    @property
+    def satisfied(self):
+        """ True if every required protection plugin is selected. """
+        return not self.missing
+
+    def __repr__(self):
+        return '<RouteReview %s %s: %s>' % (
+            self.method, self.rule, ', '.join(self.plugin_names) or 'no plugins')
+
+
 class Route:
     """ This class wraps a route callback along with route specific metadata and
         configuration and applies Plugins on demand. It is also responsible for
@@ -473,7 +547,9 @@ class Route:
     def __init__(self, app, rule, method, callback,
                  name=None,
                  plugins=None,
-                 skiplist=None, **config):
+                 skiplist=None,
+                 protected=None,
+                 requires=None, **config):
         #: The application this route is installed to.
         self.app = app
         #: The path-rule string (e.g. ``/wiki/<page>``).
@@ -488,6 +564,12 @@ class Route:
         self.plugins = plugins or []
         #: A list of plugins to not apply to this route (see :meth:`Bottle.route`).
         self.skiplist = skiplist or []
+        #: Whether this route is protected and must keep its required plugins.
+        #: ``None`` means the application default is used.
+        self.protected = protected
+        #: Protection plugins required by this route, as instances or names.
+        #: Route-specific requirements extend the application-wide list.
+        self.requires = makelist(requires)
         #: Additional keyword arguments passed to the :meth:`Bottle.route`
         #: decorator are stored in this dictionary. Used for route-specific
         #: plugin configuration and meta-data.
@@ -509,24 +591,92 @@ class Route:
         """ Do all on-demand work immediately (useful for debugging)."""
         self.call
 
+    def is_protected(self):
+        """ Return whether this route must keep its required plugins during a
+            hot update. An explicit route flag wins; otherwise the route is
+            protected as soon as the application defines required plugins. """
+        if self.protected is not None:
+            return bool(self.protected)
+        return bool(getattr(self.app, 'required_plugins', None))
+
+    def required_plugins(self):
+        """ Return the list of protection plugins required by this route,
+            expressed as plugin instances or names. Route-specific entries
+            extend the application-wide defaults. """
+        required = list(getattr(self.app, 'required_plugins', []) or [])
+        required.extend(self.requires)
+        return required
+
+    def _candidate_plugins(self, app_plugins=None):
+        """ Resolve the plugin stack for this route without side effects.
+
+            Returns a ``(selected, skipped)`` tuple. ``selected`` lists the
+            plugins in the order they are applied to the callback. ``skipped``
+            lists ``(plugin, reason)`` tuples explaining why a candidate was
+            not applied. Accepts a tentative application plugin stack so hot
+            updates can be validated before they are installed. """
+        candidates = list(reversed((app_plugins if app_plugins is not None
+                                    else self.app.plugins) + self.plugins))
+        selected, skipped, unique = [], [], set()
+        skip_all = True in self.skiplist
+        for plugin in candidates:
+            if skip_all:
+                skipped.append((plugin, 'skipped: all plugins are skipped'))
+                continue
+            name = getattr(plugin, 'name', None)
+            skip_entry = next((entry for entry in self.skiplist
+                               if _plugin_matches(plugin, entry)), None)
+            if skip_entry is not None:
+                if skip_entry is True:
+                    reason = 'skipped: all plugins are skipped'
+                elif isinstance(skip_entry, str):
+                    reason = 'skipped: plugin name %r' % skip_entry
+                elif isinstance(skip_entry, type):
+                    reason = 'skipped: plugin class %s' % skip_entry.__name__
+                else:
+                    reason = 'skipped: plugin instance %r' % _plugin_label(plugin)
+                skipped.append((plugin, reason))
+                continue
+            if name and name in unique:
+                skipped.append((plugin, 'skipped: duplicate plugin name %r' % name))
+                continue
+            if name:
+                unique.add(name)
+            selected.append(plugin)
+        return selected, skipped
+
     def all_plugins(self):
-        """ Yield all Plugins affecting this route. """
-        unique = set()
-        for p in reversed(self.app.plugins + self.plugins):
-            if True in self.skiplist: break
-            name = getattr(p, 'name', False)
-            if name and (name in self.skiplist or name in unique): continue
-            if p in self.skiplist or type(p) in self.skiplist: continue
-            if name: unique.add(name)
-            yield p
+        """ Yield all Plugins affecting this route, in application order. """
+        for plugin in self._candidate_plugins()[0]:
+            yield plugin
+
+    def review(self):
+        """ Return a :class:`RouteReview` describing the route, the plugins
+            that would actually be applied and the reason for each skip. The
+            preview uses the same resolution path as a real request and has
+            no side effects. """
+        return RouteReview(self)
 
     def _make_callback(self):
         callback = self.callback
         for plugin in self.all_plugins():
-            if hasattr(plugin, 'apply'):
-                callback = plugin.apply(callback, self)
-            else:
-                callback = plugin(callback)
+            try:
+                if hasattr(plugin, 'apply'):
+                    callback = plugin.apply(callback, self)
+                else:
+                    callback = plugin(callback)
+            except RouteReset as reset:
+                if reset.plugin in (None, plugin):
+                    if self.__dict__.pop('_route_reset_pending', False):
+                        raise PluginError('RouteReset loop detected while'
+                                          ' applying plugins.')
+                    self.reset()
+                    self._route_reset_pending = True
+                    try:
+                        return self._make_callback()
+                    finally:
+                        self.__dict__.pop('_route_reset_pending', None)
+                raise
             if callback is not self.callback:
                 update_wrapper(callback, self.callback)
         return callback
@@ -627,6 +777,9 @@ class Bottle:
 
         # Core plugins
         self.plugins = []  # List of installed plugins.
+        #: Protection plugins required by every protected route, as plugin
+        #: instances or names (e.g. a tenant plugin). Empty by default.
+        self.required_plugins = []
         self.install(JSONPlugin())
         self.install(TemplatePlugin())
 
@@ -779,10 +932,15 @@ class Bottle:
         """ Add a plugin to the list of plugins and prepare it for being
             applied to all routes of this application. A plugin may be a simple
             decorator or an object that implements the :class:`Plugin` API.
+
+            The candidate stack is validated first. If a protected route
+            would lose a required protection plugin, :class:`PluginError` is
+            raised and the existing plugin stack is kept untouched.
         """
-        if hasattr(plugin, 'setup'): plugin.setup(self)
         if not callable(plugin) and not hasattr(plugin, 'apply'):
             raise TypeError("Plugins must be callable or implement .apply()")
+        self._validate_plugin_stack(self.plugins + [plugin])
+        if hasattr(plugin, 'setup'): plugin.setup(self)
         self.plugins.append(plugin)
         self.reset()
         return plugin
@@ -791,8 +949,17 @@ class Bottle:
         """ Uninstall plugins. Pass an instance to remove a specific plugin, a type
             object to remove all plugins that match that type, a string to remove
             all plugins with a matching ``name`` attribute or ``True`` to remove all
-            plugins. Return the list of removed plugins. """
+            plugins. Return the list of removed plugins.
+
+            The candidate stack is validated first. If removing the plugins
+            would leave a protected route without a required protection
+            plugin, nothing is removed and :class:`PluginError` is raised, so
+            the whole application keeps its original plugin stack. """
         removed, remove = [], plugin
+        candidate = [p for p in self.plugins
+                      if not (remove is True or remove is p or remove is type(p)
+                              or getattr(p, 'name', True) == remove)]
+        self._validate_plugin_stack(candidate)
         for i, plugin in list(enumerate(self.plugins))[::-1]:
             if remove is True or remove is plugin or remove is type(plugin) \
                or getattr(plugin, 'name', True) == remove:
@@ -801,6 +968,32 @@ class Bottle:
                 if hasattr(plugin, 'close'): plugin.close()
         if removed: self.reset()
         return removed
+
+    def _validate_plugin_stack(self, candidate):
+        """ Dry-run plugin selection for every route against a tentative
+            application plugin stack. Raise :class:`PluginError` if a protected
+            route would lose a required protection plugin. Route-specific
+            plugin overrides are part of each route preview and keep working
+            for ordinary routes. """
+        for route in self.routes:
+            review = RouteReview(route, app_plugins=candidate)
+            if review.protected and not review.satisfied:
+                missing = ', '.join(_plugin_label(entry)
+                                    for entry in review.missing)
+                raise PluginError(
+                    "Refusing plugin update: protected route %s %s would "
+                    "lose required protection plugin(s): %s"
+                    % (review.method, review.rule, missing))
+
+    def review_plugins(self, route=None):
+        """ Return :class:`RouteReview` snapshots for all routes (or a single
+            route) describing the route name, method, skipped plugins with
+            their reasons and the plugins actually applied, in order. """
+        if route is None:
+            return [RouteReview(route) for route in self.routes]
+        if isinstance(route, int):
+            route = self.routes[route]
+        return RouteReview(route)
 
     def reset(self, route=None):
         """ Reset all routes (force plugins to be re-applied) and clear all
@@ -840,6 +1033,14 @@ class Bottle:
     def add_route(self, route):
         """ Add a route object, but do not change the :data:`Route.app`
             attribute."""
+        review = RouteReview(route)
+        if review.protected and not review.satisfied:
+            missing = ', '.join(_plugin_label(entry)
+                                for entry in review.missing)
+            raise PluginError(
+                "Refusing to add protected route %s %s: missing required "
+                "protection plugin(s): %s"
+                % (review.method, review.rule, missing))
         self.routes.append(route)
         self.router.add(route.rule, route.method, route, name=route.name)
         if DEBUG: route.prepare()
@@ -850,7 +1051,9 @@ class Bottle:
               callback=None,
               name=None,
               apply=None,
-              skip=None, **config):
+              skip=None,
+              protected=None,
+              requires=None, **config):
         """ A decorator to bind a function to a request URL. Example::
 
                 @app.route('/hello/<name>')
@@ -872,6 +1075,12 @@ class Bottle:
               applied to the route callback in addition to installed plugins.
             :param skip: A list of plugins, plugin classes or names. Matching
               plugins are not installed to this route. ``True`` skips all.
+            :param protected: If true, the route is protected and must keep
+              its required protection plugins during a hot plugin update.
+              ``None`` uses the application-wide default.
+            :param requires: A plugin instance or name, or a list of them,
+              that must remain applied to this route. Extends the
+              application-wide ``required_plugins`` list.
 
             Any additional keyword arguments are stored as route-specific
             configuration and passed to plugins (see :meth:`Plugin.apply`).
@@ -879,6 +1088,7 @@ class Bottle:
         if callable(path): path, callback = None, path
         plugins = makelist(apply)
         skiplist = makelist(skip)
+        required = makelist(requires)
 
         def decorator(callback):
             if isinstance(callback, str):
@@ -889,7 +1099,9 @@ class Bottle:
                     route = Route(self, rule, verb, callback,
                                   name=name,
                                   plugins=plugins,
-                                  skiplist=skiplist, **config)
+                                  skiplist=skiplist,
+                                  protected=protected,
+                                  requires=required, **config)
                     self.add_route(route)
             return callback
 
@@ -956,7 +1168,11 @@ class Bottle:
                 environ['route.handle'] = route
                 environ['bottle.route'] = route
                 environ['route.url_args'] = args
-                out = route.call(**args)
+                try:
+                    out = route.call(**args)
+                except RouteReset:
+                    route.reset()
+                    out = route.call(**args)
             except HTTPResponse as E:
                 out = E
             finally:
