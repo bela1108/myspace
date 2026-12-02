@@ -338,6 +338,65 @@ it when possible, and always counts the body bytes received from the ASGI server
 This also supports requests without `Content-Length` and prevents an understated
 header from bypassing the limit.
 
+## RevocationGuardMiddleware
+
+Stops response delivery when the business revokes authorization mid-stream,
+for example when a supervisor recalls permission to download a case file while
+the response is still being sent. The middleware works with plain responses and
+`StreamingResponse` alike: once the response enters the send phase, every
+outgoing `http.response.body` message is raced against a business-provided
+revocation channel. A chunk whose proxy confirmation (a completed ASGI
+`send`) arrives first is recorded as the last permitted send position and
+reported to the audit hook. Once a revocation notice arrives first, no further
+messages are forwarded, the response iterator is closed, and the connection
+ends early.
+
+```python
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.revocation import RevocationGuardMiddleware
+
+
+async def revocation_channel(scope):
+    async for notice in business_revocation_feed(scope["path"]):
+        yield notice
+
+
+routes = ...
+
+middleware = [
+    Middleware(
+        RevocationGuardMiddleware,
+        revocation_channel,
+        audit=audit_hook,
+        send_timeout=30.0,
+    )
+]
+
+app = Starlette(routes=routes, middleware=middleware)
+```
+
+The following arguments are supported:
+
+* `revocation_channel` - A callable receiving the ASGI scope and returning an
+async iterable of `RevocationNotice`. The first notice revokes authorization.
+* `audit` - Optional hook called with `(position, message)` for each body
+chunk confirmed by the proxy before any revocation. Sync and async callables
+are supported.
+* `send_timeout` - Optional per-chunk confirmation timeout in seconds. A
+timed-out chunk is treated like a revocation and stops the response.
+* `on_disconnect` - Optional cleanup hook called with the scope when the
+client disconnects.
+* `on_timeout` - Optional cleanup hook called with the scope when a chunk
+confirmation times out.
+* `on_close` - Optional cleanup hook called with the scope once the response
+iterator has been closed.
+
+Disconnect, timeout, and iterator closure each run their own cleanup step.
+The per-request responder is exposed to endpoints and downstream middleware
+under the `starlette.revocation_guard` scope key, and tracks
+`last_permitted_position`, the most recently confirmed send position.
+
 ## GZipMiddleware
 
 Handles GZip responses for any request that includes `"gzip"` in the `Accept-Encoding` header.
