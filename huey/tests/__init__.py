@@ -1,3 +1,4 @@
+from huey.tests.test_audit import *
 from huey.tests.test_api import *
 from huey.tests.test_asyncio import *
 from huey.tests.test_consumer import *
