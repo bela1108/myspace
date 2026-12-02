@@ -3,6 +3,13 @@
 Version 3.2.0
 -------------
 
+-   ``send_file`` accepts a caller-provided
+    ``file_identity`` credential and verifies the actual opened
+    descriptor with ``fstat`` before conditional and range
+    responses. Path and file-handle inputs use the same verified object; an
+    identity mismatch raises ``FileIdentityMismatch`` and
+    closes the file. ``use_x_sendfile`` remains an explicit path
+    offload option and does not itself retain the verified descriptor.
 -   Drop support for Python 3.9 and 3.10. :pr:`3098`
 -   Remove previous deprecated code: :pr:`3099`
 

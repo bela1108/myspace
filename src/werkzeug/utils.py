@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
+import inspect
 import io
 import mimetypes
 import os
@@ -20,6 +23,7 @@ from ._internal import _missing
 from .datastructures.cache_control import ResponseCacheControl
 from .datastructures.etag import ETag
 from .datastructures.headers import Headers
+from .exceptions import Conflict
 from .exceptions import HTTPException
 from .exceptions import NotFound
 from .security import _windows_device_files
@@ -32,6 +36,265 @@ T = t.TypeVar("T")
 
 _entity_re = re.compile(r"&([^;]+);")
 _filename_ascii_strip_re = re.compile(r"[^A-Za-z0-9_.-]")
+
+
+class FileIdentityMismatch(Conflict):
+    """The caller-provided file identity credential does not match the file
+    descriptor that was actually opened.
+    """
+
+    description = "The approved file identity does not match the file that was opened."
+
+
+class FileIdentityCredential(t.NamedTuple):
+    """Identity evidence for an approved file.
+
+    The device and inode identify the open file object. Optional size,
+    modification time, and SHA-256 fields add constraints for content that
+    may have changed without replacing the directory entry.
+
+    Use capture to record evidence from a path, file object, file descriptor,
+    or fstat result after approval. Pass the credential to send_file; it is
+    compared with evidence from the file descriptor opened for the request.
+    """
+
+    device: int
+    inode: int
+    size: int | None = None
+    modified_ns: int | None = None
+    sha256: str | None = None
+
+    @classmethod
+    def capture(
+        cls,
+        source: os.stat_result | int | os.PathLike[str] | str | t.IO[bytes],
+    ) -> t.Self:
+        if isinstance(source, os.stat_result):
+            stat_result = source
+        elif isinstance(source, int):
+            stat_result = os.fstat(source)
+        elif isinstance(source, (os.PathLike, str)):
+            with open(source, "rb") as capture_file:
+                stat_result = os.fstat(capture_file.fileno())
+        else:
+            stat_result = os.fstat(source.fileno())
+
+        return cls(
+            stat_result.st_dev,
+            stat_result.st_ino,
+            stat_result.st_size,
+            stat_result.st_mtime_ns,
+        )
+
+    def verify(self, file: t.IO[bytes], stat_result: os.stat_result | None) -> bool:
+        if stat_result is None:
+            return False
+
+        if (self.device, self.inode) != (
+            stat_result.st_dev,
+            stat_result.st_ino,
+        ):
+            return False
+
+        if self.size is not None and self.size != stat_result.st_size:
+            return False
+
+        if self.modified_ns is not None and self.modified_ns != stat_result.st_mtime_ns:
+            return False
+
+        if self.sha256 is not None:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+
+            if file.seekable():
+                file.seek(0)
+
+            if not hmac.compare_digest(digest, self.sha256.lower()):
+                return False
+
+        return True
+
+
+FileIdentityVerifier = t.Callable[[t.IO[bytes], os.stat_result | None], t.Any]
+FileIdentityCredentialLike = (
+    FileIdentityCredential
+    | os.stat_result
+    | t.Mapping[str, t.Any]
+    | FileIdentityVerifier
+    | t.Any
+)
+
+
+def _file_stat(file: t.IO[bytes]) -> os.stat_result | None:
+    try:
+        return os.fstat(file.fileno())
+    except (AttributeError, OSError):
+        return None
+
+
+def _identity_verifier(
+    credential: FileIdentityCredentialLike,
+) -> t.Callable[..., t.Any] | None:
+    for name in ("verify_file", "verify", "matches", "check"):
+        method = getattr(credential, name, None)
+        if callable(method):
+            return method
+
+    if callable(credential):
+        return credential
+
+    return None
+
+
+def _call_identity_verifier(
+    verifier: t.Callable[..., t.Any],
+    file: t.IO[bytes],
+    stat_result: os.stat_result | None,
+) -> bool:
+    try:
+        signature = inspect.signature(verifier)
+    except (TypeError, ValueError):
+        return bool(verifier(file, stat_result))
+
+    parameters = [
+        parameter
+        for parameter in signature.parameters.values()
+        if parameter.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+    ]
+
+    if len(parameters) >= 2:
+        result = verifier(file, stat_result)
+    elif len(parameters) == 1:
+        if parameters[0].name in {"file", "stream", "file_object", "f"}:
+            result = verifier(file)
+        else:
+            result = verifier(stat_result)
+    else:
+        result = verifier()
+
+    return bool(result)
+
+
+def _identity_claims(
+    credential: FileIdentityCredentialLike,
+) -> tuple[int, int, int | None, int | None, str | None] | None:
+    if isinstance(credential, os.stat_result):
+        return (
+            credential.st_dev,
+            credential.st_ino,
+            credential.st_size,
+            credential.st_mtime_ns,
+            None,
+        )
+
+    if isinstance(credential, t.Mapping):
+        values = credential
+    elif hasattr(credential, "st_dev") and hasattr(credential, "st_ino"):
+        return (
+            credential.st_dev,
+            credential.st_ino,
+            getattr(credential, "st_size", None),
+            getattr(credential, "st_mtime_ns", None),
+            None,
+        )
+    elif (
+        getattr(credential, "device", None) is not None
+        and getattr(credential, "inode", None) is not None
+    ):
+        return (
+            credential.device,
+            credential.inode,
+            getattr(credential, "size", None),
+            getattr(
+                credential,
+                "modified_ns",
+                getattr(credential, "mtime_ns", None),
+            ),
+            getattr(
+                credential,
+                "sha256",
+                getattr(credential, "digest", None),
+            ),
+        )
+    elif isinstance(credential, tuple) and len(credential) >= 2:
+        return (
+            credential[0],
+            credential[1],
+            credential[2] if len(credential) > 2 else None,
+            credential[3] if len(credential) > 3 else None,
+            credential[4] if len(credential) > 4 else None,
+        )
+    else:
+        return None
+
+    device = values.get("device", values.get("dev", values.get("st_dev")))
+    inode = values.get("inode", values.get("ino", values.get("st_ino")))
+
+    if device is None or inode is None:
+        return None
+
+    size = values.get("size", values.get("st_size"))
+    modified_ns = values.get(
+        "modified_ns",
+        values.get("mtime_ns", values.get("st_mtime_ns")),
+    )
+    digest = values.get(
+        "sha256",
+        values.get("digest", values.get("sha256_hex")),
+    )
+
+    return device, inode, size, modified_ns, digest
+
+
+def verify_file_identity(
+    credential: FileIdentityCredentialLike | None,
+    file: t.IO[bytes],
+    stat_result: os.stat_result | None,
+) -> None:
+    """Compare a caller credential with evidence from an open file.
+
+    This is used by send_file and can also be used by callers that implement
+    their own response flow.
+    """
+    if credential is None:
+        return
+
+    matched: bool
+
+    if isinstance(credential, FileIdentityCredential):
+        matched = credential.verify(file, stat_result)
+    else:
+        verifier = _identity_verifier(credential)
+
+        if verifier is not None:
+            matched = _call_identity_verifier(verifier, file, stat_result)
+        else:
+            claims = _identity_claims(credential)
+
+            if claims is None or stat_result is None:
+                raise TypeError(
+                    "Unsupported file identity credential; pass a"
+                    " FileIdentityCredential, callable, stat result, or mapping."
+                )
+
+            device, inode, size, modified_ns, digest = claims
+            matched = (
+                (device, inode) == (stat_result.st_dev, stat_result.st_ino)
+                and (size is None or size == stat_result.st_size)
+                and (modified_ns is None or modified_ns == stat_result.st_mtime_ns)
+            )
+
+            if matched and digest is not None:
+                expected = FileIdentityCredential(
+                    device, inode, size, modified_ns, str(digest)
+                )
+                matched = expected.verify(file, stat_result)
+
+    if not matched:
+        raise FileIdentityMismatch()
 
 
 class cached_property(property, t.Generic[T]):
@@ -321,6 +584,11 @@ def send_file(
     use_x_sendfile: bool = False,
     response_class: type[Response] | None = None,
     _root_path: os.PathLike[str] | str | None = None,
+    file_identity: FileIdentityCredentialLike | None = None,
+    identity: FileIdentityCredentialLike | None = None,
+    identity_credential: FileIdentityCredentialLike | None = None,
+    file_identity_credential: FileIdentityCredentialLike | None = None,
+    credential: FileIdentityCredentialLike | None = None,
 ) -> Response:
     """Send the contents of a file to the client.
 
@@ -367,6 +635,22 @@ def send_file(
     :param _root_path: Do not use. For internal use only. Use
         :func:`send_from_directory` to safely send files under a path.
 
+    :param file_identity: A caller-provided credential for the approved file.
+        It is compared with fstat evidence from the file descriptor actually
+        opened for this request, before a success status or range response is
+        produced. Path and file-like inputs use the same verified descriptor
+        for conditional and range handling. The identity,
+        identity_credential, file_identity_credential, and credential keywords
+        are aliases.
+
+        With use_x_sendfile, Werkzeug verifies and closes the descriptor it
+        opened, then hands the path to the offload server. That server resolves
+        the path again; the deployment must explicitly preserve the approved
+        identity for the same-object guarantee to continue through offload.
+
+    :raises FileIdentityMismatch: If the credential does not match the opened
+        file.
+
     .. versionchanged:: 3.2
         Improve handling of conditional and range requests.
 
@@ -401,6 +685,21 @@ def send_file(
 
         response_class = Response
 
+    identity_values = (
+        file_identity,
+        identity,
+        identity_credential,
+        file_identity_credential,
+        credential,
+    )
+
+    if sum(value is not None for value in identity_values) > 1:
+        raise TypeError("Only one file identity credential may be provided.")
+
+    identity_value = next(
+        (value for value in identity_values if value is not None), None
+    )
+
     path: os.PathLike[str] | str | None = None
     file: t.IO[bytes]
     size: int | None = None
@@ -416,12 +715,6 @@ def send_file(
         else:
             path = os.path.abspath(path)
 
-        stat = os.stat(path)
-        size = stat.st_size
-
-        if last_modified is None:
-            last_modified = stat.st_mtime
-
         file = open(path, "rb")
     else:
         file = path_or_file
@@ -432,23 +725,23 @@ def send_file(
         if hasattr(file, "name"):
             path = file.name
 
-        if file.seekable():
-            size = file.seek(0, os.SEEK_END)
-            file.seek(0)
+    stat_result = _file_stat(file)
 
-        if size is None or last_modified is None:
-            try:
-                fileno = file.fileno()
-            except OSError:
-                pass
-            else:
-                stat = os.stat(fileno)
+    if file.seekable():
+        size = file.seek(0, os.SEEK_END)
+        file.seek(0)
+    elif stat_result is not None:
+        size = stat_result.st_size
 
-                if size is None:
-                    size = stat.st_size
+    if last_modified is None and stat_result is not None:
+        last_modified = stat_result.st_mtime
 
-                if last_modified is None:
-                    last_modified = stat.st_mtime
+    if identity_value is not None:
+        try:
+            verify_file_identity(identity_value, file, stat_result)
+        except BaseException:
+            file.close()
+            raise
 
     if download_name is None and path is not None:
         download_name = os.path.basename(path)

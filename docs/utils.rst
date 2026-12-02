@@ -25,6 +25,11 @@ General Helpers
 
 .. autofunction:: send_from_directory
 
+.. autoclass:: FileIdentityCredential
+   :members: capture, verify
+
+.. autoexception:: FileIdentityMismatch
+
 .. autofunction:: import_string
 
 .. autofunction:: find_modules
