@@ -11,6 +11,7 @@ PACKAGE = 'jsonpatch'
 MODULES = (
         'jsonpatch',
         'jsonpatch_cli',
+        'jsonpatch_evidence',
 )
 
 with open('requirements.txt') as f:

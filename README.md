@@ -33,6 +33,33 @@ See the [tutorial](https://python-json-patch.readthedocs.io/en/latest/tutorial.h
 for examples.
 Both sender and receiver must support the extension.
 
+
+Offline evidence descriptors for sign-off receipts
+-------------------------------------------------
+`jsonpatch_evidence` adds a versioned, offline evidence layer for manually
+approved configuration updates. It canonicalizes a JSON Patch (sorted object
+keys, compact JSON, normalized `path`/`from` pointers) while preserving the
+order of operations, fingerprints every operation and every outer/envelope
+field with standard SHA-256 digests, and returns a structured comparison status
+(`match`, `format_equivalent`, `order_changed`, `patch_changed`,
+`outer_changed`, `outer_scope_extension`). Old patch-only receipts can be
+adapted with `EvidenceDescriptor.from_legacy_receipt`; outer fields they did
+not cover are reported as `uncovered` and flagged for a new approval.
+
+```python
+import jsonpatch_evidence as evidence
+
+descriptor = evidence.build_evidence(patch, outer={"environment": "prod"})
+verdict = evidence.compare_evidence(descriptor.to_json(), candidate_patch,
+                                     outer={"environment": "prod"})
+verdict.receipt_reusable   # True for formatting/key-order-only changes
+verdict.status            # "order_changed" after swapping two operations
+```
+
+Run `python evidence_demo.py` for the worked comparison of a reformatting
+(receipt stays valid) versus swapping two order-dependent operations
+(re-review required); see `doc/evidence.rst` for the full description.
+
 Type hints
 ----------
 jsonpatch ships type stubs (in the `jsonpatch-stubs` directory, as

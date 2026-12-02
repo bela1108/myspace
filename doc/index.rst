@@ -24,6 +24,7 @@ supported. Tests are run on both CPython and PyPy.
 
    tutorial
    mod-jsonpatch
+   evidence
    commandline
    RFC 6902 <https://datatracker.ietf.org/doc/html/rfc6902>
 
@@ -34,4 +35,3 @@ Indices and tables
 * :ref:`genindex`
 * :ref:`modindex`
 * :ref:`search`
-

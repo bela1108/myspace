@@ -4450,6 +4450,8 @@ class StandardAppendIsolationTests(unittest.TestCase):
 def load_tests(loader, tests, pattern):
     """ Adds the doctests of jsonpatch to the tests of this module """
     tests.addTests(doctest.DocTestSuite(jsonpatch))
+    import evidence_tests
+    tests.addTests(loader.loadTestsFromModule(evidence_tests))
     return tests
 
 
