@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from wsproto.connection import CLIENT, SERVER, Connection, ConnectionState
+from wsproto.connection import (
+    CLIENT,
+    SERVER,
+    ApplicationMessageQuota,
+    Connection,
+    ConnectionState,
+    MessageDeliveryState,
+)
 from wsproto.events import (
     BytesMessage,
     CloseConnection,
@@ -11,6 +18,7 @@ from wsproto.events import (
     Request,
     TextMessage,
 )
+from wsproto.extensions import PerMessageDeflate
 from wsproto.frame_protocol import CloseReason
 from wsproto.utilities import LocalProtocolError
 
@@ -169,3 +177,184 @@ def test_receive_data_when_closed() -> None:
     client._state = ConnectionState.CLOSED
     with pytest.raises(LocalProtocolError):
         client.receive_data(b"something")
+
+
+def test_application_message_quota_pause_resume_and_control_frames() -> None:
+    client = Connection(CLIENT)
+    server = Connection(SERVER, message_quota=ApplicationMessageQuota(8))
+
+    server.application_message_quota.pause()
+    server.receive_data(client.send(TextMessage(data="abc")))
+    server.receive_data(client.send(Ping(payload=b"keep-alive")))
+    server.receive_data(client.send(BytesMessage(data=b"defg")))
+
+    assert list(server.events()) == [Ping(payload=b"keep-alive")]
+    quota = server.application_message_quota
+    assert quota.state is MessageDeliveryState.WAITING_DELIVERY
+    assert (quota.waiting_events, quota.waiting_bytes) == (2, 7)
+    assert quota.delivered_bytes == 0
+
+    server.receive_data(client.send(Pong(payload=b"still-alive")))
+    assert list(server.events()) == [Pong(payload=b"still-alive")]
+    assert (quota.waiting_events, quota.waiting_bytes) == (2, 7)
+
+    quota.resume()
+    events = list(server.events())
+    assert events == [
+        TextMessage(data="abc"),
+        BytesMessage(data=b"defg"),
+    ]
+    assert quota.state is MessageDeliveryState.DELIVERED
+    assert quota.delivered_bytes == 7
+    assert (quota.waiting_events, quota.waiting_bytes) == (0, 0)
+
+
+def test_application_message_quota_buffers_fragments_before_delivery() -> None:
+    client = Connection(CLIENT)
+    server = Connection(SERVER, message_quota=8)
+
+    server.receive_data(client.send(TextMessage(data="abc", message_finished=False)))
+    assert list(server.events()) == []
+    quota = server.application_message_quota
+    assert quota.delivered_bytes == 0
+    assert (quota.waiting_events, quota.waiting_bytes) == (1, 3)
+
+    server.receive_data(client.send(TextMessage(data="de", message_finished=False)))
+    assert list(server.events()) == []
+    assert (quota.waiting_events, quota.waiting_bytes) == (2, 5)
+    server.receive_data(client.send(TextMessage(data="fgh")))
+    frame = server._proto.received_frame()
+    assert frame is not None
+    assert server._admit_application_event(frame, quota) is None
+    event_iterator = server.events()
+    assert (quota.waiting_events, quota.waiting_bytes) == (3, 8)
+    assert quota.delivered_bytes == 0
+
+    assert list(event_iterator) == [
+        TextMessage(data="abc", message_finished=False),
+        TextMessage(data="de", message_finished=False),
+        TextMessage(data="fgh"),
+    ]
+    assert (quota.waiting_events, quota.waiting_bytes) == (0, 0)
+    assert quota.delivered_bytes == 8
+
+
+def test_application_message_quota_stops_before_exceeding_cache_limit() -> None:
+    client = Connection(CLIENT)
+    server = Connection(SERVER, message_quota=5)
+    quota = server.application_message_quota
+
+    server.receive_data(client.send(BytesMessage(data=b"ab")))
+    server.receive_data(client.send(BytesMessage(data=b"cde")))
+    server.receive_data(client.send(BytesMessage(data=b"fgh")))
+    server.receive_data(client.send(Ping(payload=b"control")))
+
+    quota.pause()
+    assert list(server.events()) == [
+        Ping(payload=b"control"),
+    ]
+    assert (quota.waiting_events, quota.waiting_bytes) == (2, 5)
+    assert quota.delivered_bytes == 0
+    assert isinstance(quota.blocked_event, BytesMessage)
+
+    quota.resume()
+    assert list(server.events()) == [
+        BytesMessage(data=b"ab"),
+        BytesMessage(data=b"cde"),
+        BytesMessage(data=b"fgh"),
+    ]
+    assert quota.delivered_bytes == 8
+    assert quota.blocked_event is None
+
+
+def test_application_message_quota_rejects_oversized_decoded_message() -> None:
+    client = Connection(CLIENT)
+    server = Connection(SERVER, message_quota=5)
+
+    server.receive_data(client.send(BytesMessage(data=b"abcdef")))
+    event = next(server.events())
+
+    assert isinstance(event, CloseConnection)
+    assert event.code is CloseReason.MESSAGE_TOO_BIG
+    quota = server.application_message_quota
+    assert quota.state is MessageDeliveryState.CLOSED_CLEANUP
+    assert server.state is ConnectionState.REMOTE_CLOSING
+    assert quota.blocked_event is None
+    assert (quota.waiting_events, quota.waiting_bytes) == (0, 0)
+
+
+def test_application_message_quota_allows_empty_message_with_zero_capacity() -> None:
+    client = Connection(CLIENT)
+    server = Connection(SERVER, message_quota=0)
+
+    server.receive_data(client.send(BytesMessage(data=b"")))
+
+    assert list(server.events()) == [BytesMessage(data=b"")]
+    assert server.application_message_quota.delivered_bytes == 0
+
+
+def test_application_message_quota_retains_waiting_events_after_close() -> None:
+    client = Connection(CLIENT)
+    server = Connection(SERVER, message_quota=8)
+    quota = server.application_message_quota
+
+    quota.pause()
+    server.receive_data(client.send(TextMessage(data="abc")))
+    server.receive_data(client.send(CloseConnection(code=CloseReason.NORMAL_CLOSURE)))
+
+    close_event = next(server.events())
+    assert isinstance(close_event, CloseConnection)
+    assert quota.state is MessageDeliveryState.CLOSED_CLEANUP
+    assert (quota.waiting_events, quota.waiting_bytes) == (1, 3)
+
+    assert list(server.events()) == []
+    assert (quota.waiting_events, quota.waiting_bytes) == (1, 3)
+    assert quota.clear_waiting() == 3
+    assert (quota.waiting_events, quota.waiting_bytes) == (0, 0)
+
+
+def test_application_message_quota_uses_decoded_compression_output() -> None:
+    client_extension = PerMessageDeflate()
+    server_extension = PerMessageDeflate()
+    client_extension._enabled = True
+    server_extension._enabled = True
+    client = Connection(CLIENT, extensions=[client_extension])
+    server = Connection(SERVER, extensions=[server_extension], message_quota=23)
+
+    payload = b"x" * 23
+    compressed_message = client.send(BytesMessage(data=payload))
+    assert len(compressed_message) < len(payload)
+
+    server.application_message_quota.pause()
+    server.receive_data(compressed_message)
+    server.receive_data(client.send(Ping(payload=b"control")))
+
+    quota = server.application_message_quota
+    assert list(server.events()) == [Ping(payload=b"control")]
+    assert quota.waiting_bytes == 23
+    assert quota.waiting_events == 1
+
+    quota.resume()
+    assert list(server.events()) == [BytesMessage(data=payload)]
+    assert quota.delivered_bytes == 23
+
+
+def test_application_message_quota_limits_compressed_message_by_decoded_size() -> None:
+    client_extension = PerMessageDeflate()
+    server_extension = PerMessageDeflate()
+    client_extension._enabled = True
+    server_extension._enabled = True
+    client = Connection(CLIENT, extensions=[client_extension])
+    server = Connection(SERVER, extensions=[server_extension], message_quota=10)
+
+    payload = b"x" * 23
+    compressed_message = client.send(BytesMessage(data=payload))
+    assert len(compressed_message) == 12
+    assert len(compressed_message) > 10
+
+    server.receive_data(compressed_message)
+    event = next(server.events())
+
+    assert isinstance(event, CloseConnection)
+    assert event.code is CloseReason.MESSAGE_TOO_BIG
+    assert server.application_message_quota.waiting_bytes == 0

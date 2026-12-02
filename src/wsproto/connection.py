@@ -7,7 +7,7 @@ An implementation of a WebSocket connection.
 from __future__ import annotations
 
 from collections import deque
-from enum import Enum
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from .events import (
@@ -19,7 +19,7 @@ from .events import (
     Pong,
     TextMessage,
 )
-from .frame_protocol import CloseReason, FrameProtocol, Opcode, ParseFailed
+from .frame_protocol import CloseReason, Frame, FrameProtocol, Opcode, ParseFailed
 from .utilities import LocalProtocolError
 
 if TYPE_CHECKING:
@@ -61,6 +61,106 @@ CLIENT = ConnectionType.CLIENT
 SERVER = ConnectionType.SERVER
 
 
+class MessageDeliveryState(Enum):
+    """The lifecycle state of buffered application message data."""
+
+    DELIVERED = auto()
+    WAITING_DELIVERY = auto()
+    CLOSED_CLEANUP = auto()
+
+
+class ApplicationMessageQuota:
+    """A bounded, in-memory queue for decoded application message events."""
+
+    def __init__(self, max_bytes: int | None = None) -> None:
+        if max_bytes is not None and max_bytes < 0:
+            msg = "max_bytes must not be negative"
+            raise ValueError(msg)
+
+        self.max_bytes = max_bytes
+        self.delivered_bytes = 0
+        self._paused = False
+        self._closed = False
+        self._blocked_event: Message[bytes | bytearray | str] | None = None
+        self._waiting: deque[tuple[Message[bytes | bytearray | str], int]] = deque()
+
+    @property
+    def state(self) -> MessageDeliveryState:
+        if self._closed:
+            return MessageDeliveryState.CLOSED_CLEANUP
+        if self._paused or self._waiting:
+            return MessageDeliveryState.WAITING_DELIVERY
+        return MessageDeliveryState.DELIVERED
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @property
+    def waiting_bytes(self) -> int:
+        return sum(size for _, size in self._waiting)
+
+    @property
+    def waiting_events(self) -> int:
+        return len(self._waiting)
+
+    def waiting_event_is_complete(self) -> bool:
+        return bool(
+            self.max_bytes is None
+            or any(event.message_finished for event, _ in self._waiting),
+        )
+
+    def pause(self) -> None:
+        if not self._closed:
+            self._paused = True
+
+    def resume(self) -> None:
+        if not self._closed:
+            self._paused = False
+
+    def close(self) -> None:
+        self._paused = False
+        self._closed = True
+        self._blocked_event = None
+
+    def can_admit(self, event: Message[bytes | bytearray | str]) -> bool:
+        if self._closed:
+            return False
+        if self.max_bytes is None:
+            return True
+
+        event_size = self.event_size(event)
+        return self.waiting_bytes + event_size <= self.max_bytes
+
+    def admit(self, event: Message[bytes | bytearray | str]) -> None:
+        self._waiting.append((event, self.event_size(event)))
+
+    def pop_waiting(self) -> Message[bytes | bytearray | str]:
+        event, size = self._waiting.popleft()
+        self.delivered_bytes += size
+        return event
+
+    def clear_waiting(self) -> int:
+        cleared_bytes = self.waiting_bytes
+        self._waiting.clear()
+        return cleared_bytes
+
+    def set_blocked(self, event: Message[bytes | bytearray | str]) -> None:
+        self._blocked_event = event
+
+    def clear_blocked_event(self) -> None:
+        self._blocked_event = None
+
+    @property
+    def blocked_event(self) -> Message[bytes | bytearray | str] | None:
+        return self._blocked_event
+
+    def event_size(self, event: Message[bytes | bytearray | str]) -> int:
+        if isinstance(event.data, str):
+            return len(event.data.encode("utf-8"))
+        return len(event.data)
+
+
 class Connection:
     """
     A low-level WebSocket connection object.
@@ -75,6 +175,7 @@ class Connection:
         connection_type: ConnectionType,
         extensions: list[Extension] | None = None,
         trailing_data: bytes = b"",
+        message_quota: int | ApplicationMessageQuota | None = None,
     ) -> None:
         """
         Constructor
@@ -85,10 +186,17 @@ class Connection:
         :param list extensions: The proposed extensions.
         :param bytes trailing_data: Data that has been received, but not yet
             processed.
+        :param message_quota: The maximum decoded application-message bytes to
+            retain, or ``None`` for the historical unbounded event stream.
         """
         self.client = connection_type is ConnectionType.CLIENT
         self._events: deque[Event] = deque()
         self._proto = FrameProtocol(self.client, extensions or [])
+        if isinstance(message_quota, ApplicationMessageQuota):
+            self.application_message_quota = message_quota
+        else:
+            self.application_message_quota = ApplicationMessageQuota(message_quota)
+        self._blocked_frame: Frame | None = None
         self._state = ConnectionState.OPEN
         self.receive_data(trailing_data)
 
@@ -141,6 +249,8 @@ class Connection:
             # underlying transport connection is lost), _The WebSocket
             # Connection Close Code_ is considered to be 1006."
             self._events.append(CloseConnection(code=CloseReason.ABNORMAL_CLOSURE))
+            self._blocked_frame = None
+            self.application_message_quota.close()
             self._state = ConnectionState.CLOSED
             return
 
@@ -169,45 +279,165 @@ class Connection:
             yield self._events.popleft()
 
         try:
-            for frame in self._proto.received_frames():
-                if frame.opcode is Opcode.PING:
-                    assert frame.frame_finished
-                    assert frame.message_finished
-                    assert isinstance(frame.payload, (bytes, bytearray))
-                    yield Ping(payload=frame.payload)
+            while True:
+                quota = self.application_message_quota
+                if self._has_deliverable_waiting(quota):
+                    yield quota.pop_waiting()
+                    continue
 
-                elif frame.opcode is Opcode.PONG:
-                    assert frame.frame_finished
-                    assert frame.message_finished
-                    assert isinstance(frame.payload, (bytes, bytearray))
-                    yield Pong(payload=frame.payload)
+                if quota.blocked_event is not None:
+                    if self._replay_if_admittable(quota):
+                        continue
+                    should_stop = yield from self._drain_controls_while_blocked(quota)
+                    if should_stop:
+                        return
+                    continue
 
-                elif frame.opcode is Opcode.CLOSE:
-                    assert isinstance(frame.payload, tuple)
-                    code, reason = frame.payload
-                    if self.state is ConnectionState.LOCAL_CLOSING:
-                        self._state = ConnectionState.CLOSED
-                    else:
-                        self._state = ConnectionState.REMOTE_CLOSING
-                    yield CloseConnection(code=code, reason=reason)
+                frame = self._received_frame()
+                if frame is None:
+                    return
 
-                elif frame.opcode is Opcode.TEXT:
-                    assert isinstance(frame.payload, str)
-                    yield TextMessage(
-                        data=frame.payload,
-                        frame_finished=frame.frame_finished,
-                        message_finished=frame.message_finished,
-                    )
-
-                elif frame.opcode is Opcode.BINARY:
-                    assert isinstance(frame.payload, (bytes, bytearray))
-                    yield BytesMessage(
-                        data=frame.payload,
-                        frame_finished=frame.frame_finished,
-                        message_finished=frame.message_finished,
-                    )
-
-                else:
-                    pass  # pragma: no cover
+                should_stop = yield from self._process_frame(frame, quota)
+                if should_stop:
+                    return
         except ParseFailed as exc:
+            self._blocked_frame = None
+            self.application_message_quota.close()
             yield CloseConnection(code=exc.code, reason=str(exc))
+
+    @staticmethod
+    def _has_deliverable_waiting(quota: ApplicationMessageQuota) -> bool:
+        return (
+            quota.waiting_events > 0
+            and not quota.paused
+            and quota.state is not MessageDeliveryState.CLOSED_CLEANUP
+            and quota.waiting_event_is_complete()
+        )
+
+    def _drain_controls_while_blocked(
+        self,
+        quota: ApplicationMessageQuota,
+    ) -> Generator[Event, None, bool]:
+        frame = self._received_frame()
+        if frame is None or not frame.opcode.iscontrol():
+            return True
+
+        yield from self._control_event(frame)
+        return False
+
+    def _replay_if_admittable(self, quota: ApplicationMessageQuota) -> bool:
+        if quota.blocked_event is None or not quota.can_admit(quota.blocked_event):
+            return False
+
+        assert self._blocked_frame is not None
+        blocked_frame = self._blocked_frame
+        self._blocked_frame = None
+        quota.clear_blocked_event()
+        self._proto.replay_frame(blocked_frame)
+        return True
+
+    def _process_frame(
+        self,
+        frame: Frame,
+        quota: ApplicationMessageQuota,
+    ) -> Generator[Event, None, bool]:
+        if frame.opcode.iscontrol():
+            yield from self._control_event(frame)
+            return False
+
+        close_event = self._admit_application_event(frame, quota)
+        if close_event is None:
+            return False
+
+        yield close_event
+        return True
+
+    def _admit_application_event(
+        self,
+        frame: Frame,
+        quota: ApplicationMessageQuota,
+    ) -> CloseConnection | None:
+        event = self._application_event(frame)
+        if quota.can_admit(event):
+            quota.admit(event)
+            return None
+
+        self._blocked_frame = frame
+        quota.set_blocked(event)
+        if not self._is_message_too_big(event, quota):
+            return None
+
+        quota.close()
+        self._blocked_frame = None
+        self._state = ConnectionState.REMOTE_CLOSING
+        return self._message_too_big_event(event)
+
+    @staticmethod
+    def _is_message_too_big(
+        event: Message[bytes | bytearray | str],
+        quota: ApplicationMessageQuota,
+    ) -> bool:
+        return (
+            quota.max_bytes is not None
+            and quota.event_size(event) > quota.max_bytes
+        )
+
+    @staticmethod
+    def _message_too_big_event(
+        event: Message[bytes | bytearray | str],
+    ) -> CloseConnection:
+        reason = "application message exceeds quota"
+        if isinstance(event, TextMessage):
+            reason = "text " + reason
+        return CloseConnection(code=CloseReason.MESSAGE_TOO_BIG, reason=reason)
+
+    @staticmethod
+    def _application_event(frame: Frame) -> Message[bytes | bytearray | str]:
+        if frame.opcode is Opcode.TEXT:
+            assert isinstance(frame.payload, str)
+            return TextMessage(
+                data=frame.payload,
+                frame_finished=frame.frame_finished,
+                message_finished=frame.message_finished,
+            )
+
+        assert frame.opcode is Opcode.BINARY
+        assert isinstance(frame.payload, (bytes, bytearray))
+        return BytesMessage(
+            data=frame.payload,
+            frame_finished=frame.frame_finished,
+            message_finished=frame.message_finished,
+        )
+
+    def _received_frame(self) -> Frame | None:
+        try:
+            return self._proto.received_frame()
+        except StopIteration:
+            return None
+
+    def _control_event(self, frame: Frame) -> Generator[Event, None, None]:
+        if frame.opcode is Opcode.PING:
+            assert frame.frame_finished
+            assert frame.message_finished
+            assert isinstance(frame.payload, (bytes, bytearray))
+            yield Ping(payload=frame.payload)
+            return
+
+        if frame.opcode is Opcode.PONG:
+            assert frame.frame_finished
+            assert frame.message_finished
+            assert isinstance(frame.payload, (bytes, bytearray))
+            yield Pong(payload=frame.payload)
+            return
+
+        assert frame.opcode is Opcode.CLOSE
+        assert isinstance(frame.payload, tuple)
+        code, reason = frame.payload
+        quota = self.application_message_quota
+        self._blocked_frame = None
+        quota.close()
+        if self.state is ConnectionState.LOCAL_CLOSING:
+            self._state = ConnectionState.CLOSED
+        else:
+            self._state = ConnectionState.REMOTE_CLOSING
+        yield CloseConnection(code=code, reason=reason)

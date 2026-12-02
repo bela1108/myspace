@@ -517,6 +517,7 @@ class FrameProtocol:
         self._frame_decoder = FrameDecoder(self.client, self.extensions)
         self._message_decoder = MessageDecoder()
         self._parse_more = self._parse_more_gen()
+        self._replay_frame: Frame | None = None
 
         self._outbound_opcode: Opcode | None = None
 
@@ -585,6 +586,17 @@ class FrameProtocol:
                 break
             else:
                 yield event
+
+    def received_frame(self) -> Frame | None:
+        if self._replay_frame is not None:
+            frame = self._replay_frame
+            self._replay_frame = None
+            return frame
+        return next(self._parse_more)
+
+    def replay_frame(self, frame: Frame) -> None:
+        assert self._replay_frame is None
+        self._replay_frame = frame
 
     def close(self, code: int | None = None, reason: str | None = None) -> bytearray:
         payload = bytearray()
