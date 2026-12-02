@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bom xmlns="http://cyclonedx.org/schema/bom/1.4"
+     serialNumber="urn:uuid:9a1c2a43-7a22-4c36-91ac-33f3b4e0a002"
+     version="1">
+  <components>
+    <component type="library" bom-ref="branch-lib-alpha@2.4.1">
+      <group>acme</group>
+      <name>lib-alpha</name>
+      <version>2.4.1</version>
+      <purl>pkg:npm/acme/lib-alpha@2.4.1</purl>
+    </component>
+    <component type="library" bom-ref="branch-lib-beta@1.0.0">
+      <group>acme</group>
+      <name>lib-beta</name>
+      <version>1.0.0</version>
+      <hashes>
+        <hash alg="SHA-256">bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</hash>
+      </hashes>
+    </component>
+    <component type="library" bom-ref="branch-shared-util@3.2.0/npm">
+      <group>acme</group>
+      <name>shared-util</name>
+      <version>3.2.0</version>
+      <purl>pkg:npm/acme/shared-util@3.2.0</purl>
+    </component>
+    <component type="library" bom-ref="branch-shared-util@3.2.0/degraded">
+      <group>acme</group>
+      <name>shared-util</name>
+      <version>3.2.0</version>
+    </component>
+    <component type="library" bom-ref="branch-lib-gamma@8.0.0">
+      <group>acme</group>
+      <name>lib-gamma</name>
+      <version>8.0.0</version>
+      <purl>pkg:maven/com.acme/lib-gamma@8.0.0</purl>
+    </component>
+    <component type="library" bom-ref="branch-retired-lib@1.2.0">
+      <group>acme</group>
+      <name>retired-lib</name>
+      <version>1.2.0</version>
+      <purl>pkg:npm/acme/retired-lib@1.2.0</purl>
+    </component>
+    <component type="library" bom-ref="branch-mystery-lib@0.1.0">
+      <group>acme</group>
+      <name>mystery-lib</name>
+      <version>0.1.0</version>
+    </component>
+  </components>
+</bom>

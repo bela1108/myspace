@@ -1,0 +1,281 @@
+CycloneDX offline component reconciliation
+============================================
+authority : authority-bom-1.6.json (schema 1.6, 5 components)
+legacy    : branch-bom-1.4.xml (schema 1.4, 7 components)
+withdrawals: withdrawal-certificate.json
+
+SUMMARY
+  equivalent   确定等价     3
+  insufficient 信息不足     2
+  conflict     确认冲突     2
+  directly reusable: 3
+
+DIRECTLY REUSABLE (3)
+---------------------
+- acme/lib-alpha [bom-ref=branch-lib-alpha@2.4.1; branch-bom-1.4.xml#/bom/components/component[1]]
+  verdict: equivalent (确定等价) — content identity matches on purl
+  candidate: acme/lib-alpha [authority-bom-1.6.json#/components/0] -> equivalent (确定等价)
+    purl: MATCH (content) — values agree
+      authority: pkg:npm/acme/lib-alpha@2.4.1
+      authority source: authority-bom-1.6.json#/components/0/purl, authority-bom-1.6.json#/components/0/evidence/identity/0/concludedValue
+      legacy: pkg:npm/acme/lib-alpha@2.4.1
+      legacy source: branch-bom-1.4.xml#/bom/components/component[1]/purl
+    hash: LEFT-ONLY (content) — only authority supplies hashes
+      authority: SHA-256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      authority source: authority-bom-1.6.json#/components/0/hashes/0/content
+    group: MATCH (coordinate) — values agree
+      authority: acme
+      authority source: authority-bom-1.6.json#/components/0/group
+      legacy: acme
+      legacy source: branch-bom-1.4.xml#/bom/components/component[1]/group
+    name: MATCH (coordinate) — values agree
+      authority: lib-alpha
+      authority source: authority-bom-1.6.json#/components/0/name
+      legacy: lib-alpha
+      legacy source: branch-bom-1.4.xml#/bom/components/component[1]/name
+    version: MATCH (coordinate) — values agree
+      authority: 2.4.1
+      authority source: authority-bom-1.6.json#/components/0/version
+      legacy: 2.4.1
+      legacy source: branch-bom-1.4.xml#/bom/components/component[1]/version
+    type: MATCH (context) — values agree
+      authority: library
+      authority source: authority-bom-1.6.json#/components/0/type
+      legacy: library
+      legacy source: branch-bom-1.4.xml#/bom/components/component[1]/@type
+- acme/lib-beta [bom-ref=branch-lib-beta@1.0.0; branch-bom-1.4.xml#/bom/components/component[2]]
+  verdict: equivalent (确定等价) — content identity matches on hash
+  candidate: acme/lib-beta [authority-bom-1.6.json#/components/1] -> equivalent (确定等价)
+    purl: LEFT-ONLY (content) — only authority supplies this clue
+      authority: pkg:pypi/acme/lib-beta@1.0.0
+      authority source: authority-bom-1.6.json#/components/1/purl
+    hash: MATCH (content) — digests agree for: SHA256
+      authority: SHA-256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      authority source: authority-bom-1.6.json#/components/1/hashes/0/content
+      legacy: SHA-256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      legacy source: branch-bom-1.4.xml#/bom/components/component[2]/hashes/hash[1]
+    group: MATCH (coordinate) — values agree
+      authority: acme
+      authority source: authority-bom-1.6.json#/components/1/group
+      legacy: acme
+      legacy source: branch-bom-1.4.xml#/bom/components/component[2]/group
+    name: MATCH (coordinate) — values agree
+      authority: lib-beta
+      authority source: authority-bom-1.6.json#/components/1/name
+      legacy: lib-beta
+      legacy source: branch-bom-1.4.xml#/bom/components/component[2]/name
+    version: MATCH (coordinate) — values agree
+      authority: 1.0.0
+      authority source: authority-bom-1.6.json#/components/1/version
+      legacy: 1.0.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[2]/version
+    type: MATCH (context) — values agree
+      authority: library
+      authority source: authority-bom-1.6.json#/components/1/type
+      legacy: library
+      legacy source: branch-bom-1.4.xml#/bom/components/component[2]/@type
+- acme/shared-util [bom-ref=branch-shared-util@3.2.0/npm; branch-bom-1.4.xml#/bom/components/component[3]]
+  verdict: equivalent (确定等价) — content identity matches on purl
+  candidate: acme/shared-util [authority-bom-1.6.json#/components/2] -> equivalent (确定等价)
+    purl: MATCH (content) — values agree
+      authority: pkg:npm/acme/shared-util@3.2.0
+      authority source: authority-bom-1.6.json#/components/2/purl
+      legacy: pkg:npm/acme/shared-util@3.2.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[3]/purl
+    hash: LEFT-ONLY (content) — only authority supplies hashes
+      authority: SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+      authority source: authority-bom-1.6.json#/components/2/hashes/0/content
+    group: MATCH (coordinate) — values agree
+      authority: acme
+      authority source: authority-bom-1.6.json#/components/2/group
+      legacy: acme
+      legacy source: branch-bom-1.4.xml#/bom/components/component[3]/group
+    name: MATCH (coordinate) — values agree
+      authority: shared-util
+      authority source: authority-bom-1.6.json#/components/2/name
+      legacy: shared-util
+      legacy source: branch-bom-1.4.xml#/bom/components/component[3]/name
+    version: MATCH (coordinate) — values agree
+      authority: 3.2.0
+      authority source: authority-bom-1.6.json#/components/2/version
+      legacy: 3.2.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[3]/version
+    type: MATCH (context) — values agree
+      authority: library
+      authority source: authority-bom-1.6.json#/components/2/type
+      legacy: library
+      legacy source: branch-bom-1.4.xml#/bom/components/component[3]/@type
+  shared candidate(s): authority-bom-1.6.json#/components/2
+
+REVIEW REQUIRED (2)
+-------------------
+- acme/shared-util [bom-ref=branch-shared-util@3.2.0/degraded; branch-bom-1.4.xml#/bom/components/component[4]]
+  verdict: insufficient (信息不足) — no match has a content identity clue
+  candidate: acme/shared-util [authority-bom-1.6.json#/components/2] -> insufficient (信息不足)
+    purl: LEFT-ONLY (content) — only authority supplies this clue
+      authority: pkg:npm/acme/shared-util@3.2.0
+      authority source: authority-bom-1.6.json#/components/2/purl
+    hash: LEFT-ONLY (content) — only authority supplies hashes
+      authority: SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+      authority source: authority-bom-1.6.json#/components/2/hashes/0/content
+    group: MATCH (coordinate) — values agree
+      authority: acme
+      authority source: authority-bom-1.6.json#/components/2/group
+      legacy: acme
+      legacy source: branch-bom-1.4.xml#/bom/components/component[4]/group
+    name: MATCH (coordinate) — values agree
+      authority: shared-util
+      authority source: authority-bom-1.6.json#/components/2/name
+      legacy: shared-util
+      legacy source: branch-bom-1.4.xml#/bom/components/component[4]/name
+    version: MATCH (coordinate) — values agree
+      authority: 3.2.0
+      authority source: authority-bom-1.6.json#/components/2/version
+      legacy: 3.2.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[4]/version
+    type: MATCH (context) — values agree
+      authority: library
+      authority source: authority-bom-1.6.json#/components/2/type
+      legacy: library
+      legacy source: branch-bom-1.4.xml#/bom/components/component[4]/@type
+  shared candidate(s): authority-bom-1.6.json#/components/2
+- acme/mystery-lib [bom-ref=branch-mystery-lib@0.1.0; branch-bom-1.4.xml#/bom/components/component[7]]
+  verdict: insufficient (信息不足) — no plausible authority candidate was found
+
+CONFIRMED CONFLICTS (2)
+-----------------------
+- acme/lib-gamma [bom-ref=branch-lib-gamma@8.0.0; branch-bom-1.4.xml#/bom/components/component[5]]
+  verdict: conflict (确认冲突) — content identity contradicts on purl
+  candidate: acme/lib-gamma [authority-bom-1.6.json#/components/3] -> conflict (确认冲突)
+    purl: MISMATCH (content) — values differ
+      authority: pkg:maven/com.acme/lib-gamma@3.1.0
+      authority source: authority-bom-1.6.json#/components/3/purl
+      legacy: pkg:maven/com.acme/lib-gamma@8.0.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[5]/purl
+    hash: LEFT-ONLY (content) — only authority supplies hashes
+      authority: SHA-256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+      authority source: authority-bom-1.6.json#/components/3/hashes/0/content
+    group: MATCH (coordinate) — values agree
+      authority: acme
+      authority source: authority-bom-1.6.json#/components/3/group
+      legacy: acme
+      legacy source: branch-bom-1.4.xml#/bom/components/component[5]/group
+    name: MATCH (coordinate) — values agree
+      authority: lib-gamma
+      authority source: authority-bom-1.6.json#/components/3/name
+      legacy: lib-gamma
+      legacy source: branch-bom-1.4.xml#/bom/components/component[5]/name
+    version: MISMATCH (coordinate) — values differ
+      authority: 3.1.0
+      authority source: authority-bom-1.6.json#/components/3/version
+      legacy: 8.0.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[5]/version
+    type: MATCH (context) — values agree
+      authority: library
+      authority source: authority-bom-1.6.json#/components/3/type
+      legacy: library
+      legacy source: branch-bom-1.4.xml#/bom/components/component[5]/@type
+- acme/retired-lib [bom-ref=branch-retired-lib@1.2.0; branch-bom-1.4.xml#/bom/components/component[6]]
+  verdict: conflict (确认冲突) — identity is covered by a withdrawal proof
+  candidate: acme/retired-lib [authority-bom-1.6.json#/components/4] -> conflict (确认冲突)
+    purl: MATCH (content) — values agree
+      authority: pkg:npm/acme/retired-lib@1.2.0
+      authority source: authority-bom-1.6.json#/components/4/purl
+      legacy: pkg:npm/acme/retired-lib@1.2.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[6]/purl
+    hash: LEFT-ONLY (content) — only authority supplies hashes
+      authority: SHA-256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+      authority source: authority-bom-1.6.json#/components/4/hashes/0/content
+    group: MATCH (coordinate) — values agree
+      authority: acme
+      authority source: authority-bom-1.6.json#/components/4/group
+      legacy: acme
+      legacy source: branch-bom-1.4.xml#/bom/components/component[6]/group
+    name: MATCH (coordinate) — values agree
+      authority: retired-lib
+      authority source: authority-bom-1.6.json#/components/4/name
+      legacy: retired-lib
+      legacy source: branch-bom-1.4.xml#/bom/components/component[6]/name
+    version: MATCH (coordinate) — values agree
+      authority: 1.2.0
+      authority source: authority-bom-1.6.json#/components/4/version
+      legacy: 1.2.0
+      legacy source: branch-bom-1.4.xml#/bom/components/component[6]/version
+    type: MATCH (context) — values agree
+      authority: library
+      authority source: authority-bom-1.6.json#/components/4/type
+      legacy: library
+      legacy source: branch-bom-1.4.xml#/bom/components/component[6]/@type
+    withdrawal: pkg:npm/acme/retired-lib@1.2.0 [WD-2026-0042] confidence=confirmed (withdrawal shares content identity on purl)
+      reason: Upstream maintainer retracted this release; it must not be reused.
+      purl: MATCH (content) — values agree
+        withdrawal: pkg:npm/acme/retired-lib@1.2.0
+        withdrawal source: withdrawal-certificate.json#/withdrawals/0/purl
+        candidate: pkg:npm/acme/retired-lib@1.2.0
+        candidate source: authority-bom-1.6.json#/components/4/purl
+      purl: MATCH (content) — values agree
+        legacy: pkg:npm/acme/retired-lib@1.2.0
+        legacy source: branch-bom-1.4.xml#/bom/components/component[6]/purl
+        withdrawal: pkg:npm/acme/retired-lib@1.2.0
+        withdrawal source: withdrawal-certificate.json#/withdrawals/0/purl
+
+SHARED CANDIDATES — NOT MERGED (1)
+---------------------------------------
+candidate acme/shared-util [authority-bom-1.6.json#/components/2]
+  2 legacy entries point here:
+  * acme/shared-util [bom-ref=branch-shared-util@3.2.0/npm; branch-bom-1.4.xml#/bom/components/component[3]] -> equivalent (确定等价)
+      purl: MATCH (content) — values agree
+        authority: pkg:npm/acme/shared-util@3.2.0
+        authority source: authority-bom-1.6.json#/components/2/purl
+        legacy: pkg:npm/acme/shared-util@3.2.0
+        legacy source: branch-bom-1.4.xml#/bom/components/component[3]/purl
+      hash: LEFT-ONLY (content) — only authority supplies hashes
+        authority: SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+        authority source: authority-bom-1.6.json#/components/2/hashes/0/content
+      group: MATCH (coordinate) — values agree
+        authority: acme
+        authority source: authority-bom-1.6.json#/components/2/group
+        legacy: acme
+        legacy source: branch-bom-1.4.xml#/bom/components/component[3]/group
+      name: MATCH (coordinate) — values agree
+        authority: shared-util
+        authority source: authority-bom-1.6.json#/components/2/name
+        legacy: shared-util
+        legacy source: branch-bom-1.4.xml#/bom/components/component[3]/name
+      version: MATCH (coordinate) — values agree
+        authority: 3.2.0
+        authority source: authority-bom-1.6.json#/components/2/version
+        legacy: 3.2.0
+        legacy source: branch-bom-1.4.xml#/bom/components/component[3]/version
+      type: MATCH (context) — values agree
+        authority: library
+        authority source: authority-bom-1.6.json#/components/2/type
+        legacy: library
+        legacy source: branch-bom-1.4.xml#/bom/components/component[3]/@type
+  * acme/shared-util [bom-ref=branch-shared-util@3.2.0/degraded; branch-bom-1.4.xml#/bom/components/component[4]] -> insufficient (信息不足)
+      purl: LEFT-ONLY (content) — only authority supplies this clue
+        authority: pkg:npm/acme/shared-util@3.2.0
+        authority source: authority-bom-1.6.json#/components/2/purl
+      hash: LEFT-ONLY (content) — only authority supplies hashes
+        authority: SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+        authority source: authority-bom-1.6.json#/components/2/hashes/0/content
+      group: MATCH (coordinate) — values agree
+        authority: acme
+        authority source: authority-bom-1.6.json#/components/2/group
+        legacy: acme
+        legacy source: branch-bom-1.4.xml#/bom/components/component[4]/group
+      name: MATCH (coordinate) — values agree
+        authority: shared-util
+        authority source: authority-bom-1.6.json#/components/2/name
+        legacy: shared-util
+        legacy source: branch-bom-1.4.xml#/bom/components/component[4]/name
+      version: MATCH (coordinate) — values agree
+        authority: 3.2.0
+        authority source: authority-bom-1.6.json#/components/2/version
+        legacy: 3.2.0
+        legacy source: branch-bom-1.4.xml#/bom/components/component[4]/version
+      type: MATCH (context) — values agree
+        authority: library
+        authority source: authority-bom-1.6.json#/components/2/type
+        legacy: library
+        legacy source: branch-bom-1.4.xml#/bom/components/component[4]/@type

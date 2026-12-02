@@ -1,0 +1,14 @@
+{
+  "kind": "cyclonedx-withdrawal-certificate",
+  "version": 1,
+  "issuedBy": "HQ Component Governance",
+  "issuedAt": "2026-11-30T07:30:00Z",
+  "withdrawals": [
+    {
+      "id": "WD-2026-0042",
+      "purl": "pkg:npm/acme/retired-lib@1.2.0",
+      "reason": "Upstream maintainer retracted this release; it must not be reused.",
+      "reference": "https://hq.example.invalid/withdrawals/WD-2026-0042"
+    }
+  ]
+}

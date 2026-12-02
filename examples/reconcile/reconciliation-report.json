@@ -1,0 +1,2189 @@
+{
+  "reportFormat": "cyclonedx-component-reconciliation",
+  "reportVersion": "1.0",
+  "authority": {
+    "path": "authority-bom-1.6.json",
+    "format": "json",
+    "schemaVersion": "1.6",
+    "serialNumber": "urn:uuid:1f7d0a56-6d57-4b07-9d6a-30e3a1e0a001",
+    "componentCount": 5
+  },
+  "legacy": {
+    "path": "branch-bom-1.4.xml",
+    "format": "xml",
+    "schemaVersion": "1.4",
+    "serialNumber": "urn:uuid:9a1c2a43-7a22-4c36-91ac-33f3b4e0a002",
+    "componentCount": 7
+  },
+  "withdrawals": [
+    {
+      "recordId": "WD-2026-0042",
+      "source": {
+        "path": "withdrawal-certificate.json",
+        "locator": "/withdrawals/0",
+        "format": "json",
+        "kind": "withdrawal"
+      },
+      "displayName": "pkg:npm/acme/retired-lib@1.2.0",
+      "claims": [
+        {
+          "field": "purl",
+          "value": "pkg:npm/acme/retired-lib@1.2.0",
+          "strength": "content",
+          "origin": "component",
+          "source": {
+            "path": "withdrawal-certificate.json",
+            "locator": "/withdrawals/0/purl",
+            "format": "json",
+            "kind": "withdrawal"
+          }
+        }
+      ],
+      "reason": "Upstream maintainer retracted this release; it must not be reused.",
+      "reference": "https://hq.example.invalid/withdrawals/WD-2026-0042",
+      "issuedAt": "2026-11-30T07:30:00Z"
+    }
+  ],
+  "summary": {
+    "equivalent": 3,
+    "insufficient": 2,
+    "conflict": 2,
+    "directlyReusable": 3
+  },
+  "directlyReusable": [
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[1]",
+      "displayName": "acme/lib-alpha",
+      "bomRef": "branch-lib-alpha@2.4.1",
+      "candidateEntryId": "authority-bom-1.6.json#/components/0",
+      "candidateDisplayName": "acme/lib-alpha",
+      "verdict": "equivalent",
+      "verdictLabel": "确定等价",
+      "evidence": [
+        {
+          "field": "purl",
+          "relation": "match",
+          "strength": "content",
+          "authority": {
+            "values": [
+              "pkg:npm/acme/lib-alpha@2.4.1"
+            ],
+            "sources": [
+              "authority-bom-1.6.json#/components/0/purl",
+              "authority-bom-1.6.json#/components/0/evidence/identity/0/concludedValue"
+            ]
+          },
+          "legacy": {
+            "values": [
+              "pkg:npm/acme/lib-alpha@2.4.1"
+            ],
+            "sources": [
+              "branch-bom-1.4.xml#/bom/components/component[1]/purl"
+            ]
+          },
+          "detail": "values agree"
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[2]",
+      "displayName": "acme/lib-beta",
+      "bomRef": "branch-lib-beta@1.0.0",
+      "candidateEntryId": "authority-bom-1.6.json#/components/1",
+      "candidateDisplayName": "acme/lib-beta",
+      "verdict": "equivalent",
+      "verdictLabel": "确定等价",
+      "evidence": [
+        {
+          "field": "hash",
+          "relation": "match",
+          "strength": "content",
+          "authority": {
+            "values": [
+              "SHA-256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "sources": [
+              "authority-bom-1.6.json#/components/1/hashes/0/content"
+            ]
+          },
+          "legacy": {
+            "values": [
+              "SHA-256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "sources": [
+              "branch-bom-1.4.xml#/bom/components/component[2]/hashes/hash[1]"
+            ]
+          },
+          "detail": "digests agree for: SHA256"
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[3]",
+      "displayName": "acme/shared-util",
+      "bomRef": "branch-shared-util@3.2.0/npm",
+      "candidateEntryId": "authority-bom-1.6.json#/components/2",
+      "candidateDisplayName": "acme/shared-util",
+      "verdict": "equivalent",
+      "verdictLabel": "确定等价",
+      "evidence": [
+        {
+          "field": "purl",
+          "relation": "match",
+          "strength": "content",
+          "authority": {
+            "values": [
+              "pkg:npm/acme/shared-util@3.2.0"
+            ],
+            "sources": [
+              "authority-bom-1.6.json#/components/2/purl"
+            ]
+          },
+          "legacy": {
+            "values": [
+              "pkg:npm/acme/shared-util@3.2.0"
+            ],
+            "sources": [
+              "branch-bom-1.4.xml#/bom/components/component[3]/purl"
+            ]
+          },
+          "detail": "values agree"
+        }
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[1]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[1]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/lib-alpha",
+      "bomRef": "branch-lib-alpha@2.4.1",
+      "verdict": "equivalent",
+      "verdictLabel": "确定等价",
+      "reusable": true,
+      "reason": "content identity matches on purl",
+      "selectedCandidateEntryId": "authority-bom-1.6.json#/components/0",
+      "sharedCandidateEntryIds": [],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-lib-alpha@2.4.1",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[1]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[1]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[1]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "lib-alpha",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[1]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "2.4.1",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[1]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "purl",
+          "value": "pkg:npm/acme/lib-alpha@2.4.1",
+          "strength": "content",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[1]/purl",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        }
+      ],
+      "matches": [
+        {
+          "candidateEntryId": "authority-bom-1.6.json#/components/0",
+          "candidateDisplayName": "acme/lib-alpha",
+          "candidateBomRef": "hq-lib-alpha@2.4.1",
+          "verdict": "equivalent",
+          "verdictLabel": "确定等价",
+          "reason": "content identity matches on purl",
+          "evidence": [
+            {
+              "field": "purl",
+              "relation": "match",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "pkg:npm/acme/lib-alpha@2.4.1"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/0/purl",
+                  "authority-bom-1.6.json#/components/0/evidence/identity/0/concludedValue"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "pkg:npm/acme/lib-alpha@2.4.1"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[1]/purl"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "hash",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "SHA-256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/0/hashes/0/content"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies hashes"
+            },
+            {
+              "field": "group",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/0/group"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[1]/group"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "name",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "lib-alpha"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/0/name"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "lib-alpha"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[1]/name"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "version",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "2.4.1"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/0/version"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "2.4.1"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[1]/version"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "type",
+              "relation": "match",
+              "strength": "context",
+              "authority": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/0/type"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[1]/@type"
+                ]
+              },
+              "detail": "values agree"
+            }
+          ],
+          "withdrawals": [],
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[2]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[2]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/lib-beta",
+      "bomRef": "branch-lib-beta@1.0.0",
+      "verdict": "equivalent",
+      "verdictLabel": "确定等价",
+      "reusable": true,
+      "reason": "content identity matches on hash",
+      "selectedCandidateEntryId": "authority-bom-1.6.json#/components/1",
+      "sharedCandidateEntryIds": [],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-lib-beta@1.0.0",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[2]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[2]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[2]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "lib-beta",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[2]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "1.0.0",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[2]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "hash",
+          "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "strength": "content",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[2]/hashes/hash[1]",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          },
+          "algorithm": "SHA-256"
+        }
+      ],
+      "matches": [
+        {
+          "candidateEntryId": "authority-bom-1.6.json#/components/1",
+          "candidateDisplayName": "acme/lib-beta",
+          "candidateBomRef": "hq-lib-beta@1.0.0",
+          "verdict": "equivalent",
+          "verdictLabel": "确定等价",
+          "reason": "content identity matches on hash",
+          "evidence": [
+            {
+              "field": "purl",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "pkg:pypi/acme/lib-beta@1.0.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/1/purl"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies this clue"
+            },
+            {
+              "field": "hash",
+              "relation": "match",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "SHA-256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/1/hashes/0/content"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "SHA-256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[2]/hashes/hash[1]"
+                ]
+              },
+              "detail": "digests agree for: SHA256"
+            },
+            {
+              "field": "group",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/1/group"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[2]/group"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "name",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "lib-beta"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/1/name"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "lib-beta"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[2]/name"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "version",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "1.0.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/1/version"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "1.0.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[2]/version"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "type",
+              "relation": "match",
+              "strength": "context",
+              "authority": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/1/type"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[2]/@type"
+                ]
+              },
+              "detail": "values agree"
+            }
+          ],
+          "withdrawals": [],
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[3]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[3]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/shared-util",
+      "bomRef": "branch-shared-util@3.2.0/npm",
+      "verdict": "equivalent",
+      "verdictLabel": "确定等价",
+      "reusable": true,
+      "reason": "content identity matches on purl",
+      "selectedCandidateEntryId": "authority-bom-1.6.json#/components/2",
+      "sharedCandidateEntryIds": [
+        "authority-bom-1.6.json#/components/2"
+      ],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-shared-util@3.2.0/npm",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[3]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[3]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[3]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "shared-util",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[3]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "3.2.0",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[3]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "purl",
+          "value": "pkg:npm/acme/shared-util@3.2.0",
+          "strength": "content",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[3]/purl",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        }
+      ],
+      "matches": [
+        {
+          "candidateEntryId": "authority-bom-1.6.json#/components/2",
+          "candidateDisplayName": "acme/shared-util",
+          "candidateBomRef": "hq-shared-util@3.2.0",
+          "verdict": "equivalent",
+          "verdictLabel": "确定等价",
+          "reason": "content identity matches on purl",
+          "evidence": [
+            {
+              "field": "purl",
+              "relation": "match",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "pkg:npm/acme/shared-util@3.2.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/purl"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "pkg:npm/acme/shared-util@3.2.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[3]/purl"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "hash",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/hashes/0/content"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies hashes"
+            },
+            {
+              "field": "group",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/group"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[3]/group"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "name",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "shared-util"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/name"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "shared-util"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[3]/name"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "version",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "3.2.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/version"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "3.2.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[3]/version"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "type",
+              "relation": "match",
+              "strength": "context",
+              "authority": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/type"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[3]/@type"
+                ]
+              },
+              "detail": "values agree"
+            }
+          ],
+          "withdrawals": [],
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[4]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[4]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/shared-util",
+      "bomRef": "branch-shared-util@3.2.0/degraded",
+      "verdict": "insufficient",
+      "verdictLabel": "信息不足",
+      "reusable": false,
+      "reason": "no match has a content identity clue",
+      "selectedCandidateEntryId": null,
+      "sharedCandidateEntryIds": [
+        "authority-bom-1.6.json#/components/2"
+      ],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-shared-util@3.2.0/degraded",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[4]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[4]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[4]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "shared-util",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[4]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "3.2.0",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[4]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        }
+      ],
+      "matches": [
+        {
+          "candidateEntryId": "authority-bom-1.6.json#/components/2",
+          "candidateDisplayName": "acme/shared-util",
+          "candidateBomRef": "hq-shared-util@3.2.0",
+          "verdict": "insufficient",
+          "verdictLabel": "信息不足",
+          "reason": "only display or coordinate clues are available",
+          "evidence": [
+            {
+              "field": "purl",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "pkg:npm/acme/shared-util@3.2.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/purl"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies this clue"
+            },
+            {
+              "field": "hash",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/hashes/0/content"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies hashes"
+            },
+            {
+              "field": "group",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/group"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[4]/group"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "name",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "shared-util"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/name"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "shared-util"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[4]/name"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "version",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "3.2.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/version"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "3.2.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[4]/version"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "type",
+              "relation": "match",
+              "strength": "context",
+              "authority": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/2/type"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[4]/@type"
+                ]
+              },
+              "detail": "values agree"
+            }
+          ],
+          "withdrawals": [],
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[5]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[5]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/lib-gamma",
+      "bomRef": "branch-lib-gamma@8.0.0",
+      "verdict": "conflict",
+      "verdictLabel": "确认冲突",
+      "reusable": false,
+      "reason": "content identity contradicts on purl",
+      "selectedCandidateEntryId": null,
+      "sharedCandidateEntryIds": [],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-lib-gamma@8.0.0",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[5]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[5]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[5]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "lib-gamma",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[5]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "8.0.0",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[5]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "purl",
+          "value": "pkg:maven/com.acme/lib-gamma@8.0.0",
+          "strength": "content",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[5]/purl",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        }
+      ],
+      "matches": [
+        {
+          "candidateEntryId": "authority-bom-1.6.json#/components/3",
+          "candidateDisplayName": "acme/lib-gamma",
+          "candidateBomRef": "hq-lib-gamma@3.1.0",
+          "verdict": "conflict",
+          "verdictLabel": "确认冲突",
+          "reason": "content identity contradicts on purl",
+          "evidence": [
+            {
+              "field": "purl",
+              "relation": "mismatch",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "pkg:maven/com.acme/lib-gamma@3.1.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/3/purl"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "pkg:maven/com.acme/lib-gamma@8.0.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[5]/purl"
+                ]
+              },
+              "detail": "values differ"
+            },
+            {
+              "field": "hash",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "SHA-256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/3/hashes/0/content"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies hashes"
+            },
+            {
+              "field": "group",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/3/group"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[5]/group"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "name",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "lib-gamma"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/3/name"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "lib-gamma"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[5]/name"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "version",
+              "relation": "mismatch",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "3.1.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/3/version"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "8.0.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[5]/version"
+                ]
+              },
+              "detail": "values differ"
+            },
+            {
+              "field": "type",
+              "relation": "match",
+              "strength": "context",
+              "authority": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/3/type"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[5]/@type"
+                ]
+              },
+              "detail": "values agree"
+            }
+          ],
+          "withdrawals": [],
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[6]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[6]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/retired-lib",
+      "bomRef": "branch-retired-lib@1.2.0",
+      "verdict": "conflict",
+      "verdictLabel": "确认冲突",
+      "reusable": false,
+      "reason": "identity is covered by a withdrawal proof",
+      "selectedCandidateEntryId": null,
+      "sharedCandidateEntryIds": [],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-retired-lib@1.2.0",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[6]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[6]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[6]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "retired-lib",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[6]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "1.2.0",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[6]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "purl",
+          "value": "pkg:npm/acme/retired-lib@1.2.0",
+          "strength": "content",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[6]/purl",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        }
+      ],
+      "matches": [
+        {
+          "candidateEntryId": "authority-bom-1.6.json#/components/4",
+          "candidateDisplayName": "acme/retired-lib",
+          "candidateBomRef": "hq-retired-lib@1.2.0",
+          "verdict": "conflict",
+          "verdictLabel": "确认冲突",
+          "reason": "identity is covered by a withdrawal proof",
+          "evidence": [
+            {
+              "field": "purl",
+              "relation": "match",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "pkg:npm/acme/retired-lib@1.2.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/4/purl"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "pkg:npm/acme/retired-lib@1.2.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[6]/purl"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "hash",
+              "relation": "left-only",
+              "strength": "content",
+              "authority": {
+                "values": [
+                  "SHA-256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/4/hashes/0/content"
+                ]
+              },
+              "legacy": {
+                "values": [],
+                "sources": []
+              },
+              "detail": "only authority supplies hashes"
+            },
+            {
+              "field": "group",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/4/group"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "acme"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[6]/group"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "name",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "retired-lib"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/4/name"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "retired-lib"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[6]/name"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "version",
+              "relation": "match",
+              "strength": "coordinate",
+              "authority": {
+                "values": [
+                  "1.2.0"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/4/version"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "1.2.0"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[6]/version"
+                ]
+              },
+              "detail": "values agree"
+            },
+            {
+              "field": "type",
+              "relation": "match",
+              "strength": "context",
+              "authority": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "authority-bom-1.6.json#/components/4/type"
+                ]
+              },
+              "legacy": {
+                "values": [
+                  "library"
+                ],
+                "sources": [
+                  "branch-bom-1.4.xml#/bom/components/component[6]/@type"
+                ]
+              },
+              "detail": "values agree"
+            }
+          ],
+          "withdrawals": [
+            {
+              "withdrawalId": "WD-2026-0042",
+              "confidence": "confirmed",
+              "matchedAgainst": "candidate+legacy entry",
+              "displayName": "pkg:npm/acme/retired-lib@1.2.0",
+              "reason": "Upstream maintainer retracted this release; it must not be reused.",
+              "reference": "https://hq.example.invalid/withdrawals/WD-2026-0042",
+              "source": {
+                "path": "withdrawal-certificate.json",
+                "locator": "/withdrawals/0",
+                "format": "json",
+                "kind": "withdrawal"
+              },
+              "detail": "withdrawal shares content identity on purl",
+              "evidence": [
+                {
+                  "field": "purl",
+                  "relation": "match",
+                  "strength": "content",
+                  "withdrawal": {
+                    "values": [
+                      "pkg:npm/acme/retired-lib@1.2.0"
+                    ],
+                    "sources": [
+                      "withdrawal-certificate.json#/withdrawals/0/purl"
+                    ]
+                  },
+                  "candidate": {
+                    "values": [
+                      "pkg:npm/acme/retired-lib@1.2.0"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/4/purl"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "purl",
+                  "relation": "match",
+                  "strength": "content",
+                  "withdrawal": {
+                    "values": [
+                      "pkg:npm/acme/retired-lib@1.2.0"
+                    ],
+                    "sources": [
+                      "withdrawal-certificate.json#/withdrawals/0/purl"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "pkg:npm/acme/retired-lib@1.2.0"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[6]/purl"
+                    ]
+                  },
+                  "detail": "values agree"
+                }
+              ]
+            }
+          ],
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "entryId": "branch-bom-1.4.xml#/bom/components/component[7]",
+      "source": {
+        "path": "branch-bom-1.4.xml",
+        "locator": "/bom/components/component[7]",
+        "format": "xml",
+        "kind": "component",
+        "schemaVersion": "1.4"
+      },
+      "displayName": "acme/mystery-lib",
+      "bomRef": "branch-mystery-lib@0.1.0",
+      "verdict": "insufficient",
+      "verdictLabel": "信息不足",
+      "reusable": false,
+      "reason": "no plausible authority candidate was found",
+      "selectedCandidateEntryId": null,
+      "sharedCandidateEntryIds": [],
+      "sourceClaims": [
+        {
+          "field": "bom-ref",
+          "value": "branch-mystery-lib@0.1.0",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[7]/@bom-ref",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "type",
+          "value": "library",
+          "strength": "context",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[7]/@type",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "group",
+          "value": "acme",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[7]/group",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "name",
+          "value": "mystery-lib",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[7]/name",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        },
+        {
+          "field": "version",
+          "value": "0.1.0",
+          "strength": "coordinate",
+          "origin": "component",
+          "source": {
+            "path": "branch-bom-1.4.xml",
+            "locator": "/bom/components/component[7]/version",
+            "format": "xml",
+            "kind": "component",
+            "schemaVersion": "1.4"
+          }
+        }
+      ],
+      "matches": []
+    }
+  ],
+  "candidateGroups": [
+    {
+      "candidateEntryId": "authority-bom-1.6.json#/components/2",
+      "candidateDisplayName": "acme/shared-util",
+      "candidateBomRef": "hq-shared-util@3.2.0",
+      "shared": true,
+      "legacyEntryIds": [
+        "branch-bom-1.4.xml#/bom/components/component[3]",
+        "branch-bom-1.4.xml#/bom/components/component[4]"
+      ],
+      "legacyEntries": [
+        {
+          "entryId": "branch-bom-1.4.xml#/bom/components/component[3]",
+          "displayName": "acme/shared-util",
+          "bomRef": "branch-shared-util@3.2.0/npm",
+          "verdict": "equivalent",
+          "verdictLabel": "确定等价",
+          "sourceClaims": [
+            {
+              "field": "bom-ref",
+              "value": "branch-shared-util@3.2.0/npm",
+              "strength": "context",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[3]/@bom-ref",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "type",
+              "value": "library",
+              "strength": "context",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[3]/@type",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "group",
+              "value": "acme",
+              "strength": "coordinate",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[3]/group",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "name",
+              "value": "shared-util",
+              "strength": "coordinate",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[3]/name",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "version",
+              "value": "3.2.0",
+              "strength": "coordinate",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[3]/version",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "purl",
+              "value": "pkg:npm/acme/shared-util@3.2.0",
+              "strength": "content",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[3]/purl",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            }
+          ],
+          "evidence": [
+            {
+              "candidateEntryId": "authority-bom-1.6.json#/components/2",
+              "candidateDisplayName": "acme/shared-util",
+              "candidateBomRef": "hq-shared-util@3.2.0",
+              "verdict": "equivalent",
+              "verdictLabel": "确定等价",
+              "reason": "content identity matches on purl",
+              "evidence": [
+                {
+                  "field": "purl",
+                  "relation": "match",
+                  "strength": "content",
+                  "authority": {
+                    "values": [
+                      "pkg:npm/acme/shared-util@3.2.0"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/purl"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "pkg:npm/acme/shared-util@3.2.0"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[3]/purl"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "hash",
+                  "relation": "left-only",
+                  "strength": "content",
+                  "authority": {
+                    "values": [
+                      "SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/hashes/0/content"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [],
+                    "sources": []
+                  },
+                  "detail": "only authority supplies hashes"
+                },
+                {
+                  "field": "group",
+                  "relation": "match",
+                  "strength": "coordinate",
+                  "authority": {
+                    "values": [
+                      "acme"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/group"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "acme"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[3]/group"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "name",
+                  "relation": "match",
+                  "strength": "coordinate",
+                  "authority": {
+                    "values": [
+                      "shared-util"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/name"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "shared-util"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[3]/name"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "version",
+                  "relation": "match",
+                  "strength": "coordinate",
+                  "authority": {
+                    "values": [
+                      "3.2.0"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/version"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "3.2.0"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[3]/version"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "type",
+                  "relation": "match",
+                  "strength": "context",
+                  "authority": {
+                    "values": [
+                      "library"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/type"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "library"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[3]/@type"
+                    ]
+                  },
+                  "detail": "values agree"
+                }
+              ],
+              "withdrawals": [],
+              "warnings": []
+            }
+          ]
+        },
+        {
+          "entryId": "branch-bom-1.4.xml#/bom/components/component[4]",
+          "displayName": "acme/shared-util",
+          "bomRef": "branch-shared-util@3.2.0/degraded",
+          "verdict": "insufficient",
+          "verdictLabel": "信息不足",
+          "sourceClaims": [
+            {
+              "field": "bom-ref",
+              "value": "branch-shared-util@3.2.0/degraded",
+              "strength": "context",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[4]/@bom-ref",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "type",
+              "value": "library",
+              "strength": "context",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[4]/@type",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "group",
+              "value": "acme",
+              "strength": "coordinate",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[4]/group",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "name",
+              "value": "shared-util",
+              "strength": "coordinate",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[4]/name",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            },
+            {
+              "field": "version",
+              "value": "3.2.0",
+              "strength": "coordinate",
+              "origin": "component",
+              "source": {
+                "path": "branch-bom-1.4.xml",
+                "locator": "/bom/components/component[4]/version",
+                "format": "xml",
+                "kind": "component",
+                "schemaVersion": "1.4"
+              }
+            }
+          ],
+          "evidence": [
+            {
+              "candidateEntryId": "authority-bom-1.6.json#/components/2",
+              "candidateDisplayName": "acme/shared-util",
+              "candidateBomRef": "hq-shared-util@3.2.0",
+              "verdict": "insufficient",
+              "verdictLabel": "信息不足",
+              "reason": "only display or coordinate clues are available",
+              "evidence": [
+                {
+                  "field": "purl",
+                  "relation": "left-only",
+                  "strength": "content",
+                  "authority": {
+                    "values": [
+                      "pkg:npm/acme/shared-util@3.2.0"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/purl"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [],
+                    "sources": []
+                  },
+                  "detail": "only authority supplies this clue"
+                },
+                {
+                  "field": "hash",
+                  "relation": "left-only",
+                  "strength": "content",
+                  "authority": {
+                    "values": [
+                      "SHA-256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/hashes/0/content"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [],
+                    "sources": []
+                  },
+                  "detail": "only authority supplies hashes"
+                },
+                {
+                  "field": "group",
+                  "relation": "match",
+                  "strength": "coordinate",
+                  "authority": {
+                    "values": [
+                      "acme"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/group"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "acme"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[4]/group"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "name",
+                  "relation": "match",
+                  "strength": "coordinate",
+                  "authority": {
+                    "values": [
+                      "shared-util"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/name"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "shared-util"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[4]/name"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "version",
+                  "relation": "match",
+                  "strength": "coordinate",
+                  "authority": {
+                    "values": [
+                      "3.2.0"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/version"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "3.2.0"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[4]/version"
+                    ]
+                  },
+                  "detail": "values agree"
+                },
+                {
+                  "field": "type",
+                  "relation": "match",
+                  "strength": "context",
+                  "authority": {
+                    "values": [
+                      "library"
+                    ],
+                    "sources": [
+                      "authority-bom-1.6.json#/components/2/type"
+                    ]
+                  },
+                  "legacy": {
+                    "values": [
+                      "library"
+                    ],
+                    "sources": [
+                      "branch-bom-1.4.xml#/bom/components/component[4]/@type"
+                    ]
+                  },
+                  "detail": "values agree"
+                }
+              ],
+              "withdrawals": [],
+              "warnings": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

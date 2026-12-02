@@ -1,0 +1,103 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:1f7d0a56-6d57-4b07-9d6a-30e3a1e0a001",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-30T08:00:00Z",
+    "component": {
+      "bom-ref": "hq-product@2026.11",
+      "type": "application",
+      "name": "hq-product",
+      "version": "2026.11"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "hq-lib-alpha@2.4.1",
+      "type": "library",
+      "group": "acme",
+      "name": "lib-alpha",
+      "version": "2.4.1",
+      "purl": "pkg:npm/acme/lib-alpha@2.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "evidence": {
+        "identity": [
+          {
+            "field": "purl",
+            "confidence": 1.0,
+            "concludedValue": "pkg:npm/acme/lib-alpha@2.4.1",
+            "methods": [
+              {
+                "technique": "manifest-analysis",
+                "confidence": 1.0,
+                "value": "package-lock.json"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "hq-lib-beta@1.0.0",
+      "type": "library",
+      "group": "acme",
+      "name": "lib-beta",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/acme/lib-beta@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "bom-ref": "hq-shared-util@3.2.0",
+      "type": "library",
+      "group": "acme",
+      "name": "shared-util",
+      "version": "3.2.0",
+      "purl": "pkg:npm/acme/shared-util@3.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ]
+    },
+    {
+      "bom-ref": "hq-lib-gamma@3.1.0",
+      "type": "library",
+      "group": "acme",
+      "name": "lib-gamma",
+      "version": "3.1.0",
+      "purl": "pkg:maven/com.acme/lib-gamma@3.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    },
+    {
+      "bom-ref": "hq-retired-lib@1.2.0",
+      "type": "library",
+      "group": "acme",
+      "name": "retired-lib",
+      "version": "1.2.0",
+      "purl": "pkg:npm/acme/retired-lib@1.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  ]
+}

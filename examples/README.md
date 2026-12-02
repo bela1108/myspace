@@ -4,6 +4,8 @@
 
 * [Build & Serialize](complex_serialize.py)
 * [Deserialize](complex_deserialize.py)
+* [Offline component reconciliation](reconcile/README.md) — compare a complete HQ
+  inventory with a degraded legacy export, including withdrawal proofs.
 
 ## Data models
 

@@ -37,3 +37,14 @@ Complex Validation
 .. literalinclude:: ../examples/complex_validation.py
   :language: python
   :linenos:
+
+
+Offline Component Reconciliation
+--------------------------------
+
+.. literalinclude:: ../examples/reconcile/run.py
+  :language: python
+  :linenos:
+
+See ``examples/reconcile/README.md`` for the three audit outcomes, evidence
+rules, withdrawal-proof formats and the checked-in two-schema demo.
