@@ -46,9 +46,9 @@ from .util.request import _TYPE_BODY_POSITION, set_file_position
 from .util.retry import Retry
 from .util.ssl_match_hostname import CertificateError
 from .util.timeout import _DEFAULT_TIMEOUT, _TYPE_DEFAULT, Timeout
-from .util.url import Url, _encode_target
+from .util.tls_contract import TLSVerificationContract, normalize_contract_kwargs
+from .util.url import Url, _encode_target, parse_url
 from .util.url import _normalize_host as normalize_host
-from .util.url import parse_url
 from .util.util import to_str
 
 if typing.TYPE_CHECKING:
@@ -190,10 +190,15 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         _proxy: Url | None = None,
         _proxy_headers: typing.Mapping[str, str] | None = None,
         _proxy_config: ProxyConfig | None = None,
+        tls_contract: TLSVerificationContract | None = None,
         **conn_kw: typing.Any,
     ):
         ConnectionPool.__init__(self, host, port)
         RequestMethods.__init__(self, headers)
+        if tls_contract is None:
+            normalized_conn_kw = normalize_contract_kwargs(conn_kw)
+            tls_contract = normalized_conn_kw.pop("tls_contract", None)
+            conn_kw = normalized_conn_kw
 
         if not isinstance(timeout, Timeout):
             timeout = Timeout.from_float(timeout)
@@ -210,6 +215,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         self.proxy = _proxy
         self.proxy_headers = _proxy_headers or {}
         self.proxy_config = _proxy_config
+        self.tls_contract = tls_contract
 
         # Fill the queue up so that doing get() on it will block properly
         for _ in range(maxsize):
@@ -251,12 +257,14 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             self.port or "80",
         )
 
-        conn = self.ConnectionCls(
-            host=self.host,
-            port=self.port,
-            timeout=self.timeout.connect_timeout,
-            **self.conn_kw,
-        )
+        connection_kwargs: dict[str, typing.Any] = {
+            "host": self.host,
+            "port": self.port,
+            "timeout": self.timeout.connect_timeout,
+        }
+        if self.tls_contract is not None:
+            connection_kwargs["tls_contract"] = self.tls_contract
+        conn = self.ConnectionCls(**connection_kwargs, **self.conn_kw)
         return conn
 
     def _get_conn(self, timeout: float | None = None) -> BaseHTTPConnection:
@@ -344,6 +352,8 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         """
         Called right before a request is made, after the socket is created.
         """
+        if not conn.is_closed and getattr(conn, "tls_contract", None) is not None:
+            conn.validate_reused_tls_contract()
 
     def _prepare_proxy(self, conn: BaseHTTPConnection) -> None:
         # Nothing to do for HTTP connections.
@@ -1020,6 +1030,7 @@ class HTTPSConnectionPool(HTTPConnectionPool):
         assert_hostname: str | typing.Literal[False] | None = None,
         assert_fingerprint: str | None = None,
         ca_cert_dir: str | None = None,
+        tls_contract: TLSVerificationContract | None = None,
         **conn_kw: typing.Any,
     ) -> None:
         super().__init__(
@@ -1032,6 +1043,7 @@ class HTTPSConnectionPool(HTTPConnectionPool):
             retries,
             _proxy,
             _proxy_headers,
+            tls_contract=tls_contract,
             **conn_kw,
         )
 
@@ -1085,23 +1097,25 @@ class HTTPSConnectionPool(HTTPConnectionPool):
             actual_host = self.proxy.host
             actual_port = self.proxy.port
 
-        return self.ConnectionCls(
-            host=actual_host,
-            port=actual_port,
-            timeout=self.timeout.connect_timeout,
-            cert_file=self.cert_file,
-            key_file=self.key_file,
-            key_password=self.key_password,
-            cert_reqs=self.cert_reqs,
-            ca_certs=self.ca_certs,
-            ca_cert_dir=self.ca_cert_dir,
-            assert_hostname=self.assert_hostname,
-            assert_fingerprint=self.assert_fingerprint,
-            ssl_version=self.ssl_version,
-            ssl_minimum_version=self.ssl_minimum_version,
-            ssl_maximum_version=self.ssl_maximum_version,
-            **self.conn_kw,
-        )
+        connection_kwargs: dict[str, typing.Any] = {
+            "host": actual_host,
+            "port": actual_port,
+            "timeout": self.timeout.connect_timeout,
+            "cert_file": self.cert_file,
+            "key_file": self.key_file,
+            "key_password": self.key_password,
+            "cert_reqs": self.cert_reqs,
+            "ca_certs": self.ca_certs,
+            "ca_cert_dir": self.ca_cert_dir,
+            "assert_hostname": self.assert_hostname,
+            "assert_fingerprint": self.assert_fingerprint,
+            "ssl_version": self.ssl_version,
+            "ssl_minimum_version": self.ssl_minimum_version,
+            "ssl_maximum_version": self.ssl_maximum_version,
+        }
+        if self.tls_contract is not None:
+            connection_kwargs["tls_contract"] = self.tls_contract
+        return self.ConnectionCls(**connection_kwargs, **self.conn_kw)
 
     def _validate_conn(self, conn: BaseHTTPConnection) -> None:
         """

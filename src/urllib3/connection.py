@@ -61,6 +61,16 @@ from .util.ssl_ import (
     ssl_wrap_socket,
 )
 from .util.ssl_match_hostname import CertificateError, match_hostname
+from .util.tls_contract import (
+    TLSDestination,
+    TLSHandshakeBinding,
+    TLSVerificationCommitment,
+    TLSVerificationContract,
+    VerificationConclusion,
+    VerificationObligation,
+    VerificationRole,
+    normalize_role,
+)
 from .util.url import Url
 
 # Not a no-op, we're adding this to the namespace so it can be imported.
@@ -190,7 +200,12 @@ class HTTPConnection(_HTTPConnection):
         ) = default_socket_options,
         proxy: Url | None = None,
         proxy_config: ProxyConfig | None = None,
+        tls_contract: TLSVerificationContract | None = None,
+        verification_contract: TLSVerificationContract | None = None,
+        tls_verification_contract: TLSVerificationContract | None = None,
     ) -> None:
+        if tls_contract is None:
+            tls_contract = verification_contract or tls_verification_contract
         super().__init__(
             host=host,
             port=port,
@@ -201,6 +216,10 @@ class HTTPConnection(_HTTPConnection):
         self.socket_options = socket_options
         self.proxy = proxy
         self.proxy_config = proxy_config
+        self.tls_contract = tls_contract
+        self._tls_conclusions: dict[str, VerificationConclusion] = {}
+        self._tls_contexts: dict[str, typing.Any] = {}
+        self._tls_commitment: TLSVerificationCommitment | None = None
 
         self._has_connected_to_proxy = False
         self._response_options = None
@@ -438,6 +457,72 @@ class HTTPConnection(_HTTPConnection):
     def has_connected_to_proxy(self) -> bool:
         return self._has_connected_to_proxy
 
+    def _record_tls_conclusion(
+        self,
+        role: str,
+        conclusion: VerificationConclusion | None,
+        context: ssl.SSLContext | None = None,
+    ) -> None:
+        if conclusion is None:
+            return
+        normalized_role = normalize_role(role)
+        self._tls_conclusions[normalized_role] = conclusion
+        if context is not None:
+            self._tls_contexts[normalized_role] = context
+
+    def _default_tls_destination(self, role: str) -> TLSDestination:
+        normalized_role = normalize_role(role)
+        if normalized_role == VerificationRole.PROXY.value and self.proxy is not None:
+            return TLSDestination(
+                host=self.proxy.host or self.host,
+                port=self.proxy.port or self.port,
+                scheme=self.proxy.scheme or "https",
+                role=normalized_role,
+            )
+        host = self._tunnel_host or self.host
+        port = self._tunnel_port or self.port
+        return TLSDestination(
+            host=host, port=port, scheme="https", role=normalized_role
+        )
+
+    def _record_tls_absence(
+        self,
+        role: str,
+        *,
+        destination: TLSDestination | None = None,
+        detail: str,
+    ) -> VerificationConclusion | None:
+        contract = self.tls_contract
+        if contract is None:
+            return None
+        endpoint = destination or self._default_tls_destination(role)
+        binding = TLSHandshakeBinding(
+            contract=contract,
+            role=normalize_role(role),
+            destination=endpoint,
+        )
+        conclusion = contract.evaluate_missing_tls(binding, detail=detail)
+        self._record_tls_conclusion(role, conclusion)
+        contract.require(conclusion)
+        return conclusion
+
+    def _commit_tls_contract(self) -> TLSVerificationCommitment | None:
+        contract = self.tls_contract
+        if contract is None:
+            return None
+        for conclusion in self._tls_conclusions.values():
+            contract.require(conclusion)
+        commitment = contract.build_commitment(self._tls_conclusions)
+        self._tls_commitment = commitment
+        return commitment
+
+    def validate_reused_tls_contract(self) -> TLSVerificationCommitment | None:
+        contract = self.tls_contract
+        if contract is None:
+            return None
+        self._tls_commitment = contract.validate_reused_connection(self)
+        return self._tls_commitment
+
     @property
     def proxy_is_forwarding(self) -> bool:
         """
@@ -466,6 +551,9 @@ class HTTPConnection(_HTTPConnection):
             self._tunnel_host = None
             self._tunnel_port = None
             self._tunnel_scheme = None
+            self._tls_commitment = None
+            self._tls_conclusions = {}
+            self._tls_contexts = {}
 
     def putrequest(
         self,
@@ -739,6 +827,9 @@ class HTTPSConnection(HTTPConnection):
         cert_file: str | None = None,
         key_file: str | None = None,
         key_password: str | None = None,
+        tls_contract: TLSVerificationContract | None = None,
+        verification_contract: TLSVerificationContract | None = None,
+        tls_verification_contract: TLSVerificationContract | None = None,
     ) -> None:
         super().__init__(
             host,
@@ -749,6 +840,9 @@ class HTTPSConnection(HTTPConnection):
             socket_options=socket_options,
             proxy=proxy,
             proxy_config=proxy_config,
+            tls_contract=(
+                tls_contract or verification_contract or tls_verification_contract
+            ),
         )
 
         self.key_file = key_file
@@ -863,6 +957,13 @@ class HTTPSConnection(HTTPConnection):
                     tls_in_tls = True
                 elif self._tunnel_scheme == "http":
                     self.proxy_is_verified = False
+                    self._record_tls_absence(
+                        VerificationRole.PROXY.value,
+                        detail=(
+                            "Plain HTTP proxy CONNECT has no TLS proxy certificate "
+                            "to prove"
+                        ),
+                    )
 
                 # If we're tunneling it means we're connected to our proxy.
                 self._has_connected_to_proxy = True
@@ -887,6 +988,25 @@ class HTTPSConnection(HTTPConnection):
             # Remove trailing '.' from fqdn hostnames to allow certificate validation
             server_hostname_rm_dot = server_hostname.rstrip(".")
 
+            origin_destination = TLSDestination(
+                host=server_hostname_rm_dot,
+                port=(
+                    self._tunnel_port if self._tunnel_port is not None else self.port
+                ),
+                scheme="https",
+                role=VerificationRole.SERVER.value,
+            )
+            origin_binding = (
+                TLSHandshakeBinding(
+                    contract=self.tls_contract,
+                    role=VerificationRole.SERVER.value,
+                    destination=origin_destination,
+                )
+                if self.tls_contract is not None
+                else None
+            )
+            origin_conclusion: VerificationConclusion | None = None
+
             # Forwarding proxies should use proxy SSL context for
             # wrapping since that's the connection being established,
             # whereas tunneling proxies should use the connection's SSL
@@ -901,7 +1021,7 @@ class HTTPSConnection(HTTPConnection):
                 wrapped_socket = self._connect_tls_proxy(self.host, sock)
                 is_verified = self.proxy_is_verified is True
             else:
-                wrapped_socket, is_verified = _ssl_wrap_socket_and_match_hostname(
+                wrapped_result = _ssl_wrap_socket_and_match_hostname(
                     sock=sock,
                     cert_reqs=self.cert_reqs,
                     ssl_version=self.ssl_version,
@@ -918,6 +1038,15 @@ class HTTPSConnection(HTTPConnection):
                     tls_in_tls=tls_in_tls,
                     assert_hostname=self.assert_hostname,
                     assert_fingerprint=self.assert_fingerprint,
+                    tls_binding=origin_binding,
+                )
+                wrapped_socket = wrapped_result.socket
+                is_verified = wrapped_result.is_verified
+                origin_conclusion = wrapped_result.verification
+                self._record_tls_conclusion(
+                    VerificationRole.SERVER.value,
+                    origin_conclusion,
+                    wrapped_result.context,
                 )
             self.sock = wrapped_socket
 
@@ -966,6 +1095,23 @@ class HTTPSConnection(HTTPConnection):
         if self._has_connected_to_proxy and self.proxy_is_verified is None:
             self.proxy_is_verified = is_verified
 
+        if self.tls_contract is not None:
+            if self._tls_conclusions.get(VerificationRole.SERVER.value) is None:
+                self._record_tls_absence(
+                    VerificationRole.SERVER.value,
+                    destination=TLSDestination(
+                        host=self._tunnel_host or self.host,
+                        port=self._tunnel_port or self.port,
+                        scheme="https",
+                        role=VerificationRole.SERVER.value,
+                    ),
+                    detail=(
+                        "Forwarding proxy mode terminates the client TLS connection "
+                        "at the proxy; the final server TLS chain is not observable"
+                    ),
+                )
+            self._commit_tls_contract()
+
     def _connect_tls_proxy(self, hostname: str, sock: socket.socket) -> ssl.SSLSocket:
         """
         Establish a TLS connection to the proxy using proxy-specific policy.
@@ -996,6 +1142,33 @@ class HTTPSConnection(HTTPConnection):
             ssl_minimum_version = self.ssl_minimum_version
             ssl_maximum_version = self.ssl_maximum_version
 
+        proxy_destination = TLSDestination(
+            host=(
+                self.proxy.host
+                if self.proxy is not None and self.proxy.host
+                else hostname
+            ).rstrip("."),
+            port=(
+                self.proxy.port
+                if self.proxy is not None and self.proxy.port
+                else self.port
+            ),
+            scheme=(
+                self.proxy.scheme
+                if self.proxy is not None and self.proxy.scheme
+                else "https"
+            ),
+            role=VerificationRole.PROXY.value,
+        )
+        proxy_binding = (
+            TLSHandshakeBinding(
+                contract=self.tls_contract,
+                role=VerificationRole.PROXY.value,
+                destination=proxy_destination,
+            )
+            if self.tls_contract is not None
+            else None
+        )
         sock_and_verified = _ssl_wrap_socket_and_match_hostname(
             sock,
             cert_reqs=cert_reqs,
@@ -1014,8 +1187,14 @@ class HTTPSConnection(HTTPConnection):
             key_file=None,
             key_password=None,
             tls_in_tls=False,
+            tls_binding=proxy_binding,
         )
         self.proxy_is_verified = sock_and_verified.is_verified
+        self._record_tls_conclusion(
+            VerificationRole.PROXY.value,
+            sock_and_verified.verification,
+            sock_and_verified.context,
+        )
         return sock_and_verified.socket  # type: ignore[return-value]
 
 
@@ -1027,6 +1206,8 @@ class _WrappedAndVerifiedSocket(typing.NamedTuple):
 
     socket: ssl.SSLSocket | SSLTransport
     is_verified: bool
+    verification: VerificationConclusion | None = None
+    context: ssl.SSLContext | None = None
 
 
 def _ssl_wrap_socket_and_match_hostname(
@@ -1047,6 +1228,7 @@ def _ssl_wrap_socket_and_match_hostname(
     server_hostname: str | None,
     ssl_context: ssl.SSLContext | None,
     tls_in_tls: bool = False,
+    tls_binding: TLSHandshakeBinding | None = None,
 ) -> _WrappedAndVerifiedSocket:
     """Logic for constructing an SSLContext from all TLS parameters, passing
     that down into ssl_wrap_socket, and then doing certificate verification
@@ -1103,6 +1285,12 @@ def _ssl_wrap_socket_and_match_hostname(
         if is_ipaddress(normalized):
             server_hostname = normalized
 
+    contract_obligations: tuple[VerificationObligation, ...] = ()
+    if tls_binding is not None:
+        contract_obligations = tls_binding.contract.observe_context(
+            tls_binding, context
+        )
+
     ssl_sock = ssl_wrap_socket(
         sock=sock,
         keyfile=key_file,
@@ -1144,10 +1332,22 @@ def _ssl_wrap_socket_and_match_hostname(
                 hostname_checks_common_name,
             )
 
+        contract_conclusion: VerificationConclusion | None = None
+        if tls_binding is not None:
+            contract_conclusion = tls_binding.contract.evaluate_handshake(
+                tls_binding,
+                context,
+                ssl_sock,
+                obligations=contract_obligations,
+            )
+            tls_binding.contract.require(contract_conclusion)
+
         return _WrappedAndVerifiedSocket(
             socket=ssl_sock,
             is_verified=context.verify_mode == ssl.CERT_REQUIRED
             or bool(assert_fingerprint),
+            verification=contract_conclusion,
+            context=context,
         )
     except BaseException:
         ssl_sock.close()

@@ -16,9 +16,27 @@ from ._base_connection import _TYPE_BODY
 from ._collections import HTTPHeaderDict
 from ._version import __version__
 from .connectionpool import HTTPConnectionPool, HTTPSConnectionPool, connection_from_url
+from .exceptions import TLSVerificationError
 from .filepost import _TYPE_FIELDS, encode_multipart_formdata
 from .poolmanager import PoolManager, ProxyManager, proxy_from_url
 from .response import BaseHTTPResponse, HTTPResponse
+from .tls_contract import (
+    CertificateEvidence,
+    ObligationResult,
+    Registration,
+    TLSDestination,
+    TLSHandshakeBinding,
+    TLSVerificationCommitment,
+    TLSVerificationContract,
+    TLSVerificationObservation,
+    VerificationConclusion,
+    VerificationObligation,
+    VerificationRole,
+    VerificationStatus,
+    chain_obligation,
+    coerce_destination,
+    registered_certificate_obligation,
+)
 from .util.request import make_headers
 from .util.retry import Retry
 from .util.timeout import Timeout
@@ -58,6 +76,22 @@ __all__ = (
     "HTTPResponse",
     "Retry",
     "Timeout",
+    "TLSVerificationError",
+    "TLSVerificationContract",
+    "TLSVerificationCommitment",
+    "TLSVerificationObservation",
+    "TLSHandshakeBinding",
+    "VerificationObligation",
+    "VerificationConclusion",
+    "VerificationRole",
+    "VerificationStatus",
+    "TLSDestination",
+    "CertificateEvidence",
+    "ObligationResult",
+    "Registration",
+    "chain_obligation",
+    "coerce_destination",
+    "registered_certificate_obligation",
     "add_stderr_logger",
     "connection_from_url",
     "disable_warnings",

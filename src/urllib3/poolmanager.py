@@ -28,6 +28,7 @@ from .util.connection import _TYPE_SOCKET_OPTIONS
 from .util.proxy import connection_requires_http_tunnel
 from .util.retry import Retry
 from .util.timeout import Timeout
+from .util.tls_contract import TLSVerificationContract, normalize_contract_kwargs
 from .util.url import Url, parse_url
 
 if typing.TYPE_CHECKING:
@@ -55,6 +56,7 @@ SSL_KEYWORDS = (
     "server_hostname",
     "assert_hostname",
     "assert_fingerprint",
+    "tls_contract",
 )
 # Default value for `blocksize` - a new parameter introduced to
 # http.client.HTTPConnection & http.client.HTTPSConnection in Python 3.7
@@ -87,6 +89,7 @@ class PoolKey(typing.NamedTuple):
     key_ssl_maximum_version: ssl.TLSVersion | None
     key_ca_cert_dir: str | None
     key_ssl_context: ssl.SSLContext | None
+    key_tls_contract: TLSVerificationContract | None
     key_maxsize: int | None
     key_headers: frozenset[tuple[str, str]] | None
     key__proxy: Url | None
@@ -216,6 +219,7 @@ class PoolManager(RequestMethods):
         **connection_pool_kw: typing.Any,
     ) -> None:
         super().__init__(headers)
+        connection_pool_kw = normalize_contract_kwargs(connection_pool_kw)
         # PoolManager handles redirects itself in PoolManager.urlopen().
         # It always passes redirect=False to the underlying connection pool to
         # suppress per-pool redirect handling. If the user supplied a non-Retry
@@ -321,6 +325,7 @@ class PoolManager(RequestMethods):
             raise LocationValueError("No host specified.")
 
         request_context = self._merge_pool_kwargs(pool_kwargs)
+        request_context = normalize_contract_kwargs(request_context)
         request_context["scheme"] = scheme or "http"
         if port is None:
             port = port_by_scheme.get(request_context["scheme"].lower(), 80)

@@ -64,6 +64,7 @@ if typing.TYPE_CHECKING:
             socket_options: _TYPE_SOCKET_OPTIONS | None = ...,
             proxy: Url | None = None,
             proxy_config: ProxyConfig | None = None,
+            tls_contract: typing.Any = None,
         ) -> None: ...
 
         def set_tunnel(
@@ -114,6 +115,11 @@ if typing.TYPE_CHECKING:
             errors are coming from the proxy layer or from tunnelling to the target origin.
             """
 
+        tls_contract: typing.Any
+        _tls_commitment: typing.Any
+
+        def validate_reused_tls_contract(self) -> typing.Any: ...
+
     class BaseHTTPSConnection(BaseHTTPConnection, Protocol):
         default_port: typing.ClassVar[int]
         default_socket_options: typing.ClassVar[_TYPE_SOCKET_OPTIONS]
@@ -150,6 +156,7 @@ if typing.TYPE_CHECKING:
             socket_options: _TYPE_SOCKET_OPTIONS | None = ...,
             proxy: Url | None = None,
             proxy_config: ProxyConfig | None = None,
+            tls_contract: typing.Any = None,
             cert_reqs: int | str | None = None,
             assert_hostname: None | str | typing.Literal[False] = None,
             assert_fingerprint: str | None = None,

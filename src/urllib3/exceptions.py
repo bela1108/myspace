@@ -55,6 +55,14 @@ class SSLError(HTTPError):
     """Raised when SSL certificate fails in an HTTPS connection."""
 
 
+class TLSVerificationError(SSLError):
+    """Raised when an explicit TLS verification contract cannot be satisfied."""
+
+    def __init__(self, message: str, conclusion: typing.Any = None) -> None:
+        super().__init__(message)
+        self.conclusion = conclusion
+
+
 class ProxyError(HTTPError):
     """Raised when the connection to a proxy fails."""
 

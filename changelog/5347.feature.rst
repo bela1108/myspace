@@ -1,0 +1,1 @@
+Added an opt-in TLSVerificationContract for registering per-destination TLS verification obligations, observing SSLContext and trust-verification entry points, enforcing separate proxy and server conclusions, and carrying verified commitments across pooled connection reuse.

@@ -405,6 +405,71 @@ verified with that bundle will succeed. It's recommended to use a separate
 :class:`~poolmanager.PoolManager` to make requests to URLs that do not need
 the custom certificate.
 
+.. _tls_verification_contract:
+
+TLS Verification Contracts
+--------------------------
+
+Deployments with several business scopes can use different trust anchors and
+require both the normal certificate chain check and a certificate registered
+with the business. The optional TLSVerificationContract provides a central
+registry for these obligations and records separate conclusions for the proxy
+connection and the final server connection.
+
+The contract is opt-in through the tls_contract keyword. Without it, urllib3
+keeps its existing TLS behavior. A destination can require the ordinary chain
+verification entry and a registered certificate material or fingerprint:
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    import urllib3
+    from urllib3 import (
+        TLSDestination,
+        TLSVerificationContract,
+        chain_obligation,
+        registered_certificate_obligation,
+    )
+
+    contract = TLSVerificationContract()
+    contract.register(
+        TLSDestination("api.example.com", 443, "https", "server"),
+        [
+            chain_obligation("payments-chain", scope="payments"),
+            registered_certificate_obligation(
+                Path("/etc/urllib3/payments-leaf.pem").read_bytes(),
+                obligation_id="payments-registered-certificate",
+                scope="payments",
+            ),
+        ],
+    )
+
+    http = urllib3.PoolManager(
+        ca_certs="/etc/urllib3/payments-ca.pem",
+        tls_contract=contract,
+    )
+    response = http.request("GET", "https://api.example.com/")
+
+Contract events include ssl_context and handshake phases. The context event
+records the obligations attached to the generated or caller-supplied
+SSLContext, while the handshake conclusion contains each obligation result.
+Tests can use stub SSLContext and trust-verification entries and inspect
+contract.events or an observer callback.
+
+For an HTTPS proxy using CONNECT tunneling, register the proxy endpoint with
+role proxy and the target endpoint with role server. The two TLS handshakes
+are evaluated independently and stored in one TLSVerificationCommitment.
+Pooled reuse validates that commitment and emits a connection_reuse event when
+the obligation set is unchanged. If the SSL backend cannot provide the
+certificate evidence required by an obligation, the conclusion is unprovable
+and TLSVerificationError is raised before the application request is sent.
+
+Forwarding mode for an HTTPS proxy terminates the client TLS connection at the
+proxy, so the final origin TLS chain is not observable. A server-role target
+obligation reports unprovable in that mode; use CONNECT tunneling for
+end-to-end final-server verification.
+
 .. _sni_custom:
 
 Custom SNI Hostname
