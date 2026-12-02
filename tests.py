@@ -4447,6 +4447,276 @@ class StandardAppendIsolationTests(unittest.TestCase):
                          {'message': 'canonical'})
 
 
+class PatchReceiptReconciliationTests(unittest.TestCase):
+
+    def test_repeated_receipts_and_snapshot_anchors_prove_complete_range(self):
+        snapshots = [
+            {'sequence': 0, 'document': {'v': 0}},
+            {'sequence': 2, 'document': {'v': 2}},
+            {'sequence': 4, 'document': {'v': 4}},
+        ]
+        receipt = {
+            'sequence': 0,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 1}],
+        }
+        ledger = jsonpatch.AuditLedger(snapshots, [receipt, receipt])
+        ledger.add_receipt(receipt)
+        ledger.add_receipt({
+            'sequence': 1,
+            'patch': [{'op': 'replace', 'path': '/v', 'value': 2}],
+        })
+        ledger.add_receipt({
+            'sequence': 2,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 3}],
+        })
+        ledger.add_receipt({
+            'sequence': 3,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 4}],
+        })
+
+        report = ledger.reconcile()
+
+        self.assertEqual([item.sequence for item in report.verified_operations],
+                         [0, 1, 2, 3])
+        self.assertEqual(report.pending_operations, ())
+        self.assertEqual(report.inconsistent_segments, ())
+
+    def test_missing_initial_record_leaves_open_prefix_for_later_evidence(self):
+        ledger = jsonpatch.AuditLedger([
+            {'sequence': 1, 'document': {'v': 1}},
+            {'sequence': 3, 'document': {'v': 3}},
+        ])
+        ledger.add_receipt({
+            'sequence': 0,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 1}],
+        })
+        ledger.add_receipt({
+            'sequence': 1,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 2}],
+        })
+
+        report = ledger.reconcile()
+        self.assertEqual([item.sequence for item in report.verified_operations], [1])
+        self.assertEqual([(item.sequence, item.reason)
+                          for item in report.pending_operations],
+                         [(0, 'no_previous_trusted_snapshot'),
+                          (None, 'missing_receipt')])
+        self.assertEqual(report.inconsistent_segments, ())
+
+        ledger.add_snapshot({'sequence': 0, 'document': {'v': 0}})
+        ledger.add_receipt({
+            'sequence': 2,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 3}],
+        })
+        report = ledger.reconcile()
+
+        self.assertEqual([item.sequence for item in report.verified_operations],
+                         [0, 1, 2])
+        self.assertEqual(report.pending_operations, ())
+        self.assertEqual(report.inconsistent_segments, ())
+
+    def test_gap_waits_for_proof_and_recovers_from_next_snapshot(self):
+        ledger = jsonpatch.AuditLedger([
+            {'sequence': 0, 'document': {'v': 0}},
+            {'sequence': 3, 'document': {'v': 3}},
+            {'sequence': 5, 'document': {'v': 5}},
+        ])
+        ledger.add_receipt({
+            'sequence': 0,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 1}],
+        })
+        ledger.add_receipt({
+            'sequence': 2,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 3}],
+        })
+        ledger.add_receipt({
+            'sequence': 3,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 4}],
+        })
+        ledger.add_receipt({
+            'sequence': 4,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 5}],
+        })
+
+        report = ledger.reconcile()
+
+        self.assertEqual([item.sequence for item in report.verified_operations],
+                         [0, 3, 4])
+        self.assertEqual([(item.sequence, item.reason, item.start, item.end)
+                          for item in report.pending_operations],
+                         [(2, 'missing_predecessor', 1, 2)])
+        self.assertEqual(report.inconsistent_segments, ())
+
+        ledger.add_receipt({
+            'sequence': 2,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 3}],
+        })
+        report = ledger.reconcile()
+        self.assertEqual([(item.sequence, item.reason, item.start, item.end)
+                          for item in report.pending_operations],
+                         [(2, 'missing_predecessor', 1, 2)])
+
+        ledger.add_receipt({
+            'sequence': 1,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 2}],
+        })
+        report = ledger.reconcile()
+        self.assertEqual([item.sequence for item in report.verified_operations],
+                         [0, 1, 2, 3, 4])
+        self.assertEqual(report.pending_operations, ())
+
+    def test_application_failure_and_snapshot_mismatch_are_separate_segments(self):
+        ledger = jsonpatch.AuditLedger([
+            {'sequence': 0, 'document': {'v': 0}},
+            {'sequence': 2, 'document': {'v': 2}},
+            {'sequence': 4, 'document': {'v': 4}},
+        ])
+        ledger.add_receipt({
+            'sequence': 0,
+            'operations': [{'op': 'remove', 'path': '/missing'}],
+        })
+        ledger.add_receipt({
+            'sequence': 2,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 3}],
+        })
+        ledger.add_receipt({
+            'sequence': 3,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 99}],
+        })
+
+        report = ledger.reconcile()
+
+        self.assertEqual([(item.start, item.end, item.reason)
+                          for item in report.inconsistent_segments],
+                         [(0, 1, 'JsonPatchPathNotFound'),
+                          (2, 4, 'snapshot_mismatch')])
+        self.assertEqual([(item.sequence, item.reason)
+                          for item in report.pending_operations],
+                         [(1, 'inconsistent_predecessor')])
+        self.assertEqual(report.verified_operations, ())
+
+    def test_invalid_pointer_is_reported_as_conflicting_chain_segment(self):
+        report = jsonpatch.reconcile_patch_receipts(
+            [{'sequence': 0, 'document': {}},
+             {'sequence': 1, 'document': {'v': 1}}],
+            [{'sequence': 0,
+              'operations': [{'op': 'add', 'path': 'bad', 'value': 1}]}])
+
+        self.assertEqual(report.verified_operations, ())
+        self.assertEqual(report.pending_operations, ())
+        self.assertEqual([(item.start, item.end, item.reason)
+                          for item in report.inconsistent_segments],
+                         [(0, 1, 'JsonPointerException')])
+        self.assertNotIn('expected', report.as_dict()['inconsistent_segments'][0])
+
+    def test_snapshot_mismatch_keeps_none_endpoint_values(self):
+        report = jsonpatch.reconcile_patch_receipts(
+            [{'sequence': 0, 'document': {'v': 0}},
+             {'sequence': 1, 'document': None}],
+            [{'sequence': 0,
+              'operations': [{'op': 'replace', 'path': '/v', 'value': 1}]}])
+
+        segment = report.as_dict()['inconsistent_segments'][0]
+        self.assertIsNone(segment['expected'])
+        self.assertEqual(segment['actual'], {'v': 1})
+
+    def test_conflicting_snapshots_are_reported_without_applying_receipts(self):
+        report = jsonpatch.reconcile_patch_receipts(
+            [{'sequence': 1, 'document': {'v': 1}},
+             {'sequence': 1, 'document': {'v': 2}}],
+            [{'sequence': 1,
+              'operations': [{'op': 'replace', 'path': '/v', 'value': 3}]}])
+
+        self.assertEqual(report.verified_operations, ())
+        self.assertEqual(report.pending_operations, ())
+        self.assertEqual([(item.start, item.end, item.reason)
+                          for item in report.inconsistent_segments],
+                         [(1, 1, 'conflicting_snapshots')])
+
+    def test_conflicting_receipt_versions_keep_all_operations(self):
+        report = jsonpatch.reconcile_patch_receipts(
+            [{'sequence': 0, 'document': {'v': 0}},
+             {'sequence': 1, 'document': {'v': 2}}],
+            [
+                {'sequence': 0,
+                 'operations': [{'op': 'replace', 'path': '/v', 'value': 1}]},
+                {'sequence': 0,
+                 'operations': [{'op': 'replace', 'path': '/v', 'value': 2}]},
+            ])
+
+        self.assertEqual(report.verified_operations, ())
+        self.assertEqual([(item.start, item.end, item.reason)
+                          for item in report.inconsistent_segments],
+                         [(0, 1, 'conflicting_receipts')])
+        self.assertEqual(
+            report.inconsistent_segments[0].operations,
+            (
+                {'op': 'replace', 'path': '/v', 'value': 1},
+                {'op': 'replace', 'path': '/v', 'value': 2},
+            ))
+
+    def test_later_receipt_outside_anchor_stays_pending_until_snapshot_arrives(self):
+        ledger = jsonpatch.AuditLedger([
+            {'sequence': 0, 'document': {'v': 0}},
+            {'sequence': 1, 'document': {'v': 1}},
+        ])
+        ledger.add_receipt({
+            'sequence': 0,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 1}],
+        })
+        ledger.add_receipt({
+            'sequence': 1,
+            'operations': [{'op': 'replace', 'path': '/v', 'value': 2}],
+        })
+
+        report = ledger.reconcile()
+        self.assertEqual([item.sequence for item in report.verified_operations], [0])
+        self.assertEqual([(item.sequence, item.reason)
+                          for item in report.pending_operations],
+                         [(1, 'no_successor_trusted_snapshot')])
+
+        ledger.add_snapshot({'sequence': 2, 'document': {'v': 2}})
+        report = ledger.reconcile()
+        self.assertEqual([item.sequence for item in report.verified_operations], [0, 1])
+        self.assertEqual(report.pending_operations, ())
+
+    def test_report_dictionary_contains_three_separated_categories(self):
+        report = jsonpatch.reconcile_patch_receipts(
+            [{'sequence': 0, 'document': {}},
+             {'sequence': 1, 'document': {'v': 1}}],
+            [{'sequence': 0,
+              'operations': [{'op': 'add', 'path': '/v', 'value': 1}]}])
+
+        self.assertEqual(set(report.as_dict()), {
+            'verified_operations',
+            'pending_operations',
+            'inconsistent_segments',
+        })
+        self.assertEqual(report.proven_operations, report.verified_operations)
+        self.assertEqual(report.waiting_operations, report.pending_operations)
+        self.assertEqual(report.conflicting_segments,
+                         report.inconsistent_segments)
+
+    def test_report_copies_evidence_and_is_json_serializable(self):
+        document = {'v': 0}
+        operations = [{'op': 'replace', 'path': '/v', 'value': 1}]
+        ledger = jsonpatch.AuditLedger([
+            {'sequence': 0, 'document': document},
+            {'sequence': 1, 'document': {'v': 1}},
+        ], [{'sequence': 0, 'operations': operations}])
+
+        document['v'] = 99
+        operations[0]['value'] = 99
+        payload = ledger.reconcile().as_dict()
+
+        json.dumps(payload)
+        verified = payload['verified_operations'][0]
+        self.assertEqual(verified['before'], {'v': 0})
+        self.assertEqual(verified['after'], {'v': 1})
+        self.assertEqual(verified['operations'],
+                         [{'op': 'replace', 'path': '/v', 'value': 1}])
+
+
 def load_tests(loader, tests, pattern):
     """ Adds the doctests of jsonpatch to the tests of this module """
     tests.addTests(doctest.DocTestSuite(jsonpatch))

@@ -10,6 +10,7 @@
 # would reject.
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar
 
@@ -124,6 +125,89 @@ class JsonPatch:
     def apply(self, obj: Any, in_place: bool = False, atomic: bool = False) -> Any: ...
 
 class JsonPatchWithAppend(JsonPatch): ...
+
+@dataclass(frozen=True)
+class AuditSnapshot:
+    sequence: int
+    document: Any
+
+@dataclass(frozen=True)
+class PatchReceipt:
+    sequence: int
+    operations: tuple[dict[str, Any], ...]
+    receipt_id: Any = ...
+
+@dataclass(frozen=True)
+class VerifiedOperation:
+    sequence: int
+    operations: tuple[dict[str, Any], ...]
+    receipt: dict[str, Any]
+    before: Any
+    after: Any
+    def as_dict(self) -> dict[str, Any]: ...
+
+@dataclass(frozen=True)
+class PendingOperation:
+    sequence: int | None
+    reason: str
+    receipt: dict[str, Any] | None = ...
+    start: int | None = ...
+    end: int | None = ...
+    def as_dict(self) -> dict[str, Any]: ...
+
+@dataclass(frozen=True)
+class InconsistentChainSegment:
+    start: int
+    end: int
+    reason: str
+    operations: tuple[dict[str, Any], ...] = ...
+    receipt: dict[str, Any] | None = ...
+    expected: Any = ...
+    actual: Any = ...
+    def as_dict(self) -> dict[str, Any]: ...
+
+@dataclass(frozen=True)
+class ReconciliationReport:
+    verified_operations: tuple[VerifiedOperation, ...]
+    pending_operations: tuple[PendingOperation, ...]
+    inconsistent_segments: tuple[InconsistentChainSegment, ...]
+    @property
+    def proven_operations(self) -> tuple[VerifiedOperation, ...]: ...
+    @property
+    def waiting_operations(self) -> tuple[PendingOperation, ...]: ...
+    @property
+    def conflicting_segments(self) -> tuple[InconsistentChainSegment, ...]: ...
+    @property
+    def proven(self) -> tuple[VerifiedOperation, ...]: ...
+    @property
+    def waiting_for_proof(self) -> tuple[PendingOperation, ...]: ...
+    @property
+    def impossible_segments(self) -> tuple[InconsistentChainSegment, ...]: ...
+    def as_dict(self) -> dict[str, Any]: ...
+
+def reconcile_patch_receipts(
+    snapshots: Iterable[AuditSnapshot | Mapping[str, Any]],
+    receipts: Iterable[PatchReceipt | Mapping[str, Any]],
+    pointer_cls: type[JsonPointer] = ...,
+) -> ReconciliationReport: ...
+
+class AuditLedger:
+    snapshots: list[AuditSnapshot]
+    receipts: list[PatchReceipt]
+    def __init__(
+        self,
+        snapshots: Iterable[AuditSnapshot | Mapping[str, Any]] = ...,
+        receipts: Iterable[PatchReceipt | Mapping[str, Any]] = ...,
+    ) -> None: ...
+    def add_snapshot(self, snapshot: AuditSnapshot | Mapping[str, Any]) -> AuditSnapshot: ...
+    def add_receipt(self, receipt: PatchReceipt | Mapping[str, Any]) -> PatchReceipt: ...
+    def submit_receipt(self, receipt: PatchReceipt | Mapping[str, Any]) -> PatchReceipt: ...
+    def reconcile(self, pointer_cls: type[JsonPointer] = ...) -> ReconciliationReport: ...
+    @property
+    def report(self) -> ReconciliationReport: ...
+
+PatchAuditLedger: type[AuditLedger]
+OfflinePatchAuditor: type[AuditLedger]
 
 # Computes the operations for JsonPatch.from_diff; mostly an implementation
 # detail, so its internal methods are typed loosely.

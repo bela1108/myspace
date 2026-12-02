@@ -35,6 +35,7 @@
 import bisect
 import collections
 import copy
+from dataclasses import dataclass
 import functools
 import json
 from collections.abc import (Mapping, MutableMapping, MutableSequence,
@@ -1867,3 +1868,382 @@ def _to_existing_last(pointer, doc):
         raise JsonPointerException("invalid array index '{0}'".format(part))
 
     return subobj, part
+
+
+_MISSING = object()
+
+
+@dataclass(frozen=True)
+class AuditSnapshot:
+    """A trusted document at a point in an audited sequence."""
+
+    sequence: int
+    document: object
+
+
+@dataclass(frozen=True)
+class PatchReceipt:
+    """A JSON Patch receipt claiming an operation at one sequence point."""
+
+    sequence: int
+    operations: tuple[dict, ...]
+    receipt_id: object = None
+
+
+@dataclass(frozen=True)
+class VerifiedOperation:
+    """A receipt whose operations reproduce the next documented state."""
+
+    sequence: int
+    operations: tuple[dict, ...]
+    receipt: dict
+    before: object
+    after: object
+
+    def as_dict(self):
+        return {
+            'sequence': self.sequence,
+            'operations': list(_json_copy(self.operations)),
+            'receipt': dict(_json_copy(self.receipt)),
+            'before': _json_copy(self.before),
+            'after': _json_copy(self.after),
+        }
+
+
+@dataclass(frozen=True)
+class PendingOperation:
+    """A receipt or missing sequence point awaiting sufficient proof."""
+
+    sequence: int | None
+    reason: str
+    receipt: dict | None = None
+    start: int | None = None
+    end: int | None = None
+
+    def as_dict(self):
+        data = {
+            'sequence': self.sequence,
+            'reason': self.reason,
+            'receipt': _json_copy(self.receipt),
+        }
+        if self.start is not None:
+            data['start'] = self.start
+        if self.end is not None:
+            data['end'] = self.end
+        return data
+
+
+@dataclass(frozen=True)
+class InconsistentChainSegment:
+    """A range whose evidence cannot be made consistent with snapshots."""
+
+    start: int
+    end: int
+    reason: str
+    operations: tuple[dict, ...] = ()
+    receipt: dict | None = None
+    expected: object = _MISSING
+    actual: object = _MISSING
+
+    def as_dict(self):
+        data = {
+            'start': self.start,
+            'end': self.end,
+            'reason': self.reason,
+            'operations': list(_json_copy(self.operations)),
+            'receipt': (dict(_json_copy(self.receipt))
+                        if self.receipt is not None else None),
+        }
+        if self.expected is not _MISSING:
+            data['expected'] = _json_copy(self.expected)
+            data['actual'] = _json_copy(self.actual)
+        return data
+
+
+@dataclass(frozen=True)
+class ReconciliationReport:
+    """The separated results of an offline receipt reconciliation."""
+
+    verified_operations: tuple[VerifiedOperation, ...]
+    pending_operations: tuple[PendingOperation, ...]
+    inconsistent_segments: tuple[InconsistentChainSegment, ...]
+
+    @property
+    def proven_operations(self):
+        return self.verified_operations
+
+    @property
+    def waiting_operations(self):
+        return self.pending_operations
+
+    @property
+    def conflicting_segments(self):
+        return self.inconsistent_segments
+
+    @property
+    def proven(self):
+        return self.verified_operations
+
+    @property
+    def waiting_for_proof(self):
+        return self.pending_operations
+
+    @property
+    def impossible_segments(self):
+        return self.inconsistent_segments
+
+    def as_dict(self):
+        return {
+            'verified_operations': [item.as_dict()
+                                    for item in self.verified_operations],
+            'pending_operations': [item.as_dict()
+                                   for item in self.pending_operations],
+            'inconsistent_segments': [item.as_dict()
+                                      for item in self.inconsistent_segments],
+        }
+
+
+def _audit_sequence(value, field_name):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("{0} must be an integer".format(field_name))
+    return value
+
+
+def _audit_mapping(value, field_name):
+    if not isinstance(value, Mapping):
+        raise TypeError("{0} must be a mapping".format(field_name))
+    return dict(value)
+
+
+def _coerce_snapshot(snapshot):
+    if isinstance(snapshot, AuditSnapshot):
+        return snapshot
+    data = _audit_mapping(snapshot, 'snapshot')
+    if 'sequence' not in data or 'document' not in data:
+        raise ValueError("snapshot requires 'sequence' and 'document'")
+    return AuditSnapshot(_audit_sequence(data['sequence'], 'sequence'),
+                         _json_copy(data['document']))
+
+
+def _receipt_operations(data):
+    if 'operations' in data:
+        operations = data['operations']
+    elif 'patch' in data:
+        operations = data['patch']
+    elif 'op' in data:
+        operations = [data]
+    else:
+        raise ValueError("receipt requires 'operations' or 'patch'")
+
+    if isinstance(operations, Mapping):
+        operations = [operations]
+    try:
+        return tuple(dict(operation) for operation in operations)
+    except TypeError as error:
+        raise ValueError("receipt operations must be mappings") from error
+
+
+def _coerce_receipt(receipt):
+    if isinstance(receipt, PatchReceipt):
+        return receipt
+    data = _audit_mapping(receipt, 'receipt')
+    if 'sequence' not in data:
+        raise ValueError("receipt requires 'sequence'")
+    return PatchReceipt(
+        _audit_sequence(data['sequence'], 'sequence'),
+        _receipt_operations(data),
+        data.get('receipt_id', data.get('id')),
+    )
+
+
+def _receipt_dict(receipt):
+    return {
+        'sequence': receipt.sequence,
+        'operations': list(_json_copy(receipt.operations)),
+        'receipt_id': receipt.receipt_id,
+    }
+
+
+def _receipt_key(receipt):
+    return json.dumps((receipt.sequence, receipt.operations), sort_keys=True,
+                      default=str)
+
+
+def _add_pending(items, sequence, reason, receipt=None, start=None, end=None):
+    items.append(PendingOperation(
+        sequence=sequence,
+        reason=reason,
+        receipt=_receipt_dict(receipt) if receipt is not None else None,
+        start=start,
+        end=end,
+    ))
+
+
+def reconcile_patch_receipts(snapshots, receipts,
+                             pointer_cls=JsonPointer):
+    """Reconcile patch receipts offline against trusted snapshots.
+
+    Snapshots are anchors. Receipts are proven only when their complete
+    operations apply from one known state and either reach the next trusted
+    snapshot or remain inside a range bounded by a later snapshot. Missing
+    receipts do not invalidate evidence; they create pending ranges. Patch
+    failures and mismatched snapshot endpoints are returned separately as
+    inconsistent segments.
+    """
+
+    anchors = sorted((_coerce_snapshot(item) for item in snapshots),
+                     key=lambda item: item.sequence)
+    parsed_receipts = [_coerce_receipt(item) for item in receipts]
+    receipts_by_sequence = collections.defaultdict(list)
+    for receipt in parsed_receipts:
+        receipts_by_sequence[receipt.sequence].append(receipt)
+
+    verified = []
+    pending = []
+    inconsistent = []
+    evaluated = set()
+
+    for left, right in zip(anchors, anchors[1:]):
+        if left.sequence == right.sequence:
+            evaluated.add(left.sequence)
+            if not _json_equal(left.document, right.document):
+                inconsistent.append(InconsistentChainSegment(
+                    left.sequence, right.sequence,
+                    'conflicting_snapshots'))
+            continue
+
+        current = _json_copy(left.document)
+        gap_start = None
+        blocked_reason = None
+        had_gap = False
+        interval_verified = []
+
+        for sequence in range(left.sequence, right.sequence):
+            sequence_receipts = receipts_by_sequence.get(sequence, [])
+            evaluated.add(sequence)
+
+            if blocked_reason is not None:
+                _add_pending(pending, sequence, blocked_reason,
+                             sequence_receipts[0] if sequence_receipts else None)
+                continue
+
+            if not sequence_receipts:
+                if gap_start is None:
+                    gap_start = sequence
+                continue
+
+            if gap_start is not None:
+                _add_pending(pending, sequence, 'missing_predecessor',
+                             sequence_receipts[0], start=gap_start,
+                             end=sequence)
+                gap_start = None
+                blocked_reason = 'missing_predecessor'
+                had_gap = True
+                continue
+
+            unique_receipts = {}
+            for receipt in sequence_receipts:
+                unique_receipts.setdefault(_receipt_key(receipt), receipt)
+            if len(unique_receipts) > 1:
+                inconsistent.append(InconsistentChainSegment(
+                    sequence, sequence + 1, 'conflicting_receipts',
+                    operations=tuple(operation
+                                     for item in sequence_receipts
+                                     for operation in item.operations),
+                    receipt=_receipt_dict(sequence_receipts[0])))
+                blocked_reason = 'inconsistent_predecessor'
+                continue
+
+            receipt = next(iter(unique_receipts.values()))
+            before = _json_copy(current)
+            try:
+                patch = JsonPatch(_json_copy(receipt.operations),
+                                  pointer_cls=pointer_cls)
+                current = patch.apply(current)
+            except (JsonPatchException, JsonPointerException) as error:
+                inconsistent.append(InconsistentChainSegment(
+                    sequence, sequence + 1, type(error).__name__,
+                    operations=receipt.operations,
+                    receipt=_receipt_dict(receipt)))
+                blocked_reason = 'inconsistent_predecessor'
+                continue
+
+            interval_verified.append(VerifiedOperation(
+                sequence, receipt.operations, _receipt_dict(receipt),
+                before, _json_copy(current)))
+
+        if gap_start is not None:
+            _add_pending(pending, None, 'missing_receipt',
+                         start=gap_start, end=right.sequence)
+
+        if blocked_reason is None and gap_start is None:
+            if _json_equal(current, right.document):
+                verified.extend(interval_verified)
+            else:
+                inconsistent.append(InconsistentChainSegment(
+                    left.sequence, right.sequence, 'snapshot_mismatch',
+                    operations=tuple(operation
+                                     for item in interval_verified
+                                     for operation in item.operations),
+                    expected=right.document, actual=current))
+        elif blocked_reason is None or had_gap:
+            verified.extend(interval_verified)
+
+    if not anchors:
+        for receipt in sorted(parsed_receipts, key=lambda item: item.sequence):
+            _add_pending(pending, receipt.sequence, 'no_trusted_snapshot',
+                         receipt)
+    else:
+        first = anchors[0].sequence
+        for receipt in sorted(parsed_receipts, key=lambda item: item.sequence):
+            if receipt.sequence < first:
+                evaluated.add(receipt.sequence)
+                _add_pending(pending, receipt.sequence,
+                             'no_previous_trusted_snapshot', receipt)
+
+        last = anchors[-1].sequence
+        for receipt in sorted(parsed_receipts, key=lambda item: item.sequence):
+            if receipt.sequence >= last and receipt.sequence not in evaluated:
+                _add_pending(pending, receipt.sequence,
+                             'no_successor_trusted_snapshot', receipt)
+
+    return ReconciliationReport(
+        tuple(verified),
+        tuple(sorted(pending,
+                     key=lambda item: item.sequence
+                     if item.sequence is not None else item.start)),
+        tuple(inconsistent),
+    )
+
+
+class AuditLedger:
+    """Accumulates trusted snapshots and repeatable patch receipts."""
+
+    def __init__(self, snapshots=(), receipts=()):
+        self.snapshots = [_coerce_snapshot(item) for item in snapshots]
+        self.receipts = [_coerce_receipt(item) for item in receipts]
+
+    def add_snapshot(self, snapshot):
+        snapshot = _coerce_snapshot(snapshot)
+        self.snapshots.append(snapshot)
+        return snapshot
+
+    def add_receipt(self, receipt):
+        receipt = _coerce_receipt(receipt)
+        self.receipts.append(receipt)
+        return receipt
+
+    def submit_receipt(self, receipt):
+        return self.add_receipt(receipt)
+
+    def reconcile(self, pointer_cls=JsonPointer):
+        return reconcile_patch_receipts(
+            self.snapshots, self.receipts, pointer_cls=pointer_cls)
+
+    @property
+    def report(self):
+        return self.reconcile()
+
+
+PatchAuditLedger = AuditLedger
+OfflinePatchAuditor = AuditLedger

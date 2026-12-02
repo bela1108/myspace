@@ -33,6 +33,33 @@ See the [tutorial](https://python-json-patch.readthedocs.io/en/latest/tutorial.h
 for examples.
 Both sender and receiver must support the extension.
 
+Offline receipt reconciliation
+------------------------------
+`AuditLedger` separates evidence that can be executed offline with
+`JsonPatch` semantics from evidence that still needs proof. Trusted
+snapshots are anchors:
+
+```python
+from jsonpatch import AuditLedger
+
+ledger = AuditLedger([
+    {'sequence': 0, 'document': {'value': 0}},
+    {'sequence': 2, 'document': {'value': 2}},
+])
+ledger.submit_receipt({
+    'sequence': 0,
+    'operations': [{'op': 'replace', 'path': '/value', 'value': 1}],
+})
+report = ledger.reconcile()
+report.verified_operations       # receipts closed by both trusted anchors
+report.pending_operations        # gaps or receipts outside anchored ranges
+report.inconsistent_segments     # failures that cannot explain the anchors
+```
+
+Receipts can be submitted repeatedly. A missing receipt keeps its range
+pending; reconciliation resumes from the next trusted snapshot. A later
+snapshot or receipt only closes the newly bounded historical range.
+
 Type hints
 ----------
 jsonpatch ships type stubs (in the `jsonpatch-stubs` directory, as
