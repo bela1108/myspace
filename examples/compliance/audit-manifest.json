@@ -1,0 +1,73 @@
+{
+  "artifacts": [
+    {
+      "bom": "business-main.bom.json",
+      "deployment": {
+        "artifact": "app:main-process",
+        "deploymentRole": "business-process",
+        "runtimeScope": "production",
+        "status": "active"
+      },
+      "usages": [
+        {
+          "caller": "app:main-process",
+          "component": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+          "purpose": "runtime-sbom-rendering"
+        }
+      ]
+    },
+    {
+      "bom": "decommissioned-ops-tool.bom.json",
+      "deployment": {
+        "artifact": "tool:ops-retired",
+        "deploymentRole": "operations-tool",
+        "runtimeScope": "decommissioned",
+        "status": "decommissioned"
+      },
+      "usages": [
+        {
+          "caller": "tool:ops-retired",
+          "component": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+          "purpose": "decommission-verification"
+        },
+        {
+          "caller": "tool:ops-retired",
+          "component": "svc:ops-report",
+          "purpose": "decommission-verification"
+        }
+      ]
+    }
+  ],
+  "approvals": [
+    {
+      "reference": "AP-MAIN-001",
+      "artifact": "app:main-process",
+      "component": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+      "caller": "app:main-process",
+      "purpose": "runtime-sbom-rendering",
+      "runtimeScope": "production",
+      "deploymentRole": "business-process",
+      "decision": "approved"
+    },
+    {
+      "reference": "AP-RETIRED-001",
+      "artifact": "tool:ops-retired",
+      "component": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+      "caller": "tool:ops-retired",
+      "purpose": "decommission-verification",
+      "runtimeScope": "decommissioned",
+      "deploymentRole": "operations-tool",
+      "decision": "approved"
+    },
+    {
+      "reference": "AP-RETIRED-002",
+      "artifact": "tool:ops-retired",
+      "component": "svc:ops-report",
+      "caller": "tool:ops-retired",
+      "purpose": "decommission-verification",
+      "runtimeScope": "decommissioned",
+      "deploymentRole": "operations-tool",
+      "decision": "approved"
+    }
+  ]
+}

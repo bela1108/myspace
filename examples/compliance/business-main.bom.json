@@ -1,0 +1,64 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:11111111-1111-4111-8111-111111111111",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-03T00:00:00Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "app:main-process",
+      "name": "pricing-service",
+      "version": "2026.12.1"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+      "name": "cyclonedx-python-lib",
+      "version": "11.12.0",
+      "purl": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+      "scope": "required"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/requests@2.32.3",
+      "name": "requests",
+      "version": "2.32.3",
+      "purl": "pkg:pypi/requests@2.32.3",
+      "scope": "required"
+    }
+  ],
+  "services": [
+    {
+      "bom-ref": "svc:pricing-api",
+      "name": "pricing-api",
+      "version": "1.0.0",
+      "authenticated": true
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "app:main-process",
+      "dependsOn": [
+        "pkg:pypi/cyclonedx-python-lib@11.12.0",
+        "svc:pricing-api"
+      ]
+    },
+    {
+      "ref": "svc:pricing-api",
+      "dependsOn": [
+        "pkg:pypi/requests@2.32.3"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/cyclonedx-python-lib@11.12.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/requests@2.32.3",
+      "dependsOn": []
+    }
+  ]
+}

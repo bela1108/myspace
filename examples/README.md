@@ -4,6 +4,7 @@
 
 * [Build & Serialize](complex_serialize.py)
 * [Deserialize](complex_deserialize.py)
+* [Compliance audit with local BOMs](compliance/README.md)
 
 ## Data models
 
