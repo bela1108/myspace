@@ -1,0 +1,357 @@
+{
+  "record_type": "successful_offline_prefix",
+  "generated_at": "2026-12-02T19:36:10.742970Z",
+  "evidence": {
+    "generated_at": "2026-12-02T19:36:10.698500Z",
+    "source_root": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-125",
+    "metadata": [
+      {
+        "path": "tests/repository_data/repository/metadata/root.json",
+        "size_bytes": 3396,
+        "raw_sha256": "9af8bb8e89b4d7a3dca37fd38f35770422cb97ad7c0a551f3d63e6496c63193c",
+        "canonical_signed_payload_sha256": "52c3c9003bee12b7ce3155d0f04910a03e7021c7b0017147bccf905b6328ef3b",
+        "role": "root",
+        "version": 1,
+        "expires": "2030-01-01T00:00:00Z",
+        "signature_keyids": [
+          "4e777de0d275f9d28588dd9a1606cc748e548f9e22b6795b7cb3f63f98035fcb"
+        ],
+        "roles": {
+          "root": {
+            "keyids": [
+              "4e777de0d275f9d28588dd9a1606cc748e548f9e22b6795b7cb3f63f98035fcb"
+            ],
+            "threshold": 1
+          },
+          "snapshot": {
+            "keyids": [
+              "59a4df8af818e9ed7abe0764c0b47b4240952aa0d179b5b78346c470ac30278d"
+            ],
+            "threshold": 1
+          },
+          "targets": {
+            "keyids": [
+              "65171251a9aff5a8b3143a813481cb07f6e0de4eb197c767837fe4491b739093"
+            ],
+            "threshold": 1
+          },
+          "timestamp": {
+            "keyids": [
+              "8a1c4a3ac2d515dec982ba9910c5fd79b91ae57f625b9cff25d06bf0a61c1758"
+            ],
+            "threshold": 1
+          }
+        }
+      },
+      {
+        "path": "tests/repository_data/repository/metadata/timestamp.json",
+        "size_bytes": 557,
+        "raw_sha256": "164c1be7c1501da44862f695fa4e0a5493ce0465515f3cb423f5ecdadf425536",
+        "canonical_signed_payload_sha256": "d8badd44ad688ca8d30c4f6f2ed8978fe8969f0380025fd8c0907d0b94ed780b",
+        "role": "timestamp",
+        "version": 1,
+        "expires": "2030-01-01T00:00:00Z",
+        "signature_keyids": [
+          "8a1c4a3ac2d515dec982ba9910c5fd79b91ae57f625b9cff25d06bf0a61c1758"
+        ],
+        "snapshot_meta": {
+          "snapshot.json": {
+            "hashes": {
+              "sha256": "8f88e2ba48b412c3843e9bb26e1b6f8fc9e98aceb0fbaa97ba37b4c98717d7ab"
+            },
+            "length": 515,
+            "version": 1
+          }
+        }
+      },
+      {
+        "path": "tests/repository_data/repository/metadata/snapshot.json",
+        "size_bytes": 515,
+        "raw_sha256": "8f88e2ba48b412c3843e9bb26e1b6f8fc9e98aceb0fbaa97ba37b4c98717d7ab",
+        "canonical_signed_payload_sha256": "13ad4a3c9cab496bb2c2c760e56f6e0c46054343a14c7646a67b42510342e2dd",
+        "role": "snapshot",
+        "version": 1,
+        "expires": "2030-01-01T00:00:00Z",
+        "signature_keyids": [
+          "59a4df8af818e9ed7abe0764c0b47b4240952aa0d179b5b78346c470ac30278d"
+        ],
+        "meta": {
+          "role1.json": {
+            "version": 1
+          },
+          "role2.json": {
+            "version": 1
+          },
+          "targets.json": {
+            "version": 1
+          }
+        }
+      },
+      {
+        "path": "tests/repository_data/repository/metadata/targets.json",
+        "size_bytes": 1624,
+        "raw_sha256": "415c9c2cf31827724e2f8f72a24e41fb6327e668761dcb401dddad6e0e1db5d3",
+        "canonical_signed_payload_sha256": "14d397544fd58921883cd44e259a676d335554b962b0092b89f2692ec79d95ac",
+        "role": "targets",
+        "version": 1,
+        "expires": "2030-01-01T00:00:00Z",
+        "signature_keyids": [
+          "65171251a9aff5a8b3143a813481cb07f6e0de4eb197c767837fe4491b739093"
+        ],
+        "targets": {
+          "file1.txt": {
+            "custom": {
+              "file_permissions": "0644"
+            },
+            "hashes": {
+              "sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da",
+              "sha512": "467430a68afae8e9f9c0771ea5d78bf0b3a0d79a2d3d3b40c69fde4dd42c461448aef76fcef4f5284931a1ffd0ac096d138ba3a0d6ca83fa8d7285a47a296f77"
+            },
+            "length": 31
+          },
+          "file2.txt": {
+            "hashes": {
+              "sha256": "452ce8308500d83ef44248d8e6062359211992fd837ea9e370e561efb1a4ca99",
+              "sha512": "052b49a21e03606b28942db69aa597530fe52d47ee3d748ba65afcd14b857738e36bc1714c4f4adde46c3e683548552fe5c96722e0e0da3acd9050c2524902d8"
+            },
+            "length": 39
+          }
+        },
+        "delegation_roles": [
+          "role1"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "path": "tests/repository_data/repository/targets/file1.txt",
+        "size_bytes": 31,
+        "sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da"
+      },
+      {
+        "path": "tests/repository_data/repository/targets/file2.txt",
+        "size_bytes": 39,
+        "sha256": "452ce8308500d83ef44248d8e6062359211992fd837ea9e370e561efb1a4ca99"
+      },
+      {
+        "path": "tests/repository_data/repository/targets/file3.txt",
+        "size_bytes": 28,
+        "sha256": "141f740f53781d1ca54b8a50af22cbf74e44c21a998fa2a8a05aaac2c002886b"
+      }
+    ]
+  },
+  "reference_validation": {
+    "validation_order": [
+      "root",
+      "timestamp",
+      "snapshot",
+      "targets"
+    ],
+    "checks": [
+      {
+        "step": 1,
+        "role": "root",
+        "operation": "TrustedMetadataSet bootstrap self-signature verification",
+        "version": 1,
+        "raw_sha256": "9af8bb8e89b4d7a3dca37fd38f35770422cb97ad7c0a551f3d63e6496c63193c",
+        "result": "verified"
+      },
+      {
+        "step": 2,
+        "role": "timestamp",
+        "operation": "verify signature with trusted root and check final expiry",
+        "version": 1,
+        "raw_sha256": "164c1be7c1501da44862f695fa4e0a5493ce0465515f3cb423f5ecdadf425536",
+        "result": "verified_final",
+        "snapshot_meta": {
+          "version": 1,
+          "length": 515,
+          "hashes": {
+            "sha256": "8f88e2ba48b412c3843e9bb26e1b6f8fc9e98aceb0fbaa97ba37b4c98717d7ab"
+          }
+        }
+      },
+      {
+        "step": 3,
+        "role": "snapshot",
+        "operation": "verify timestamp length/hash binding, root signature, version and expiry",
+        "version": 1,
+        "raw_sha256": "8f88e2ba48b412c3843e9bb26e1b6f8fc9e98aceb0fbaa97ba37b4c98717d7ab",
+        "result": "verified_final"
+      },
+      {
+        "step": 4,
+        "role": "targets",
+        "operation": "verify snapshot MetaFile binding, root signature, version and expiry",
+        "version": 1,
+        "raw_sha256": "415c9c2cf31827724e2f8f72a24e41fb6327e668761dcb401dddad6e0e1db5d3",
+        "result": "verified_final"
+      }
+    ],
+    "trusted_state": {
+      "loaded_roles": [
+        "root",
+        "timestamp",
+        "snapshot",
+        "targets"
+      ],
+      "versions": {
+        "root": 1,
+        "timestamp": 1,
+        "snapshot": 1,
+        "targets": 1
+      },
+      "expires": {
+        "root": "2030-01-01T00:00:00+00:00",
+        "timestamp": "2030-01-01T00:00:00+00:00",
+        "snapshot": "2030-01-01T00:00:00+00:00",
+        "targets": "2030-01-01T00:00:00+00:00"
+      }
+    },
+    "verified_target": {
+      "path": "file1.txt",
+      "length": 31,
+      "hashes": {
+        "sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da",
+        "sha512": "467430a68afae8e9f9c0771ea5d78bf0b3a0d79a2d3d3b40c69fde4dd42c461448aef76fcef4f5284931a1ffd0ac096d138ba3a0d6ca83fa8d7285a47a296f77"
+      },
+      "actual_sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da",
+      "result": "length_and_hashes_verified"
+    }
+  },
+  "lifecycle_replay": {
+    "scenario": "successful_prefix_through_verified_target",
+    "generated_at": "2026-12-02T19:36:10.731566Z",
+    "result": "success",
+    "fetcher_events": [
+      {
+        "seq": 1,
+        "transport": "offline-local-evidence",
+        "method": "GET",
+        "url": "offline://tuf/metadata/2.root.json",
+        "name": "2.root.json",
+        "status_code": 404,
+        "error_type": "DownloadHTTPError",
+        "error": "no rotated root evidence for versioned probe 2.root.json"
+      },
+      {
+        "seq": 2,
+        "transport": "offline-local-evidence",
+        "method": "GET",
+        "url": "offline://tuf/metadata/timestamp.json",
+        "name": "timestamp.json",
+        "status_code": 200,
+        "source_kind": "metadata",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-125/tests/repository_data/repository/metadata/timestamp.json",
+        "size_bytes": 557,
+        "raw_sha256": "164c1be7c1501da44862f695fa4e0a5493ce0465515f3cb423f5ecdadf425536"
+      },
+      {
+        "seq": 3,
+        "transport": "offline-local-evidence",
+        "method": "GET",
+        "url": "offline://tuf/metadata/snapshot.json",
+        "name": "snapshot.json",
+        "status_code": 200,
+        "source_kind": "metadata",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-125/tests/repository_data/repository/metadata/snapshot.json",
+        "size_bytes": 515,
+        "raw_sha256": "8f88e2ba48b412c3843e9bb26e1b6f8fc9e98aceb0fbaa97ba37b4c98717d7ab"
+      },
+      {
+        "seq": 4,
+        "transport": "offline-local-evidence",
+        "method": "GET",
+        "url": "offline://tuf/metadata/targets.json",
+        "name": "targets.json",
+        "status_code": 200,
+        "source_kind": "metadata",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-125/tests/repository_data/repository/metadata/targets.json",
+        "size_bytes": 1624,
+        "raw_sha256": "415c9c2cf31827724e2f8f72a24e41fb6327e668761dcb401dddad6e0e1db5d3"
+      },
+      {
+        "seq": 5,
+        "transport": "offline-local-evidence",
+        "method": "GET",
+        "url": "offline://tuf/targets/file1.txt",
+        "name": "file1.txt",
+        "status_code": 200,
+        "source_kind": "target",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-125/tests/repository_data/repository/targets/file1.txt",
+        "size_bytes": 31,
+        "raw_sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da"
+      }
+    ],
+    "trusted_state": {
+      "loaded_roles": [
+        "root",
+        "timestamp",
+        "snapshot",
+        "targets"
+      ],
+      "versions": {
+        "root": 1,
+        "timestamp": 1,
+        "snapshot": 1,
+        "targets": 1
+      },
+      "expires": {
+        "root": "2030-01-01T00:00:00+00:00",
+        "timestamp": "2030-01-01T00:00:00+00:00",
+        "snapshot": "2030-01-01T00:00:00+00:00",
+        "targets": "2030-01-01T00:00:00+00:00"
+      }
+    },
+    "client_cache_manifest": [
+      {
+        "path": "root.json",
+        "type": "symlink",
+        "link_target": "root_history/1.root.json",
+        "target_exists": true,
+        "size_bytes": 3396,
+        "sha256": "9af8bb8e89b4d7a3dca37fd38f35770422cb97ad7c0a551f3d63e6496c63193c"
+      },
+      {
+        "path": "root_history",
+        "type": "directory"
+      },
+      {
+        "path": "root_history/1.root.json",
+        "type": "file",
+        "size_bytes": 3396,
+        "sha256": "9af8bb8e89b4d7a3dca37fd38f35770422cb97ad7c0a551f3d63e6496c63193c"
+      },
+      {
+        "path": "snapshot.json",
+        "type": "file",
+        "size_bytes": 515,
+        "sha256": "8f88e2ba48b412c3843e9bb26e1b6f8fc9e98aceb0fbaa97ba37b4c98717d7ab"
+      },
+      {
+        "path": "targets.json",
+        "type": "file",
+        "size_bytes": 1624,
+        "sha256": "415c9c2cf31827724e2f8f72a24e41fb6327e668761dcb401dddad6e0e1db5d3"
+      },
+      {
+        "path": "timestamp.json",
+        "type": "file",
+        "size_bytes": 557,
+        "sha256": "164c1be7c1501da44862f695fa4e0a5493ce0465515f3cb423f5ecdadf425536"
+      }
+    ],
+    "target_download": {
+      "requested_path": "file1.txt",
+      "expected_length": 31,
+      "expected_hashes": {
+        "sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da",
+        "sha512": "467430a68afae8e9f9c0771ea5d78bf0b3a0d79a2d3d3b40c69fde4dd42c461448aef76fcef4f5284931a1ffd0ac096d138ba3a0d6ca83fa8d7285a47a296f77"
+      },
+      "downloaded_length": 31,
+      "downloaded_sha256": "65b8c67f51c993d898250f40aa57a317d854900b3a04895464313e48785440da",
+      "persisted_copy": "audit/generated/verified-file1.txt",
+      "verification": "TargetFile.verify_length_and_hashes passed"
+    }
+  }
+}
