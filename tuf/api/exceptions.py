@@ -70,3 +70,24 @@ class DownloadHTTPError(DownloadError):
     def __init__(self, message: str, status_code: int):
         super().__init__(message)
         self.status_code = status_code
+
+
+#### Audience approval errors ####
+
+
+class AudienceError(RepositoryError):
+    """An error related to deployment audience approval."""
+
+
+class AudienceRejectedError(AudienceError):
+    """A target was not approved for the requested deployment audience.
+
+    Args:
+        message: Human readable rejection reason.
+        decision: Optional approval decision that contains the evidence used
+            for the rejection.
+    """
+
+    def __init__(self, message: str, decision: object | None = None):
+        super().__init__(message)
+        self.decision = decision

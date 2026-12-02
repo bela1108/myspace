@@ -7,6 +7,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Flag, unique
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tuf.ngclient.audience import AudienceApprover
 
 
 @unique
@@ -43,6 +47,17 @@ class UpdaterConfig:
             -based TUF Metadata.
         app_user_agent: Application user agent, e.g. "MyApp/1.0.0". This will be
             prefixed to ngclient user agent when the default fetcher is used.
+        audience_approver: Optional callback invoked when audience/group
+            approval is requested. The callback can only further restrict the
+            groups declared in the selected target's ``custom`` metadata.
+        approval_callback: Alias for ``audience_approver``.
+        audience_approval: Alias for ``audience_approver``.
+        deployment_group: Default deployment group used for approval when the
+            caller does not explicitly provide one.
+        audience_group: Alias for ``deployment_group``.
+        require_audience_approval: If ``True``, target lookup and download
+            require audience approval even when no group is passed explicitly.
+            Default ``False`` keeps the historical behaviour unchanged.
     """
 
     max_root_rotations: int = 256
@@ -54,3 +69,9 @@ class UpdaterConfig:
     prefix_targets_with_hash: bool = True
     envelope_type: EnvelopeType = EnvelopeType.METADATA
     app_user_agent: str | None = None
+    audience_approver: AudienceApprover | None = None
+    approval_callback: AudienceApprover | None = None
+    audience_approval: AudienceApprover | None = None
+    deployment_group: str | None = None
+    audience_group: str | None = None
+    require_audience_approval: bool = False

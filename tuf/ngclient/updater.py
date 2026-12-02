@@ -55,17 +55,34 @@ Custom ``FetcherInterface`` implementations are possible. The alternative
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib import parse
 
 from tuf.api import exceptions
-from tuf.api.metadata import Root, Snapshot, TargetFile, Targets, Timestamp
+from tuf.api.metadata import (
+    Metadata,
+    Root,
+    Snapshot,
+    TargetFile,
+    Targets,
+    Timestamp,
+)
 from tuf.ngclient._internal.trusted_metadata_set import TrustedMetadataSet
+from tuf.ngclient.audience import (
+    AudienceApprovalRequest,
+    AudienceApprover,
+    AudienceDecision,
+    MetadataEvidence,
+    TrustedMetadataEvidence,
+    allowed_groups_for,
+)
 from tuf.ngclient.config import EnvelopeType, UpdaterConfig
 from tuf.ngclient.urllib3_fetcher import Urllib3Fetcher
 
@@ -73,6 +90,15 @@ if TYPE_CHECKING:
     from tuf.ngclient.fetcher import FetcherInterface
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _TargetSelection:
+    """The role selected by normal delegation traversal for a target."""
+
+    role: str
+    target: TargetFile
+    roles: tuple[str, ...]
 
 
 class Updater:
@@ -97,13 +123,23 @@ class Updater:
             Pass ``None`` only if you explicitly want to use the cached
             root.json as the trust anchor (not recommended for most
             deployments).
+        audience_approver: ``Optional``; callback used by the audience approval
+            entry point. It can only further restrict groups declared in the
+            selected target's ``custom`` metadata.
+        approval_callback: Alias for ``audience_approver``.
+        audience_approval: Alias for ``audience_approver``.
+        deployment_group: Default deployment group used when a method needs an
+            audience and none is passed by the caller.
+        audience: Alias for ``deployment_group``.
+        require_audience_approval: If ``True``, target lookup and download
+            require audience approval by default.
 
     Raises:
         OSError: Local root.json cannot be read
         RepositoryError: Local root.json is invalid
     """
 
-    def __init__(  # noqa: PLR0917
+    def __init__(
         self,
         metadata_dir: str,
         metadata_base_url: str,
@@ -113,6 +149,12 @@ class Updater:
         config: UpdaterConfig | None = None,
         *,
         bootstrap: bytes | None,
+        audience_approver: AudienceApprover | None = None,
+        approval_callback: AudienceApprover | None = None,
+        audience_approval: AudienceApprover | None = None,
+        deployment_group: str | None = None,
+        audience: str | None = None,
+        require_audience_approval: bool | None = None,
     ):
         self._dir = metadata_dir
         self._metadata_base_url = _ensure_trailing_slash(metadata_base_url)
@@ -123,6 +165,29 @@ class Updater:
             self._target_base_url = _ensure_trailing_slash(target_base_url)
 
         self.config = config or UpdaterConfig()
+        self._audience_approver = (
+            audience_approver
+            or approval_callback
+            or audience_approval
+            or self.config.audience_approver
+            or self.config.approval_callback
+            or self.config.audience_approval
+        )
+        self._deployment_group = (
+            deployment_group
+            or audience
+            or self.config.deployment_group
+            or self.config.audience_group
+        )
+        if require_audience_approval is None:
+            self._require_audience_approval = (
+                self.config.require_audience_approval
+            )
+        else:
+            self._require_audience_approval = require_audience_approval
+        self._target_selections: dict[str, _TargetSelection] = {}
+        self._audience_decisions: list[AudienceDecision] = []
+
         if fetcher is not None:
             self._fetcher = fetcher
         else:
@@ -184,7 +249,14 @@ class Updater:
         filename = parse.quote(targetinfo.path, "")
         return os.path.join(self.target_dir, filename)
 
-    def get_targetinfo(self, target_path: str) -> TargetFile | None:
+    def get_targetinfo(
+        self,
+        target_path: str,
+        audience: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+    ) -> TargetFile | None:
         """Return ``TargetFile`` instance with information for ``target_path``.
 
         The return value can be used as an argument to
@@ -200,11 +272,19 @@ class Updater:
             target_path: `path-relative-URL string
                 <https://url.spec.whatwg.org/#path-relative-url-string>`_
                 that uniquely identifies the target within the repository.
+            audience: ``Optional`` deployment group to approve before returning
+                the selected target. If omitted and
+                ``require_audience_approval`` is enabled, the configured
+                default group is used.
+            group: Alias for ``audience``.
+            approver: ``Optional`` per-call approval callback override.
 
         Raises:
             OSError: New metadata could not be written to disk
             RepositoryError: Metadata failed to verify in some way
             DownloadError: Download of a metadata file failed in some way
+            AudienceRejectedError: The selected target is not allowed for the
+                requested audience.
 
         Returns:
             ``TargetFile`` instance or ``None``.
@@ -212,7 +292,146 @@ class Updater:
 
         if Targets.type not in self._trusted_set:
             self.refresh()
-        return self._preorder_depth_first_walk(target_path)
+
+        selection = self._find_target_selection(target_path)
+        if selection is None:
+            self._target_selections.pop(target_path, None)
+            return None
+
+        self._target_selections[target_path] = selection
+        requested_group = self._resolve_group(group, audience)
+        if requested_group is None and self._require_audience_approval:
+            requested_group = self._deployment_group
+            if requested_group is None:
+                raise ValueError(
+                    "audience approval is required but no deployment group "
+                    "was configured"
+                )
+
+        if requested_group is not None:
+            self._require_approval(selection, requested_group, approver)
+
+        return selection.target
+
+    def get_audience_request(
+        self,
+        target_path: str,
+        audience: str | None = None,
+        *,
+        group: str | None = None,
+    ) -> AudienceApprovalRequest | None:
+        """Return approval evidence for the normally selected target.
+
+        This method performs the same delegation traversal as
+        ``get_targetinfo()`` but does not approve anything. It is useful for
+        applications that need to persist the trusted facts before calling an
+        external approval system.
+
+        Args:
+            target_path: Target path to select.
+            audience: Deployment group to record in the request.
+            group: Alias for ``audience``.
+
+        Returns:
+            An immutable request, or ``None`` if the target does not exist.
+        """
+        requested_group = self._resolve_group(group, audience)
+        if requested_group is None:
+            requested_group = self._deployment_group
+        if requested_group is None:
+            raise ValueError("an audience/deployment group is required")
+
+        selection = self._current_selection(target_path)
+        if selection is None:
+            return None
+        return self._build_request(selection, requested_group)
+
+    def audience_request(
+        self,
+        target_path: str,
+        audience: str | None = None,
+        *,
+        group: str | None = None,
+    ) -> AudienceApprovalRequest | None:
+        """Alias for :meth:`get_audience_request`."""
+        return self.get_audience_request(
+            target_path, audience, group=group
+        )
+
+    def approve_target(
+        self,
+        target_path: str,
+        audience: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+    ) -> AudienceDecision:
+        """Evaluate audience approval for the selected target.
+
+        The decision is always recorded in :attr:`audience_decisions`, even
+        when rejected. Use :meth:`require_target_approval` when a rejection
+        should raise immediately.
+        """
+        requested_group = self._resolve_group(group, audience)
+        if requested_group is None:
+            requested_group = self._deployment_group
+        if requested_group is None:
+            raise ValueError("an audience/deployment group is required")
+
+        selection = self._current_selection(target_path)
+        if selection is None:
+            raise exceptions.RepositoryError(
+                f"Target {target_path} was not found in trusted metadata"
+            )
+
+        decision = self._evaluate_audience(
+            selection, requested_group, approver
+        )
+        self._record_decision(decision)
+        return decision
+
+    def check_audience(
+        self,
+        target_path: str,
+        audience: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+    ) -> AudienceDecision:
+        """Alias for :meth:`approve_target`."""
+        return self.approve_target(
+            target_path, audience, group=group, approver=approver
+        )
+
+    def require_target_approval(
+        self,
+        target_path: str,
+        audience: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+    ) -> AudienceDecision:
+        """Approve a target or raise :class:`AudienceRejectedError`."""
+        decision = self.approve_target(
+            target_path, audience, group=group, approver=approver
+        )
+        if not decision.approved:
+            raise exceptions.AudienceRejectedError(
+                decision.reason or "audience approval rejected", decision
+            )
+        return decision
+
+    @property
+    def audience_decisions(self) -> tuple[AudienceDecision, ...]:
+        """Return all recorded audience decisions, oldest first."""
+        return tuple(self._audience_decisions)
+
+    @property
+    def last_audience_decision(self) -> AudienceDecision | None:
+        """Return the latest audience decision, if any."""
+        if not self._audience_decisions:
+            return None
+        return self._audience_decisions[-1]
 
     def find_cached_target(
         self,
@@ -249,6 +468,10 @@ class Updater:
         targetinfo: TargetFile,
         filepath: str | None = None,
         target_base_url: str | None = None,
+        *,
+        audience: str | None = None,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
     ) -> str:
         """Download the target file specified by ``targetinfo``.
 
@@ -260,12 +483,18 @@ class Updater:
                 it is overwritten.
             target_base_url: Base URL used to form the final target
                 download URL. Default is the value provided in ``Updater()``
+            audience: ``Optional`` deployment group to approve before the
+                download is started.
+            group: Alias for ``audience``.
+            approver: ``Optional`` per-call approval callback override.
 
         Raises:
             ValueError: Invalid arguments
             DownloadError: Download of the target file failed in some way
             RepositoryError: Downloaded target failed to be verified in some way
             OSError: Failed to write target to file
+            AudienceRejectedError: The selected target is not allowed for the
+                requested audience.
 
         Returns:
             Local path to downloaded file
@@ -274,6 +503,25 @@ class Updater:
         if filepath is None:
             filepath = self._generate_target_file_path(targetinfo)
         Path(filepath).parent.mkdir(exist_ok=True, parents=True)
+
+        requested_group = self._resolve_group(group, audience)
+        if requested_group is None and self._require_audience_approval:
+            requested_group = self._deployment_group
+            if requested_group is None:
+                raise ValueError(
+                    "audience approval is required but no deployment group "
+                    "was configured"
+                )
+        if requested_group is not None:
+            selection = self._current_selection(targetinfo.path)
+            if selection is None or not _same_target(
+                selection.target, targetinfo
+            ):
+                raise exceptions.AudienceRejectedError(
+                    "targetinfo does not match the target selected by trusted "
+                    "delegations"
+                )
+            self._require_approval(selection, requested_group, approver)
 
         if target_base_url is None:
             if self._target_base_url is None:
@@ -305,6 +553,152 @@ class Updater:
 
         logger.debug("Downloaded target %s", targetinfo.path)
         return filepath
+
+    def release_target(
+        self,
+        targetinfo: TargetFile | str,
+        audience: str | None = None,
+        filepath: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+        destination: str | None = None,
+    ) -> str:
+        """Approve a downloaded target immediately before release/install.
+
+        This performs a fresh delegation lookup and verifies that the cached
+        file still matches the target selected by the trusted metadata before
+        asking for audience approval. A file downloaded earlier therefore
+        cannot bypass the release-time approval check, even if its download
+        was previously approved for another group.
+
+        Args:
+            targetinfo: ``TargetFile`` from ``get_targetinfo()`` or target path.
+            audience: Deployment group requesting the release.
+            filepath: Local cached file path. If ``None`` the default cache
+                path is used.
+            group: Alias for ``audience``.
+            approver: ``Optional`` per-call approval callback override.
+            destination: ``Optional`` install destination. If set, the verified
+                file is atomically copied there after approval.
+
+        Returns:
+            Path of the released file (``destination`` when provided).
+
+        Raises:
+            RepositoryError: The target is no longer selected or the cached
+                file does not match the trusted target metadata.
+            AudienceRejectedError: The release was not approved.
+        """
+        target_path, cached_hint = self._resolve_release_target(targetinfo)
+        requested_group = self._resolve_group(group, audience)
+        if requested_group is None:
+            requested_group = self._deployment_group
+        if requested_group is None:
+            raise ValueError("an audience/deployment group is required")
+
+        selection = self._current_selection(target_path)
+        if selection is None:
+            raise exceptions.RepositoryError(
+                f"Target {target_path} was not found in trusted metadata"
+            )
+        if isinstance(targetinfo, TargetFile) and not _same_target(
+            selection.target, targetinfo
+        ):
+            raise exceptions.RepositoryError(
+                "targetinfo does not match the target selected by trusted "
+                "delegations"
+            )
+
+        if filepath is None:
+            filepath = cached_hint
+        cached_path = self.find_cached_target(selection.target, filepath)
+        if cached_path is None:
+            raise exceptions.RepositoryError(
+                f"Target {target_path} has not been downloaded or is stale"
+            )
+
+        self._require_approval(selection, requested_group, approver)
+
+        if destination is None or destination == cached_path:
+            return cached_path
+        return self._copy_verified_target(
+            selection.target, cached_path, destination
+        )
+
+    def install_target(
+        self,
+        targetinfo: TargetFile | str,
+        audience: str | None = None,
+        filepath: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+        destination: str | None = None,
+    ) -> str:
+        """Alias for :meth:`release_target`."""
+        return self.release_target(
+            targetinfo,
+            audience,
+            filepath,
+            group=group,
+            approver=approver,
+            destination=destination,
+        )
+
+    def release(
+        self,
+        targetinfo: TargetFile | str,
+        audience: str | None = None,
+        filepath: str | None = None,
+        *,
+        group: str | None = None,
+        approver: AudienceApprover | None = None,
+        destination: str | None = None,
+    ) -> str:
+        """Alias for :meth:`release_target`."""
+        return self.release_target(
+            targetinfo,
+            audience,
+            filepath,
+            group=group,
+            approver=approver,
+            destination=destination,
+        )
+
+    def _copy_verified_target(
+        self, targetinfo: TargetFile, source: str, destination: str
+    ) -> str:
+        """Atomically copy an approved target to ``destination``."""
+        destination_path = Path(destination)
+        destination_path.parent.mkdir(exist_ok=True, parents=True)
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=destination_path.parent, delete=False
+            ) as temp_file:
+                temp_name = temp_file.name
+                with open(source, "rb") as source_file:
+                    shutil.copyfileobj(source_file, temp_file)
+            with open(temp_name, "rb") as released_file:
+                targetinfo.verify_length_and_hashes(released_file)
+            os.replace(temp_name, destination)
+        except OSError:
+            if temp_name is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(temp_name)
+            raise
+        return destination
+
+    def _resolve_release_target(
+        self, targetinfo: TargetFile | str
+    ) -> tuple[str, str | None]:
+        """Return target path and an optional cached file hint."""
+        if isinstance(targetinfo, TargetFile):
+            return targetinfo.path, None
+        if os.path.isfile(targetinfo):
+            return parse.unquote(os.path.basename(targetinfo)), targetinfo
+        return targetinfo, None
 
     def _download_metadata(
         self, rolename: str, length: int, version: int | None = None
@@ -504,18 +898,153 @@ class Updater:
 
             return delegated_targets
 
-    def _preorder_depth_first_walk(
+    def _current_selection(self, target_path: str) -> _TargetSelection | None:
+        """Return and record the current delegation selection for a target."""
+        if Targets.type not in self._trusted_set:
+            self.refresh()
+        selection = self._find_target_selection(target_path)
+        if selection is None:
+            self._target_selections.pop(target_path, None)
+        else:
+            self._target_selections[target_path] = selection
+        return selection
+
+    def _resolve_group(
+        self, group: str | None, audience: str | None
+    ) -> str | None:
+        """Resolve the deployment group aliases into one value."""
+        if group is not None and audience is not None and group != audience:
+            raise ValueError(
+                "audience and group must match when both are given"
+            )
+        value = group if group is not None else audience
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value:
+            raise ValueError(
+                "audience/deployment group must be a non-empty str"
+            )
+        return value
+
+    def _role_targets(self, role: str) -> Targets | None:
+        """Return the targets payload for ``role`` from the trusted set."""
+        signed = self._trusted_set.get(role)
+        return signed if isinstance(signed, Targets) else None
+
+    def _metadata_evidence(self, role: str) -> MetadataEvidence:
+        """Create evidence for trusted metadata ``role``."""
+        signed = self._trusted_set[role]
+        data = Metadata(signed).signed_bytes
+        return MetadataEvidence(
+            role=role,
+            version=signed.version,
+            digest=hashlib.sha256(data).hexdigest(),
+            length=len(data),
+            expires=signed.expires,
+        )
+
+    def _trusted_metadata_evidence(
+        self, roles: tuple[str, ...]
+    ) -> TrustedMetadataEvidence:
+        """Create refresh-bound metadata evidence for selected roles."""
+        top_level = {Root.type, Timestamp.type, Snapshot.type, Targets.type}
+        delegated = tuple(
+            self._metadata_evidence(role)
+            for role in roles
+            if role not in top_level
+        )
+        return TrustedMetadataEvidence(
+            root=self._metadata_evidence(Root.type),
+            timestamp=self._metadata_evidence(Timestamp.type),
+            snapshot=self._metadata_evidence(Snapshot.type),
+            targets=self._metadata_evidence(Targets.type),
+            delegated=delegated,
+            reference_time=self._trusted_set.reference_time,
+        )
+
+    def _build_request(
+        self, selection: _TargetSelection, group: str
+    ) -> AudienceApprovalRequest:
+        """Build the immutable approval request for a selection."""
+        role_targets = self._role_targets(selection.role)
+        allowed_groups = allowed_groups_for(selection.target, role_targets)
+        return AudienceApprovalRequest(
+            role=selection.role,
+            target_path=selection.target.path,
+            hashes=dict(selection.target.hashes),
+            length=selection.target.length,
+            allowed_groups=allowed_groups,
+            deployment_group=group,
+            trusted_metadata=self._trusted_metadata_evidence(selection.roles),
+            roles=selection.roles,
+            target=selection.target,
+        )
+
+    def _evaluate_audience(
+        self,
+        selection: _TargetSelection,
+        group: str,
+        approver: AudienceApprover | None,
+    ) -> AudienceDecision:
+        """Evaluate declared groups and the optional approver callback."""
+        request = self._build_request(selection, group)
+        if not request.allowed_groups:
+            return AudienceDecision(
+                request,
+                False,
+                "selected target does not declare allowed deployment groups",
+            )
+        if group not in request.allowed_groups:
+            reason = (
+                f"deployment group '{group}' is not allowed for role "
+                f"'{request.role}' and target '{request.target_path}'"
+            )
+            return AudienceDecision(request, False, reason)
+
+        callback = approver if approver is not None else self._audience_approver
+        if callback is None:
+            return AudienceDecision(request, True)
+
+        result = callback(request)
+        approved, reason, approver_name = _normalize_approval(
+            result, _approver_name(callback)
+        )
+        return AudienceDecision(request, approved, reason, approver_name)
+
+    def _record_decision(self, decision: AudienceDecision) -> None:
+        """Keep an in-memory audit record for every decision."""
+        self._audience_decisions.append(decision)
+
+    def _require_approval(
+        self,
+        selection: _TargetSelection,
+        group: str,
+        approver: AudienceApprover | None,
+    ) -> AudienceDecision:
+        """Evaluate, record, and enforce audience approval."""
+        decision = self._evaluate_audience(selection, group, approver)
+        self._record_decision(decision)
+        if not decision.approved:
+            raise exceptions.AudienceRejectedError(
+                decision.reason or "audience approval rejected", decision
+            )
+        return decision
+
+    def _find_target_selection(
         self, target_filepath: str
-    ) -> TargetFile | None:
-        """
+    ) -> _TargetSelection | None:
+        """Return the target and role selected by normal delegation order.
+
         Interrogates the tree of target delegations in order of appearance
         (which implicitly order trustworthiness), and returns the matching
-        target found in the most trusted role.
+        target found in the most trusted role together with the chain of roles
+        that led to it.
         """
 
         # List of delegations to be interrogated. A (role, parent role) pair
-        # is needed to load and verify the delegated targets metadata.
-        delegations_to_visit = [(Targets.type, Root.type)]
+        # is needed to load and verify the delegated targets metadata. The
+        # third item is the path from the top-level targets role to this role.
+        delegations_to_visit = [(Targets.type, Root.type, ())]
         visited_role_names: set[str] = set()
 
         # Preorder depth-first traversal of the graph of target delegations.
@@ -524,7 +1053,7 @@ class Updater:
             and len(delegations_to_visit) > 0
         ):
             # Pop the role name from the top of the stack.
-            role_name, parent_role = delegations_to_visit.pop(-1)
+            role_name, parent_role, parent_chain = delegations_to_visit.pop(-1)
 
             # Skip any visited current role to prevent cycles.
             if role_name in visited_role_names:
@@ -539,7 +1068,9 @@ class Updater:
 
             if target is not None:
                 logger.debug("Found target in current role %s", role_name)
-                return target
+                return _TargetSelection(
+                    role_name, target, (*parent_chain, role_name)
+                )
 
             # After preorder check, add current role to set of visited roles.
             visited_role_names.add(role_name)
@@ -553,7 +1084,9 @@ class Updater:
                     terminating,
                 ) in targets.delegations.get_roles_for_target(target_filepath):
                     logger.debug("Adding child role %s", child_name)
-                    child_roles_to_visit.append((child_name, role_name))
+                    child_roles_to_visit.append(
+                        (child_name, role_name, (*parent_chain, role_name))
+                    )
                     if terminating:
                         logger.debug("Not backtracking to other roles")
                         delegations_to_visit = []
@@ -574,7 +1107,54 @@ class Updater:
         # If this point is reached then target is not found, return None
         return None
 
+    def _preorder_depth_first_walk(
+        self, target_filepath: str
+    ) -> TargetFile | None:
+        """Return the target selected by normal delegation semantics."""
+        selection = self._find_target_selection(target_filepath)
+        return selection.target if selection is not None else None
+
 
 def _ensure_trailing_slash(url: str) -> str:
     """Return url guaranteed to end in a slash."""
     return url if url.endswith("/") else f"{url}/"
+
+
+def _same_target(left: TargetFile, right: TargetFile) -> bool:
+    """Return whether two TargetFile objects describe the same metadata."""
+    return left == right
+
+
+def _approver_name(approver: object) -> str:
+    """Return a stable diagnostic name for an approver callback."""
+    name = getattr(approver, "__name__", None)
+    if isinstance(name, str) and name:
+        return name
+    return type(approver).__name__
+
+
+def _normalize_approval(
+    result: object, approver_name: str
+) -> tuple[bool, str | None, str | None]:
+    """Normalize an approver callback result into decision fields."""
+    if isinstance(result, AudienceDecision):
+        return result.approved, result.reason, result.approver or approver_name
+    if isinstance(result, bool):
+        reason = None if result else "approver rejected the audience"
+        return result, reason, approver_name
+    if isinstance(result, dict):
+        approved = result.get("approved") is True
+        reason_value = result.get("reason")
+        reason = reason_value if isinstance(reason_value, str) else None
+        if not approved and reason is None:
+            reason = "approver rejected the audience"
+        approver_value = result.get("approver")
+        result_approver = (
+            approver_value if isinstance(approver_value, str) else None
+        )
+        return approved, reason, result_approver or approver_name
+    if result is None:
+        return False, "approver returned no decision", approver_name
+    raise TypeError(
+        "audience approver must return bool, AudienceDecision, dict, or None"
+    )
