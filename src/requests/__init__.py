@@ -175,6 +175,7 @@ from .exceptions import (
     FileModeWarning,
     HTTPError,
     JSONDecodeError,
+    ProxyAuthorizationWithdrawn,
     ReadTimeout,
     RequestException,
     Timeout,
@@ -182,6 +183,12 @@ from .exceptions import (
     URLRequired,
 )
 from .models import PreparedRequest, Request, Response
+from .proxy_auth import (
+    ProxyAuthorization,
+    ProxyAuthorizationLease,
+    ProxySelection,
+    ProxySelectionState,
+)
 from .sessions import Session, session
 from .status_codes import codes
 
@@ -191,6 +198,11 @@ __all__ = (
     "HTTPError",
     "JSONDecodeError",
     "PreparedRequest",
+    "ProxyAuthorizationWithdrawn",
+    "ProxyAuthorization",
+    "ProxyAuthorizationLease",
+    "ProxySelection",
+    "ProxySelectionState",
     "ReadTimeout",
     "Request",
     "RequestException",

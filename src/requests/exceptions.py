@@ -127,6 +127,45 @@ class InvalidProxyURL(InvalidURL):
     """The proxy URL provided is invalid."""
 
 
+class ProxyAuthorizationWithdrawn(ProxyError):
+    """A proxy authorization generation was withdrawn before it was sent.
+
+    The request was not transmitted.  Callers may submit a new lease when the
+    request body can be replayed; ``resubmit_allowed`` records that decision.
+    """
+
+    def __init__(
+        self,
+        *args: Any,
+        proxy_audit: Any = None,
+        reason: str | None = None,
+        identity: str | None = None,
+        generation: int | None = None,
+        resent: bool = False,
+        resubmit_allowed: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        self.proxy_audit = proxy_audit
+        self.reason = reason
+        self.identity = identity
+        self.generation = generation
+        self.resent = resent
+        self.resubmit_allowed = resubmit_allowed
+        super().__init__(*args, **kwargs)
+
+    @property
+    def resubmitted(self) -> bool:
+        """Alias for :attr:`resent`."""
+
+        return self.resent
+
+    @property
+    def resendable(self) -> bool:
+        """Alias for :attr:`resubmit_allowed`."""
+
+        return self.resubmit_allowed
+
+
 class ChunkedEncodingError(RequestException):
     """The server declared chunked encoding but sent an invalid chunk."""
 

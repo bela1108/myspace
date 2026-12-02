@@ -36,6 +36,7 @@ Exceptions
 .. autoexception:: requests.ReadTimeout
 .. autoexception:: requests.Timeout
 .. autoexception:: requests.JSONDecodeError
+.. autoexception:: requests.ProxyAuthorizationWithdrawn
 
 
 Request Sessions
@@ -69,6 +70,21 @@ Lower-Lower-Level Classes
 
 .. autoclass:: requests.adapters.HTTPAdapter
    :inherited-members:
+
+Proxy Authorization
+-------------------
+
+.. autoclass:: requests.ProxyAuthorization
+   :members:
+
+.. autoclass:: requests.ProxyAuthorizationLease
+   :members:
+
+.. autoclass:: requests.ProxySelection
+   :members:
+
+.. autoclass:: requests.ProxySelectionState
+   :members:
 
 Authentication
 --------------

@@ -604,14 +604,17 @@ Alternatively you can configure it once for an entire
 
     session.get('http://example.org')
 
-.. warning::  Setting ``session.proxies`` may behave differently than expected.
-    Values provided will be overwritten by environmental proxies
-    (those returned by `urllib.request.getproxies <https://docs.python.org/3/library/urllib.request.html#urllib.request.getproxies>`_).
-    To ensure the use of proxies in the presence of environmental proxies,
-    explicitly specify the ``proxies`` argument on all individual requests as
-    initially explained above.
+Proxy settings are resolved once for each send. Explicit per-request entries
+win over caller-owned authorization, which wins over ``Session.proxies``, and
+environment entries only fill gaps when ``Session.trust_env`` is true. A
+``no_proxy`` match suppresses environment proxy entries. Having no applicable
+proxy entry is a normal direct connection, not a selection error. A malformed
+proxy URL is a selection error and is reported separately.
 
-    See `#2018 <https://github.com/psf/requests/issues/2018>`_ for details.
+The proxy selected for a send is available as ``response.proxy_audit`` (and
+``response.request.proxy_audit``). It records the destination, the selected
+proxy identity, the authorization generation, and the source of the entry. See
+`#2018 <https://github.com/psf/requests/issues/2018>`_ for background.
 
 When the proxies configuration is not overridden per request as shown above,
 Requests relies on the proxy configuration defined by standard
@@ -649,6 +652,46 @@ any request to the given scheme and exact hostname.
     proxies = {'http://10.20.1.128': 'http://10.10.1.10:5323'}
 
 Note that proxy URLs must include the scheme.
+
+Proxy authorization generations
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When requests can wait in a queue, the outbound proxy account may be changed
+by maintenance after a request was approved. A caller can hold a
+:class:`~requests.ProxyAuthorization` and take a lease for the generation that
+was approved::
+
+    auth = requests.ProxyAuthorization(
+        {"http": "http://queue-user:secret@10.10.1.10:3128"},
+        generation=1,
+        identity="queue-user@10.10.1.10",
+    )
+    session = requests.Session(proxy_authorization=auth)
+
+    prepared = session.prepare_request(
+        requests.Request("POST", "http://example.org/upload", data=payload)
+    )
+    lease = auth.lease()
+
+    # Maintenance changes the account while the request is queued.
+    auth.rotate(
+        {"http": "http://next-user:new-secret@10.10.1.10:3128"},
+        identity="next-user@10.10.1.10",
+    )
+
+    try:
+        session.send(prepared, proxy_authorization=lease)
+    except requests.ProxyAuthorizationWithdrawn as exc:
+        assert exc.resent is False
+        if prepared.body_replayable:
+            session.resubmit(prepared, proxy_authorization=auth.lease())
+
+A lease pins one generation; :meth:`~requests.ProxyAuthorization.withdraw` and
+:meth:`~requests.ProxyAuthorization.rotate` invalidate outstanding leases. The error
+reports ``resent=False`` and ``resubmit_allowed``. Replayable bodies (bytes or
+seekable file-like objects) can be resubmitted by the caller. Iterators and
+other single-use bodies are never read a second time; they are reported as not
+resent.
 
 Finally, note that using a proxy for https connections typically requires your
 local machine to trust the proxy's root certificate. By default the list of

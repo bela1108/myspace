@@ -12,6 +12,7 @@ import os.path
 import socket  # noqa: F401
 import typing
 import warnings
+from collections.abc import Mapping
 from typing import Any
 
 from urllib3.exceptions import (
@@ -49,6 +50,7 @@ from .exceptions import (
     SSLError,
 )
 from .models import Response
+from .proxy_auth import ProxySelection
 from .structures import CaseInsensitiveDict
 from .utils import (
     DEFAULT_CA_BUNDLE_PATH,
@@ -192,7 +194,7 @@ class HTTPAdapter(BaseAdapter):
 
     max_retries: Retry
     config: dict[str, Any]
-    proxy_manager: dict[str, Any]
+    proxy_manager: dict[Any, Any]
     _pool_connections: int
     _pool_maxsize: int
     _pool_block: bool
@@ -266,7 +268,14 @@ class HTTPAdapter(BaseAdapter):
             **pool_kwargs,
         )
 
-    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+    def proxy_manager_for(
+        self,
+        proxy: str,
+        *,
+        cache_key: Any = None,
+        proxy_headers: Mapping[str, str] | None = None,
+        **proxy_kwargs: Any,
+    ) -> Any:
         """Return urllib3 ProxyManager for the given proxy.
 
         This method should not be called from user code, and is only
@@ -274,15 +283,21 @@ class HTTPAdapter(BaseAdapter):
         :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.
 
         :param proxy: The proxy to return a urllib3 ProxyManager for.
+        :param cache_key: Optional stable key for proxy-manager reuse.  Use an
+            authorization generation here so rotated credentials never reuse
+            a manager built for an older account.
+        :param proxy_headers: Optional proxy authentication headers supplied by
+            the resolved authorization.  These override URL-derived headers.
         :param proxy_kwargs: Extra keyword arguments used to configure the Proxy Manager.
         :returns: ProxyManager
         :rtype: urllib3.ProxyManager
         """
-        if proxy in self.proxy_manager:
-            manager = self.proxy_manager[proxy]
+        manager_key = cache_key if cache_key is not None else proxy
+        if manager_key in self.proxy_manager:
+            manager = self.proxy_manager[manager_key]
         elif proxy.lower().startswith("socks"):
             username, password = get_auth_from_url(proxy)
-            manager = self.proxy_manager[proxy] = SOCKSProxyManager(
+            manager = self.proxy_manager[manager_key] = SOCKSProxyManager(
                 proxy,
                 username=username,
                 password=password,
@@ -292,10 +307,12 @@ class HTTPAdapter(BaseAdapter):
                 **proxy_kwargs,
             )
         else:
-            proxy_headers = self.proxy_headers(proxy)
-            manager = self.proxy_manager[proxy] = proxy_from_url(
+            headers = self.proxy_headers(proxy)
+            if proxy_headers:
+                headers.update(proxy_headers)
+            manager = self.proxy_manager[manager_key] = proxy_from_url(
                 proxy,
-                proxy_headers=proxy_headers,
+                proxy_headers=headers,
                 num_pools=self._pool_connections,
                 maxsize=self._pool_maxsize,
                 block=self._pool_block,
@@ -458,6 +475,7 @@ class HTTPAdapter(BaseAdapter):
         verify: _t.VerifyType,
         proxies: dict[str, str] | None = None,
         cert: _t.CertType = None,
+        proxy_selection: ProxySelection | None = None,
     ) -> HTTPConnectionPool:
         """Returns a urllib3 connection for the given request and TLS settings.
         This should not be called from user code, and is only exposed for use
@@ -480,7 +498,11 @@ class HTTPAdapter(BaseAdapter):
         """
         assert _is_prepared(request)
 
-        proxy = select_proxy(request.url, proxies)
+        proxy = (
+            proxy_selection.proxy
+            if proxy_selection is not None
+            else select_proxy(request.url, proxies)
+        )
         try:
             host_params, pool_kwargs = self.build_connection_pool_key_attributes(
                 request,
@@ -497,7 +519,15 @@ class HTTPAdapter(BaseAdapter):
                     "Please check proxy URL. It is malformed "
                     "and could be missing the host."
                 )
-            proxy_manager = self.proxy_manager_for(proxy)
+            proxy_manager = self.proxy_manager_for(
+                proxy,
+                cache_key=(
+                    proxy_selection.cache_key if proxy_selection is not None else None
+                ),
+                proxy_headers=(
+                    proxy_selection.headers if proxy_selection is not None else None
+                ),
+            )
             conn = proxy_manager.connection_from_host(
                 **host_params, pool_kwargs=pool_kwargs
             )
@@ -563,7 +593,10 @@ class HTTPAdapter(BaseAdapter):
             proxy.clear()
 
     def request_url(
-        self, request: PreparedRequest, proxies: dict[str, str] | None
+        self,
+        request: PreparedRequest,
+        proxies: dict[str, str] | None,
+        proxy_selection: ProxySelection | None = None,
     ) -> str:
         """Obtain the url to use when making the final request.
 
@@ -580,7 +613,11 @@ class HTTPAdapter(BaseAdapter):
         """
         assert _is_prepared(request)
 
-        proxy = select_proxy(request.url, proxies)
+        proxy = (
+            proxy_selection.proxy
+            if proxy_selection is not None
+            else select_proxy(request.url, proxies)
+        )
         scheme = urlparse(request.url).scheme
 
         is_proxied_http_request = proxy and scheme != "https"
@@ -658,15 +695,20 @@ class HTTPAdapter(BaseAdapter):
 
         assert _is_prepared(request)
 
+        selection = getattr(request, "proxy_audit", None)
         try:
             conn = self.get_connection_with_tls_context(
-                request, verify, proxies=proxies, cert=cert
+                request,
+                verify,
+                proxies=proxies,
+                cert=cert,
+                proxy_selection=selection,
             )
         except LocationValueError as e:
             raise InvalidURL(e, request=request)
 
         self.cert_verify(conn, request.url, verify, cert)
-        url = self.request_url(request, proxies)
+        url = self.request_url(request, proxies, proxy_selection=selection)
         self.add_headers(
             request,
             stream=stream,

@@ -4,6 +4,9 @@ Release History
 dev
 ---
 
+- Added caller-owned proxy authorization generations, unified proxy selection
+  and per-send auditing, and explicit resubmission handling for replayable
+  request bodies.
 - \[Short description of non-trivial change.\]
 
 

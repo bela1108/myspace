@@ -89,6 +89,13 @@ if TYPE_CHECKING:
 
     from .adapters import HTTPAdapter
     from .cookies import RequestsCookieJar
+    from .proxy_auth import ProxySelection
+
+
+#: Sentinel stored in ``PreparedRequest._body_position`` when ``tell()``
+#: failed.  Unlike ``None`` it keeps ``rewind_body`` from hanging, while still
+#: allowing us to report the body as non-replayable.
+_FAILED_BODY_POSITION = object()
 
 #: The set of HTTP status codes that indicate an automatically
 #: processable redirect.
@@ -403,6 +410,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
     body: _t.BodyType
     hooks: dict[str, list[_t.HookType]]
     _body_position: int | object | None
+    proxy_audit: ProxySelection | None
 
     def __init__(self) -> None:
         #: HTTP verb to send to the server.
@@ -420,6 +428,8 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         self.hooks = default_hooks()
         #: integer denoting starting position of a readable file-like body.
         self._body_position = None
+        #: The proxy decision recorded for the most recent send of this request.
+        self.proxy_audit = None
 
     def prepare(
         self,
@@ -462,7 +472,37 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         p.body = self.body
         p.hooks = self.hooks
         p._body_position = self._body_position
+        p.proxy_audit = self.proxy_audit
         return p
+
+    def is_body_replayable(self) -> bool:
+        """Return whether this request's body can be read more than once.
+
+        Bytes, text, and empty bodies are replayable.  File-like bodies are
+        replayable when their original position was captured and they support
+        ``seek``.  Iterators and other one-shot bodies are not.
+        """
+
+        body = self.body
+        if body is None or isinstance(body, (bytes, bytearray, str, list, tuple)):
+            return True
+
+        position = self._body_position
+        if position is None or position is _FAILED_BODY_POSITION:
+            return False
+        return hasattr(body, "seek") and hasattr(body, "tell")
+
+    @property
+    def body_replayable(self) -> bool:
+        """Whether this request's body can be re-read for a resubmission."""
+
+        return self.is_body_replayable()
+
+    @property
+    def can_resubmit(self) -> bool:
+        """Alias for :attr:`body_replayable`."""
+
+        return self.is_body_replayable()
 
     def prepare_method(self, method: str | None) -> None:
         """Prepares the given HTTP method."""
@@ -617,7 +657,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
                 except OSError:
                     # This differentiates from None, allowing us to catch
                     # a failed `tell()` later when trying to rewind the body
-                    self._body_position = object()
+                    self._body_position = _FAILED_BODY_POSITION
 
             if files:
                 raise NotImplementedError(
@@ -748,6 +788,7 @@ class Response:
     elapsed: datetime.timedelta
     request: PreparedRequest
     connection: HTTPAdapter
+    proxy_audit: ProxySelection | None
 
     __attrs__: list[str] = [
         "_content",
@@ -760,6 +801,7 @@ class Response:
         "cookies",
         "elapsed",
         "request",
+        "proxy_audit",
     ]
 
     def __init__(self) -> None:
@@ -808,6 +850,9 @@ class Response:
         #: The :class:`PreparedRequest <PreparedRequest>` object to which this
         #: is a response.
         self.request = None  # type: ignore[assignment]
+
+        #: The proxy selection recorded for the send that produced this response.
+        self.proxy_audit = None
 
     def __enter__(self) -> Self:
         return self

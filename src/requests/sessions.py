@@ -8,6 +8,7 @@ requests (cookies, auth, proxies).
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import time
@@ -30,7 +31,9 @@ from .cookies import (
 from .exceptions import (
     ChunkedEncodingError,
     ContentDecodingError,
+    InvalidProxyURL,
     InvalidSchema,
+    ProxyAuthorizationWithdrawn,
     TooManyRedirects,
 )
 from .hooks import default_hooks, dispatch_hook
@@ -42,6 +45,14 @@ from .models import (  # noqa: F401
     PreparedRequest,
     Request,
     Response,
+)
+from .proxy_auth import (
+    ProxyAuthorization,
+    ProxyAuthorizationLease,
+    ProxySelection,
+    ProxySelectionState,
+    merge_proxy_mappings,
+    resolve_proxy_selection,
 )
 from .status_codes import codes
 from .structures import CaseInsensitiveDict
@@ -65,6 +76,11 @@ if TYPE_CHECKING:
 
     from . import _types as _t
     from .adapters import BaseAdapter
+
+
+_PROXY_LOG = logging.getLogger("requests.proxy")
+_PROXY_AUTH_UNSET = object()
+_PROXY_LAYERS_UNSET = object()
 
 # Preferred clock, based on which one is more accurate on a given system.
 if sys.platform == "win32":
@@ -127,6 +143,7 @@ def merge_hooks(
 class SessionRedirectMixin:
     max_redirects: int
     trust_env: bool
+    proxy_authorization: ProxyAuthorization | ProxyAuthorizationLease | None
     cookies: RequestsCookieJar
 
     def send(self, request: PreparedRequest, **kwargs: Any) -> Response: ...
@@ -356,7 +373,11 @@ class SessionRedirectMixin:
             del headers["Proxy-Authorization"]
 
         try:
-            username, password = get_auth_from_url(new_proxies[scheme])
+            proxy = new_proxies[scheme]
+            if proxy is None:
+                username, password = None, None
+            else:
+                username, password = get_auth_from_url(proxy)
         except KeyError:
             username, password = None, None
 
@@ -436,10 +457,15 @@ class Session(SessionRedirectMixin):
         "adapters",
         "stream",
         "trust_env",
+        "proxy_authorization",
         "max_redirects",
     ]
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        proxy_authorization: ProxyAuthorization | ProxyAuthorizationLease | None = None,
+    ) -> None:
         #: A case-insensitive dictionary of headers to be sent on each
         #: :class:`Request <Request>` sent from this
         #: :class:`Session <Session>`.
@@ -490,6 +516,11 @@ class Session(SessionRedirectMixin):
         #: Trust environment settings for proxy configuration, default
         #: authentication and similar.
         self.trust_env = True
+
+        #: A caller-owned proxy authorization that is used when a request does
+        #: not provide its own.  The authorization can be rotated or withdrawn
+        #: while requests are queued.
+        self.proxy_authorization = proxy_authorization
 
         #: A CookieJar containing all currently outstanding cookies set on this
         #: session. By default it is a
@@ -572,6 +603,7 @@ class Session(SessionRedirectMixin):
         verify: _t.VerifyType | None = None,
         cert: _t.CertType = None,
         json: _t.JsonType = None,
+        proxy_authorization: ProxyAuthorization | ProxyAuthorizationLease | None = None,
     ) -> Response:
         """Constructs a :class:`Request <Request>`, prepares it and sends it.
         Returns :class:`Response <Response>` object.
@@ -600,6 +632,9 @@ class Session(SessionRedirectMixin):
         :type allow_redirects: bool
         :param proxies: (optional) Dictionary mapping protocol or protocol and
             hostname to the URL of the proxy.
+        :param proxy_authorization: (optional) A caller-owned
+            :class:`~requests.ProxyAuthorization` or an approved lease. Its
+            generation is recorded in ``response.proxy_audit``.
         :param hooks: (optional) Dictionary mapping hook name to one event or
             list of events, event must be callable.
         :param stream: (optional) whether to immediately download the response
@@ -636,10 +671,19 @@ class Session(SessionRedirectMixin):
 
         assert _is_prepared(prep)
 
+        request_proxies = proxies
         proxies = proxies or {}
 
+        if proxy_authorization is None:
+            proxy_authorization = self.proxy_authorization
+
         settings = self.merge_environment_settings(
-            prep.url, proxies, stream, verify, cert
+            prep.url,
+            proxies,
+            stream,
+            verify,
+            cert,
+            proxy_authorization=proxy_authorization,
         )
 
         # Send the request.
@@ -648,6 +692,8 @@ class Session(SessionRedirectMixin):
             "allow_redirects": allow_redirects,
         }
         send_kwargs.update(settings)
+        send_kwargs["proxy_authorization"] = proxy_authorization
+        send_kwargs["_proxy_request_proxies"] = request_proxies
         resp = self.send(prep, **send_kwargs)
 
         return resp
@@ -759,8 +805,10 @@ class Session(SessionRedirectMixin):
         kwargs.setdefault("stream", self.stream)
         kwargs.setdefault("verify", self.verify)
         kwargs.setdefault("cert", self.cert)
-        if "proxies" not in kwargs:
-            kwargs["proxies"] = resolve_proxies(request, self.proxies, self.trust_env)
+
+        proxy_authorization = kwargs.pop("proxy_authorization", _PROXY_AUTH_UNSET)
+        if proxy_authorization is _PROXY_AUTH_UNSET:
+            proxy_authorization = self.proxy_authorization
 
         # It's possible that users might accidentally send a Request object.
         # Guard against that specific failure case.
@@ -768,6 +816,38 @@ class Session(SessionRedirectMixin):
             raise ValueError("You can only send PreparedRequests.")
 
         assert _is_prepared(request)
+
+        request_url = cast(str, request.url)
+        raw_request_proxies = kwargs.pop("_proxy_request_proxies", _PROXY_LAYERS_UNSET)
+        if raw_request_proxies is not _PROXY_LAYERS_UNSET:
+            selection = resolve_proxy_selection(
+                request_url,
+                request_proxies=raw_request_proxies,
+                session_proxies=self.proxies,
+                authorization=proxy_authorization,
+                trust_env=self.trust_env,
+            )
+        elif "proxies" in kwargs:
+            selection = resolve_proxy_selection(
+                request_url,
+                request_proxies=kwargs["proxies"],
+                authorization=proxy_authorization,
+                trust_env=False,
+            )
+        else:
+            selection = resolve_proxy_selection(
+                request_url,
+                session_proxies=self.proxies,
+                authorization=proxy_authorization,
+                trust_env=self.trust_env,
+            )
+
+        request.proxy_audit = selection
+        kwargs["proxies"] = dict(selection.proxies)
+        self._record_proxy_selection(selection)
+
+        if selection.state is ProxySelectionState.FAILED:
+            self._raise_proxy_selection_error(selection, request)
 
         # Set up variables needed for resolve_redirects and dispatching of hooks
         allow_redirects = kwargs.pop("allow_redirects", True)
@@ -782,6 +862,7 @@ class Session(SessionRedirectMixin):
 
         # Send the request
         r = adapter.send(request, **kwargs)
+        r.proxy_audit = selection
 
         # Total elapsed time of the request (approximately)
         elapsed = preferred_clock() - start
@@ -789,6 +870,7 @@ class Session(SessionRedirectMixin):
 
         # Response manipulation hooks
         r = dispatch_hook("response", hooks, r, **kwargs)
+        r.proxy_audit = selection
 
         # Persist cookies
         if r.history:
@@ -799,9 +881,11 @@ class Session(SessionRedirectMixin):
         extract_cookies_to_jar(self.cookies, request, r.raw)
 
         # Resolve redirects if allowed.
+        redirect_kwargs = dict(kwargs)
+        redirect_kwargs["proxy_authorization"] = proxy_authorization
         if allow_redirects:
             # Redirect resolving generator.
-            gen = self.resolve_redirects(r, request, **kwargs)
+            gen = self.resolve_redirects(r, request, **redirect_kwargs)
             history = [resp for resp in gen]
         else:
             history = []
@@ -818,7 +902,9 @@ class Session(SessionRedirectMixin):
         if not allow_redirects:
             try:
                 r._next = next(  # type: ignore[assignment]  # yield_requests=True returns PreparedRequest
-                    self.resolve_redirects(r, request, yield_requests=True, **kwargs)
+                    self.resolve_redirects(
+                        r, request, yield_requests=True, **redirect_kwargs
+                    )
                 )
             except StopIteration:
                 pass
@@ -828,6 +914,88 @@ class Session(SessionRedirectMixin):
 
         return r
 
+    def _record_proxy_selection(self, selection: ProxySelection) -> None:
+        details = selection.to_dict()
+        if selection.state is ProxySelectionState.FAILED:
+            _PROXY_LOG.warning(
+                "proxy selection failed: target=%(url)s proxy=%(proxy)s "
+                "identity=%(identity)s generation=%(generation)s reason=%(reason)s",
+                details,
+            )
+        else:
+            _PROXY_LOG.info(
+                "proxy selection: target=%(url)s state=%(state)s proxy=%(proxy)s "
+                "identity=%(identity)s generation=%(generation)s "
+                "source=%(source)s reason=%(reason)s",
+                details,
+            )
+
+    def _raise_proxy_selection_error(
+        self, selection: ProxySelection, request: PreparedRequest
+    ) -> None:
+        if selection.reason.startswith("authorization"):
+            resubmit_allowed = request.is_body_replayable()
+            suffix = (
+                ""
+                if resubmit_allowed
+                else " The one-shot request body cannot be read again."
+            )
+            raise ProxyAuthorizationWithdrawn(
+                "Proxy authorization for the outbound proxy is no longer "
+                f"valid ({selection.reason}); the request was not resent.{suffix}",
+                request=request,
+                proxy_audit=selection,
+                reason=selection.reason,
+                identity=selection.identity,
+                generation=selection.generation,
+                resent=False,
+                resubmit_allowed=resubmit_allowed,
+            )
+
+        raise InvalidProxyURL(
+            "Please check proxy URL. It is malformed and could be missing "
+            f"the host ({selection.reason}).",
+            request=request,
+        )
+
+    def resubmit(self, request: PreparedRequest, **kwargs: Any) -> Response:
+        """Resubmit a request whose previous send did not transmit its body.
+
+        This is the caller-controlled path for retrying after a withdrawn or
+        rotated proxy authorization.  Only replayable bodies are accepted;
+        one-shot bodies are reported as not resent rather than consumed a
+        second time.
+        """
+        if not request.is_body_replayable():
+            raise ProxyAuthorizationWithdrawn(
+                "The request body is single-use and cannot be replayed; "
+                "the request was not resent.",
+                request=request,
+                proxy_audit=request.proxy_audit,
+                reason="request body is not replayable",
+                identity=(
+                    request.proxy_audit.identity
+                    if request.proxy_audit is not None
+                    else None
+                ),
+                generation=(
+                    request.proxy_audit.generation
+                    if request.proxy_audit is not None
+                    else None
+                ),
+                resent=False,
+                resubmit_allowed=False,
+            )
+
+        if request._body_position is not None:
+            rewind_body(request)
+        return self.send(request, **kwargs)
+
+    def resend(self, request: PreparedRequest, **kwargs: Any) -> Response:
+        """Alias for :meth:`resubmit`."""
+
+        return self.resubmit(request, **kwargs)
+
     def merge_environment_settings(
         self,
         url: str,
@@ -835,21 +1003,30 @@ class Session(SessionRedirectMixin):
         stream: bool | None,
         verify: _t.VerifyType | None,
         cert: _t.CertType,
+        *,
+        proxy_authorization: ProxyAuthorization | ProxyAuthorizationLease | None = None,
     ) -> dict[str, Any]:
         """
         Check the environment and merge it with some settings.
 
         :rtype: dict
         """
+        if proxy_authorization is None:
+            proxy_authorization = self.proxy_authorization
+
+        # Resolve proxy precedence once, here and in send(): explicit request
+        # entries, then caller-owned authorization, session defaults, and only
+        # then the environment (when trusted).
+        proxies = merge_proxy_mappings(
+            url,
+            request_proxies=proxies,
+            session_proxies=self.proxies,
+            authorization=proxy_authorization,
+            trust_env=self.trust_env,
+        )
+
         # Gather clues from the surrounding environment.
         if self.trust_env:
-            # Set environment's proxies.
-            no_proxy = proxies.get("no_proxy") if proxies is not None else None
-            env_proxies = get_environ_proxies(url, no_proxy=no_proxy)
-            if proxies is not None:
-                for k, v in env_proxies.items():
-                    proxies.setdefault(k, v)
-
             # Look for requests environment configuration
             # and be compatible with cURL.
             if verify is True or verify is None:
@@ -860,7 +1037,6 @@ class Session(SessionRedirectMixin):
                 )
 
         # Merge all the kwargs.
-        proxies = merge_setting(proxies, self.proxies)
         stream = merge_setting(stream, self.stream)
         verify = merge_setting(verify, self.verify)
         cert = merge_setting(cert, self.cert)
@@ -903,6 +1079,8 @@ class Session(SessionRedirectMixin):
     def __setstate__(self, state: dict[str, Any]) -> None:
         for attr, value in state.items():
             setattr(self, attr, value)
+        if not hasattr(self, "proxy_authorization"):
+            self.proxy_authorization = None
 
 
 def session() -> Session:
