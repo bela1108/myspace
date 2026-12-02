@@ -31,3 +31,33 @@ each header so the middleware knows what to trust.
 Remember, only apply this middleware if you are behind a proxy, and set
 the correct number of proxies that set each header. It can be a security
 issue if you get this configuration wrong.
+
+Audit
+-----
+
+Each request gets a ``werkzeug.proxy_fix.audit`` environ key containing a
+tuple of
+:class:`~werkzeug.middleware.proxy_fix.ProxyFixAudit` values. One value is
+added every time a
+:class:`~werkzeug.middleware.proxy_fix.ProxyFix` middleware handles the
+request. The first value is the outermost middleware, and nested middleware
+appends its decision without replacing the original data.
+
+Each :class:`~werkzeug.middleware.proxy_fix.ProxyFixDecision` records:
+
+-   the field and request header it represents;
+-   the WSGI key that an approved value can change;
+-   the number of separately configured trusted proxy layers for that field;
+-   the selected value, when one is approved and applied; and
+-   a status such as ``disabled``, ``missing``, ``insufficient_values``,
+    ``selected``, or ``not_applied``.
+
+Only the selected value is retained. Values that were not approved for use are
+not copied into the audit. The ``werkzeug.proxy_fix.orig`` environ key keeps
+the WSGI values seen by the outermost middleware.
+
+For example, an untrusted client and two trusted proxies may produce
+``X-Forwarded-For: client, old-proxy``. With ``x_for=1``, the approved client
+address for link and session policy is ``old-proxy``; with ``x_for=2``, it is
+``client``. The same distinction applies independently to scheme, host, port,
+and prefix because each field has its own trusted-layer count.

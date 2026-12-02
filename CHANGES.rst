@@ -61,6 +61,10 @@ Version 3.2.0
     improves static typing. :pr:`3169`
 -   ``RequestCacheControl`` and ``ResponseCacheControl`` inherit ``Mapping`` and
     ``MutableMapping`` instead of ``ImmutableDict`` and ``dict``.
+-   ``ProxyFix`` records per-field trust decisions in
+    ``werkzeug.proxy_fix.audit``. The original WSGI snapshot is preserved when
+    multiple ``ProxyFix`` middlewares are applied, and missing or insufficient
+    forwarded values have distinct statuses.
 -   The ``cache_control_property`` function and ``RequestCacheControl`` and
     ``ResponseCacheControl`` ``cache_property`` methods are deprecated. Use
     indexing ``cc[key]`` for unknown directives.
