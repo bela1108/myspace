@@ -86,6 +86,56 @@ class ContextTests(testtools.TestCase):
         new_context = context.Context()
         self.assertIsNone(new_context.call_keywords)
 
+    def test_call_argument_nodes(self):
+        tree = ast.parse("factory('a', permissions=0o600)")
+        call = tree.body[0].value
+        ref_context = dict(call=call)
+        new_context = context.Context(context_object=ref_context)
+
+        self.assertEqual(call.args, new_context.call_arg_nodes)
+        self.assertEqual(
+            {"permissions": call.keywords[0].value},
+            new_context.call_keyword_nodes,
+        )
+        self.assertEqual([], new_context.call_keyword_splats)
+
+        tree = ast.parse("factory(**options)")
+        call = tree.body[0].value
+        ref_context = dict(call=call)
+        new_context = context.Context(context_object=ref_context)
+        self.assertEqual([call.keywords[0].value], new_context.call_keyword_splats)
+        self.assertEqual({}, new_context.call_keyword_nodes)
+
+    def test_get_call_argument_nodes(self):
+        tree = ast.parse("factory('a', permissions=0o600)")
+        call = tree.body[0].value
+        new_context = context.Context(context_object=dict(call=call))
+
+        self.assertEqual(
+            call.args[0], new_context.get_call_arg_node_at_position(0)
+        )
+        self.assertIsNone(new_context.get_call_arg_node_at_position(1))
+        self.assertEqual(
+            call.keywords[0].value,
+            new_context.get_call_keyword_node("permissions"),
+        )
+        self.assertIsNone(new_context.get_call_keyword_node("mode"))
+
+    def test_function_defs_and_local_bindings(self):
+        definitions = {"factory": {"defaults": {}}}
+        bindings = [{"factory": "global"}, {"factory": "local"}]
+        ref_context = dict(
+            function_defs=definitions, binding_scopes=bindings
+        )
+        new_context = context.Context(context_object=ref_context)
+
+        self.assertEqual(definitions, new_context.function_defs)
+        self.assertEqual({"factory": "local"}, new_context.local_bindings)
+
+        new_context = context.Context()
+        self.assertEqual({}, new_context.function_defs)
+        self.assertEqual({}, new_context.local_bindings)
+
     def test_node(self):
         expected_node = "spam"
         ref_context = dict(node=expected_node)

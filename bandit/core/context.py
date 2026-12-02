@@ -98,6 +98,44 @@ class Context:
             return None
 
     @property
+    def call_arg_nodes(self):
+        """Get the AST nodes for positional call arguments."""
+        if "call" in self._context and hasattr(
+            self._context["call"], "args"
+        ):
+            return list(self._context["call"].args)
+        return []
+
+    @property
+    def call_keyword_nodes(self):
+        """Get a dictionary mapping keyword names to value AST nodes.
+
+        A keyword splat (``**kwargs``) has no name and is exposed separately
+        through :attr:`call_keyword_splats`.
+        """
+        values = {}
+        if "call" in self._context and hasattr(
+            self._context["call"], "keywords"
+        ):
+            for keyword in self._context["call"].keywords:
+                if keyword.arg is not None:
+                    values[keyword.arg] = keyword.value
+        return values
+
+    @property
+    def call_keyword_splats(self):
+        """Get the value nodes for keyword splats in the current call."""
+        if "call" in self._context and hasattr(
+            self._context["call"], "keywords"
+        ):
+            return [
+                keyword.value
+                for keyword in self._context["call"].keywords
+                if keyword.arg is None
+            ]
+        return []
+
+    @property
     def node(self):
         """Get the raw AST node associated with the context
 
@@ -273,6 +311,17 @@ class Context:
         else:
             return None
 
+    def get_call_arg_node_at_position(self, position_num):
+        """Return the AST node at a positional call argument index."""
+        args = self.call_arg_nodes
+        if position_num < len(args):
+            return args[position_num]
+        return None
+
+    def get_call_keyword_node(self, argument_name):
+        """Return the AST value node for a named call argument."""
+        return self.call_keyword_nodes.get(argument_name)
+
     def is_module_being_imported(self, module):
         """Check for the specified module is currently being imported
 
@@ -314,3 +363,16 @@ class Context:
     @property
     def import_aliases(self):
         return self._context.get("import_aliases")
+
+    @property
+    def function_defs(self):
+        """Get function definitions and signature metadata seen so far."""
+        return self._context.get("function_defs") or {}
+
+    @property
+    def local_bindings(self):
+        """Get locally visible simple-name bindings, nearest scope last."""
+        bindings = {}
+        for scope in self._context.get("binding_scopes") or []:
+            bindings.update(scope)
+        return bindings

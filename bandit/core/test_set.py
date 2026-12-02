@@ -93,6 +93,13 @@ class BanditTestSet:
                 # TODO(??): config could come from profile ...
                 cfg = config.get_option(plugin.plugin._takes_config)
                 if cfg is None:
+                    for alias in getattr(
+                        plugin.plugin, "_config_aliases", ()
+                    ):
+                        cfg = config.get_option(alias)
+                        if cfg is not None:
+                            break
+                if cfg is None:
                     genner = importlib.import_module(plugin.plugin.__module__)
                     cfg = genner.gen_config(plugin.plugin._takes_config)
                 plugin.plugin._config = cfg

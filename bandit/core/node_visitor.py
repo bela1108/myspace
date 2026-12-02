@@ -30,6 +30,8 @@ class BanditNodeVisitor:
         self.testset = testset
         self.imports = set()
         self.import_aliases = {}
+        self.function_defs = {}
+        self.binding_scopes = [{}]
         self.tester = b_tester.BanditTester(
             self.testset, self.debug, nosec_lines, metrics
         )
@@ -72,10 +74,63 @@ class BanditNodeVisitor:
         self.context["qualname"] = qualname
         self.context["name"] = name
 
+        function_info = self._get_function_info(node, qualname)
+        self.function_defs[node.name] = function_info
+        self.function_defs[qualname] = function_info
+
         # For all child nodes and any tests run, add this function name to
         # current namespace
         self.namespace = b_utils.namespace_path_join(self.namespace, name)
+        self.binding_scopes.append({})
         self.update_scores(self.tester.run_tests(self.context, "FunctionDef"))
+
+    @staticmethod
+    def _get_function_info(node, qualname):
+        """Return argument metadata needed by call-site checks."""
+        args = node.args
+        positional = list(args.posonlyargs) + list(args.args)
+        defaults = {}
+
+        positional_defaults = list(args.defaults)
+        if positional_defaults:
+            default_start = len(positional) - len(positional_defaults)
+            for arg, default in zip(
+                positional[default_start:], positional_defaults
+            ):
+                defaults[arg.arg] = default
+
+        for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+            if default is not None:
+                defaults[arg.arg] = default
+
+        return {
+            "node": node,
+            "name": node.name,
+            "qualname": qualname,
+            "positional": [arg.arg for arg in positional],
+            "positional_index": {
+                arg.arg: idx for idx, arg in enumerate(positional)
+            },
+            "kwonly": [arg.arg for arg in args.kwonlyargs],
+            "defaults": defaults,
+            "has_vararg": args.vararg is not None,
+            "has_kwarg": args.kwarg is not None,
+        }
+
+    def visit_Assign(self, node):
+        """Record simple local bindings for later call-site resolution."""
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                self.binding_scopes[-1][target.id] = node.value
+        self.update_scores(self.tester.run_tests(self.context, "Assign"))
+
+    def visit_AnnAssign(self, node):
+        """Record annotated local bindings when a value is present."""
+        if isinstance(node.target, ast.Name) and node.value is not None:
+            self.binding_scopes[-1][node.target.id] = node.value
+        self.update_scores(
+            self.tester.run_tests(self.context, "AnnAssign")
+        )
 
     def visit_Call(self, node):
         """Visitor for AST Call nodes
@@ -190,6 +245,8 @@ class BanditNodeVisitor:
         self.context = {}
         self.context["imports"] = self.imports
         self.context["import_aliases"] = self.import_aliases
+        self.context["function_defs"] = self.function_defs
+        self.context["binding_scopes"] = self.binding_scopes
 
         if self.debug:
             LOG.debug(ast.dump(node))
@@ -234,6 +291,8 @@ class BanditNodeVisitor:
         # gets setup in the visit methods for these node types.
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             self.namespace = b_utils.namespace_path_split(self.namespace)[0]
+        if isinstance(node, ast.FunctionDef):
+            self.binding_scopes.pop()
 
     def generic_visit(self, node):
         """Drive the visitor."""
