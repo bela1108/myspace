@@ -26,6 +26,7 @@ class _ResponseOptions(typing.NamedTuple):
     preload_content: bool
     decode_content: bool
     enforce_content_length: bool
+    integrity_check: typing.Callable[..., typing.Any] | None = None
 
 
 if typing.TYPE_CHECKING:
@@ -90,6 +91,7 @@ if typing.TYPE_CHECKING:
             preload_content: bool = True,
             decode_content: bool = True,
             enforce_content_length: bool = True,
+            integrity_check: typing.Callable[..., typing.Any] | None = None,
         ) -> None: ...
 
         def getresponse(self) -> BaseHTTPResponse: ...

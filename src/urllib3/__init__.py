@@ -127,6 +127,7 @@ def request(
     retries: Retry | bool | int | None = None,
     timeout: Timeout | float | int | None = 3,
     json: typing.Any | None = None,
+    integrity_check: typing.Callable[..., typing.Any] | None = None,
 ) -> BaseHTTPResponse:
     """
     A convenience, top-level request method. It uses a module-global ``PoolManager`` instance.
@@ -202,6 +203,7 @@ def request(
         retries=retries,
         timeout=timeout,
         json=json,
+        integrity_check=integrity_check,
     )
 
 

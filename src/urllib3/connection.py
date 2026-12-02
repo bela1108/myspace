@@ -525,6 +525,7 @@ class HTTPConnection(_HTTPConnection):
         preload_content: bool = True,
         decode_content: bool = True,
         enforce_content_length: bool = True,
+        integrity_check: typing.Callable[..., typing.Any] | None = None,
     ) -> None:
         # Update the inner socket's timeout value to send the request.
         # This only triggers if the connection is re-used.
@@ -545,6 +546,7 @@ class HTTPConnection(_HTTPConnection):
             preload_content=preload_content,
             decode_content=decode_content,
             enforce_content_length=enforce_content_length,
+            integrity_check=integrity_check,
         )
 
         if headers is None:
@@ -690,6 +692,7 @@ class HTTPConnection(_HTTPConnection):
             request_method=resp_options.request_method,
             request_url=resp_options.request_url,
             sock_shutdown=_shutdown,
+            integrity_check=resp_options.integrity_check,
         )
         return response
 

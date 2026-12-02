@@ -190,6 +190,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         _proxy: Url | None = None,
         _proxy_headers: typing.Mapping[str, str] | None = None,
         _proxy_config: ProxyConfig | None = None,
+        integrity_check: typing.Callable[..., typing.Any] | None = None,
         **conn_kw: typing.Any,
     ):
         ConnectionPool.__init__(self, host, port)
@@ -210,6 +211,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         self.proxy = _proxy
         self.proxy_headers = _proxy_headers or {}
         self.proxy_config = _proxy_config
+        self.integrity_check = integrity_check
 
         # Fill the queue up so that doing get() on it will block properly
         for _ in range(maxsize):
@@ -394,6 +396,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         preload_content: bool = True,
         decode_content: bool = True,
         enforce_content_length: bool = True,
+        integrity_check: typing.Callable[..., typing.Any] | None = None,
     ) -> BaseHTTPResponse:
         """
         Perform a request on a given urllib connection object taken from our
@@ -505,6 +508,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 preload_content=preload_content,
                 decode_content=decode_content,
                 enforce_content_length=enforce_content_length,
+                integrity_check=integrity_check,
             )
 
         # We are swallowing BrokenPipeError (errno.EPIPE) since the server is
@@ -546,6 +550,18 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         response.retries = retries
         response._connection = response_conn  # type: ignore[attr-defined]
         response._pool = self  # type: ignore[attr-defined]
+
+        if (
+            integrity_check is not None
+            and getattr(response, "integrity_check", None) is None
+        ):
+            # Some response implementations (or test doubles) don't receive
+            # request options through the connection. Attach the check at the
+            # pooling layer so the release decision is still enforced.
+            response.integrity_check = integrity_check  # type: ignore[attr-defined]
+            maybe_finish = getattr(response, "_maybe_finish_integrity", None)
+            if callable(maybe_finish):
+                maybe_finish()
 
         log.debug(
             '%s://%s:%s "%s %s %s" %s %s',
@@ -596,6 +612,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         body_pos: _TYPE_BODY_POSITION | None = None,
         preload_content: bool = True,
         decode_content: bool = True,
+        integrity_check: typing.Callable[..., typing.Any] | None = None,
         **response_kw: typing.Any,
     ) -> BaseHTTPResponse:
         """
@@ -716,6 +733,9 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         if release_conn is None:
             release_conn = preload_content
 
+        if integrity_check is None:
+            integrity_check = self.integrity_check
+
         # Check host
         if assert_same_host and not self.is_same_host(url):
             raise HostChangedError(self, url, retries)
@@ -776,7 +796,10 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # the response doesn't need to know about the connection. Otherwise
             # it will also try to release it and we'll have a double-release
             # mess.
-            response_conn = conn if not release_conn else None
+            gated_response = integrity_check is not None and not preload_content
+            response_conn = conn if (not release_conn or gated_response) else None
+            if gated_response:
+                release_this_conn = False
 
             # Make the request on the HTTPConnection object
             response = self._make_request(
@@ -791,6 +814,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 response_conn=response_conn,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                integrity_check=integrity_check,
                 **response_kw,
             )
 
@@ -887,6 +911,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                integrity_check=integrity_check,
                 **response_kw,
             )
 
@@ -943,6 +968,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                integrity_check=integrity_check,
                 **response_kw,
             )
 
@@ -975,6 +1001,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                integrity_check=integrity_check,
                 **response_kw,
             )
 

@@ -107,6 +107,30 @@ that urllib3 will only read from the socket when data is requested.
 
     resp.release_conn()
 
+If a response must pass additional acceptance checks before its connection can
+be reused, pass an ``integrity_check`` callable to the request or pool. The
+callable receives the fully consumed response (or accepts no arguments) and
+returns a truthy value on success. It runs once, after both the raw body and
+any content decoder have finished. A falsy result raises
+:class:`~exceptions.ResponseIntegrityError` and closes the connection without
+returning it to the pool.
+
+.. code-block:: python
+
+    import urllib3
+
+    def accept(resp):
+        return resp.headers.get("x-checksum") == expected_checksum
+
+    resp = urllib3.request(
+        "GET",
+        "https://example.com/archive",
+        preload_content=False,
+        integrity_check=accept,
+    )
+    for chunk in resp.stream():
+        process(chunk)
+
 However, you can also treat the :class:`~response.HTTPResponse` instance as
 a file-like object. This allows you to do buffering:
 

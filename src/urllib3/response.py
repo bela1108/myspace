@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import inspect
 import io
 import json as _json
 import logging
@@ -40,6 +41,7 @@ from .exceptions import (
     InvalidHeader,
     ProtocolError,
     ReadTimeoutError,
+    ResponseIntegrityError,
     ResponseNotChunked,
     SSLError,
 )
@@ -681,6 +683,8 @@ class BaseHTTPResponse(io.IOBase):
                 data = self._decoder.decompress(data, max_length=max_length)
                 self._has_decoded_content = True
         except self.DECODER_ERROR_CLASSES as e:
+            if getattr(self, "integrity_check", None) is not None:
+                self._discard_connection()
             content_encoding = self.headers.get("content-encoding", "").lower()
             raise DecodeError(
                 "Received response with content-encoding: %s, but "
@@ -698,7 +702,9 @@ class BaseHTTPResponse(io.IOBase):
         being used.
         """
         if self._decoder:
-            return self._decoder.decompress(b"") + self._decoder.flush()
+            data = self._decoder.decompress(b"") + self._decoder.flush()
+            self._decoder_flushed = True
+            return data
         return b""
 
     # Compatibility methods for `io` module
@@ -756,6 +762,14 @@ class HTTPResponse(BaseHTTPResponse):
     :param enforce_content_length:
         Enforce content length checking. Body returned by server must match
         value of Content-Length header, if present. Otherwise, raise error.
+
+    :param integrity_check:
+        An optional callable used to decide whether a fully consumed response
+        may be returned to its connection pool. The callable is invoked once,
+        after the raw body and any content decoder have finished. It may accept
+        the response as its only argument (or no arguments) and returns a truthy
+        value on success. If it returns a falsy value or raises, the connection
+        is discarded instead of being recycled.
     """
 
     def __init__(
@@ -778,6 +792,7 @@ class HTTPResponse(BaseHTTPResponse):
         request_url: str | None = None,
         auto_close: bool = True,
         sock_shutdown: typing.Callable[[int], None] | None = None,
+        integrity_check: typing.Callable[..., typing.Any] | None = None,
     ) -> None:
         super().__init__(
             headers=headers,
@@ -810,6 +825,13 @@ class HTTPResponse(BaseHTTPResponse):
             self._fp = body  # type: ignore[assignment]
         self._sock_shutdown = sock_shutdown
 
+        self.integrity_check = integrity_check
+        self._integrity_checked = False
+        self._integrity_passed = False
+        self._raw_eof = False
+        self._chunked_complete = False
+        self._decoder_flushed = False
+
         # Are we using the chunked-style of transfer encoding?
         self.chunk_left: int | None = None
 
@@ -822,13 +844,105 @@ class HTTPResponse(BaseHTTPResponse):
         # If requested, preload the body.
         if preload_content and not self._body:
             self._body = self.read(decode_content=decode_content)
+        elif self.integrity_check is not None and self._body is not None:
+            # A response constructed from an in-memory body is already complete.
+            self._maybe_finish_integrity()
 
     def release_conn(self) -> None:
         if not self._pool or not self._connection:
             return None
 
-        self._pool._put_conn(self._connection)
+        conn = self._connection
         self._connection = None
+        if self.integrity_check is not None and not self._integrity_passed:
+            # The response has not passed acceptance. Return the pool slot but
+            # never hand this connection to the trusted pool for reuse.
+            try:
+                conn.close()
+            finally:
+                self._pool._put_conn(None)
+            return None
+
+        self._pool._put_conn(conn)
+
+    def _discard_connection(self) -> None:
+        """Discard the held connection and restore the pool capacity once."""
+        conn = self._connection
+        if conn is None:
+            return
+        self._connection = None
+        try:
+            conn.close()
+        finally:
+            if self._pool is not None:
+                self._pool._put_conn(None)
+
+    def _invoke_integrity_check(self) -> typing.Any:
+        assert self.integrity_check is not None
+        callback = self.integrity_check
+        try:
+            signature = inspect.signature(callback)
+        except (TypeError, ValueError):
+            return callback(self)
+
+        positional = [
+            parameter
+            for parameter in signature.parameters.values()
+            if parameter.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
+        if positional or any(
+            parameter.kind == inspect.Parameter.VAR_POSITIONAL
+            for parameter in signature.parameters.values()
+        ):
+            return callback(self)
+        return callback()
+
+    @property
+    def _decoding_complete(self) -> bool:
+        if self._decoder is None or not self._has_decoded_content:
+            return True
+        return (
+            not self._decoder.has_unconsumed_tail
+            and len(self._decoded_buffer) == 0
+            and self._decoder_flushed
+        )
+
+    @property
+    def _body_complete(self) -> bool:
+        if self._body is not None:
+            return True
+        if self.chunked:
+            return self._chunked_complete and self._decoding_complete
+        return self._raw_eof and self._decoding_complete
+
+    def _maybe_finish_integrity(self) -> None:
+        """Run the integrity check once the response is fully consumed."""
+        if (
+            self.integrity_check is None
+            or self._integrity_checked
+            or not self._body_complete
+        ):
+            return
+
+        self._integrity_checked = True
+        try:
+            verdict = self._invoke_integrity_check()
+        except BaseException:
+            self._discard_connection()
+            raise
+
+        if not verdict:
+            self._discard_connection()
+            raise ResponseIntegrityError(
+                "Response failed the configured integrity check."
+            )
+
+        self._integrity_passed = True
+        self.release_conn()
 
     def drain_conn(self) -> None:
         """
@@ -836,9 +950,11 @@ class HTTPResponse(BaseHTTPResponse):
 
         Unread data in the HTTPResponse connection blocks the connection from being released back to the pool.
         """
+        drained = False
         try:
             while self._raw_read(_READ_CHUNK_SIZE):
                 pass
+            drained = True
         except (HTTPError, OSError, BaseSSLError, HTTPException):
             pass
         if self._has_decoded_content:
@@ -846,6 +962,12 @@ class HTTPResponse(BaseHTTPResponse):
             # decoder to avoid keeping unnecessary data in memory.
             self._decoded_buffer = BytesQueueBuffer()
             self._decoder = None
+            self._decoder_flushed = True
+
+        if self.integrity_check is not None and drained:
+            if self.chunked:
+                self._chunked_complete = True
+            self._maybe_finish_integrity()
 
     @property
     def data(self) -> bytes:
@@ -988,11 +1110,22 @@ class HTTPResponse(BaseHTTPResponse):
                 # everything, so if we have a hold of the connection close that
                 # too.
                 if self._connection:
-                    self._connection.close()
+                    if self.integrity_check is not None:
+                        # A failed response must never be admitted to the trusted
+                        # pool. Releasing here closes it and restores the pool
+                        # capacity exactly once.
+                        self.release_conn()
+                    else:
+                        self._connection.close()
 
             # If we hold the original response but it's closed now, we should
-            # return the connection back to the pool.
-            if self._original_response and self._original_response.isclosed():
+            # return the connection back to the pool. With an integrity check we
+            # wait until the public read path has also finished decoding.
+            if (
+                self.integrity_check is None
+                and self._original_response
+                and self._original_response.isclosed()
+            ):
                 self.release_conn()
 
     def _fp_read(
@@ -1065,6 +1198,7 @@ class HTTPResponse(BaseHTTPResponse):
         with self._error_catcher():
             data = self._fp_read(amt, read1=read1) if not fp_closed else b""
             if amt is not None and amt != 0 and not data:
+                self._raw_eof = True
                 # Platform-specific: Buggy versions of Python.
                 # Close the connection when no data is returned
                 #
@@ -1088,6 +1222,7 @@ class HTTPResponse(BaseHTTPResponse):
             elif read1 and (
                 (amt != 0 and not data) or self.length_remaining == len(data)
             ):
+                self._raw_eof = True
                 # All data has been read, but `self._fp.read1` in
                 # CPython 3.12 and older doesn't always close
                 # `http.client.HTTPResponse`, so we close it here.
@@ -1098,6 +1233,18 @@ class HTTPResponse(BaseHTTPResponse):
             self._fp_bytes_read += len(data)
             if self.length_remaining is not None:
                 self.length_remaining -= len(data)
+                if self.length_remaining == 0:
+                    self._raw_eof = True
+        elif amt is None and not read1:
+            # ``read(None)`` is defined to consume the stream through EOF.
+            self._raw_eof = True
+
+        if fp_closed or is_fp_closed(self._fp):
+            self._raw_eof = True
+        if self.chunked and self._raw_eof:
+            # ``read()`` on a chunked response relies on http.client to
+            # consume and dechunk the whole body.
+            self._chunked_complete = True
         return data
 
     def read(
@@ -1155,7 +1302,9 @@ class HTTPResponse(BaseHTTPResponse):
                 )
                 self._decoded_buffer.put(decoded_data)
             if len(self._decoded_buffer) >= amt:
-                return self._decoded_buffer.get(amt)
+                data = self._decoded_buffer.get(amt)
+                self._maybe_finish_integrity()
+                return data
 
         data = self._raw_read(amt)
         if not cache_content:
@@ -1169,6 +1318,7 @@ class HTTPResponse(BaseHTTPResponse):
             and not (self._decoder and self._decoder.has_unconsumed_tail)
             and not (decode_content and self._has_decoded_content)
         ):
+            self._maybe_finish_integrity()
             return data
 
         if amt is None:
@@ -1184,6 +1334,7 @@ class HTTPResponse(BaseHTTPResponse):
         else:
             # do not waste memory on buffer when not decoding
             if not decode_content:
+                self._maybe_finish_integrity()
                 return data
 
             decoded_data = self._decode(
@@ -1209,6 +1360,7 @@ class HTTPResponse(BaseHTTPResponse):
                 self._decoded_buffer.put(decoded_data)
             data = self._decoded_buffer.get(amt)
 
+        self._maybe_finish_integrity()
         return data
 
     def read1(
@@ -1256,8 +1408,11 @@ class HTTPResponse(BaseHTTPResponse):
                 self._decoded_buffer.put(decoded_data)
             if len(self._decoded_buffer) > 0:
                 if amt is None:
-                    return self._decoded_buffer.get_all()
-                return self._decoded_buffer.get(amt)
+                    data = self._decoded_buffer.get_all()
+                else:
+                    data = self._decoded_buffer.get(amt)
+                self._maybe_finish_integrity()
+                return data
         if amt == 0:
             return b""
 
@@ -1265,6 +1420,8 @@ class HTTPResponse(BaseHTTPResponse):
         data = self._raw_read(amt, read1=True)
         self._uncached_read_occurred = True
         if not decode_content or data is None:
+            if data is not None:
+                self._maybe_finish_integrity()
             return data
 
         self._init_decoder()
@@ -1279,8 +1436,11 @@ class HTTPResponse(BaseHTTPResponse):
             data = self._raw_read(8192, read1=True)
 
         if amt is None:
-            return self._decoded_buffer.get_all()
-        return self._decoded_buffer.get(amt)
+            data = self._decoded_buffer.get_all()
+        else:
+            data = self._decoded_buffer.get(amt)
+        self._maybe_finish_integrity()
+        return data
 
     def stream(
         self, amt: int | None = _READ_CHUNK_SIZE, decode_content: bool | None = None
@@ -1338,7 +1498,12 @@ class HTTPResponse(BaseHTTPResponse):
             self._fp.close()
 
         if self._connection:
-            self._connection.close()
+            if self.integrity_check is not None and not self._integrity_passed:
+                # An early close never completed acceptance, so reclaim the
+                # slot without trusting the connection for reuse.
+                self._discard_connection()
+            else:
+                self._connection.close()
 
         if not self.auto_close:
             io.IOBase.close(self)
@@ -1522,6 +1687,9 @@ class HTTPResponse(BaseHTTPResponse):
             # We read everything; close the "file".
             if self._original_response:
                 self._original_response.close()
+
+            self._chunked_complete = True
+            self._maybe_finish_integrity()
 
     @property
     def url(self) -> str | None:

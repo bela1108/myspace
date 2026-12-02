@@ -78,6 +78,14 @@ class ProtocolError(HTTPError):
 ConnectionError = ProtocolError
 
 
+class ResponseIntegrityError(ProtocolError):
+    """Raised when a response fails an optional integrity check."""
+
+
+#: Short alias for :class:`ResponseIntegrityError`.
+IntegrityError = ResponseIntegrityError
+
+
 # Leaf Exceptions
 
 
