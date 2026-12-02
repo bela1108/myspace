@@ -1,4 +1,10 @@
 __all__ = [
+    "ApprovalSnapshot",
+    "CapabilityAuditEntry",
+    "CapabilityDecision",
+    "CapabilityGrant",
+    "CapabilityPolicy",
+    "CapabilityRecursionError",
     "HookCallError",
     "HookCaller",
     "HookImpl",
@@ -14,6 +20,12 @@ __all__ = [
     "Result",
     "__version__",
 ]
+from ._capability import ApprovalSnapshot
+from ._capability import CapabilityAuditEntry
+from ._capability import CapabilityDecision
+from ._capability import CapabilityGrant
+from ._capability import CapabilityPolicy
+from ._capability import CapabilityRecursionError
 from ._hooks import HookCaller
 from ._hooks import HookImpl
 from ._hooks import HookimplMarker

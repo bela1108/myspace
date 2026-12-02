@@ -1,0 +1,11 @@
+Add an optional ``CapabilityPolicy`` capability-approval constraint to
+``PluginManager``, ``HookCaller`` and the hook execution/wrapper path.
+When attached, each dispatch is adjudicated from the actual hook name and
+the parameter projection declared by each implementation: sensitive
+parameters (configured by name or value classifier) are only handed to
+``HookImpl`` objects stamped with a registration-time approval. Decisions
+and actual invocations are recorded with explainable rules, a dispatch
+tree shares one immutable approval snapshot, and dynamic registration,
+deregistration and recursive nested hooks follow documented selection
+rules. The feature is fully opt-in and does not change Pluggy's default
+behavior or require changes to existing hook implementation signatures.

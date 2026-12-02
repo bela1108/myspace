@@ -23,6 +23,10 @@ from ._impl import _Plugin
 from ._impl import HookImpl
 
 
+if TYPE_CHECKING:
+    from ._capability import CapabilityPolicy
+
+
 _HookExec: TypeAlias = Callable[
     [str, Sequence[HookImpl], Mapping[str, object], bool],
     object | list[object],
@@ -58,6 +62,7 @@ class HookCaller:
 
     __slots__ = (
         "_call_history",
+        "_capability_policy",
         "_hookexec",
         "_hookimpls",
         "name",
@@ -70,11 +75,14 @@ class HookCaller:
         hook_execute: _HookExec,
         specmodule_or_class: _Namespace | None = None,
         spec_opts: HookspecOpts | None = None,
+        capability_policy: CapabilityPolicy | None = None,
     ) -> None:
         """:meta private:"""
         #: Name of the hook getting called.
         self.name: Final = name
         self._hookexec: Final = hook_execute
+        #: Optional capability approval constraint; ``None`` disables it.
+        self._capability_policy: CapabilityPolicy | None = capability_policy
         # The hookimpls list. The caller iterates it *in reverse*. Format:
         # 1. trylast nonwrappers
         # 2. nonwrappers
@@ -151,6 +159,29 @@ class HookCaller:
     def __repr__(self) -> str:
         return f"<HookCaller {self.name!r}>"
 
+    def _execute(
+        self,
+        hook_impls: Sequence[HookImpl],
+        kwargs: Mapping[str, object],
+        firstresult: bool,
+    ) -> Any:
+        """Run the execution engine through the optional capability gate.
+
+        Without a :class:`~pluggy.CapabilityPolicy` this is a direct call to
+        ``_hookexec``, preserving the historical fast path. With a policy,
+        the dispatch opens a consistent approval snapshot session, the
+        candidate chain is adjudicated from the actual hook name and the
+        projected arguments, and only authorized implementations reach the
+        multicall engine. The session stays active for the whole dispatch,
+        including wrapper teardowns and recursively nested hook calls.
+        """
+        policy = self._capability_policy
+        if policy is None:
+            return self._hookexec(self.name, hook_impls, kwargs, firstresult)
+        with policy.dispatch(self.name, kwargs, hook_impls) as session:
+            selected = policy.select(session, self.name, hook_impls, kwargs)
+            return self._hookexec(self.name, selected, kwargs, firstresult)
+
     def _apply_defaults(self, kwargs: Mapping[str, object]) -> Mapping[str, object]:
         if self.spec is None or not self.spec.kwargdefaults:
             return kwargs
@@ -194,9 +225,7 @@ class HookCaller:
         self._verify_all_args_are_provided(call_kwargs)
         firstresult = self.spec.opts.get("firstresult", False) if self.spec else False
         # Copy because plugins may register other plugins during iteration (#438).
-        return self._hookexec(
-            self.name, self._hookimpls.copy(), call_kwargs, firstresult
-        )
+        return self._execute(self._hookimpls.copy(), call_kwargs, firstresult)
 
     def call_historic(
         self,
@@ -219,7 +248,7 @@ class HookCaller:
         # Historizing hooks don't return results.
         # Remember firstresult isn't compatible with historic.
         # Copy because plugins may register other plugins during iteration (#438).
-        res = self._hookexec(self.name, self._hookimpls.copy(), kwargs, False)
+        res = self._execute(self._hookimpls.copy(), kwargs, False)
         if result_callback is None:
             return
         if isinstance(res, list):
@@ -259,14 +288,14 @@ class HookCaller:
                 i -= 1
             hookimpls.insert(i + 1, hookimpl)
         firstresult = self.spec.opts.get("firstresult", False) if self.spec else False
-        return self._hookexec(self.name, hookimpls, kwargs, firstresult)
+        return self._execute(hookimpls, kwargs, firstresult)
 
     def _maybe_apply_history(self, method: HookImpl) -> None:
         """Apply call history to a new hookimpl if it is marked as historic."""
         if self.is_historic():
             assert self._call_history is not None
             for kwargs, result_callback in self._call_history:
-                res = self._hookexec(self.name, [method], kwargs, False)
+                res = self._execute([method], kwargs, False)
                 if res and result_callback is not None:
                     # XXX: remember firstresult isn't compat with historic
                     assert isinstance(res, list)
@@ -317,6 +346,10 @@ class _SubsetHookCaller(HookCaller):
     @property
     def _call_history(self) -> _CallHistory | None:  # type: ignore[override]
         return self._orig._call_history
+
+    @property
+    def _capability_policy(self) -> CapabilityPolicy | None:  # type: ignore[override]
+        return self._orig._capability_policy
 
     def __repr__(self) -> str:
         return f"<_SubsetHookCaller {self.name!r}>"

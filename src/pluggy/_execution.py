@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from typing import TypeAlias
 import warnings
 
+from ._capability import capability_allow_invocation
 from ._impl import HookImpl
 from ._result import HookCallError
 from ._result import Result
@@ -83,7 +84,8 @@ def _warn_teardown_exception(
         f"{type(e).__name__}: {e}\n"
         f"For more information see https://pluggy.readthedocs.io/en/stable/api_reference.html#pluggy.PluggyTeardownRaisedWarning"
     )
-    warnings.warn(PluggyTeardownRaisedWarning(msg), stacklevel=6)
+    # 7: warn -> helper -> _multicall -> _hookexec -> _execute -> __call__ -> caller.
+    warnings.warn(PluggyTeardownRaisedWarning(msg), stacklevel=7)
 
 
 def _multicall(
@@ -117,6 +119,14 @@ def _multicall(
                 raise HookCallError(
                     f"hook call must provide argument {e.args[0]!r}"
                 ) from e
+
+            # Capability constraint at the execution/wrapper position:
+            # record the actual invocation in the dispatch audit trail and
+            # guard chains that bypassed HookCaller selection. With no
+            # active capability session (feature unused or a direct
+            # _multicall call) this always allows the implementation.
+            if not capability_allow_invocation(hook_name, hook_impl, caller_kwargs):
+                continue
 
             if hook_impl.hookwrapper:
                 function_gen = run_old_style_hookwrapper(

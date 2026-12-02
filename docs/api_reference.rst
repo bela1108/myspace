@@ -40,6 +40,34 @@ API Reference
 .. autoclass:: pluggy.HookImpl()
     :members:
 
+Capability Approval Constraints
+-------------------------------
+
+The optional capability constraint is opt-in: construct a
+:class:`~pluggy.PluginManager` with a :class:`~pluggy.CapabilityPolicy`
+(or call :meth:`~pluggy.PluginManager.attach_capability_policy`) and
+register approvals for the implementations allowed to receive sensitive
+parameter projections. A manager without a policy keeps the historical
+behavior exactly.
+
+.. autoclass:: pluggy.CapabilityPolicy
+    :members:
+
+.. autoclass:: pluggy.CapabilityGrant
+    :members:
+
+.. autoclass:: pluggy.CapabilityDecision
+    :members:
+
+.. autoclass:: pluggy.CapabilityAuditEntry
+    :members:
+
+.. autoclass:: pluggy.ApprovalSnapshot
+    :members:
+
+.. autoclass:: pluggy.CapabilityRecursionError
+    :members:
+
 .. autoclass:: pluggy.HookspecOpts()
     :show-inheritance:
     :members:

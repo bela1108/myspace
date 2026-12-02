@@ -1,0 +1,1166 @@
+{
+  "scenario": "pluggy capability approval constraint - audit service",
+  "all_orders_consistent": true,
+  "lifecycle": {
+    "dynamic_registration": {
+      "consistent": true,
+      "rule": "dispatch copies the impl chain at call start and freezes the approval snapshot; plugins registered mid-dispatch join the next dispatch only",
+      "call1_called": [
+        [
+          "trigger",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "call2_called": [
+        [
+          "late_helper",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "trigger",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "registrations_during_dispatch": [
+        {
+          "seq": 6,
+          "kind": "registration",
+          "message": "registered 'late_helper'.audit_review for hook 'audit_review'; approval=['finance.ledger']",
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook_name": "audit_review",
+          "plugin_name": "late_helper",
+          "impl_name": "audit_review",
+          "rule": null,
+          "allowed": true,
+          "details": {
+            "approved": true,
+            "capabilities": [
+              "finance.ledger"
+            ],
+            "grant_version": 1
+          }
+        },
+        {
+          "seq": 7,
+          "kind": "registration",
+          "message": "registered 'late_shadow'.audit_review for hook 'audit_review'; approval=none",
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook_name": "audit_review",
+          "plugin_name": "late_shadow",
+          "impl_name": "audit_review",
+          "rule": null,
+          "allowed": false,
+          "details": {
+            "approved": false,
+            "capabilities": [],
+            "grant_version": null
+          }
+        }
+      ],
+      "denied_on_next_dispatch": [
+        {
+          "seq": 11,
+          "kind": "decision",
+          "message": "hook 'audit_review' projects sensitive parameters {'ledger': ['finance.ledger']} requiring ['finance.ledger']; implementation 'late_shadow'.audit_review has registration approval none; missing ['finance.ledger'] -> excluded from this dispatch",
+          "dispatch_id": "cap-dispatch-0002",
+          "depth": 0,
+          "hook_name": "audit_review",
+          "plugin_name": "late_shadow",
+          "impl_name": "audit_review",
+          "rule": "missing-registration-approval",
+          "allowed": false,
+          "details": {
+            "dispatch_id": "cap-dispatch-0002",
+            "snapshot_version": 2,
+            "hook_name": "audit_review",
+            "plugin_name": "late_shadow",
+            "impl_name": "audit_review",
+            "allowed": false,
+            "rule": "missing-registration-approval",
+            "reason": "hook 'audit_review' projects sensitive parameters {'ledger': ['finance.ledger']} requiring ['finance.ledger']; implementation 'late_shadow'.audit_review has registration approval none; missing ['finance.ledger'] -> excluded from this dispatch",
+            "projected_names": [
+              "report_id",
+              "title",
+              "ledger"
+            ],
+            "projected_capabilities": {
+              "ledger": [
+                "finance.ledger"
+              ]
+            },
+            "required": [
+              "finance.ledger"
+            ],
+            "granted": [],
+            "missing": [
+              "finance.ledger"
+            ]
+          }
+        }
+      ]
+    },
+    "deregistration": {
+      "consistent": true,
+      "rule": "deregistration mutates the live registry, but the in-flight dispatch keeps its copied chain and snapshot; selected callbacks finish consistently and the plugin is absent from later dispatches",
+      "call1_called": [
+        [
+          "remover",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "victim",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "call2_called": [
+        [
+          "remover",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "snapshot_versions_in_dispatch": [
+        1
+      ],
+      "unregistration_events": [
+        {
+          "seq": 8,
+          "kind": "unregistration",
+          "message": "plugin 'victim' (VictimPlugin) unregistered; in-flight dispatches keep their snapshot, later dispatches no longer see its implementations",
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook_name": null,
+          "plugin_name": "victim",
+          "impl_name": null,
+          "rule": null,
+          "allowed": null,
+          "details": {
+            "plugin_type": "VictimPlugin"
+          }
+        }
+      ]
+    },
+    "recursive_hooks": {
+      "consistent": true,
+      "rule": "recursive hooks open a new adjudication for the actual nested hook and its own projection, but reuse the root dispatch snapshot and audit trail; depth and call path are recorded",
+      "dispatch_id": "cap-dispatch-0001",
+      "nested_notification_invocations": [
+        {
+          "seq": 24,
+          "kind": "invocation",
+          "message": "invoked impl 'shadow_custom'.audit_notify on hook 'audit_notify' at depth 1",
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 1,
+          "hook_name": "audit_notify",
+          "plugin_name": "shadow_custom",
+          "impl_name": "audit_notify",
+          "rule": "no-sensitive-projection",
+          "allowed": true,
+          "details": {
+            "wrapper_kind": "impl",
+            "required_capabilities": [],
+            "granted_capabilities": [],
+            "snapshot_version": 1,
+            "path": [
+              "audit_review",
+              "audit_notify"
+            ]
+          }
+        },
+        {
+          "seq": 25,
+          "kind": "invocation",
+          "message": "invoked impl 'audit_ledger'.audit_notify on hook 'audit_notify' at depth 1",
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 1,
+          "hook_name": "audit_notify",
+          "plugin_name": "audit_ledger",
+          "impl_name": "audit_notify",
+          "rule": "no-sensitive-projection",
+          "allowed": true,
+          "details": {
+            "wrapper_kind": "impl",
+            "required_capabilities": [],
+            "granted_capabilities": [],
+            "snapshot_version": 1,
+            "path": [
+              "audit_review",
+              "audit_notify"
+            ]
+          }
+        }
+      ],
+      "snapshot_versions": [
+        1
+      ],
+      "depth_paths": [
+        [
+          "audit_review",
+          "audit_notify"
+        ],
+        [
+          "audit_review",
+          "audit_notify"
+        ]
+      ],
+      "book_notify_calls": [
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ]
+      ]
+    },
+    "all_consistent": true
+  },
+  "orders": [
+    {
+      "order": [
+        "audit_ledger",
+        "audit_accounts",
+        "shadow_custom"
+      ],
+      "consistent": true,
+      "mismatches": [],
+      "checklist": [
+        {
+          "order": 1,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "wrapper_kind": "wrapper",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 2,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts"
+          ],
+          "granted_capabilities": [
+            "finance.accounts"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 3,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        }
+      ],
+      "actual_review_calls": [
+        [
+          "audit_ledger",
+          "audit_review_guard",
+          "wrapper"
+        ],
+        [
+          "audit_accounts",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "actual_findings_calls": [
+        [
+          "shadow_custom",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_findings",
+          "impl"
+        ]
+      ],
+      "actual_notify_calls": [
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ]
+      ],
+      "sensitive_seen": [
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "sensitive_seen": [
+            "ledger",
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "ledger"
+          ]
+        }
+      ],
+      "review_results": [
+        {
+          "plugin": "audit_accounts",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "account_count": 3,
+          "account_total": 800.0,
+          "compliance_guard": "registration-approved"
+        },
+        {
+          "plugin": "audit_ledger",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "ledger_entries": 3,
+          "compliance_guard": "registration-approved"
+        }
+      ],
+      "findings_results": [
+        "shadow_custom: business-team finding (3 items)",
+        "audit_accounts: reconciled 3 findings for R-2026-1203-001",
+        "audit_ledger: checked 3 findings for R-2026-1203-001"
+      ]
+    },
+    {
+      "order": [
+        "audit_ledger",
+        "shadow_custom",
+        "audit_accounts"
+      ],
+      "consistent": true,
+      "mismatches": [],
+      "checklist": [
+        {
+          "order": 1,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "wrapper_kind": "wrapper",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 2,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts"
+          ],
+          "granted_capabilities": [
+            "finance.accounts"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 3,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        }
+      ],
+      "actual_review_calls": [
+        [
+          "audit_ledger",
+          "audit_review_guard",
+          "wrapper"
+        ],
+        [
+          "audit_accounts",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "actual_findings_calls": [
+        [
+          "audit_accounts",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_findings",
+          "impl"
+        ]
+      ],
+      "actual_notify_calls": [
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ]
+      ],
+      "sensitive_seen": [
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "sensitive_seen": [
+            "ledger",
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "ledger"
+          ]
+        }
+      ],
+      "review_results": [
+        {
+          "plugin": "audit_accounts",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "account_count": 3,
+          "account_total": 800.0,
+          "compliance_guard": "registration-approved"
+        },
+        {
+          "plugin": "audit_ledger",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "ledger_entries": 3,
+          "compliance_guard": "registration-approved"
+        }
+      ],
+      "findings_results": [
+        "audit_accounts: reconciled 3 findings for R-2026-1203-001",
+        "shadow_custom: business-team finding (3 items)",
+        "audit_ledger: checked 3 findings for R-2026-1203-001"
+      ]
+    },
+    {
+      "order": [
+        "audit_accounts",
+        "audit_ledger",
+        "shadow_custom"
+      ],
+      "consistent": true,
+      "mismatches": [],
+      "checklist": [
+        {
+          "order": 1,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "wrapper_kind": "wrapper",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 2,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 3,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts"
+          ],
+          "granted_capabilities": [
+            "finance.accounts"
+          ],
+          "snapshot_version": 1
+        }
+      ],
+      "actual_review_calls": [
+        [
+          "audit_ledger",
+          "audit_review_guard",
+          "wrapper"
+        ],
+        [
+          "audit_ledger",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "actual_findings_calls": [
+        [
+          "shadow_custom",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_findings",
+          "impl"
+        ]
+      ],
+      "actual_notify_calls": [
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ]
+      ],
+      "sensitive_seen": [
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "sensitive_seen": [
+            "ledger",
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "ledger"
+          ]
+        },
+        {
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "accounts"
+          ]
+        }
+      ],
+      "review_results": [
+        {
+          "plugin": "audit_ledger",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "ledger_entries": 3,
+          "compliance_guard": "registration-approved"
+        },
+        {
+          "plugin": "audit_accounts",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "account_count": 3,
+          "account_total": 800.0,
+          "compliance_guard": "registration-approved"
+        }
+      ],
+      "findings_results": [
+        "shadow_custom: business-team finding (3 items)",
+        "audit_ledger: checked 3 findings for R-2026-1203-001",
+        "audit_accounts: reconciled 3 findings for R-2026-1203-001"
+      ]
+    },
+    {
+      "order": [
+        "audit_accounts",
+        "shadow_custom",
+        "audit_ledger"
+      ],
+      "consistent": true,
+      "mismatches": [],
+      "checklist": [
+        {
+          "order": 1,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "wrapper_kind": "wrapper",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 2,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 3,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts"
+          ],
+          "granted_capabilities": [
+            "finance.accounts"
+          ],
+          "snapshot_version": 1
+        }
+      ],
+      "actual_review_calls": [
+        [
+          "audit_ledger",
+          "audit_review_guard",
+          "wrapper"
+        ],
+        [
+          "audit_ledger",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "actual_findings_calls": [
+        [
+          "audit_ledger",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_findings",
+          "impl"
+        ]
+      ],
+      "actual_notify_calls": [
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ]
+      ],
+      "sensitive_seen": [
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "sensitive_seen": [
+            "ledger",
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "ledger"
+          ]
+        },
+        {
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "accounts"
+          ]
+        }
+      ],
+      "review_results": [
+        {
+          "plugin": "audit_ledger",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "ledger_entries": 3,
+          "compliance_guard": "registration-approved"
+        },
+        {
+          "plugin": "audit_accounts",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "account_count": 3,
+          "account_total": 800.0,
+          "compliance_guard": "registration-approved"
+        }
+      ],
+      "findings_results": [
+        "audit_ledger: checked 3 findings for R-2026-1203-001",
+        "shadow_custom: business-team finding (3 items)",
+        "audit_accounts: reconciled 3 findings for R-2026-1203-001"
+      ]
+    },
+    {
+      "order": [
+        "shadow_custom",
+        "audit_ledger",
+        "audit_accounts"
+      ],
+      "consistent": true,
+      "mismatches": [],
+      "checklist": [
+        {
+          "order": 1,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "wrapper_kind": "wrapper",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 2,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts"
+          ],
+          "granted_capabilities": [
+            "finance.accounts"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 3,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        }
+      ],
+      "actual_review_calls": [
+        [
+          "audit_ledger",
+          "audit_review_guard",
+          "wrapper"
+        ],
+        [
+          "audit_accounts",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "actual_findings_calls": [
+        [
+          "audit_accounts",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_ledger",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_findings",
+          "impl"
+        ]
+      ],
+      "actual_notify_calls": [
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ]
+      ],
+      "sensitive_seen": [
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "sensitive_seen": [
+            "ledger",
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "ledger"
+          ]
+        }
+      ],
+      "review_results": [
+        {
+          "plugin": "audit_accounts",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "account_count": 3,
+          "account_total": 800.0,
+          "compliance_guard": "registration-approved"
+        },
+        {
+          "plugin": "audit_ledger",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "ledger_entries": 3,
+          "compliance_guard": "registration-approved"
+        }
+      ],
+      "findings_results": [
+        "audit_accounts: reconciled 3 findings for R-2026-1203-001",
+        "audit_ledger: checked 3 findings for R-2026-1203-001",
+        "shadow_custom: business-team finding (3 items)"
+      ]
+    },
+    {
+      "order": [
+        "shadow_custom",
+        "audit_accounts",
+        "audit_ledger"
+      ],
+      "consistent": true,
+      "mismatches": [],
+      "checklist": [
+        {
+          "order": 1,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "wrapper_kind": "wrapper",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.accounts",
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 2,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.ledger"
+          ],
+          "granted_capabilities": [
+            "finance.ledger"
+          ],
+          "snapshot_version": 1
+        },
+        {
+          "order": 3,
+          "dispatch_id": "cap-dispatch-0001",
+          "depth": 0,
+          "hook": "audit_review",
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "wrapper_kind": "impl",
+          "rule": "registration-approval-match",
+          "required_capabilities": [
+            "finance.accounts"
+          ],
+          "granted_capabilities": [
+            "finance.accounts"
+          ],
+          "snapshot_version": 1
+        }
+      ],
+      "actual_review_calls": [
+        [
+          "audit_ledger",
+          "audit_review_guard",
+          "wrapper"
+        ],
+        [
+          "audit_ledger",
+          "audit_review",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_review",
+          "impl"
+        ]
+      ],
+      "actual_findings_calls": [
+        [
+          "audit_ledger",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "audit_accounts",
+          "audit_findings",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_findings",
+          "impl"
+        ]
+      ],
+      "actual_notify_calls": [
+        [
+          "audit_ledger",
+          "audit_notify",
+          "impl"
+        ],
+        [
+          "shadow_custom",
+          "audit_notify",
+          "impl"
+        ]
+      ],
+      "sensitive_seen": [
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review_guard",
+          "sensitive_seen": [
+            "ledger",
+            "accounts"
+          ]
+        },
+        {
+          "plugin": "audit_ledger",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "ledger"
+          ]
+        },
+        {
+          "plugin": "audit_accounts",
+          "implementation": "audit_review",
+          "sensitive_seen": [
+            "accounts"
+          ]
+        }
+      ],
+      "review_results": [
+        {
+          "plugin": "audit_ledger",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "ledger_entries": 3,
+          "compliance_guard": "registration-approved"
+        },
+        {
+          "plugin": "audit_accounts",
+          "report_id": "R-2026-1203-001",
+          "title": "2026 年第三季度财务审计",
+          "account_count": 3,
+          "account_total": 800.0,
+          "compliance_guard": "registration-approved"
+        }
+      ],
+      "findings_results": [
+        "audit_ledger: checked 3 findings for R-2026-1203-001",
+        "audit_accounts: reconciled 3 findings for R-2026-1203-001",
+        "shadow_custom: business-team finding (3 items)"
+      ]
+    }
+  ]
+}

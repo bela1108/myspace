@@ -32,6 +32,8 @@ from ._result import Result
 if TYPE_CHECKING:
     import importlib.metadata
 
+    from ._capability import CapabilityPolicy
+
 
 _BeforeTrace: TypeAlias = Callable[[str, Sequence[HookImpl], Mapping[str, Any]], None]
 _AfterTrace: TypeAlias = Callable[
@@ -155,9 +157,16 @@ class PluginManager:
         The short project name. Prefer snake case. Make sure it's unique!
     """
 
-    def __init__(self, project_name: str) -> None:
+    def __init__(
+        self,
+        project_name: str,
+        capability_policy: CapabilityPolicy | None = None,
+    ) -> None:
         #: The project name.
         self.project_name: Final = project_name
+        #: Optional capability approval constraint; ``None`` keeps upstream
+        #: behavior (all registered implementations are called).
+        self._capability_policy: CapabilityPolicy | None = capability_policy
         self._name2plugin: Final[dict[str, _Plugin]] = {}
         self._name2dist: Final[dict[str, importlib.metadata.Distribution]] = {}
         #: The "hook relay", used to call a hook on all registered plugins.
@@ -168,6 +177,22 @@ class PluginManager:
             "pluginmanage"
         )
         self._inner_hookexec = _multicall
+
+    @property
+    def capability_policy(self) -> CapabilityPolicy | None:
+        """The optional capability approval policy attached to this manager."""
+        return self._capability_policy
+
+    def attach_capability_policy(self, policy: CapabilityPolicy) -> None:
+        """Attach a :class:`~pluggy.CapabilityPolicy` after construction.
+
+        Existing hook callers pick up the policy immediately; callers created
+        afterwards receive it at construction time.
+        """
+        self._capability_policy = policy
+        for hook_caller in self.hook.__dict__.values():
+            if isinstance(hook_caller, HookCaller):
+                hook_caller._capability_policy = policy
 
     def _hookexec(
         self,
@@ -248,13 +273,22 @@ class PluginManager:
         for hook_name, hookimpl, verified in hookimpls:
             hook = getattr(self.hook, hook_name, None)
             if hook is None:
-                hook = HookCaller(hook_name, self._hookexec)
+                hook = HookCaller(
+                    hook_name,
+                    self._hookexec,
+                    capability_policy=self._capability_policy,
+                )
                 setattr(self.hook, hook_name, hook)
             elif not verified and hook.has_spec():
                 # An earlier impl's historic replay added this spec after the
                 # first pass. Failing here leaves the plugin partially
                 # registered, but only user code during replay can get here.
                 self._verify_hook(hook, hookimpl)
+            if self._capability_policy is not None:
+                # Bind the registration-time approval to this exact HookImpl
+                # before historic replay / chain insertion so the dispatch
+                # snapshot sees the same grant the registry recorded.
+                self._capability_policy.stamp(hook_name, hookimpl)
             hook._maybe_apply_history(hookimpl)
             hook._add_hookimpl(hookimpl)
         return plugin_name
@@ -331,6 +365,9 @@ class PluginManager:
             self._name2plugin.pop(name, None)
         self._name2dist.pop(name, None)
 
+        if self._capability_policy is not None:
+            self._capability_policy.note_unregistration(name, plugin)
+
         return plugin
 
     def set_blocked(self, name: str) -> None:
@@ -364,7 +401,13 @@ class PluginManager:
             if spec_opts is not None:
                 hc: HookCaller | None = getattr(self.hook, name, None)
                 if hc is None:
-                    hc = HookCaller(name, self._hookexec, module_or_class, spec_opts)
+                    hc = HookCaller(
+                        name,
+                        self._hookexec,
+                        module_or_class,
+                        spec_opts,
+                        capability_policy=self._capability_policy,
+                    )
                     setattr(self.hook, name, hc)
                 else:
                     # Plugins registered this hook without knowing the spec.

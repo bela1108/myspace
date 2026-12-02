@@ -8,12 +8,17 @@ from collections.abc import Callable
 from collections.abc import Generator
 from typing import Final
 from typing import final
+from typing import TYPE_CHECKING
 from typing import TypeAlias
 from typing import TypeVar
 
 from ._config import HookimplOpts
 from ._decorators import varnames
 from ._result import Result
+
+
+if TYPE_CHECKING:
+    from ._capability import CapabilityGrant
 
 
 _T = TypeVar("_T")
@@ -28,6 +33,7 @@ class HookImpl:
 
     __slots__ = (
         "argnames",
+        "capability",
         "function",
         "hookwrapper",
         "kwargnames",
@@ -64,6 +70,10 @@ class HookImpl:
         self.opts: Final = hook_impl_opts
         #: The name of the plugin which defined this hook implementation.
         self.plugin_name: Final = plugin_name
+        #: Registration-time capability approval stamped by a
+        #: :class:`~pluggy.CapabilityPolicy`, or ``None`` when no capability
+        #: constraint is attached or the implementation has no approval.
+        self.capability: CapabilityGrant | None = None
         #: Whether the hook implementation is a :ref:`wrapper <hookwrapper>`.
         self.wrapper: Final = hook_impl_opts["wrapper"]
         #: Whether the hook implementation is an :ref:`old-style wrapper
