@@ -11,6 +11,17 @@ from abc import ABC
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Generic, TypeVar
 
+from .gate import (  # noqa: F401 - gate names are re-exported from events
+    AuthorizationGate,
+    BusinessMessageGate,
+    DeliveryGate,
+    Gate,
+    MessageAuthorizationGate,
+    MessageFilter,
+    MessageGate,
+    PermissionGate,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 

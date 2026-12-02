@@ -4,6 +4,9 @@ Release History
 1.4.0 (unreleased)
 ------------------
 
+- Add an optional message gate that buffers inbound data-message fragments
+  until a caller-supplied permission generation and decider authorize the
+  complete message. Control frames keep their normal event path.
 - Require ``event_hint`` when constructing ``RemoteProtocolError``.
   This is an API-breaking change.
 

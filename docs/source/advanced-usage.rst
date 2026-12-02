@@ -70,6 +70,52 @@ directly.
     for event in connection.events():
         # As with WSConnection, only without any handshake events
 
+Authorizing complete messages
+-----------------------------
+
+Some applications need to withhold a business message until a complete,
+currently-authorized message is available.  For example, a multi-frame task
+update may arrive while a permission is revoked between its first and final
+fragment.  The optional message gate sits at the event-delivery layer and is
+enabled by supplying a :class:`~wsproto.gate.MessageGate`::
+
+    from wsproto.gate import MessageGate
+
+    gate = MessageGate(permission_generation=1, decider=is_allowed)
+    connection = Connection(SERVER, message_gate=gate)
+
+    # Later, when permission is revoked:
+    gate.revoke()
+
+A gate may also be passed to :meth:`~wsproto.connection.Connection.events`, or
+configured with :meth:`~wsproto.connection.Connection.set_message_gate`.  With
+a gate active, data-message fragments are accumulated and are not yielded as
+they arrive.  When the final fragment arrives, wsproto compares the permission
+generation captured when the message started with the final generation and
+asks the decider about the complete :class:`~wsproto.events.Message`.  If either
+check fails, every fragment of that message is discarded.
+
+Control frames keep their normal path.  ``Ping``, ``Pong``, and
+``CloseConnection`` events are yielded exactly as without a gate, including
+while a data message is pending.  A close frame also discards the pending data
+message, because an incomplete message is never delivered.
+
+The gate does not replace frame validation or extension processing.  Frames are
+parsed, negotiated extensions are applied, and TEXT payloads are UTF-8 decoded
+before the gate is consulted.  Invalid UTF-8 therefore still produces an
+``CloseConnection`` with code 1007 even if the message would not have been
+authorized, and the decider sees extension output rather than wire bytes.
+
+A rejected message is a delivery decision only: it does not change
+``Connection.state`` and does not send a close frame.  Connection lifetime stays
+with the application.  If the receiver decides to close, it sends
+``CloseConnection`` in the usual way and enters ``LOCAL_CLOSING``; the peer
+receiving that event enters ``REMOTE_CLOSING`` and is responsible for sending
+the response, after which the initiator moves to ``CLOSED``.  If the peer
+initiates the close, the receiver of the event is responsible for responding.
+The gate does not alter that handshake or send a response on the caller's
+behalf.
+
 HTTP/2
 ------
 

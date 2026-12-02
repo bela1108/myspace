@@ -344,9 +344,15 @@ class FrameDecoder:
         self.masker: None | XorMaskerNull | XorMaskerSimple = None
         self.payload_required = 0
         self.payload_consumed = 0
+        self._consumed_bytes = 0
+        self.frame_start_offset: int | None = None
 
     def receive_bytes(self, data: bytes) -> None:
         self.buffer.feed(data)
+
+    def _commit_buffer(self) -> None:
+        self._consumed_bytes += self.buffer.bytes_used
+        self.buffer.commit()
 
     def process_buffer(self) -> Frame | None:
         if not self.header and not self.parse_header():
@@ -363,7 +369,7 @@ class FrameDecoder:
         payload = self.buffer.consume_at_most(payload_remaining)
         if not payload and self.header.payload_len > 0:
             return None
-        self.buffer.commit()
+        self._commit_buffer()
 
         self.payload_consumed += len(payload)
         finished = self.payload_consumed == self.header.payload_len
@@ -400,6 +406,7 @@ class FrameDecoder:
         return frame
 
     def parse_header(self) -> bool:
+        self.frame_start_offset = self._consumed_bytes + self.buffer.bytes_used
         data = self.buffer.consume_exactly(2)
         if data is None:
             self.buffer.rollback()
@@ -446,7 +453,7 @@ class FrameDecoder:
         else:
             self.masker = XorMaskerNull()
 
-        self.buffer.commit()
+        self._commit_buffer()
         self.header = Header(fin, rsv, opcode, payload_len, None)
         self.effective_opcode = self.header.opcode
         if self.header.opcode.iscontrol():
@@ -517,6 +524,7 @@ class FrameProtocol:
         self._frame_decoder = FrameDecoder(self.client, self.extensions)
         self._message_decoder = MessageDecoder()
         self._parse_more = self._parse_more_gen()
+        self._last_frame_start_offset: int | None = None
 
         self._outbound_opcode: Opcode | None = None
 
@@ -568,6 +576,7 @@ class FrameProtocol:
             frame = self._frame_decoder.process_buffer()
 
             if frame is not None:
+                self._last_frame_start_offset = self._frame_decoder.frame_start_offset
                 if not frame.opcode.iscontrol():
                     frame = self._message_decoder.process_frame(frame)
                 elif frame.opcode == Opcode.CLOSE:
@@ -585,6 +594,11 @@ class FrameProtocol:
                 break
             else:
                 yield event
+
+    @property
+    def last_frame_start_offset(self) -> int | None:
+        """Absolute stream offset at which the last yielded frame started."""
+        return self._last_frame_start_offset
 
     def close(self, code: int | None = None, reason: str | None = None) -> bytearray:
         payload = bytearray()

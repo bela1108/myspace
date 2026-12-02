@@ -84,6 +84,12 @@ required, while others have default values.
 .. autoclass:: wsproto.events.Pong
    :members:
 
+Message authorization
+---------------------
+
+.. autoclass:: wsproto.gate.MessageGate
+   :members:
+
 Frame Protocol
 --------------
 
