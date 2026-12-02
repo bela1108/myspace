@@ -71,7 +71,7 @@ if __name__ == '__main__':
 import base64, calendar, email.utils, functools, hmac, itertools, \
     mimetypes, os, re, tempfile, threading, time, warnings, weakref, hashlib
 
-from types import FunctionType
+from types import FunctionType, MappingProxyType
 from datetime import date as datedate, datetime, timedelta
 from tempfile import NamedTemporaryFile
 from traceback import format_exc, print_exc
@@ -204,6 +204,132 @@ class cached_property:
         if obj is None: return self
         value = obj.__dict__[self.func.__name__] = self.func(obj)
         return value
+
+
+class RequestAuditContext:
+    """ Read-only request audit state shared across mounted WSGI applications. """
+
+    def __init__(self, environ):
+        request = BaseRequest(environ)
+        object.__setattr__(self, '_environ', environ)
+        object.__setattr__(self, '_identity', {})
+        object.__setattr__(self, '_mounts', ())
+        object.__setattr__(self, '_routes', ())
+        object.__setattr__(self, '_mounts', (self._make_mount('/', None),))
+        object.__setattr__(self, 'identity', MappingProxyType(self._identity))
+        object.__setattr__(self, 'mounts', self._mounts)
+        object.__setattr__(self, 'routes', self._routes)
+        object.__setattr__(self, 'remote_addr', request.remote_addr)
+        object.__setattr__(self, 'remote_route', tuple(request.remote_route))
+        object.__setattr__(self, 'method', request.method)
+        object.__setattr__(self, 'path', request.path)
+        object.__setattr__(self, 'entry_path', request.path)
+        object.__setattr__(self, 'origin', MappingProxyType({
+            'remote_addr': request.remote_addr,
+            'remote_route': tuple(request.remote_route),
+            'method': request.method,
+            'path': request.path,
+        }))
+        try:
+            url = request.url
+        except UnicodeError:
+            url = None
+        object.__setattr__(self, 'url', url)
+
+    @staticmethod
+    def _app_name(app):
+        return type(app).__name__
+
+    def _make_mount(self, prefix, app=None):
+        return MappingProxyType({
+            'depth': len(self._mounts),
+            'prefix': prefix,
+            'script_name': BaseRequest(self._environ).script_name,
+            'target': self._environ.get('bottle.app') if app is None else app,
+            'app': (
+                app if app is not None
+                else self._app_name(self._environ.get('bottle.app'))
+            ),
+        })
+
+    def enter_mount(self, prefix, app):
+        entry = self._make_mount(prefix, self._app_name(app))
+        entry = MappingProxyType(dict(entry, target=app))
+        object.__setattr__(self, '_mounts', self._mounts + (entry,))
+        object.__setattr__(self, 'mounts', self._mounts)
+        return MappingProxyType(entry)
+
+    def leave_mount(self):
+        if len(self._mounts) > 1:
+            object.__setattr__(self, '_mounts', self._mounts[:-1])
+            object.__setattr__(self, 'mounts', self._mounts)
+
+    def claim_identity(self, **identity):
+        for name, value in identity.items():
+            if name not in self._identity:
+                self._identity[name] = value
+
+    @property
+    def depth(self):
+        return len(self._mounts) - 1
+
+    def record_route(self, route=None, rule=None, state='matched', **details):
+        request = BaseRequest(self._environ)
+        entry = {
+            'depth': len(self._mounts) - 1,
+            'entry_prefix': self._mounts[-1]['prefix'],
+            'target': self._environ.get('bottle.app'),
+            'app': self._app_name(self._environ.get('bottle.app')),
+            'method': request.method,
+            'path': request.path,
+            'entry_path': self.entry_path,
+            'full_path': request.fullpath,
+            'rule': rule if rule is not None else getattr(route, 'rule', None),
+            'route_name': getattr(route, 'name', None),
+            'route_method': getattr(route, 'method', None),
+            'state': state,
+            'chunks': 0,
+        }
+        entry.update(details)
+        object.__setattr__(self, '_routes', self._routes + (MappingProxyType(entry),))
+        object.__setattr__(self, 'routes', self._routes)
+        return len(self._routes) - 1
+
+    def update_route(self, index, **details):
+        entry = dict(self._routes[index])
+        entry.update(details)
+        routes = list(self._routes)
+        routes[index] = MappingProxyType(entry)
+        object.__setattr__(self, '_routes', tuple(routes))
+        object.__setattr__(self, 'routes', self._routes)
+
+    def snapshot(self):
+        return {
+            'identity': dict(self._identity),
+            'mounts': tuple(self._mounts),
+            'routes': tuple(self._routes),
+            'remote_addr': self.remote_addr,
+            'remote_route': self.remote_route,
+            'method': self.method,
+            'path': self.path,
+            'entry_path': self.entry_path,
+            'origin': dict(self.origin),
+            'url': self.url,
+        }
+
+    def __setattr__(self, name, value):
+        raise AttributeError('Request audit context is read-only.')
+
+    def __delattr__(self, name):
+        raise AttributeError('Request audit context is read-only.')
+
+
+def _request_audit(environ):
+    audit = environ.get('bottle.audit')
+    if audit is None:
+        audit = RequestAuditContext(environ)
+        environ['bottle.audit'] = audit
+    return audit
 
 
 class lazy_attribute:
@@ -676,13 +802,15 @@ class Bottle:
 
         return decorator
 
-    def _mount_wsgi(self, prefix, app, **options):
+    def _mount_wsgi_wrapper(self, prefix, app):
         segments = [p for p in prefix.split('/') if p]
         if not segments:
             raise ValueError('WSGI applications cannot be mounted to "/".')
         path_depth = len(segments)
 
-        def mountpoint_wrapper():
+        def mountpoint_wrapper(*args, **kwargs):
+            audit = _request_audit(request.environ)
+            mount = audit.enter_mount(prefix, app)
             try:
                 request.path_shift(path_depth)
                 rs = HTTPResponse([])
@@ -697,14 +825,39 @@ class Bottle:
                         rs.add_header(name, value)
                     return rs.body.append
 
-                body = app(request.environ, start_response)
+                if isinstance(app, Bottle):
+                    default_app.push(app)
+                    try:
+                        body = app(request.environ, start_response)
+                    finally:
+                        default_app.pop()
+                else:
+                    body = app(request.environ, start_response)
                 rs.body = itertools.chain(rs.body, body) if rs.body else body
+                close = getattr(rs.body, 'close', None)
+                def close_mount():
+                    try:
+                        if close is not None:
+                            close()
+                    finally:
+                        if audit.mounts and audit.mounts[-1] is mount:
+                            audit.leave_mount()
+                rs.body = _closeiter(rs.body, close_mount)
                 return rs
+            except Exception:
+                if audit.mounts and audit.mounts[-1] is mount:
+                    audit.leave_mount()
+                raise
             finally:
                 request.path_shift(-path_depth)
 
+        return mountpoint_wrapper
+
+    def _mount_wsgi(self, prefix, app, **options):
+        mountpoint_wrapper = self._mount_wsgi_wrapper(prefix, app)
+        segments = [p for p in prefix.split('/') if p]
         options.setdefault('skip', True)
-        options.setdefault('method', 'PROXY')
+        options.setdefault('method', 'PROXY' if not isinstance(app, Bottle) else 'ANY')
         options.setdefault('mountpoint', {'prefix': prefix, 'target': app})
         options['callback'] = mountpoint_wrapper
 
@@ -714,26 +867,43 @@ class Bottle:
 
     def _mount_app(self, prefix, app, **options):
         if app in self._mounts or '_mount.app' in app.config:
-            depr(0, 13, "Application mounted multiple times. Falling back to WSGI mount.",
-                 "Clone application before mounting to a different location.")
-            return self._mount_wsgi(prefix, app, **options)
-
-        if options:
+            if options or not prefix.endswith('/'):
+                return self._mount_wsgi(prefix, app, **options)
+        elif options:
             depr(0, 13, "Unsupported mount options. Falling back to WSGI mount.",
                  "Do not specify any route options when mounting bottle application.")
             return self._mount_wsgi(prefix, app, **options)
-
-        if not prefix.endswith("/"):
+        elif not prefix.endswith("/"):
             depr(0, 13, "Prefix must end in '/'. Falling back to WSGI mount.",
                  "Consider adding an explicit redirect from '/prefix' to '/prefix/' in the parent application.")
             return self._mount_wsgi(prefix, app, **options)
 
-        self._mounts.append(app)
-        app.config['_mount.prefix'] = prefix
-        app.config['_mount.app'] = self
-        for route in app.routes:
-            route.rule = prefix + route.rule.lstrip('/')
-            self.add_route(route)
+        first_mount = app not in self._mounts and '_mount.app' not in app.config
+        if first_mount:
+            app.config['_mount.prefix'] = prefix
+            app.config['_mount.app'] = self
+            self._mounts.append(app)
+            mountpoint_wrapper = self._mount_wsgi_wrapper(prefix, app)
+            for route in app.routes:
+                mounted_route = Route(
+                    self,
+                    prefix + route.rule.lstrip('/'),
+                    route.method,
+                    mountpoint_wrapper,
+                    name=route.name,
+                    skiplist=[True],
+                    mountpoint={'prefix': prefix, 'target': app},
+                )
+                self.add_route(mounted_route)
+            self.route(
+                prefix.rstrip('/') + '/<:re:.*>',
+                callback=mountpoint_wrapper,
+                method='ANY',
+                skip=True,
+                mountpoint={'prefix': prefix, 'target': app},
+            )
+        else:
+            self._mount_wsgi(prefix, app)
 
     def mount(self, prefix, app, **options):
         """ Mount an application (:class:`Bottle` or plain WSGI) to a specific
@@ -941,23 +1111,36 @@ class Bottle:
         return tob(template(ERROR_PAGE_TEMPLATE, e=res, template_settings=dict(name='__ERROR_PAGE_TEMPLATE')))
 
     def _handle(self, environ):
-        path = environ['bottle.raw_path'] = environ['PATH_INFO']
-        environ['PATH_INFO'] = _wsgi_recode(path)
+        if 'bottle.raw_path' in environ:
+            path = environ['bottle.raw_path']
+        else:
+            path = environ['bottle.raw_path'] = environ['PATH_INFO']
+            environ['PATH_INFO'] = _wsgi_recode(path)
 
         environ['bottle.app'] = self
         request.bind(environ)
         response.bind()
+        audit = _request_audit(environ)
         out = None
+        route_index = None
 
         try:
             try:
                 self.trigger_hook('before_request')
                 route, args = self.router.match(environ)
+                route_index = audit.record_route(route)
                 environ['route.handle'] = route
                 environ['bottle.route'] = route
                 environ['route.url_args'] = args
                 out = route.call(**args)
+                audit.update_route(route_index, state='dispatched')
             except HTTPResponse as E:
+                if route_index is None:
+                    route_index = audit.record_route(
+                        state='response', status=E.status_code)
+                else:
+                    audit.update_route(route_index, state='response',
+                                       status=E.status_code)
                 out = E
             finally:
                 if isinstance(out, HTTPResponse):
@@ -965,12 +1148,18 @@ class Bottle:
                 try:
                     self.trigger_hook('after_request')
                 except HTTPResponse as E:
+                    if route_index is not None:
+                        audit.update_route(route_index, state='response',
+                                           status=E.status_code)
                     out = E
                     out.apply(response)
         except (KeyboardInterrupt, SystemExit, MemoryError):
             raise
         except Exception as E:
             _try_close(out)
+            if route_index is not None:
+                audit.update_route(route_index, state='error',
+                                   status=500, error=str(E))
             if not self.catchall: raise
             stacktrace = format_exc()
             environ['wsgi.errors'].write(stacktrace)
@@ -1053,7 +1242,34 @@ class Bottle:
             msg = 'Unsupported response type: %s' % type(first)
             return self._cast(HTTPError(500, msg))
         if hasattr(out, 'close'):
-            new_iter = _closeiter(new_iter, out.close)
+            audit = request.environ.get('bottle.audit')
+            route_index = len(audit.routes) - 1 if audit else -1
+            chunks = 0
+            def audit_close():
+                out.close()
+                if audit is not None and route_index >= 0:
+                    if audit.routes[route_index]['state'] == 'dispatched':
+                        audit.update_route(route_index, state='completed', chunks=chunks)
+            source_iter = iter(new_iter)
+            def audit_iter():
+                nonlocal chunks
+                try:
+                    for item in source_iter:
+                        chunks += 1
+                        yield item
+                except (KeyboardInterrupt, SystemExit, MemoryError):
+                    raise
+                except Exception as error:
+                    if audit is not None and route_index >= 0:
+                        audit.update_route(
+                            route_index,
+                            state='error',
+                            status=500,
+                            chunks=chunks,
+                            error=str(error),
+                        )
+                    raise
+            new_iter = _closeiter(audit_iter(), audit_close)
         return new_iter
 
     def wsgi(self, environ, start_response):
@@ -1140,6 +1356,11 @@ class BaseRequest:
     def route(self):
         """ The bottle :class:`Route` object that matches this request. """
         raise RuntimeError('This request is not connected to a route.')
+
+    @property
+    def audit(self):
+        """ The read-only request audit context shared by mounted applications. """
+        return _request_audit(self.environ)
 
     @DictProperty('environ', 'route.url_args', read_only=True)
     def url_args(self):
