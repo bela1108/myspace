@@ -1,0 +1,142 @@
+{
+  "command": "python -m fleet_offline",
+  "tuf_version": "7.0.1",
+  "real_run_clock": "2026-12-03T03:53:47.284154+08:00",
+  "temporary_workdir": "/Users/bill/.local/share/domain-feedback/codex/workers/W27/tmp/fleet-offline-shift-n9uv5q1h",
+  "temporary_cache_dir": "/Users/bill/.local/share/domain-feedback/codex/workers/W27/tmp/fleet-offline-shift-n9uv5q1h/metadata-cache",
+  "outputs": {
+    "before_markdown": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-092/reports/fleet_shift/before_handover_plan.md",
+    "before_json": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-092/reports/fleet_shift/before_handover_plan.json",
+    "after_markdown": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-092/reports/fleet_shift/after_shift_reconfirmation.md",
+    "after_json": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-092/reports/fleet_shift/after_shift_reconfirmation.json"
+  },
+  "logical_times": {
+    "plan_at": "2026-12-03T18:00:00+08:00",
+    "handover_at": "2026-12-03T18:30:00+08:00",
+    "confirm_at": "2026-12-04T08:20:00+08:00",
+    "plan_valid_until": "2026-12-04T09:00:00+08:00",
+    "late_replay_at": "2026-12-04T09:40:00+08:00",
+    "metadata_expires_at": "2026-12-17T23:59:00+08:00",
+    "metadata_expired_probe_at": "2026-12-18T09:00:00+08:00"
+  },
+  "plan": {
+    "plan_id": "FLEET-PLAN-20261203-EVENING",
+    "created_at": "2026-12-03T18:00:00+08:00",
+    "valid_until": "2026-12-04T09:00:00+08:00",
+    "entry_count": 8,
+    "device_ids": [
+      "VX100-B09-01",
+      "VX100-B09-02",
+      "VX100-B10-01",
+      "VX100-B10-02",
+      "VX200-B09-01",
+      "VX200-B10-01",
+      "VX200-B11-01",
+      "VX200-B11-02"
+    ]
+  },
+  "before_summary": {
+    "total_devices": 13,
+    "status_counts": {
+      "approvable": 8,
+      "blocked_approval": 1,
+      "blocked_missing_role": 2,
+      "blocked_scope": 1,
+      "no_target": 1
+    },
+    "approvable_device_ids": [
+      "VX100-B09-01",
+      "VX100-B09-02",
+      "VX100-B10-01",
+      "VX100-B10-02",
+      "VX200-B09-01",
+      "VX200-B10-01",
+      "VX200-B11-01",
+      "VX200-B11-02"
+    ],
+    "affected_by_missing_role": {
+      "vx300-release": [
+        "VX300-B11-01",
+        "VX300-B11-02"
+      ]
+    },
+    "blocked_device_ids": [
+      "VX100-B11-01",
+      "VX200-B12-01",
+      "VX300-B11-01",
+      "VX300-B11-02",
+      "VX400-B12-01"
+    ],
+    "logical_now": "2026-12-03T18:00:00+08:00",
+    "plan_id": "FLEET-PLAN-20261203-EVENING",
+    "plan_valid_until": "2026-12-04T09:00:00+08:00"
+  },
+  "after_summary": {
+    "total_devices": 13,
+    "status_counts": {
+      "approvable": 8,
+      "blocked_approval": 1,
+      "blocked_missing_role": 2,
+      "blocked_scope": 1,
+      "no_target": 1
+    },
+    "approvable_device_ids": [
+      "VX100-B09-01",
+      "VX100-B09-02",
+      "VX100-B10-01",
+      "VX100-B10-02",
+      "VX200-B09-01",
+      "VX200-B10-01",
+      "VX200-B11-01",
+      "VX200-B11-02"
+    ],
+    "affected_by_missing_role": {
+      "vx300-release": [
+        "VX300-B11-01",
+        "VX300-B11-02"
+      ]
+    },
+    "blocked_device_ids": [
+      "VX100-B11-01",
+      "VX200-B12-01",
+      "VX300-B11-01",
+      "VX300-B11-02",
+      "VX400-B12-01"
+    ],
+    "logical_now": "2026-12-04T08:20:00+08:00",
+    "plan_id": "FLEET-PLAN-20261203-EVENING",
+    "plan_valid_until": "2026-12-04T09:00:00+08:00",
+    "reconfirmed_device_ids": [
+      "VX100-B09-01",
+      "VX100-B09-02",
+      "VX100-B10-01",
+      "VX100-B10-02",
+      "VX200-B09-01",
+      "VX200-B10-01",
+      "VX200-B11-01",
+      "VX200-B11-02"
+    ],
+    "reconfirmation_mismatches": [],
+    "plan_window_accepted_at_confirm": true
+  },
+  "late_replay": {
+    "plan_id": "FLEET-PLAN-20261203-EVENING",
+    "replayed_at": "2026-12-04T09:40:00+08:00",
+    "created_at": "2026-12-03T18:00:00+08:00",
+    "valid_until": "2026-12-04T09:00:00+08:00",
+    "accepted": false,
+    "expired": true,
+    "entry_count": 8,
+    "reason": "计划已于 2026-12-04T09:00:00+08:00 到期；重放只读取原有效期，不延长截止时间"
+  },
+  "late_clock_decision_counts": {
+    "approvable": 8,
+    "blocked_scope": 1,
+    "blocked_approval": 1,
+    "blocked_missing_role": 2,
+    "no_target": 1
+  },
+  "missing_cache_roles": [
+    "vx300-release"
+  ]
+}

@@ -1,0 +1,956 @@
+{
+  "phase_key": "before_handover",
+  "title": "车载更新离线策划报告（交班前后：交班前）",
+  "generated_at": "2026-12-03T18:00:00+08:00",
+  "logical_now": "2026-12-03T18:00:00+08:00",
+  "cache_dir": "/Users/bill/.local/share/domain-feedback/codex/workers/W27/tmp/fleet-offline-shift-n9uv5q1h/metadata-cache",
+  "workdir": "/Users/bill/.local/share/domain-feedback/codex/workers/W27/tmp/fleet-offline-shift-n9uv5q1h",
+  "clock_notes": {
+    "plan_at": "2026-12-03T18:00:00+08:00",
+    "handover_at": "2026-12-03T18:30:00+08:00",
+    "confirm_at": "2026-12-04T08:20:00+08:00",
+    "plan_valid_until": "2026-12-04T09:00:00+08:00",
+    "late_replay_at": "2026-12-04T09:40:00+08:00",
+    "metadata_expires_at": "2026-12-17T23:59:00+08:00",
+    "metadata_expired_probe_at": "2026-12-18T09:00:00+08:00"
+  },
+  "cache_files": [
+    {
+      "file": "root.json",
+      "sha256": "17b4993b8efbe76825358f9ab3a301b20e13670f2e6cf6c75e5d371c82a985ec",
+      "length": 1913
+    },
+    {
+      "file": "timestamp.json",
+      "sha256": "1dd9894a4dda882816630b8772259096e62e48792bf251638a605ab68d7a069f",
+      "length": 559
+    },
+    {
+      "file": "snapshot.json",
+      "sha256": "c83d025de3afaeede33e7d9ba31ac133ea5212101a27843fcc4e1cc5f2d47f0d",
+      "length": 1082
+    },
+    {
+      "file": "targets.json",
+      "sha256": "a499cc44352da60c5cf030cc390bbdc15c29933bc0fa0d0b02d49c3b6030b68b",
+      "length": 1991
+    },
+    {
+      "file": "vx100-release.json",
+      "sha256": "d30f75943fde3da5358d449875c0f8602c6e991e10d83bc88b43983891d1bf19",
+      "length": 1021
+    },
+    {
+      "file": "vx200-release.json",
+      "sha256": "723e748eeed88ca91fa600f30516af288f162f67bc239d7b2619289b2750f5b9",
+      "length": 1572
+    }
+  ],
+  "roles": [
+    {
+      "name": "vx100-release",
+      "delegator": "targets",
+      "paths": [
+        "firmware/vx100/b2026-09/fw-2.4.1.bin"
+      ],
+      "keyids": [
+        "8824daf800dc989ff63c4ab61b961d51fbbceebcc81366ba0015e8bfdbe27c6c"
+      ],
+      "threshold": 1,
+      "cached": true,
+      "verified": true,
+      "version": 1,
+      "sha256": "d30f75943fde3da5358d449875c0f8602c6e991e10d83bc88b43983891d1bf19",
+      "note": "已通过快照哈希/版本、委派密钥签名与逻辑时间有效期校验"
+    },
+    {
+      "name": "vx200-release",
+      "delegator": "targets",
+      "paths": [
+        "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "firmware/vx200/b2026-12/fw-3.1.3-rc.bin"
+      ],
+      "keyids": [
+        "c31802dfea6cd26d74551473b91badce45890a60706b4e3dacb34ef4b25885c4"
+      ],
+      "threshold": 1,
+      "cached": true,
+      "verified": true,
+      "version": 1,
+      "sha256": "723e748eeed88ca91fa600f30516af288f162f67bc239d7b2619289b2750f5b9",
+      "note": "已通过快照哈希/版本、委派密钥签名与逻辑时间有效期校验"
+    },
+    {
+      "name": "vx300-release",
+      "delegator": "targets",
+      "paths": [
+        "firmware/vx300/b2026-11/fw-1.0.5.bin"
+      ],
+      "keyids": [
+        "77cc17f3d297c35a30a03d602d97f9eb217e089eaa919c733ac7d08e774c4a51"
+      ],
+      "threshold": 1,
+      "cached": false,
+      "verified": false,
+      "version": null,
+      "sha256": null,
+      "note": "必要委派角色元数据缺失：临时缓存中没有该角色文件"
+    }
+  ],
+  "queries": [
+    {
+      "path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+      "role": "vx100-release",
+      "returned": true,
+      "approval_status": "approved",
+      "sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43",
+      "error_type": null,
+      "error_message": null
+    },
+    {
+      "path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+      "role": "vx200-release",
+      "returned": true,
+      "approval_status": "approved",
+      "sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8",
+      "error_type": null,
+      "error_message": null
+    },
+    {
+      "path": "firmware/vx200/b2026-12/fw-3.1.3-rc.bin",
+      "role": "vx200-release",
+      "returned": true,
+      "approval_status": "pending",
+      "sha256": "0c2eec2608d4758d25bdb16cc413d0e7310d8f9c3db277f2dac930d9acb154da",
+      "error_type": null,
+      "error_message": null
+    },
+    {
+      "path": "firmware/vx300/b2026-11/fw-1.0.5.bin",
+      "role": "vx300-release",
+      "returned": false,
+      "approval_status": null,
+      "sha256": null,
+      "error_type": "DownloadHTTPError",
+      "error_message": "offline cache miss for metadata 'vx300-release.json'"
+    }
+  ],
+  "decisions": [
+    {
+      "device": {
+        "device_id": "VX100-B09-01",
+        "model": "VX-100",
+        "batch": "MB-2026-09",
+        "site": "华东-杭州车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-118",
+              "approved_at": "2026-12-01T10:15:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx100-release",
+              "status": "approved"
+            },
+            "firmware_version": "2.4.1",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10"
+              ],
+              "models": [
+                "VX-100"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-100"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-118",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T10:15:00+08:00",
+          "required_role": "vx100-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx100/b2026-09/fw-2.4.1.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-118）",
+        "批准属性绑定的 TUF 角色 vx100-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX100-B09-02",
+        "model": "VX-100",
+        "batch": "MB-2026-09",
+        "site": "华东-杭州车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-118",
+              "approved_at": "2026-12-01T10:15:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx100-release",
+              "status": "approved"
+            },
+            "firmware_version": "2.4.1",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10"
+              ],
+              "models": [
+                "VX-100"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-100"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-118",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T10:15:00+08:00",
+          "required_role": "vx100-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx100/b2026-09/fw-2.4.1.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-118）",
+        "批准属性绑定的 TUF 角色 vx100-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX100-B10-01",
+        "model": "VX-100",
+        "batch": "MB-2026-10",
+        "site": "华东-宁波车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-118",
+              "approved_at": "2026-12-01T10:15:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx100-release",
+              "status": "approved"
+            },
+            "firmware_version": "2.4.1",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10"
+              ],
+              "models": [
+                "VX-100"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-100"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-118",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T10:15:00+08:00",
+          "required_role": "vx100-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx100/b2026-09/fw-2.4.1.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-118）",
+        "批准属性绑定的 TUF 角色 vx100-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX100-B10-02",
+        "model": "VX-100",
+        "batch": "MB-2026-10",
+        "site": "华东-宁波车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-118",
+              "approved_at": "2026-12-01T10:15:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx100-release",
+              "status": "approved"
+            },
+            "firmware_version": "2.4.1",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10"
+              ],
+              "models": [
+                "VX-100"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-100"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-118",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T10:15:00+08:00",
+          "required_role": "vx100-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx100/b2026-09/fw-2.4.1.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-118）",
+        "批准属性绑定的 TUF 角色 vx100-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX100-B11-01",
+        "model": "VX-100",
+        "batch": "MB-2026-11",
+        "site": "华南-深圳车场"
+      },
+      "status": "blocked_scope",
+      "matched": null,
+      "candidates": [],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": false,
+        "target_approval": false,
+        "approval_role_bound": false,
+        "required_role_available": false
+      },
+      "reasons": [
+        "型号 VX-100 存在已验目标，但批次 MB-2026-11 不在任何目标适用范围内"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX200-B09-01",
+        "model": "VX-200",
+        "batch": "MB-2026-09",
+        "site": "华北-北京车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-119",
+              "approved_at": "2026-12-01T11:05:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx200-release",
+              "status": "approved"
+            },
+            "firmware_version": "3.1.2",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10",
+                "MB-2026-11"
+              ],
+              "models": [
+                "VX-200"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-200"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10",
+            "MB-2026-11"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-119",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T11:05:00+08:00",
+          "required_role": "vx200-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx200/b2026-09/fw-3.1.2.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-119）",
+        "批准属性绑定的 TUF 角色 vx200-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX200-B10-01",
+        "model": "VX-200",
+        "batch": "MB-2026-10",
+        "site": "华北-天津车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-119",
+              "approved_at": "2026-12-01T11:05:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx200-release",
+              "status": "approved"
+            },
+            "firmware_version": "3.1.2",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10",
+                "MB-2026-11"
+              ],
+              "models": [
+                "VX-200"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-200"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10",
+            "MB-2026-11"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-119",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T11:05:00+08:00",
+          "required_role": "vx200-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx200/b2026-09/fw-3.1.2.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-119）",
+        "批准属性绑定的 TUF 角色 vx200-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX200-B11-01",
+        "model": "VX-200",
+        "batch": "MB-2026-11",
+        "site": "华北-北京车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-119",
+              "approved_at": "2026-12-01T11:05:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx200-release",
+              "status": "approved"
+            },
+            "firmware_version": "3.1.2",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10",
+                "MB-2026-11"
+              ],
+              "models": [
+                "VX-200"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-200"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10",
+            "MB-2026-11"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-119",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T11:05:00+08:00",
+          "required_role": "vx200-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx200/b2026-09/fw-3.1.2.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-119）",
+        "批准属性绑定的 TUF 角色 vx200-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX200-B11-02",
+        "model": "VX-200",
+        "batch": "MB-2026-11",
+        "site": "华北-石家庄车场"
+      },
+      "status": "approvable",
+      "matched": {
+        "path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "role_version": 1,
+        "target": {
+          "length": 102,
+          "hashes": {
+            "sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8"
+          },
+          "custom": {
+            "approval": {
+              "approval_id": "APV-2026-119",
+              "approved_at": "2026-12-01T11:05:00+08:00",
+              "approved_by": "车辆版本批准委员会",
+              "required_role": "vx200-release",
+              "status": "approved"
+            },
+            "firmware_version": "3.1.2",
+            "fleet_scope": {
+              "batches": [
+                "MB-2026-09",
+                "MB-2026-10",
+                "MB-2026-11"
+              ],
+              "models": [
+                "VX-200"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "models": [
+            "VX-200"
+          ],
+          "batches": [
+            "MB-2026-09",
+            "MB-2026-10",
+            "MB-2026-11"
+          ]
+        },
+        "approval": {
+          "status": "approved",
+          "approval_id": "APV-2026-119",
+          "approved_by": "车辆版本批准委员会",
+          "approved_at": "2026-12-01T11:05:00+08:00",
+          "required_role": "vx200-release"
+        }
+      },
+      "candidates": [
+        "firmware/vx200/b2026-09/fw-3.1.2.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": true,
+        "approval_role_bound": true,
+        "required_role_available": true
+      },
+      "reasons": [
+        "设备型号与管理批次均命中目标 custom.fleet_scope",
+        "目标批准属性 approved（单号 APV-2026-119）",
+        "批准属性绑定的 TUF 角色 vx200-release 已验签缓存"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX200-B12-01",
+        "model": "VX-200",
+        "batch": "MB-2026-12",
+        "site": "西南-成都车场"
+      },
+      "status": "blocked_approval",
+      "matched": null,
+      "candidates": [
+        "firmware/vx200/b2026-12/fw-3.1.3-rc.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": true,
+        "target_approval": false,
+        "approval_role_bound": true,
+        "required_role_available": false
+      },
+      "reasons": [
+        "firmware/vx200/b2026-12/fw-3.1.3-rc.bin: 批准状态=pending，批准角色=vx200-release，签名角色=vx200-release，角色绑定=一致"
+      ],
+      "affected_role": null
+    },
+    {
+      "device": {
+        "device_id": "VX300-B11-01",
+        "model": "VX-300",
+        "batch": "MB-2026-11",
+        "site": "华南-广州车场"
+      },
+      "status": "blocked_missing_role",
+      "matched": null,
+      "candidates": [
+        "firmware/vx300/b2026-11/fw-1.0.5.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": false,
+        "target_approval": false,
+        "approval_role_bound": false,
+        "required_role_available": false
+      },
+      "reasons": [
+        "必要角色 vx300-release 的元数据不在已验缓存中",
+        "该角色委派路径 firmware/vx300/b2026-11/fw-1.0.5.bin 覆盖此设备段",
+        "无法通过 updater 目标查询验证目标批准属性，因此该设备不进入可批准清单"
+      ],
+      "affected_role": "vx300-release"
+    },
+    {
+      "device": {
+        "device_id": "VX300-B11-02",
+        "model": "VX-300",
+        "batch": "MB-2026-11",
+        "site": "华南-广州车场"
+      },
+      "status": "blocked_missing_role",
+      "matched": null,
+      "candidates": [
+        "firmware/vx300/b2026-11/fw-1.0.5.bin"
+      ],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": false,
+        "target_approval": false,
+        "approval_role_bound": false,
+        "required_role_available": false
+      },
+      "reasons": [
+        "必要角色 vx300-release 的元数据不在已验缓存中",
+        "该角色委派路径 firmware/vx300/b2026-11/fw-1.0.5.bin 覆盖此设备段",
+        "无法通过 updater 目标查询验证目标批准属性，因此该设备不进入可批准清单"
+      ],
+      "affected_role": "vx300-release"
+    },
+    {
+      "device": {
+        "device_id": "VX400-B12-01",
+        "model": "VX-400",
+        "batch": "MB-2026-12",
+        "site": "西南-重庆车场"
+      },
+      "status": "no_target",
+      "matched": null,
+      "candidates": [],
+      "checks": {
+        "cache_chain_verified": true,
+        "device_scope": false,
+        "target_approval": false,
+        "approval_role_bound": false,
+        "required_role_available": false
+      },
+      "reasons": [
+        "已验缓存的委派图中没有适用于 VX-400/MB-2026-12 的目标或缺失角色路径"
+      ],
+      "affected_role": null
+    }
+  ],
+  "plan": {
+    "plan_id": "FLEET-PLAN-20261203-EVENING",
+    "created_at": "2026-12-03T18:00:00+08:00",
+    "valid_until": "2026-12-04T09:00:00+08:00",
+    "entries": [
+      {
+        "device_id": "VX100-B09-01",
+        "target_path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "approval_id": "APV-2026-118",
+        "target_sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX100-B09-02",
+        "target_path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "approval_id": "APV-2026-118",
+        "target_sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX100-B10-01",
+        "target_path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "approval_id": "APV-2026-118",
+        "target_sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX100-B10-02",
+        "target_path": "firmware/vx100/b2026-09/fw-2.4.1.bin",
+        "role": "vx100-release",
+        "approval_id": "APV-2026-118",
+        "target_sha256": "8caee5c0efb3dfb517b13b877112d4db1bf9b05a2dbe46fa06eb8d4dc7e3ef43",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX200-B09-01",
+        "target_path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "approval_id": "APV-2026-119",
+        "target_sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX200-B10-01",
+        "target_path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "approval_id": "APV-2026-119",
+        "target_sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX200-B11-01",
+        "target_path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "approval_id": "APV-2026-119",
+        "target_sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      },
+      {
+        "device_id": "VX200-B11-02",
+        "target_path": "firmware/vx200/b2026-09/fw-3.1.2.bin",
+        "role": "vx200-release",
+        "approval_id": "APV-2026-119",
+        "target_sha256": "b171cca5d3f171b16c833c4e8bf9e5234fe3dbd36b22d961b78b423e09a767a8",
+        "decided_at": "2026-12-03T18:00:00+08:00"
+      }
+    ]
+  },
+  "replays": [
+    {
+      "plan_id": "FLEET-PLAN-20261203-EVENING",
+      "replayed_at": "2026-12-03T18:00:00+08:00",
+      "created_at": "2026-12-03T18:00:00+08:00",
+      "valid_until": "2026-12-04T09:00:00+08:00",
+      "accepted": true,
+      "expired": false,
+      "entry_count": 8,
+      "reason": "重放时刻 2026-12-03T18:00:00+08:00 仍在固定有效期内（截止 2026-12-04T09:00:00+08:00）"
+    }
+  ],
+  "reconfirmation": null,
+  "summary": {
+    "total_devices": 13,
+    "status_counts": {
+      "approvable": 8,
+      "blocked_approval": 1,
+      "blocked_missing_role": 2,
+      "blocked_scope": 1,
+      "no_target": 1
+    },
+    "approvable_device_ids": [
+      "VX100-B09-01",
+      "VX100-B09-02",
+      "VX100-B10-01",
+      "VX100-B10-02",
+      "VX200-B09-01",
+      "VX200-B10-01",
+      "VX200-B11-01",
+      "VX200-B11-02"
+    ],
+    "affected_by_missing_role": {
+      "vx300-release": [
+        "VX300-B11-01",
+        "VX300-B11-02"
+      ]
+    },
+    "blocked_device_ids": [
+      "VX100-B11-01",
+      "VX200-B12-01",
+      "VX300-B11-01",
+      "VX300-B11-02",
+      "VX400-B12-01"
+    ],
+    "logical_now": "2026-12-03T18:00:00+08:00",
+    "plan_id": "FLEET-PLAN-20261203-EVENING",
+    "plan_valid_until": "2026-12-04T09:00:00+08:00"
+  }
+}

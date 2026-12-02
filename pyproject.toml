@@ -116,6 +116,30 @@ ignore = [
     "T201",   # print is ok in conformance client
 ]
 
+"fleet_offline/*" = [
+    "D",       # scenario/demo package: docstrings are on modules/classes/public API
+    "E501",    # Chinese report strings and tables are intentionally long
+    "RUF001",  # Chinese prose and full-width punctuation are intentional
+    "RUF002",
+    "RUF003",
+    "T201",    # CLI prints the generated report locations and summary
+    "ANN401",  # JSON-ish report data uses dynamic dictionaries
+    "TC001",   # runtime-facing imports stay explicit for the scenario flow
+    "TC003",
+    "PLR0911", # decision engine has explicit status branches
+    "PLR0912",
+    "PLR0915", # fixture builder is a linear repository construction script
+    "C901",
+    "ARG001",  # uniform render-helper signature
+]
+
+"tests/test_fleet_offline_planner.py" = [
+    "RUF001",  # Chinese report content is asserted in tests
+    "RUF002",
+    "RUF003",
+    "T201",
+]
+
 [tool.ruff.lint.flake8-annotations]
 mypy-init-return = true
 
