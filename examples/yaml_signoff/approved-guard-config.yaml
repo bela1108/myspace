@@ -1,0 +1,12 @@
+# 发布工单 DS20261202-MYSPACE-PY130-049
+# YAML 防护配置 —— 已审批语义基线（dump 前对象的事实来源）
+# 业务约定：guard.feature_toggle 的取值是字符串令牌 "on"（防护开关令牌），
+# 必须保持 str 类型，不得被 YAML 1.1 隐式布尔规则改写为 bool(true)。
+guard:
+  policy_name: default-guard
+  feature_toggle: 'on'
+  mode: strict
+  max_rules: 128
+  regions:
+    - cn-east-1
+    - cn-north-1

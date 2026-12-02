@@ -1,0 +1,11 @@
+# 交付候选 B：guard-config 的引号标量写法
+# 与候选 A 肉眼几乎一致；feature_toggle: 'on' 显式保留已审批的字符串语义。
+# 交选定的 yaml.SafeLoader 后，读回仍是字符串 'on'。
+guard:
+  policy_name: default-guard
+  feature_toggle: 'on'
+  mode: strict
+  max_rules: 128
+  regions:
+    - cn-east-1
+    - cn-north-1

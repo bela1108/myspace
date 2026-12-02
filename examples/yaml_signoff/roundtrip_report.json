@@ -1,0 +1,1722 @@
+{
+  "ticket_id": "DS20261202-MYSPACE-PY130-049",
+  "title": "YAML 防护配置已审批语义签审往返检查",
+  "selected_loader": "safe",
+  "selected_dumper": "safe",
+  "ticket_lines": [
+    "guard.feature_toggle  str→bool  [DELIV-RULE-YAML-01]",
+    "guard.feature_toggle  <unroundtrippable: ConstructorError>  [DELIV-RULE-YAML-03]",
+    "[('route', 'v1')]  <unroundtrippable: ConstructorError>  [DELIV-RULE-YAML-04]",
+    "[('route', 'v1')]  tuple→list(unhashable)  [DELIV-RULE-YAML-04]"
+  ],
+  "commands": [
+    "python -m yaml_signoff ticket --fixtures-dir examples/yaml_signoff --loader safe --dumper safe --out-json examples/yaml_signoff/roundtrip_report.json --out-md examples/yaml_signoff/SIGNOFF_REPORT.md",
+    "python -m yaml_signoff pair examples/yaml_signoff/guard-toggle-plain.yaml examples/yaml_signoff/guard-toggle-quoted.yaml --loader safe --approved examples/yaml_signoff/approved-guard-config.yaml",
+    "python -m yaml_signoff check examples/yaml_signoff/approved-guard-config.yaml --dumper safe --loader safe"
+  ],
+  "notes": [
+    "检查器是只读附加工具，未修改 lib/yaml 中 resolver/representer/emitter 的任何默认行为，也未强制引号或其他 dump 风格。",
+    "运行环境 PyYAML 7.0.0.dev0，libyaml C 扩展=False；当前报告由纯 Python 链路生成。",
+    "所有结论均来自同一次实跑的 dump 文本、节点标签/样式与读回对象。"
+  ],
+  "scalar_table": [
+    {
+      "raw": "on",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "True",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "off",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "False",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "yes",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "True",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "no",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "False",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "true",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "True",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "false",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "False",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "ON",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "True",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "Yes",
+      "tag": "!!bool",
+      "style": "plain",
+      "python_type": "bool",
+      "value": "True",
+      "matched_rule_tag": "!!bool",
+      "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$"
+    },
+    {
+      "raw": "123",
+      "tag": "!!int",
+      "style": "plain",
+      "python_type": "int",
+      "value": "123",
+      "matched_rule_tag": "!!int",
+      "pattern": "^(?:[-+]?0b[0-1_]+\n                    |[-+]?0[0-7_]+\n                    |[-+]?(?:0|[1-9][0-9_]*)\n                    |[-+]?0x[0-9a-fA-F_]+\n                    |[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$"
+    },
+    {
+      "raw": "012",
+      "tag": "!!int",
+      "style": "plain",
+      "python_type": "int",
+      "value": "10",
+      "matched_rule_tag": "!!int",
+      "pattern": "^(?:[-+]?0b[0-1_]+\n                    |[-+]?0[0-7_]+\n                    |[-+]?(?:0|[1-9][0-9_]*)\n                    |[-+]?0x[0-9a-fA-F_]+\n                    |[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$"
+    },
+    {
+      "raw": "1.5",
+      "tag": "!!float",
+      "style": "plain",
+      "python_type": "float",
+      "value": "1.5",
+      "matched_rule_tag": "!!float",
+      "pattern": "^(?:[-+]?(?:[0-9][0-9_]*)\\.[0-9_]*(?:[eE][-+][0-9]+)?\n                    |\\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?\n                    |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\\.[0-9_]*\n                    |[-+]?\\.(?:inf|Inf|INF)\n                    |\\.(?:nan|NaN|NAN))$"
+    },
+    {
+      "raw": "2026-12-03",
+      "tag": "!!timestamp",
+      "style": "plain",
+      "python_type": "date",
+      "value": "datetime.date(2026, 12, 3)",
+      "matched_rule_tag": "!!timestamp",
+      "pattern": "^(?:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\n                    |[0-9][0-9][0-9][0-9] -[0-9][0-9]? -[0-9][0-9]?\n                     (?:[Tt]|[ \\t]+)[0-9][0-9]?\n                     :[0-9][0-9] :[0-9][0-9] (?:\\.[0-9]*)?\n                     (?:[ \\t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?)$"
+    },
+    {
+      "raw": "~",
+      "tag": "!!null",
+      "style": "plain",
+      "python_type": "NoneType",
+      "value": "None",
+      "matched_rule_tag": "!!null",
+      "pattern": "^(?: ~\n                    |null|Null|NULL\n                    | )$"
+    },
+    {
+      "raw": "null",
+      "tag": "!!null",
+      "style": "plain",
+      "python_type": "NoneType",
+      "value": "None",
+      "matched_rule_tag": "!!null",
+      "pattern": "^(?: ~\n                    |null|Null|NULL\n                    | )$"
+    }
+  ],
+  "runs": [
+    {
+      "name": "样本 A guard-toggle-plain.yaml：裸标量 on 交 safe 读回",
+      "mode": "yaml-load",
+      "loader_profile": "safe",
+      "dump_options": {},
+      "status": "rejected",
+      "dumper_profile": null,
+      "input_text": "# 交付候选 A：guard-config 的裸标量写法\n# 与候选 B 肉眼几乎一致，唯一实质差异是 feature_toggle 缺少引号。\n# 交选定的 yaml.SafeLoader（YAML 1.1 隐式 resolver）后，on 被解析为布尔 true。\nguard:\n  policy_name: default-guard\n  feature_toggle: on\n  mode: strict\n  max_rules: 128\n  regions:\n    - cn-east-1\n    - cn-north-1\n",
+      "emitted_yaml": null,
+      "readback_repr": "{'guard': {'policy_name': 'default-guard', 'feature_toggle': True, 'mode': 'strict', 'max_rules': 128, 'regions': ['cn-…",
+      "findings": [
+        {
+          "kind": "type-change",
+          "severity": "blocker",
+          "stage": "compare",
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "message": "标量类型漂移：dump 前 str 'on' → 目标 loader 读回 bool True",
+          "code": "F001",
+          "location": "value",
+          "expected_type": "str",
+          "actual_type": "bool",
+          "expected_repr": "'on'",
+          "actual_repr": "True",
+          "expected_tag": null,
+          "actual_tag": "!!bool",
+          "expected_style": null,
+          "actual_style": "plain",
+          "rule_id": "DELIV-RULE-YAML-01",
+          "rule_title": "字符串令牌不得被 YAML 1.1 隐式布尔解析改写",
+          "rule_guidance": "交付 YAML 中对该类令牌使用引号（'on' / \"on\"）或显式 !!str 标签；签审时以目标 loader 实际读回类型为准，禁止仅凭肉眼一致放行。",
+          "anchors": [
+            {
+              "file": "lib/yaml/resolver.py",
+              "line": 170,
+              "symbol": "Resolver.add_implicit_resolver(bool)",
+              "excerpt": "'tag:yaml.org,2002:bool', re.compile(r'''^(?:yes|Yes|YES|no|No|NO |true|True|TRUE|false|False|FALSE |on|On|ON|off|Off|OFF)$''', re.X), list('yYnNtTfFoO')"
+            },
+            {
+              "file": "lib/yaml/resolver.py",
+              "line": 143,
+              "symbol": "BaseResolver.resolve",
+              "excerpt": "for tag, regexp in resolvers + wildcard_resolvers: if regexp.match(value): return tag"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 227,
+              "symbol": "SafeConstructor.bool_values",
+              "excerpt": "bool_values = {'yes': True, 'no': False, 'true': True, 'false': False, 'on': True, 'off': False}"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 236,
+              "symbol": "SafeConstructor.construct_yaml_bool",
+              "excerpt": "value = self.construct_scalar(node); return self.bool_values[value.lower()]"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 438,
+              "symbol": "SafeConstructor.add_constructor(!!bool)",
+              "excerpt": "SafeConstructor.add_constructor('tag:yaml.org,2002:bool', SafeConstructor.construct_yaml_bool)"
+            }
+          ],
+          "trace": {
+            "value": "on",
+            "first_char": "o",
+            "matched_tag": "!!bool",
+            "matched_tag_full": "tag:yaml.org,2002:bool",
+            "matched_pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$",
+            "candidates": [
+              {
+                "tag": "!!bool",
+                "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$",
+                "matched": true
+              }
+            ],
+            "mechanism": "BaseResolver.resolve scans the first-character bucket then wildcard resolvers and returns the first regex match"
+          },
+          "error": null
+        }
+      ],
+      "emitter_trace": [],
+      "node_inventory": [
+        {
+          "path": "guard.policy_name",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "policy_name"
+            }
+          ],
+          "value": "default-guard",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 5
+        },
+        {
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "value": "on",
+          "tag": "!!bool",
+          "tag_full": "tag:yaml.org,2002:bool",
+          "style": "plain",
+          "line": 6
+        },
+        {
+          "path": "guard.mode",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "mode"
+            }
+          ],
+          "value": "strict",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 7
+        },
+        {
+          "path": "guard.max_rules",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "max_rules"
+            }
+          ],
+          "value": "128",
+          "tag": "!!int",
+          "tag_full": "tag:yaml.org,2002:int",
+          "style": "plain",
+          "line": 8
+        },
+        {
+          "path": "guard.regions[0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 10
+        },
+        {
+          "path": "guard.regions[1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 11
+        }
+      ],
+      "scalar_table": [],
+      "error": null
+    },
+    {
+      "name": "样本 B guard-toggle-quoted.yaml：引号标量 'on' 交 safe 读回",
+      "mode": "yaml-load",
+      "loader_profile": "safe",
+      "dump_options": {},
+      "status": "approved",
+      "dumper_profile": null,
+      "input_text": "# 交付候选 B：guard-config 的引号标量写法\n# 与候选 A 肉眼几乎一致；feature_toggle: 'on' 显式保留已审批的字符串语义。\n# 交选定的 yaml.SafeLoader 后，读回仍是字符串 'on'。\nguard:\n  policy_name: default-guard\n  feature_toggle: 'on'\n  mode: strict\n  max_rules: 128\n  regions:\n    - cn-east-1\n    - cn-north-1\n",
+      "emitted_yaml": null,
+      "readback_repr": "{'guard': {'policy_name': 'default-guard', 'feature_toggle': 'on', 'mode': 'strict', 'max_rules': 128, 'regions': ['cn-…",
+      "findings": [],
+      "emitter_trace": [],
+      "node_inventory": [
+        {
+          "path": "guard.policy_name",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "policy_name"
+            }
+          ],
+          "value": "default-guard",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 5
+        },
+        {
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "value": "on",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "single-quoted",
+          "line": 6
+        },
+        {
+          "path": "guard.mode",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "mode"
+            }
+          ],
+          "value": "strict",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 7
+        },
+        {
+          "path": "guard.max_rules",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "max_rules"
+            }
+          ],
+          "value": "128",
+          "tag": "!!int",
+          "tag_full": "tag:yaml.org,2002:int",
+          "style": "plain",
+          "line": 8
+        },
+        {
+          "path": "guard.regions[0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 10
+        },
+        {
+          "path": "guard.regions[1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 11
+        }
+      ],
+      "scalar_table": [],
+      "error": null
+    },
+    {
+      "name": "已审批对象默认签审链路 safe Dumper → safe Loader",
+      "mode": "roundtrip",
+      "loader_profile": "safe",
+      "dump_options": {},
+      "status": "approved",
+      "dumper_profile": "safe",
+      "input_text": null,
+      "emitted_yaml": "guard:\n  feature_toggle: 'on'\n  max_rules: 128\n  mode: strict\n  policy_name: default-guard\n  regions:\n  - cn-east-1\n  - cn-north-1\n",
+      "readback_repr": "{'guard': {'feature_toggle': 'on', 'max_rules': 128, 'mode': 'strict', 'policy_name': 'default-guard', 'regions': ['cn-…",
+      "findings": [],
+      "emitter_trace": [
+        {
+          "value": "guard",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "feature_toggle",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "on",
+          "tag": "!!str",
+          "implicit": [
+            false,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "single-quoted",
+          "context": "value"
+        },
+        {
+          "value": "max_rules",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "128",
+          "tag": "!!int",
+          "implicit": [
+            true,
+            false
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "mode",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "strict",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "policy_name",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "default-guard",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "regions",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        }
+      ],
+      "node_inventory": [
+        {
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "value": "on",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "single-quoted",
+          "line": 2
+        },
+        {
+          "path": "guard.max_rules",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "max_rules"
+            }
+          ],
+          "value": "128",
+          "tag": "!!int",
+          "tag_full": "tag:yaml.org,2002:int",
+          "style": "plain",
+          "line": 3
+        },
+        {
+          "path": "guard.mode",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "mode"
+            }
+          ],
+          "value": "strict",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 4
+        },
+        {
+          "path": "guard.policy_name",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "policy_name"
+            }
+          ],
+          "value": "default-guard",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 5
+        },
+        {
+          "path": "guard.regions[0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 7
+        },
+        {
+          "path": "guard.regions[1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 8
+        }
+      ],
+      "scalar_table": [],
+      "error": null
+    },
+    {
+      "name": "解析规则不对齐演练 empty-resolver Dumper（SafeRepresenter + 空隐式表）→ safe Loader",
+      "mode": "roundtrip",
+      "loader_profile": "safe",
+      "dump_options": {},
+      "status": "rejected",
+      "dumper_profile": "empty-resolver",
+      "input_text": null,
+      "emitted_yaml": "guard:\n  feature_toggle: on\n  max_rules: !!int '128'\n  mode: strict\n  policy_name: default-guard\n  regions:\n  - cn-east-1\n  - cn-north-1\n",
+      "readback_repr": "{'guard': {'feature_toggle': True, 'max_rules': 128, 'mode': 'strict', 'policy_name': 'default-guard', 'regions': ['cn-…",
+      "findings": [
+        {
+          "kind": "type-change",
+          "severity": "blocker",
+          "stage": "compare",
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "message": "标量类型漂移：dump 前 str 'on' → 目标 loader 读回 bool True",
+          "code": "F001",
+          "location": "value",
+          "expected_type": "str",
+          "actual_type": "bool",
+          "expected_repr": "'on'",
+          "actual_repr": "True",
+          "expected_tag": "!!str",
+          "actual_tag": "!!bool",
+          "expected_style": null,
+          "actual_style": "plain",
+          "rule_id": "DELIV-RULE-YAML-01",
+          "rule_title": "字符串令牌不得被 YAML 1.1 隐式布尔解析改写",
+          "rule_guidance": "交付 YAML 中对该类令牌使用引号（'on' / \"on\"）或显式 !!str 标签；签审时以目标 loader 实际读回类型为准，禁止仅凭肉眼一致放行。",
+          "anchors": [
+            {
+              "file": "lib/yaml/resolver.py",
+              "line": 170,
+              "symbol": "Resolver.add_implicit_resolver(bool)",
+              "excerpt": "'tag:yaml.org,2002:bool', re.compile(r'''^(?:yes|Yes|YES|no|No|NO |true|True|TRUE|false|False|FALSE |on|On|ON|off|Off|OFF)$''', re.X), list('yYnNtTfFoO')"
+            },
+            {
+              "file": "lib/yaml/resolver.py",
+              "line": 143,
+              "symbol": "BaseResolver.resolve",
+              "excerpt": "for tag, regexp in resolvers + wildcard_resolvers: if regexp.match(value): return tag"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 227,
+              "symbol": "SafeConstructor.bool_values",
+              "excerpt": "bool_values = {'yes': True, 'no': False, 'true': True, 'false': False, 'on': True, 'off': False}"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 236,
+              "symbol": "SafeConstructor.construct_yaml_bool",
+              "excerpt": "value = self.construct_scalar(node); return self.bool_values[value.lower()]"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 438,
+              "symbol": "SafeConstructor.add_constructor(!!bool)",
+              "excerpt": "SafeConstructor.add_constructor('tag:yaml.org,2002:bool', SafeConstructor.construct_yaml_bool)"
+            }
+          ],
+          "trace": {
+            "value": "on",
+            "first_char": "o",
+            "matched_tag": "!!bool",
+            "matched_tag_full": "tag:yaml.org,2002:bool",
+            "matched_pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$",
+            "candidates": [
+              {
+                "tag": "!!bool",
+                "pattern": "^(?:yes|Yes|YES|no|No|NO\n                    |true|True|TRUE|false|False|FALSE\n                    |on|On|ON|off|Off|OFF)$",
+                "matched": true
+              }
+            ],
+            "mechanism": "BaseResolver.resolve scans the first-character bucket then wildcard resolvers and returns the first regex match"
+          },
+          "error": null
+        }
+      ],
+      "emitter_trace": [
+        {
+          "value": "guard",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "feature_toggle",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "on",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "max_rules",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "128",
+          "tag": "!!int",
+          "implicit": [
+            false,
+            false
+          ],
+          "requested_style": null,
+          "chosen_style": "single-quoted",
+          "context": "value"
+        },
+        {
+          "value": "mode",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "strict",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "policy_name",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "default-guard",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "regions",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "key"
+        },
+        {
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        }
+      ],
+      "node_inventory": [
+        {
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "value": "on",
+          "tag": "!!bool",
+          "tag_full": "tag:yaml.org,2002:bool",
+          "style": "plain",
+          "line": 2
+        },
+        {
+          "path": "guard.max_rules",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "max_rules"
+            }
+          ],
+          "value": "128",
+          "tag": "!!int",
+          "tag_full": "tag:yaml.org,2002:int",
+          "style": "single-quoted",
+          "line": 3
+        },
+        {
+          "path": "guard.mode",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "mode"
+            }
+          ],
+          "value": "strict",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 4
+        },
+        {
+          "path": "guard.policy_name",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "policy_name"
+            }
+          ],
+          "value": "default-guard",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 5
+        },
+        {
+          "path": "guard.regions[0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 7
+        },
+        {
+          "path": "guard.regions[1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 8
+        }
+      ],
+      "scalar_table": [],
+      "error": null
+    },
+    {
+      "name": "标签差异演练：自定义标签 !guard/token 在 safe Loader 下",
+      "mode": "yaml-load",
+      "loader_profile": "safe",
+      "dump_options": {},
+      "status": "rejected",
+      "dumper_profile": null,
+      "input_text": "guard:\n  feature_toggle: !guard/token on\n",
+      "emitted_yaml": null,
+      "readback_repr": null,
+      "findings": [
+        {
+          "kind": "load-error",
+          "severity": "blocker",
+          "stage": "load",
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "message": "目标 loader 无法完成往返：ConstructorError: could not determine a constructor for the tag '!guard/token'",
+          "code": "F001",
+          "location": "value",
+          "expected_type": null,
+          "actual_type": null,
+          "expected_repr": null,
+          "actual_repr": null,
+          "expected_tag": null,
+          "actual_tag": null,
+          "expected_style": null,
+          "actual_style": null,
+          "rule_id": "DELIV-RULE-YAML-03",
+          "rule_title": "显式/自定义标签必须有目标 loader 构造器白名单",
+          "rule_guidance": "工单交付的标签集合必须与选定 loader 的构造器注册表对齐；安全链路优先使用标准 !!str/!!bool 等标签，自定义标签需随工单提供构造器。",
+          "anchors": [
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 429,
+              "symbol": "SafeConstructor.construct_undefined",
+              "excerpt": "raise ConstructorError(None, None, 'could not determine a constructor for the tag %r' % node.tag, node.start_mark)"
+            },
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 79,
+              "symbol": "BaseConstructor.construct_object",
+              "excerpt": "tag 分派：yaml_constructors -> yaml_multi_constructors -> 节点类型默认构造"
+            }
+          ],
+          "trace": null,
+          "error": {
+            "stage": "load",
+            "type": "ConstructorError",
+            "message": "could not determine a constructor for the tag '!guard/token'",
+            "detail": "could not determine a constructor for the tag '!guard/token'\n  in \"<file>\", line 2, column 19",
+            "problem": "could not determine a constructor for the tag '!guard/token'",
+            "line": 2,
+            "column": 19,
+            "snippet": null,
+            "traceback_tail": "File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 143, in construct_mapping\n    value = self.construct_object(value_node, deep=deep)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 100, in construct_object\n    data = constructor(self, node)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 430, in construct_undefined\n    raise ConstructorError(None, None,\nyaml.constructor.ConstructorError: could not determine a constructor for the tag '!guard/token'\n  in \"<file>\", line 2, column 19"
+          }
+        }
+      ],
+      "emitter_trace": [],
+      "node_inventory": [
+        {
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "value": "on",
+          "tag": "!guard/token",
+          "tag_full": "!guard/token",
+          "style": "plain",
+          "line": 2
+        }
+      ],
+      "scalar_table": [],
+      "error": {
+        "stage": "load",
+        "type": "ConstructorError",
+        "message": "could not determine a constructor for the tag '!guard/token'",
+        "detail": "could not determine a constructor for the tag '!guard/token'\n  in \"<file>\", line 2, column 19",
+        "problem": "could not determine a constructor for the tag '!guard/token'",
+        "line": 2,
+        "column": 19,
+        "snippet": null,
+        "traceback_tail": "File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 143, in construct_mapping\n    value = self.construct_object(value_node, deep=deep)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 100, in construct_object\n    data = constructor(self, node)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 430, in construct_undefined\n    raise ConstructorError(None, None,\nyaml.constructor.ConstructorError: could not determine a constructor for the tag '!guard/token'\n  in \"<file>\", line 2, column 19"
+      }
+    },
+    {
+      "name": "复合键演练：tuple 键经 safe Dumper → safe Loader",
+      "mode": "roundtrip",
+      "loader_profile": "safe",
+      "dump_options": {},
+      "status": "rejected",
+      "dumper_profile": "safe",
+      "input_text": null,
+      "emitted_yaml": "? - route\n  - v1\n: deny\n",
+      "readback_repr": null,
+      "findings": [
+        {
+          "kind": "load-error",
+          "severity": "blocker",
+          "stage": "load",
+          "path": "[('route', 'v1')]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "tuple",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            }
+          ],
+          "message": "目标 loader 无法完成往返：ConstructorError: found unhashable key",
+          "code": "F001",
+          "location": "value",
+          "expected_type": null,
+          "actual_type": null,
+          "expected_repr": null,
+          "actual_repr": null,
+          "expected_tag": null,
+          "actual_tag": null,
+          "expected_style": null,
+          "actual_style": null,
+          "rule_id": "DELIV-RULE-YAML-04",
+          "rule_title": "复合键（tuple/序列/映射键）往返不等价或不可哈希",
+          "rule_guidance": "防护配置的业务键使用标量字符串；确需复合键时改用带 !!python/tuple 的受信 Dumper/Loader 链路，或把复合键编码为字符串/单字段映射。",
+          "anchors": [
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 140,
+              "symbol": "BaseConstructor.construct_mapping",
+              "excerpt": "if not isinstance(key, collections.abc.Hashable): raise ConstructorError(..., 'found unhashable key', ...)"
+            },
+            {
+              "file": "lib/yaml/representer.py",
+              "line": 254,
+              "symbol": "SafeRepresenter tuple registration",
+              "excerpt": "SafeRepresenter.add_representer(tuple, SafeRepresenter.represent_list)  # 输出 !!seq"
+            },
+            {
+              "file": "lib/yaml/representer.py",
+              "line": 285,
+              "symbol": "Representer.represent_tuple",
+              "excerpt": "return self.represent_sequence('tag:yaml.org,2002:python/tuple', data)"
+            },
+            {
+              "file": "lib/yaml/emitter.py",
+              "line": 494,
+              "symbol": "Emitter.choose_scalar_style",
+              "excerpt": "复杂键/标量样式选择与 implicit 标志共同决定裸写或引号"
+            }
+          ],
+          "trace": null,
+          "error": {
+            "stage": "load",
+            "type": "ConstructorError",
+            "message": "found unhashable key",
+            "detail": "while constructing a mapping\n  in \"<file>\", line 1, column 1\nfound unhashable key\n  in \"<file>\", line 1, column 3",
+            "problem": "found unhashable key",
+            "line": 1,
+            "column": 3,
+            "snippet": null,
+            "traceback_tail": "File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 416, in construct_yaml_map\n    value = self.construct_mapping(node)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 221, in construct_mapping\n    return super().construct_mapping(node, deep=deep)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 141, in construct_mapping\n    raise ConstructorError(\"while constructing a mapping\", node.start_mark,\nyaml.constructor.ConstructorError: while constructing a mapping\n  in \"<file>\", line 1, column 1\nfound unhashable key\n  in \"<file>\", line 1, column 3"
+          }
+        },
+        {
+          "kind": "composite-key",
+          "severity": "blocker",
+          "stage": "compare",
+          "path": "[('route', 'v1')]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "tuple",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            }
+          ],
+          "message": "复合键在该可选链路中无法等价往返：元组/序列键经 SafeRepresenter 输出为 !!seq 复杂键，目标安全 loader 构造出不可哈希的 list 键（或键类型漂移）。",
+          "code": "F002",
+          "location": "key",
+          "expected_type": "tuple",
+          "actual_type": "list(unhashable)",
+          "expected_repr": null,
+          "actual_repr": null,
+          "expected_tag": null,
+          "actual_tag": null,
+          "expected_style": null,
+          "actual_style": null,
+          "rule_id": "DELIV-RULE-YAML-04",
+          "rule_title": "复合键（tuple/序列/映射键）往返不等价或不可哈希",
+          "rule_guidance": "防护配置的业务键使用标量字符串；确需复合键时改用带 !!python/tuple 的受信 Dumper/Loader 链路，或把复合键编码为字符串/单字段映射。",
+          "anchors": [
+            {
+              "file": "lib/yaml/constructor.py",
+              "line": 140,
+              "symbol": "BaseConstructor.construct_mapping",
+              "excerpt": "if not isinstance(key, collections.abc.Hashable): raise ConstructorError(..., 'found unhashable key', ...)"
+            },
+            {
+              "file": "lib/yaml/representer.py",
+              "line": 254,
+              "symbol": "SafeRepresenter tuple registration",
+              "excerpt": "SafeRepresenter.add_representer(tuple, SafeRepresenter.represent_list)  # 输出 !!seq"
+            },
+            {
+              "file": "lib/yaml/representer.py",
+              "line": 285,
+              "symbol": "Representer.represent_tuple",
+              "excerpt": "return self.represent_sequence('tag:yaml.org,2002:python/tuple', data)"
+            },
+            {
+              "file": "lib/yaml/emitter.py",
+              "line": 494,
+              "symbol": "Emitter.choose_scalar_style",
+              "excerpt": "复杂键/标量样式选择与 implicit 标志共同决定裸写或引号"
+            }
+          ],
+          "trace": null,
+          "error": null
+        }
+      ],
+      "emitter_trace": [
+        {
+          "value": "route",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "v1",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "deny",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        }
+      ],
+      "node_inventory": [
+        {
+          "path": "[['route', 'v1']]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "list",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            }
+          ],
+          "value": "deny",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 3
+        },
+        {
+          "path": "[['route', 'v1']][0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "list",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "route",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 1
+        },
+        {
+          "path": "[['route', 'v1']][1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "list",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "v1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 2
+        }
+      ],
+      "scalar_table": [],
+      "error": {
+        "stage": "load",
+        "type": "ConstructorError",
+        "message": "found unhashable key",
+        "detail": "while constructing a mapping\n  in \"<file>\", line 1, column 1\nfound unhashable key\n  in \"<file>\", line 1, column 3",
+        "problem": "found unhashable key",
+        "line": 1,
+        "column": 3,
+        "snippet": null,
+        "traceback_tail": "File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 416, in construct_yaml_map\n    value = self.construct_mapping(node)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 221, in construct_mapping\n    return super().construct_mapping(node, deep=deep)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-049/lib/yaml/constructor.py\", line 141, in construct_mapping\n    raise ConstructorError(\"while constructing a mapping\", node.start_mark,\nyaml.constructor.ConstructorError: while constructing a mapping\n  in \"<file>\", line 1, column 1\nfound unhashable key\n  in \"<file>\", line 1, column 3"
+      }
+    },
+    {
+      "name": "复合键对照：tuple 键经 unsafe Dumper → Loader（!!python/tuple）",
+      "mode": "roundtrip",
+      "loader_profile": "unsafe",
+      "dump_options": {},
+      "status": "approved",
+      "dumper_profile": "unsafe",
+      "input_text": null,
+      "emitted_yaml": "? !!python/tuple\n- route\n- v1\n: deny\n",
+      "readback_repr": "{('route', 'v1'): 'deny'}",
+      "findings": [],
+      "emitter_trace": [
+        {
+          "value": "route",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "v1",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        },
+        {
+          "value": "deny",
+          "tag": "!!str",
+          "implicit": [
+            true,
+            true
+          ],
+          "requested_style": null,
+          "chosen_style": "plain",
+          "context": "value"
+        }
+      ],
+      "node_inventory": [
+        {
+          "path": "[['route', 'v1']]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "list",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            }
+          ],
+          "value": "deny",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 4
+        },
+        {
+          "path": "[['route', 'v1']][0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "list",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "route",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 2
+        },
+        {
+          "path": "[['route', 'v1']][1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": {
+                "__composite__": "list",
+                "items": [
+                  "route",
+                  "v1"
+                ]
+              }
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "v1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 3
+        }
+      ],
+      "scalar_table": [],
+      "error": null
+    },
+    {
+      "name": "对照链路：样本 A 交 yaml12 Loader（YAML 1.2 布尔规则不含 on/off）",
+      "mode": "yaml-load",
+      "loader_profile": "yaml12",
+      "dump_options": {},
+      "status": "approved",
+      "dumper_profile": null,
+      "input_text": "# 交付候选 A：guard-config 的裸标量写法\n# 与候选 B 肉眼几乎一致，唯一实质差异是 feature_toggle 缺少引号。\n# 交选定的 yaml.SafeLoader（YAML 1.1 隐式 resolver）后，on 被解析为布尔 true。\nguard:\n  policy_name: default-guard\n  feature_toggle: on\n  mode: strict\n  max_rules: 128\n  regions:\n    - cn-east-1\n    - cn-north-1\n",
+      "emitted_yaml": null,
+      "readback_repr": "{'guard': {'policy_name': 'default-guard', 'feature_toggle': 'on', 'mode': 'strict', 'max_rules': 128, 'regions': ['cn-…",
+      "findings": [],
+      "emitter_trace": [],
+      "node_inventory": [
+        {
+          "path": "guard.policy_name",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "policy_name"
+            }
+          ],
+          "value": "default-guard",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 5
+        },
+        {
+          "path": "guard.feature_toggle",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "feature_toggle"
+            }
+          ],
+          "value": "on",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 6
+        },
+        {
+          "path": "guard.mode",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "mode"
+            }
+          ],
+          "value": "strict",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 7
+        },
+        {
+          "path": "guard.max_rules",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "max_rules"
+            }
+          ],
+          "value": "128",
+          "tag": "!!int",
+          "tag_full": "tag:yaml.org,2002:int",
+          "style": "plain",
+          "line": 8
+        },
+        {
+          "path": "guard.regions[0]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 0
+            }
+          ],
+          "value": "cn-east-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 10
+        },
+        {
+          "path": "guard.regions[1]",
+          "path_steps": [
+            {
+              "kind": "key",
+              "key": "guard"
+            },
+            {
+              "kind": "key",
+              "key": "regions"
+            },
+            {
+              "kind": "index",
+              "index": 1
+            }
+          ],
+          "value": "cn-north-1",
+          "tag": "!!str",
+          "tag_full": "tag:yaml.org,2002:str",
+          "style": "plain",
+          "line": 11
+        }
+      ],
+      "scalar_table": [],
+      "error": null
+    }
+  ]
+}

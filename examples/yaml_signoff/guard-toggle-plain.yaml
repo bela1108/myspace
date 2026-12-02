@@ -1,0 +1,11 @@
+# 交付候选 A：guard-config 的裸标量写法
+# 与候选 B 肉眼几乎一致，唯一实质差异是 feature_toggle 缺少引号。
+# 交选定的 yaml.SafeLoader（YAML 1.1 隐式 resolver）后，on 被解析为布尔 true。
+guard:
+  policy_name: default-guard
+  feature_toggle: on
+  mode: strict
+  max_rules: 128
+  regions:
+    - cn-east-1
+    - cn-north-1
