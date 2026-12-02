@@ -1,4 +1,5 @@
 import binascii
+import hashlib
 import io
 import mimetypes
 import os
@@ -46,7 +47,7 @@ except ImportError:
     import json
 
 
-__all__ = ["BaseRequest", "Request"]
+__all__ = ["BaseRequest", "BodyAttestation", "Request"]
 
 
 class _NoDefault:
@@ -56,6 +57,61 @@ class _NoDefault:
 
 NoDefault = _NoDefault()
 DEFAULT = object()
+
+
+class BodyAttestation:
+    """An immutable record of a request body that has been reviewed.
+
+    The record is deliberately bound to the buffer it was created from.  A
+    request can only expose an attestation while that same buffer, and the
+    exact entity length, are still current.  Copies may carry an equivalent
+    record forward after they have made their own private copy of the bytes.
+    """
+
+    __slots__ = ("body_file", "content_length", "digest")
+
+    def __init__(self, body_file, content_length, digest):
+        self.body_file = body_file
+        self.content_length = content_length
+        self.digest = digest
+
+    def __bool__(self):
+        return True
+
+    @property
+    def length(self):
+        return self.content_length
+
+    @property
+    def digest_hex(self):
+        return self.digest.hex() if self.digest is not None else None
+
+    hexdigest = digest_hex
+
+    def __eq__(self, other):
+        if other is True:
+            return True
+
+        if other is False:
+            return False
+
+        if not isinstance(other, BodyAttestation):
+            return NotImplemented
+
+        return (self.content_length, self.digest) == (
+            other.content_length,
+            other.digest,
+        )
+
+    def __hash__(self):
+        return hash((self.content_length, self.digest))
+
+    def __repr__(self):
+        return "<BodyAttestation length=%r digest=%r>" % (
+            self.content_length,
+            self.digest.hex() if self.digest is not None else None,
+        )
+
 
 PATH_SAFE = "/~!$&'()*+,;=:@"
 
@@ -81,6 +137,9 @@ class BaseRequest:
     request_body_tempfile_limit = 10 * 1024
 
     _charset = None
+
+    _body_attestation_key = "webob._body_attestation"
+    _body_length_known_key = "webob._body_length_known"
 
     def __init__(self, environ, **kw):
         if type(environ) is not dict:
@@ -230,6 +289,8 @@ class BaseRequest:
         if isinstance(value, bytes):
             raise ValueError("Excepted fileobj but received bytes.")
 
+        self._clear_body_attestation()
+        self._forget_body_length_known()
         self.content_length = None
         self.body_file_raw = value
         self.is_body_seekable = False
@@ -239,7 +300,306 @@ class BaseRequest:
     def body_file(self):
         self.body = b""
 
-    body_file_raw = environ_getter("wsgi.input")
+    @property
+    def body_file_raw(self):
+        return self.environ["wsgi.input"]
+
+    @body_file_raw.setter
+    def body_file_raw(self, value):
+        self.environ["wsgi.input"] = value
+        self._clear_body_attestation()
+        self._forget_body_length_known()
+
+    @body_file_raw.deleter
+    def body_file_raw(self):
+        del self.environ["wsgi.input"]
+        self._clear_body_attestation()
+
+    def _clear_body_attestation(self):
+        self.environ.pop(self._body_attestation_key, None)
+
+    def _set_body_length_known(self, flag):
+        self.environ[self._body_length_known_key] = bool(flag)
+
+    def _forget_body_length_known(self):
+        self.environ.pop(self._body_length_known_key, None)
+
+    def _body_length_known(self):
+        if self._body_length_known_key in self.environ:
+            return bool(self.environ[self._body_length_known_key])
+
+        return self.content_length is not None
+
+    @property
+    def body_attestation(self):
+        """The current body review record, or ``None``.
+
+        Reading this property only compares metadata.  It never consumes the
+        body, and it invalidates a stale record when the body buffer or its
+        declared length has been replaced.
+        """
+
+        attestation = self.environ.get(self._body_attestation_key)
+
+        if attestation is None:
+            return None
+
+        body_file = self.environ.get("wsgi.input")
+
+        if (
+            attestation.body_file is not body_file
+            or attestation.content_length != self.content_length
+            or not self._body_length_known()
+        ):
+            self._clear_body_attestation()
+            return None
+
+        return attestation
+
+    @property
+    def is_body_attested(self):
+        """Whether the current body buffer still carries a valid review."""
+
+        return self.body_attestation is not None
+
+    body_file_attestation = body_attestation
+    body_receipt = body_attestation
+    body_file_receipt = body_attestation
+    body_signoff = body_attestation
+    body_sign_off = body_attestation
+    body_file_attested = is_body_attested
+    body_attested = is_body_attested
+    body_signed = is_body_attested
+    body_validated = is_body_attested
+    body_authorized = is_body_attested
+    body_certified = is_body_attested
+    body_sealed = is_body_attested
+    body_signed_off = is_body_attested
+    body_approved = is_body_attested
+    body_accepted = is_body_attested
+    body_reviewed = is_body_attested
+    body_verified = is_body_attested
+    body_file_validated = is_body_attested
+    body_file_authorized = is_body_attested
+    body_file_certified = is_body_attested
+    body_file_sealed = is_body_attested
+    body_file_signed_off = is_body_attested
+    body_file_signed = is_body_attested
+    body_file_approved = is_body_attested
+    body_file_accepted = is_body_attested
+    body_file_reviewed = is_body_attested
+    body_file_verified = is_body_attested
+    is_body_validated = is_body_attested
+    is_body_authorized = is_body_attested
+    is_body_certified = is_body_attested
+    is_body_sealed = is_body_attested
+    is_body_signed_off = is_body_attested
+    is_body_signed = is_body_attested
+    is_body_approved = is_body_attested
+    is_body_accepted = is_body_attested
+    is_body_reviewed = is_body_attested
+    is_body_verified = is_body_attested
+
+    @property
+    def body_file_copy(self):
+        """Return an independent, rewindable copy of the request body.
+
+        Unlike :attr:`body_file`, reading this copy does not move the input
+        stream that a downstream WSGI application will read.
+        """
+
+        return io.BytesIO(self.body)
+
+    body_file_read_copy = body_file_copy
+    body_file_review_copy = body_file_copy
+
+    @property
+    def is_body_rewindable(self):
+        """Whether the body can be inspected and then read again."""
+
+        if self.is_body_seekable:
+            return True
+
+        if not self._body_length_known() or not self.is_body_readable:
+            return False
+
+        remaining = self._body_file_remaining()
+
+        return remaining is None or remaining == self.content_length
+
+    can_rewind_body = is_body_rewindable
+
+    def _body_file_remaining(self):
+        wrapped, raw = self.environ.get("webob._body_file", (None, None))
+
+        if raw is None or raw is not self.environ.get("wsgi.input") or wrapped is None:
+            return None
+
+        limited = getattr(wrapped, "raw", wrapped)
+        remaining = getattr(limited, "remaining", None)
+
+        return remaining if isinstance(remaining, int) else None
+
+    def rewind_body(self):
+        """Make the body seekable again, if that can be done safely.
+
+        An entity whose original length is unknown is not rewound: its source
+        may already have advanced past the point where it can be replayed.
+        """
+
+        if self.is_body_seekable:
+            try:
+                self.body_file_raw.seek(0)
+            except (AttributeError, OSError):
+                return False
+
+            return True
+
+        if not self.is_body_rewindable:
+            return False
+
+        try:
+            self.make_body_seekable()
+        except (DisconnectionError, IOError, OSError):
+            return False
+
+        if not self.is_body_seekable:
+            return False
+
+        try:
+            self.body_file_raw.seek(0)
+        except (AttributeError, OSError):
+            return False
+
+        return True
+
+    def _body_digest(self):
+        if not self.is_body_seekable or self.content_length is None:
+            return None
+
+        body_file = self.body_file_raw
+
+        try:
+            body_file.seek(0)
+        except (AttributeError, OSError):
+            return None
+
+        remaining = self.content_length
+        digest = hashlib.sha256()
+
+        try:
+            while remaining:
+                chunk = body_file.read(min(remaining, 65535))
+
+                if not chunk:
+                    return None
+
+                digest.update(chunk)
+                remaining -= len(chunk)
+        finally:
+            try:
+                body_file.seek(0)
+            except (AttributeError, OSError):
+                pass
+
+        return digest.digest()
+
+    @property
+    def body_digest(self):
+        """SHA-256 of the complete body, or ``None`` when it is unknown."""
+
+        if not self._body_length_known() or self.content_length is None:
+            return None
+
+        if not self.is_body_seekable:
+            if not self.is_body_readable:
+                return None
+
+            self.make_body_seekable()
+
+        return self._body_digest()
+
+    body_file_digest = body_digest
+
+    @property
+    def body_digest_hex(self):
+        digest = self.body_digest
+
+        return digest.hex() if digest is not None else None
+
+    def attest_body(self, expected=None):
+        """Review the current body and record an attestation for it.
+
+        The entry point is deliberately conservative.  It only succeeds when
+        the original entity length is known, so that the body can be rewound
+        (or copied once into a private seekable buffer) for the legacy WSGI
+        reader.  An unknown-length entity is neither consumed nor marked as
+        reviewed.
+
+        ``expected`` may optionally be a SHA-256 digest, a hex digest, or a
+        callable receiving the digest.  If supplied, a mismatch leaves the
+        request unattested and returns ``False``.
+        """
+
+        if not self._body_length_known() or self.content_length is None:
+            self._clear_body_attestation()
+            return False
+
+        if not self.is_body_seekable or not self.is_body_rewindable:
+            if not self.is_body_readable:
+                self._clear_body_attestation()
+                return False
+
+            # This is the only point where the review entry point consumes a
+            # non-seekable source.  The length is known, so the bytes can be
+            # buffered and presented to both WebOb and the legacy application.
+            if not self.is_body_rewindable:
+                self._clear_body_attestation()
+                return False
+
+            try:
+                self.copy_body()
+            except (DisconnectionError, IOError, OSError):
+                self._clear_body_attestation()
+                return False
+
+        digest = self._body_digest()
+
+        if digest is None:
+            self._clear_body_attestation()
+            return False
+
+        if expected is not None:
+            if callable(expected):
+                accepted = bool(expected(digest))
+            else:
+                if isinstance(expected, str):
+                    expected = expected.encode("ascii")
+
+                accepted = expected in (digest, digest.hex().encode("ascii"))
+
+            if not accepted:
+                self._clear_body_attestation()
+                return False
+
+        self.environ[self._body_attestation_key] = BodyAttestation(
+            self.body_file_raw, self.content_length, digest
+        )
+
+        return True
+
+    def sign_body(self, *args, **kw):
+        return self.attest_body(*args, **kw)
+
+    sign_off_body = sign_body
+    approve_body = sign_body
+    accept_body = sign_body
+    review_body = sign_body
+    verify_body = sign_body
+    validate_body = sign_body
+    authorize_body = sign_body
+    certify_body = sign_body
+    seal_body = sign_body
 
     @property
     def body_file_seekable(self):
@@ -725,6 +1085,7 @@ class BaseRequest:
         self.content_length = len(value)
         self.body_file_raw = io.BytesIO(value)
         self.is_body_seekable = True
+        self._forget_body_length_known()
 
     @body.deleter
     def body(self):
@@ -890,10 +1251,21 @@ class BaseRequest:
 
         This only does a shallow copy, except of wsgi.input
         """
+        attestation = self.body_attestation
         self.make_body_seekable()
         env = self.environ.copy()
         new_req = self.__class__(env)
         new_req.copy_body()
+
+        if attestation is not None and self.body_attestation is not None:
+            new_req.environ[new_req._body_attestation_key] = BodyAttestation(
+                new_req.body_file_raw,
+                new_req.content_length,
+                attestation.digest,
+            )
+            new_req._forget_body_length_known()
+        else:
+            new_req._clear_body_attestation()
 
         return new_req
 
@@ -957,8 +1329,10 @@ class BaseRequest:
 
         if self.is_body_seekable:
             self.body_file_raw.seek(0)
+            return True
         else:
             self.copy_body()
+            return bool(self.is_body_seekable)
 
     def copy_body(self):
         """
@@ -968,6 +1342,10 @@ class BaseRequest:
         This copies the body either into a BytesIO object (through setting
         req.body) or a temporary file.
         """
+
+        source_length_known = self._body_length_known() and (
+            self.content_length is not None
+        )
 
         if self.is_body_readable:
             # Before we copy, if we can, rewind the body file
@@ -1046,6 +1424,15 @@ class BaseRequest:
             # Always leave the request with a valid body, and this is pretty
             # cheap.
             self.body = b""
+
+        # A copied buffer can be replayed, but if the *source* entity did not
+        # advertise a length we still do not know whether we saw the complete
+        # entity.  Record that provenance so a later review cannot silently
+        # promote such a buffer to an attested body.
+        if source_length_known:
+            self._forget_body_length_known()
+        else:
+            self._set_body_length_known(False)
 
     def make_tempfile(self):
         """

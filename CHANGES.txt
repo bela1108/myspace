@@ -47,6 +47,15 @@ Security Fix
 Feature
 ~~~~~~~
 
+- Add a controlled request-body review entry point.  ``Request.attest_body()``
+  records a SHA-256 attestation only when the original entity length is known,
+  makes a known-length non-seekable body rewindable for legacy WSGI readers,
+  and leaves unknown-length bodies untouched.  Attestations follow a private
+  body copy, but are invalidated when ``body``, ``body_file``,
+  ``body_file_raw``, or the declared length changes.  ``body_file_copy`` is an
+  independent read copy, while ``body_file_seekable`` and ``body_file`` remain
+  the shared, rewindable views used by the WSGI application.
+
 - Rename "master" git branch to "main"
 
 - Add support for Python 3.12.

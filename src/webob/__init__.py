@@ -8,12 +8,13 @@ from webob.datetime_utils import (
     week,
     year,
 )
-from webob.request import BaseRequest, Request
+from webob.request import BaseRequest, BodyAttestation, Request
 from webob.response import Response
 from webob.util import html_escape
 
 __all__ = [
     "BaseRequest",
+    "BodyAttestation",
     "Request",
     "Response",
     "UTC",
