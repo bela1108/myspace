@@ -1,0 +1,50 @@
+{
+ "signatures": [
+  {
+   "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+   "sig": "c769ea20cc88b10afa5df441fa8c27bcfbf14916c64787b95870e361b89d3e299f3a9ebced1b5c20527796a7cf2bd5110980acef1796c03f4ccbb560460d4c01"
+  },
+  {
+   "keyid": "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2",
+   "sig": "826c909fa1fb9242a7e66a135608cbad13e200d594bfb9e5422a69ec97efc55374aa59a50c924b57926aa44652f173549b5bcf275e981a16ecfecebb93dda703"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "delegations": {
+   "keys": {
+    "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550": {
+     "keytype": "ed25519",
+     "keyval": {
+      "public": "29e5833a915a6429a4e3a7948475c338ef436eb82be89c92f059704403db9d55"
+     },
+     "scheme": "ed25519"
+    }
+   },
+   "roles": [
+    {
+     "keyids": [
+      "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550"
+     ],
+     "name": "extensions",
+     "paths": [
+      "extensions/*"
+     ],
+     "terminating": false,
+     "threshold": 1
+    }
+   ]
+  },
+  "expires": "2030-01-01T00:00:00Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "release/myapp-1.0.tar.gz": {
+    "hashes": {
+     "sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b"
+    },
+    "length": 117
+   }
+  },
+  "version": 1
+ }
+}

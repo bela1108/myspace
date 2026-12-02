@@ -1,0 +1,706 @@
+{
+  "tool": "offline_tuf_audit/audit_offline.py",
+  "method": "python-tuf Metadata.from_bytes + Metadata.signed_bytes + Root/Targets.get_verification_result + Key.verify_signature + TargetFile.verify_length_and_hashes",
+  "python_tuf_version": "7.0.1",
+  "audited_at_utc": "2026-12-02T19:34:01Z",
+  "evidence_dir": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-059/offline_tuf_audit/evidence",
+  "manifest": {
+    "title": "TUF 离线审查证据包：同 targets 版本的不同签名集合",
+    "scenario": "两位运维收到同一个 targets 版本(v1)，但带回的 signatures 集合不同。需要离线判定：差异来自正常加签（同一规范化签名内容）还是发行内容不一致（规范化签名内容/目标文件摘要不同）。",
+    "generated_by": "offline_tuf_audit/build_evidence.py (python-tuf metadata API)",
+    "fixed_expires": "2030-01-01T00:00:00Z",
+    "digest_axes": {
+      "raw_file_sha256": "运输到达的原始 metadata 文件字节的 SHA-256（签名块不同即不同）",
+      "canonical_signed_sha256": "python-tuf Metadata.signed_bytes 的 SHA-256，即签名实际覆盖的 OLPC 规范化 JSON",
+      "passing_signers": "在指定 root 证据点的角色 keyids/threshold 下，密码学验证通过的 keyid 集合",
+      "artifact_sha256": "targets.signed.targets 声明的目标产物摘要与 artifacts/ 下实际文件摘要"
+    },
+    "key_aliases": {
+      "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0": "K-root-old (旧根 root 角色)",
+      "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165": "K-root-new (续期根 root 角色)",
+      "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933": "K-t1 (targets 主签名密钥，两版根均授权)",
+      "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2": "K-t2 (targets 加签密钥，仅续期根授权)",
+      "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550": "K-ext (extensions 委派角色密钥)",
+      "16ddbd3132e27aaa0e63f12130c058dd385d5615e7f63e38196d8f8a33031e31": "K-snapshot",
+      "06a5cdfe361cfb5e5a376a178fcbe946deda801585d266ae917faf34cd0e4784": "K-timestamp"
+    },
+    "anchors": [
+      {
+        "id": "root-old",
+        "file": "trust/root.1.old-root.json",
+        "label": "旧根 root v1（分别声明的信任证据点之一）"
+      },
+      {
+        "id": "root-renewed",
+        "file": "trust/root.2.renewed-root.json",
+        "label": "续期根 root v2（分别声明的信任证据点之二，不取代旧根）"
+      }
+    ],
+    "bundles": [
+      {
+        "id": "copy_alpha",
+        "directory": "copy_alpha_ops_a",
+        "label": "运维甲带回的有效副本 A（K-t1 单签，委派材料齐全）",
+        "expectation": "valid_same_signed_content"
+      },
+      {
+        "id": "copy_beta",
+        "directory": "copy_beta_ops_b",
+        "label": "运维乙带回的有效副本 B（同一签名内容上 K-t1+K-t2 加签，缺委派材料）",
+        "expectation": "valid_countersign_same_signed_content"
+      },
+      {
+        "id": "divergent_example",
+        "directory": "divergent_format_valid",
+        "label": "内容不同但格式合法的对照样本 C（K-t1 有效签名，目标摘要不同）",
+        "expectation": "format_valid_but_content_divergent"
+      }
+    ],
+    "unknown_policy": "缺少委派元数据材料的角色一律标记 UNKNOWN_MATERIAL_MISSING，不判定 pass/fail，也不在两个 root 证据点之间择一为真相。"
+  },
+  "key_aliases": {
+    "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0": "K-root-old (旧根 root 角色)",
+    "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165": "K-root-new (续期根 root 角色)",
+    "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933": "K-t1 (targets 主签名密钥，两版根均授权)",
+    "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2": "K-t2 (targets 加签密钥，仅续期根授权)",
+    "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550": "K-ext (extensions 委派角色密钥)",
+    "16ddbd3132e27aaa0e63f12130c058dd385d5615e7f63e38196d8f8a33031e31": "K-snapshot",
+    "06a5cdfe361cfb5e5a376a178fcbe946deda801585d266ae917faf34cd0e4784": "K-timestamp"
+  },
+  "anchors": [
+    {
+      "id": "root-old",
+      "label": "旧根 root v1（分别声明的信任证据点之一）",
+      "file": "evidence/trust/root.1.old-root.json",
+      "filename": "root.1.old-root.json",
+      "raw_file_sha256": "52c1fa370bc9652cce6d2e8e7971eb9995490fe17b6206c770bc0441b14a5203",
+      "raw_size": 1912,
+      "parse_ok": true,
+      "metadata_type": "root",
+      "version": 1,
+      "spec_version": "1.0.31",
+      "expires": "2030-01-01T00:00:00Z",
+      "consistent_snapshot": true,
+      "canonical_signed_sha256": "f3a3e960d366013cce09ae15372ad201fdf85d859ca551ab881ec4a969e25a63",
+      "canonical_signed_size": 1327,
+      "signature_keyids_present": [
+        "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0"
+      ],
+      "root_role": {
+        "threshold": 1,
+        "keyids": [
+          "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0"
+        ]
+      },
+      "self_verification": {
+        "verdict": "PASS",
+        "threshold": 1,
+        "passing_keyids": [
+          "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0"
+        ],
+        "unsigned_role_keyids": []
+      },
+      "signature_classification": [
+        {
+          "keyid": "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0",
+          "label": "K-root-old",
+          "role_authorized": true,
+          "threshold": 1,
+          "key_known_to_delegator": true,
+          "cryptographic_valid": true,
+          "classification": "passing"
+        }
+      ]
+    },
+    {
+      "id": "root-renewed",
+      "label": "续期根 root v2（分别声明的信任证据点之二，不取代旧根）",
+      "file": "evidence/trust/root.2.renewed-root.json",
+      "filename": "root.2.renewed-root.json",
+      "raw_file_sha256": "7118f2c511a206ec6a7f51ae6a8eb8eec4b5dc920cc6e8b5e9278e32b81634e9",
+      "raw_size": 2449,
+      "parse_ok": true,
+      "metadata_type": "root",
+      "version": 2,
+      "spec_version": "1.0.31",
+      "expires": "2030-01-01T00:00:00Z",
+      "consistent_snapshot": true,
+      "canonical_signed_sha256": "afc21360e078ab0c9b84497df55b84e4cf9f2aaf2fa18aff77c57c4b9f7312c0",
+      "canonical_signed_size": 1589,
+      "signature_keyids_present": [
+        "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0",
+        "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165"
+      ],
+      "root_role": {
+        "threshold": 1,
+        "keyids": [
+          "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165"
+        ]
+      },
+      "self_verification": {
+        "verdict": "PASS",
+        "threshold": 1,
+        "passing_keyids": [
+          "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165"
+        ],
+        "unsigned_role_keyids": []
+      },
+      "signature_classification": [
+        {
+          "keyid": "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0",
+          "label": "K-root-old",
+          "role_authorized": false,
+          "threshold": 1,
+          "key_known_to_delegator": false,
+          "cryptographic_valid": null,
+          "classification": "unknown_keyid_not_declared_by_anchor"
+        },
+        {
+          "keyid": "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165",
+          "label": "K-root-new",
+          "role_authorized": true,
+          "threshold": 1,
+          "key_known_to_delegator": true,
+          "cryptographic_valid": true,
+          "classification": "passing"
+        }
+      ]
+    }
+  ],
+  "root_rotation": [
+    {
+      "new_anchor_id": "root-renewed",
+      "previous_anchor_id": "root-old",
+      "new_version": 2,
+      "previous_version": 1,
+      "rotation_chain_valid": true,
+      "verified_by_previous_root_role": [
+        "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0"
+      ],
+      "verified_by_new_root_role": [
+        "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165"
+      ],
+      "note": "新根同时被旧根 root 角色密钥（轮换授权）与新根 root 角色密钥（自证）满足阈值"
+    }
+  ],
+  "bundles": [
+    {
+      "id": "copy_alpha",
+      "directory": "copy_alpha_ops_a",
+      "label": "运维甲带回的有效副本 A（K-t1 单签，委派材料齐全）",
+      "expectation": "valid_same_signed_content",
+      "targets_file": "targets.json",
+      "raw_file_sha256": "b2d428a13b8d9259f47d2f41c9bafd5980016a94dca74c20a48fd3f56eeae9be",
+      "raw_size": 1083,
+      "parse_ok": true,
+      "metadata_type": "targets",
+      "version": 1,
+      "spec_version": "1.0.31",
+      "expires": "2030-01-01T00:00:00Z",
+      "canonical_signed_sha256": "fb41986f841e8f5a5ecc56a1ccedfc58fa89a224050fcd501f4abf533cb22618",
+      "canonical_signed_size": 618,
+      "signature_keyids_present": [
+        "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+      ],
+      "target_files": [
+        {
+          "path": "release/myapp-1.0.tar.gz",
+          "declared_length": 117,
+          "declared_hashes": {
+            "sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b"
+          },
+          "artifact_relpath": "artifacts/release/myapp-1.0.tar.gz",
+          "artifact_present": true,
+          "artifact_size": 117,
+          "artifact_sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b",
+          "verification": "match",
+          "error": null
+        }
+      ],
+      "anchor_verification": [
+        {
+          "anchor_id": "root-old",
+          "anchor_label": "旧根 root v1（分别声明的信任证据点之一）",
+          "anchor_file": "evidence/trust/root.1.old-root.json",
+          "anchor_version": 1,
+          "role": "targets",
+          "role_threshold": 1,
+          "authorized_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "present_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "passing_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "unsigned_role_keyids": [],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+              "label": "K-t1",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            }
+          ]
+        },
+        {
+          "anchor_id": "root-renewed",
+          "anchor_label": "续期根 root v2（分别声明的信任证据点之二，不取代旧根）",
+          "anchor_file": "evidence/trust/root.2.renewed-root.json",
+          "anchor_version": 2,
+          "role": "targets",
+          "role_threshold": 1,
+          "authorized_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "present_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "passing_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "unsigned_role_keyids": [
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+              "label": "K-t1",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            }
+          ]
+        }
+      ],
+      "delegations": [
+        {
+          "role": "extensions",
+          "declared_keyids": [
+            "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550"
+          ],
+          "threshold": 1,
+          "paths": [
+            "extensions/*"
+          ],
+          "terminating": false,
+          "material_file": "delegated/extensions.json",
+          "raw_file_sha256": "89ca0eb626174747b9c53fa42e570e47490d8912397d9a737f3f83d66c03e1d4",
+          "raw_size": 548,
+          "status": "MATERIAL_PRESENT",
+          "metadata_version": 1,
+          "canonical_signed_sha256": "0e35a145c0920c6a757b1a603a1d187e5cc38ac63bdf6750efae1008b2af1bed",
+          "signature_keyids_present": [
+            "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550"
+          ],
+          "passing_keyids": [
+            "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550"
+          ],
+          "unsigned_role_keyids": [],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550",
+              "label": "K-ext",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            }
+          ],
+          "target_files": [
+            {
+              "path": "extensions/plugin.bin",
+              "declared_length": 54,
+              "declared_hashes": {
+                "sha256": "9283761b33efa5a7537af9fe411f6d100ab7a5a8a950890f299bef67bf7831dd"
+              },
+              "artifact_relpath": "artifacts/extensions/plugin.bin",
+              "artifact_present": true,
+              "artifact_size": 54,
+              "artifact_sha256": "9283761b33efa5a7537af9fe411f6d100ab7a5a8a950890f299bef67bf7831dd",
+              "verification": "match",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "copy_beta",
+      "directory": "copy_beta_ops_b",
+      "label": "运维乙带回的有效副本 B（同一签名内容上 K-t1+K-t2 加签，缺委派材料）",
+      "expectation": "valid_countersign_same_signed_content",
+      "targets_file": "targets.json",
+      "raw_file_sha256": "e32fd3110964e4068b38f48667a16d62575f7bc3733579b77235d2474649d323",
+      "raw_size": 1313,
+      "parse_ok": true,
+      "metadata_type": "targets",
+      "version": 1,
+      "spec_version": "1.0.31",
+      "expires": "2030-01-01T00:00:00Z",
+      "canonical_signed_sha256": "fb41986f841e8f5a5ecc56a1ccedfc58fa89a224050fcd501f4abf533cb22618",
+      "canonical_signed_size": 618,
+      "signature_keyids_present": [
+        "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+        "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+      ],
+      "target_files": [
+        {
+          "path": "release/myapp-1.0.tar.gz",
+          "declared_length": 117,
+          "declared_hashes": {
+            "sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b"
+          },
+          "artifact_relpath": "artifacts/release/myapp-1.0.tar.gz",
+          "artifact_present": true,
+          "artifact_size": 117,
+          "artifact_sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b",
+          "verification": "match",
+          "error": null
+        }
+      ],
+      "anchor_verification": [
+        {
+          "anchor_id": "root-old",
+          "anchor_label": "旧根 root v1（分别声明的信任证据点之一）",
+          "anchor_file": "evidence/trust/root.1.old-root.json",
+          "anchor_version": 1,
+          "role": "targets",
+          "role_threshold": 1,
+          "authorized_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "present_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "passing_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "unsigned_role_keyids": [],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+              "label": "K-t1",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            },
+            {
+              "keyid": "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2",
+              "label": "K-t2",
+              "role_authorized": false,
+              "threshold": 1,
+              "key_known_to_delegator": false,
+              "cryptographic_valid": null,
+              "classification": "unknown_keyid_not_declared_by_anchor"
+            }
+          ]
+        },
+        {
+          "anchor_id": "root-renewed",
+          "anchor_label": "续期根 root v2（分别声明的信任证据点之二，不取代旧根）",
+          "anchor_file": "evidence/trust/root.2.renewed-root.json",
+          "anchor_version": 2,
+          "role": "targets",
+          "role_threshold": 1,
+          "authorized_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "present_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "passing_keyids": [
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2",
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "unsigned_role_keyids": [],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+              "label": "K-t1",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            },
+            {
+              "keyid": "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2",
+              "label": "K-t2",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            }
+          ]
+        }
+      ],
+      "delegations": [
+        {
+          "role": "extensions",
+          "declared_keyids": [
+            "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550"
+          ],
+          "threshold": 1,
+          "paths": [
+            "extensions/*"
+          ],
+          "terminating": false,
+          "status": "UNKNOWN_MATERIAL_MISSING",
+          "verdict": "UNKNOWN",
+          "reason": "委派角色 extensions 的元数据 extensions.json 未随该副本提供；缺少委派材料，验证状态保留未知"
+        }
+      ]
+    },
+    {
+      "id": "divergent_example",
+      "directory": "divergent_format_valid",
+      "label": "内容不同但格式合法的对照样本 C（K-t1 有效签名，目标摘要不同）",
+      "expectation": "format_valid_but_content_divergent",
+      "targets_file": "targets.json",
+      "raw_file_sha256": "7814cd5490fb2514550b8159c347d2968536222ae6b7ea692f82843ef74d501c",
+      "raw_size": 552,
+      "parse_ok": true,
+      "metadata_type": "targets",
+      "version": 1,
+      "spec_version": "1.0.31",
+      "expires": "2030-01-01T00:00:00Z",
+      "canonical_signed_sha256": "393948f69e08dbf310b38333f6d4400aac0b0ed69a16ab326a4cca7334d69124",
+      "canonical_signed_size": 229,
+      "signature_keyids_present": [
+        "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+      ],
+      "target_files": [
+        {
+          "path": "release/myapp-1.0.tar.gz",
+          "declared_length": 139,
+          "declared_hashes": {
+            "sha256": "8f43eaa44e62733a6cd68161f44093900bc80ada985e878bf3b0a77c340f3b2f"
+          },
+          "artifact_relpath": "artifacts/release/myapp-1.0.tar.gz",
+          "artifact_present": true,
+          "artifact_size": 139,
+          "artifact_sha256": "8f43eaa44e62733a6cd68161f44093900bc80ada985e878bf3b0a77c340f3b2f",
+          "verification": "match",
+          "error": null
+        }
+      ],
+      "anchor_verification": [
+        {
+          "anchor_id": "root-old",
+          "anchor_label": "旧根 root v1（分别声明的信任证据点之一）",
+          "anchor_file": "evidence/trust/root.1.old-root.json",
+          "anchor_version": 1,
+          "role": "targets",
+          "role_threshold": 1,
+          "authorized_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "present_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "passing_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "unsigned_role_keyids": [],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+              "label": "K-t1",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            }
+          ]
+        },
+        {
+          "anchor_id": "root-renewed",
+          "anchor_label": "续期根 root v2（分别声明的信任证据点之二，不取代旧根）",
+          "anchor_file": "evidence/trust/root.2.renewed-root.json",
+          "anchor_version": 2,
+          "role": "targets",
+          "role_threshold": 1,
+          "authorized_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "present_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "passing_keyids": [
+            "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+          ],
+          "unsigned_role_keyids": [
+            "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+          ],
+          "threshold_met": true,
+          "verdict": "PASS",
+          "signature_classification": [
+            {
+              "keyid": "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933",
+              "label": "K-t1",
+              "role_authorized": true,
+              "threshold": 1,
+              "key_known_to_delegator": true,
+              "cryptographic_valid": true,
+              "classification": "passing"
+            }
+          ]
+        }
+      ],
+      "delegations": []
+    }
+  ],
+  "comparison": {
+    "digest_index": {
+      "copy_alpha": {
+        "raw_file_sha256": "b2d428a13b8d9259f47d2f41c9bafd5980016a94dca74c20a48fd3f56eeae9be",
+        "canonical_signed_sha256": "fb41986f841e8f5a5ecc56a1ccedfc58fa89a224050fcd501f4abf533cb22618",
+        "targets_version": 1
+      },
+      "copy_beta": {
+        "raw_file_sha256": "e32fd3110964e4068b38f48667a16d62575f7bc3733579b77235d2474649d323",
+        "canonical_signed_sha256": "fb41986f841e8f5a5ecc56a1ccedfc58fa89a224050fcd501f4abf533cb22618",
+        "targets_version": 1
+      },
+      "divergent_example": {
+        "raw_file_sha256": "7814cd5490fb2514550b8159c347d2968536222ae6b7ea692f82843ef74d501c",
+        "canonical_signed_sha256": "393948f69e08dbf310b38333f6d4400aac0b0ed69a16ab326a4cca7334d69124",
+        "targets_version": 1
+      }
+    },
+    "main_target_index": {
+      "copy_alpha": {
+        "path": "release/myapp-1.0.tar.gz",
+        "declared_sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b",
+        "artifact_sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b",
+        "artifact_verification": "match"
+      },
+      "copy_beta": {
+        "path": "release/myapp-1.0.tar.gz",
+        "declared_sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b",
+        "artifact_sha256": "5f2c758771dbd39941ecc449d62e0f17880c365a734fdbf90f06f21b6c81c55b",
+        "artifact_verification": "match"
+      },
+      "divergent_example": {
+        "path": "release/myapp-1.0.tar.gz",
+        "declared_sha256": "8f43eaa44e62733a6cd68161f44093900bc80ada985e878bf3b0a77c340f3b2f",
+        "artifact_sha256": "8f43eaa44e62733a6cd68161f44093900bc80ada985e878bf3b0a77c340f3b2f",
+        "artifact_verification": "match"
+      }
+    },
+    "pairwise_relations": [
+      {
+        "a": "copy_alpha",
+        "b": "copy_beta",
+        "raw_file_digest_equal": false,
+        "canonical_signed_digest_equal": true,
+        "declared_target_sha256_equal": true,
+        "actual_artifact_sha256_equal": true
+      },
+      {
+        "a": "copy_alpha",
+        "b": "divergent_example",
+        "raw_file_digest_equal": false,
+        "canonical_signed_digest_equal": false,
+        "declared_target_sha256_equal": false,
+        "actual_artifact_sha256_equal": false
+      },
+      {
+        "a": "copy_beta",
+        "b": "divergent_example",
+        "raw_file_digest_equal": false,
+        "canonical_signed_digest_equal": false,
+        "declared_target_sha256_equal": false,
+        "actual_artifact_sha256_equal": false
+      }
+    ],
+    "signature_set_diff_alpha_beta": {
+      "only_in_copy_alpha": [],
+      "only_in_copy_beta": [
+        "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2"
+      ],
+      "common": [
+        "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933"
+      ]
+    }
+  },
+  "findings": [
+    {
+      "code": "DIGEST_AXES_SEPARATED",
+      "severity": "info",
+      "message": "每份 metadata 同时记录原始文件摘要、规范化签名内容摘要与逐根通过签名集合；原始文件摘要因 signatures 块不同而不同，不能用于判断被签名内容是否一致。"
+    },
+    {
+      "code": "ALPHA_BETA_SAME_SIGNED_CONTENT",
+      "severity": "support",
+      "message": "副本 A 与 B 的 canonical_signed_sha256 完全相同，且声明与实际产物 sha256 相同：两位运维拿到的 targets v1 被签名内容是同一份发行内容。"
+    },
+    {
+      "code": "EXTRA_SIGNATURE_IS_COUNTERSIGN",
+      "severity": "support",
+      "message": "副本 B 相对 A 多出签名 K-t2；该密钥在续期根 root v2 的 targets 角色中授权且验证通过=True；在旧根 root v1 下不属于 targets 授权集合=True。差异符合续期后正常加签。"
+    },
+    {
+      "code": "DIVERGENT_LEGAL_FORMAT_EXAMPLE",
+      "severity": "evidence",
+      "message": "对照样本 C 格式合法且在两个根证据点下签名阈值均通过，但其规范化签名摘要与目标产物摘要均不同于 A/B：证明签名通过不能证明发行内容相同，内容一致性必须看 canonical signed digest 与目标摘要。"
+    },
+    {
+      "code": "DELEGATION_MATERIAL_UNKNOWN",
+      "severity": "unknown",
+      "message": "委派分支 copy_beta:extensions 缺少委派元数据材料，离线审查保留 UNKNOWN，不推断其通过或失败。"
+    },
+    {
+      "code": "DUAL_ROOT_EVIDENCE_POINTS",
+      "severity": "info",
+      "message": "旧根 root.1 与续期根 root.2 作为两个分别声明的证据点独立给出验签矩阵；报告不选择任何一个作为唯一真相。"
+    }
+  ],
+  "conclusion": {
+    "question": "两个签名集合不同的 targets 副本：正常加签还是发行内容不一致？",
+    "normal_countersign_supported": true,
+    "alpha_beta_canonical_signed_digest_equal": true,
+    "alpha_beta_release_artifact_equal": true,
+    "beta_extra_signer_authorized_by_renewed_root": true,
+    "beta_extra_signer_not_authorized_by_old_root": true,
+    "divergent_example_is_content_different_but_signature_valid": true,
+    "unknown_delegation_branches": [
+      "copy_beta:extensions"
+    ],
+    "independent_root_evidence_points": [
+      "root-old",
+      "root-renewed"
+    ],
+    "selected_truth_anchor": null,
+    "verdict_zh": "结论：A/B 是同一 targets v1 签名内容上的正常加签（B 多了续期根授权的 K-t2 签名），不是发行内容不一致；C 才是格式合法但内容不同的对照样本。B 的 extensions 委派因材料缺失保持未知。"
+  }
+}

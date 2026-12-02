@@ -1,0 +1,54 @@
+{
+  "title": "TUF 离线审查证据包：同 targets 版本的不同签名集合",
+  "scenario": "两位运维收到同一个 targets 版本(v1)，但带回的 signatures 集合不同。需要离线判定：差异来自正常加签（同一规范化签名内容）还是发行内容不一致（规范化签名内容/目标文件摘要不同）。",
+  "generated_by": "offline_tuf_audit/build_evidence.py (python-tuf metadata API)",
+  "fixed_expires": "2030-01-01T00:00:00Z",
+  "digest_axes": {
+    "raw_file_sha256": "运输到达的原始 metadata 文件字节的 SHA-256（签名块不同即不同）",
+    "canonical_signed_sha256": "python-tuf Metadata.signed_bytes 的 SHA-256，即签名实际覆盖的 OLPC 规范化 JSON",
+    "passing_signers": "在指定 root 证据点的角色 keyids/threshold 下，密码学验证通过的 keyid 集合",
+    "artifact_sha256": "targets.signed.targets 声明的目标产物摘要与 artifacts/ 下实际文件摘要"
+  },
+  "key_aliases": {
+    "0462eca76cdb32b5856641323ed2e678f993b886ee81fd7fc24c7f4008153de0": "K-root-old (旧根 root 角色)",
+    "8076c7d1ea2f93f05f2f817a30e546116f8d37f4a267936e2554af618af95165": "K-root-new (续期根 root 角色)",
+    "b9949ced3f62f2b6c3cbe5e2c16c170774d409fcfc8c2e3fbe3b4e3707524933": "K-t1 (targets 主签名密钥，两版根均授权)",
+    "6db403882af972c17ff5cfb7c3421b2be9af370865ebc4784a9304059f2c0cc2": "K-t2 (targets 加签密钥，仅续期根授权)",
+    "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550": "K-ext (extensions 委派角色密钥)",
+    "16ddbd3132e27aaa0e63f12130c058dd385d5615e7f63e38196d8f8a33031e31": "K-snapshot",
+    "06a5cdfe361cfb5e5a376a178fcbe946deda801585d266ae917faf34cd0e4784": "K-timestamp"
+  },
+  "anchors": [
+    {
+      "id": "root-old",
+      "file": "trust/root.1.old-root.json",
+      "label": "旧根 root v1（分别声明的信任证据点之一）"
+    },
+    {
+      "id": "root-renewed",
+      "file": "trust/root.2.renewed-root.json",
+      "label": "续期根 root v2（分别声明的信任证据点之二，不取代旧根）"
+    }
+  ],
+  "bundles": [
+    {
+      "id": "copy_alpha",
+      "directory": "copy_alpha_ops_a",
+      "label": "运维甲带回的有效副本 A（K-t1 单签，委派材料齐全）",
+      "expectation": "valid_same_signed_content"
+    },
+    {
+      "id": "copy_beta",
+      "directory": "copy_beta_ops_b",
+      "label": "运维乙带回的有效副本 B（同一签名内容上 K-t1+K-t2 加签，缺委派材料）",
+      "expectation": "valid_countersign_same_signed_content"
+    },
+    {
+      "id": "divergent_example",
+      "directory": "divergent_format_valid",
+      "label": "内容不同但格式合法的对照样本 C（K-t1 有效签名，目标摘要不同）",
+      "expectation": "format_valid_but_content_divergent"
+    }
+  ],
+  "unknown_policy": "缺少委派元数据材料的角色一律标记 UNKNOWN_MATERIAL_MISSING，不判定 pass/fail，也不在两个 root 证据点之间择一为真相。"
+}

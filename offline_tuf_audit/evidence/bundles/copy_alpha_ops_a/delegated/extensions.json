@@ -1,0 +1,22 @@
+{
+ "signatures": [
+  {
+   "keyid": "96fcd052117c0cdcdce178a46bd12c6adca2bfc5c5cf95db530144fd05ef4550",
+   "sig": "6504a969f37810995987e63791d40533e7cfd8c8cfe6ef7ab98472e709c41a4c96983bd82828f222760d12ea8887428babf5acee1e3f1521141181f0e835cc01"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "expires": "2030-01-01T00:00:00Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "extensions/plugin.bin": {
+    "hashes": {
+     "sha256": "9283761b33efa5a7537af9fe411f6d100ab7a5a8a950890f299bef67bf7831dd"
+    },
+    "length": 54
+   }
+  },
+  "version": 1
+ }
+}
