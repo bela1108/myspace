@@ -6,6 +6,13 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Add dns.changecontrol for draft-based zone changes with owner and
+  inherited-delegation permission checks, logical RDATA/node diffs, review
+  approvals, fixed-base pre-review, and stale-version re-review with diffs.
+  The examples/domain_change_review.py example reproduces ordinary A-record
+  publication and a same-name change blocked for re-review after a new
+  delegation is published.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every

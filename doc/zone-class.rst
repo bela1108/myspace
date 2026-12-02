@@ -160,6 +160,25 @@ The Transaction Class
 .. autoexception:: dns.transaction.ReadOnly
 
 
+The Change Control Module
+-------------------------
+
+The dns.changecontrol module builds on zone transactions to provide
+change drafts, policy-based pre-review, logical before/after diffs,
+inherited-delegation checks, review approvals, and optimistic commit
+protection.  A draft is replayed against a fixed committed version; if the
+zone version changes before commit, StaleChangeBase contains the external
+diff and a fresh review report for the merged draft.
+
+The examples/domain_change_review.py script reproduces an ordinary address
+publication and a same-owner change that becomes delegation-constrained after
+a newer zone version adds an NS delegation.
+
+.. automodule:: dns.changecontrol
+   :members:
+   :show-inheritance:
+
+
 The dns.btreezone.Zone Class
 ----------------------------
 
@@ -206,4 +225,3 @@ The btreezone Version Classes
 
 .. autoclass:: dns.btreezone.Bounds
    :members:
-

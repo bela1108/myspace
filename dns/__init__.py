@@ -23,6 +23,7 @@ __all__ = [
     "asyncresolver",
     "btree",
     "btreezone",
+    "changecontrol",
     "dnssec",
     "dnssecalgs",
     "dnssectypes",
