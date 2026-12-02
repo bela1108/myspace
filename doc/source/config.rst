@@ -261,6 +261,37 @@ certain that this is acceptable, they can be individually silenced by appending
 In such cases, it is good practice to add a comment explaining *why* a given
 line was excluded from security checks.
 
+Auditing Exclusions
+-------------------
+
+The ``audit`` formatter (``-f audit``) produces a JSON report for security
+contacts reviewing exclusions. Every entry identifies the applicable rule,
+the reason it did or did not reach the findings report, how much bandit
+knows about the decision (``confirmed``, ``blanket``, ``renamed_rule``,
+``stale_rule`` or ``unused``) and where the decision came from:
+
+* ``inline_comment`` - a ``# nosec`` comment in the scanned file
+* ``config`` - a rule disabled through a configuration file profile
+* ``caller_policy`` - a rule supplied through the caller (for example ``-s``)
+
+The audit report intentionally contains no source code, issue text or raw
+comment text; it records only rule metadata, locations and reasons.
+
+Historical Rule Renames
+~~~~~~~~~~~~~~~~~~~~~~~
+
+An old rule id in a ``# nosec`` comment is never automatically applied to a
+new rule. Such a token is reported as ``stale_rule`` and suppresses nothing.
+If your organization maintains an explicit rename table it may be provided
+in the configuration file. The mapping only annotates audit output as
+``renamed_rule`` so a reviewer can see which current rule an old approval
+referred to; it still does not suppress the new rule:
+
+.. code-block:: yaml
+
+  rule_renames:
+    B999: B602
+
 Generating a Config
 -------------------
 

@@ -29,6 +29,48 @@ NOSEC_COMMENT_TESTS = re.compile(r"(?:(B\d+|[a-z\d_]+),?)+", re.IGNORECASE)
 PROGRESS_THRESHOLD = 50
 
 
+class NosecComment:
+    """A parsed ``# nosec`` comment.
+
+    ``tests`` keeps the resolved test ids (an empty set means a blanket
+    nosec). ``raw_tokens`` keeps every rule token as written in the comment,
+    including tokens that do not resolve to a current rule, so stale and
+    renamed rules remain auditable.
+    """
+
+    def __init__(self, tests=None, raw_tokens=None):
+        self.tests = set(tests) if tests is not None else set()
+        self.raw_tokens = list(raw_tokens) if raw_tokens else []
+        self.audit_recorded = False
+        self.suppressed_tokens = set()
+
+    def __iter__(self):
+        # Backwards compatibility for callers expecting a plain set of ids.
+        return iter(self.tests)
+
+    def __contains__(self, item):
+        return item in self.tests
+
+    def __eq__(self, other):
+        if isinstance(other, NosecComment):
+            return self.tests == other.tests
+        if isinstance(other, set):
+            return self.tests == other
+        return NotImplemented
+
+    def __ne__(self, other):
+        result = self.__eq__(other)
+        if result is NotImplemented:
+            return result
+        return not result
+
+    def __hash__(self):
+        return hash(tuple(sorted(self.tests)))
+
+    def __bool__(self):
+        return bool(self.tests)
+
+
 class BanditManager:
     scope = []
 
@@ -41,6 +83,7 @@ class BanditManager:
         quiet=False,
         profile=None,
         ignore_nosec=False,
+        caller_skips=None,
     ):
         """Get logger, config, AST handler, and result store ready
 
@@ -71,6 +114,201 @@ class BanditManager:
         self.metrics = metrics.Metrics()
         self.b_ts = b_test_set.BanditTestSet(config, profile)
         self.scores = []
+        self.suppression_audit = []
+        self.rule_renames = self._load_rule_renames()
+        self._audit_seen = set()
+        self.caller_skips = self._normalize_rule_ids(caller_skips or [])
+        self.config_skips = self._get_config_skips(profile)
+        self._record_policy_suppressions()
+
+    def _load_rule_renames(self):
+        """Load the explicit historical rule rename mapping.
+
+        The mapping is only used to explain what an old rule token refers to
+        in audit output. It is never applied to suppress a current rule: an
+        old approval must be re-issued against the new rule id.
+        """
+        renames = {}
+        configured = self.b_conf.get_option("rule_renames") or {}
+        extman = extension_loader.MANAGER
+        for old_id, new_id in configured.items():
+            if not extman.check_id(new_id):
+                LOG.warning(
+                    "Ignoring rule rename %s -> %s: %s is not a current "
+                    "test id",
+                    old_id,
+                    new_id,
+                    new_id,
+                )
+                continue
+            renames[str(old_id)] = str(new_id)
+        return renames
+
+    def _get_config_skips(self, profile):
+        """Return rule ids excluded through configuration file profiles."""
+        return self._normalize_rule_ids(
+            set(profile.get("exclude", set())) - self.caller_skips
+        )
+
+    def _normalize_rule_ids(self, rules):
+        extman = extension_loader.MANAGER
+        normalized = set()
+        for rule in rules:
+            test_id = (
+                rule if extman.check_id(rule) else extman.get_test_id(rule)
+            )
+            if test_id:
+                normalized.add(test_id)
+            else:
+                LOG.warning("Unknown test id in exclusion policy: %s", rule)
+        return normalized
+
+    def _record_policy_suppressions(self):
+        """Record rules disabled before any source file is inspected."""
+        for test_id in sorted(self.config_skips):
+            self._add_audit(
+                issue.SuppressionAudit(
+                    test_id=test_id,
+                    test_name=self._test_name(test_id),
+                    reason="rule disabled by configuration file policy",
+                    knowledge=b_constants.AUDIT_KNOWLEDGE_CONFIRMED,
+                    source=b_constants.SUPPRESSION_SOURCE_CONFIG,
+                )
+            )
+        for test_id in sorted(self.caller_skips):
+            self._add_audit(
+                issue.SuppressionAudit(
+                    test_id=test_id,
+                    test_name=self._test_name(test_id),
+                    reason="rule disabled by caller supplied policy",
+                    knowledge=b_constants.AUDIT_KNOWLEDGE_CONFIRMED,
+                    source=b_constants.SUPPRESSION_SOURCE_CALLER,
+                )
+            )
+
+    @staticmethod
+    def _test_name(test_id):
+        extman = extension_loader.MANAGER
+        plugin = extman.plugins_by_id.get(test_id)
+        if plugin is not None:
+            return plugin.name
+        blacklist = extman.blacklist_by_id.get(test_id)
+        if blacklist is not None:
+            return blacklist["name"]
+        return ""
+
+    def _add_audit(self, audit_entry):
+        key = tuple(sorted(audit_entry.as_dict().items()))
+        if key not in self._audit_seen:
+            self._audit_seen.add(key)
+            self.suppression_audit.append(audit_entry)
+
+    def get_suppression_audit(self):
+        """Return audit entries ordered by file, line and rule."""
+        return sorted(
+            self.suppression_audit,
+            key=lambda entry: (
+                entry.filename or "",
+                entry.line_number or 0,
+                entry.test_id or "",
+                entry.source,
+            ),
+        )
+
+    def record_inline_suppression(self, result, nosec_comment, lineno):
+        """Record an inline comment that hid a concrete finding."""
+        referenced = self._matching_nosec_tokens(result.test_id, nosec_comment)
+        if not nosec_comment.tests:
+            knowledge = b_constants.AUDIT_KNOWLEDGE_BLANKET
+            reason = "blanket # nosec comment without a rule id"
+            referenced_rule = None
+        else:
+            referenced_rule = referenced[0] if referenced else result.test_id
+            knowledge = b_constants.AUDIT_KNOWLEDGE_CONFIRMED
+            reason = "inline # nosec comment names the suppressed rule"
+        renamed_to = self.rule_renames.get(referenced_rule)
+        if renamed_to is not None:
+            knowledge = b_constants.AUDIT_KNOWLEDGE_RENAMED
+            reason = (
+                "inline # nosec uses a renamed rule; explicit mapping "
+                "identifies the current rule but the old approval is not "
+                "applied automatically"
+            )
+        self._add_audit(
+            issue.SuppressionAudit(
+                test_id=result.test_id,
+                test_name=result.test,
+                reason=reason,
+                knowledge=knowledge,
+                source=b_constants.SUPPRESSION_SOURCE_INLINE,
+                filename=result.fname,
+                line_number=lineno,
+                referenced_rule=referenced_rule,
+                renamed_to=renamed_to,
+            )
+        )
+
+    def record_unused_nosec(self, nosec_comment, filename, lineno):
+        """Record rule tokens in a comment that hid no current finding."""
+        if not nosec_comment.raw_tokens:
+            self._add_audit(
+                issue.SuppressionAudit(
+                    test_id="",
+                    reason="blanket # nosec comment matched no finding",
+                    knowledge=b_constants.AUDIT_KNOWLEDGE_UNUSED,
+                    source=b_constants.SUPPRESSION_SOURCE_INLINE,
+                    filename=filename,
+                    line_number=lineno,
+                )
+            )
+            return
+        for token in nosec_comment.raw_tokens:
+            current_id = self._resolve_token(token)
+            renamed_to = self.rule_renames.get(token)
+            if renamed_to is not None:
+                knowledge = b_constants.AUDIT_KNOWLEDGE_RENAMED
+                reason = (
+                    "renamed rule token; explicit mapping identifies the "
+                    "current rule but the old approval is not applied "
+                    "automatically"
+                )
+                test_id = renamed_to
+            elif current_id is None:
+                knowledge = b_constants.AUDIT_KNOWLEDGE_STALE
+                reason = "rule token is not a current test id"
+                test_id = ""
+            else:
+                knowledge = b_constants.AUDIT_KNOWLEDGE_UNUSED
+                reason = "named rule did not produce a finding on this line"
+                test_id = current_id
+            self._add_audit(
+                issue.SuppressionAudit(
+                    test_id=test_id,
+                    test_name=self._test_name(test_id) if test_id else "",
+                    reason=reason,
+                    knowledge=knowledge,
+                    source=b_constants.SUPPRESSION_SOURCE_INLINE,
+                    filename=filename,
+                    line_number=lineno,
+                    referenced_rule=token,
+                    renamed_to=renamed_to,
+                )
+            )
+
+    @staticmethod
+    def _matching_nosec_tokens(test_id, nosec_comment):
+        return [
+            token
+            for token in nosec_comment.raw_tokens
+            if token == test_id
+        ]
+
+    @staticmethod
+    def _resolve_token(token):
+        extman = extension_loader.MANAGER
+        if extman.check_id(token):
+            return token
+        return extman.get_test_id(token)
 
     def get_skipped(self):
         ret = []
@@ -305,8 +543,7 @@ class BanditManager:
             lines = data.splitlines()
             self.metrics.begin(fname)
             self.metrics.count_locs(lines)
-            # nosec_lines is a dict of line number -> set of tests to ignore
-            #                                         for the line
+            # nosec_lines maps a line number to a parsed NosecComment.
             nosec_lines = dict()
             try:
                 fdata.seek(0)
@@ -315,11 +552,16 @@ class BanditManager:
                 if not self.ignore_nosec:
                     for toktype, tokval, (lineno, _), _, _ in tokens:
                         if toktype == tokenize.COMMENT:
-                            nosec_lines[lineno] = _parse_nosec_comment(tokval)
+                            parsed = _parse_nosec_comment(tokval)
+                            if parsed is not None:
+                                nosec_lines[lineno] = parsed
 
             except tokenize.TokenError:
                 pass
-            score = self._execute_ast_visitor(fname, fdata, data, nosec_lines)
+            score = self._execute_ast_visitor(
+                fname, fdata, data, nosec_lines
+            )
+            self._audit_unused_nosec(fname, nosec_lines)
             self.scores.append(score)
             self.metrics.count_issues([score])
         except KeyboardInterrupt:
@@ -343,6 +585,33 @@ class BanditManager:
             LOG.debug("  Exception string: %s", e)
             LOG.debug("  Exception traceback: %s", traceback.format_exc())
 
+    def _audit_unused_nosec(self, fname, nosec_lines):
+        """Audit nosec comments that were never consumed by a finding."""
+        for lineno, nosec_comment in nosec_lines.items():
+            if not nosec_comment.audit_recorded:
+                self.record_unused_nosec(nosec_comment, fname, lineno)
+                continue
+            # A comment can suppress one rule and merely mention another;
+            # audit the tokens that never hid a finding.
+            unused_tokens = [
+                token
+                for token in nosec_comment.raw_tokens
+                if token not in nosec_comment.suppressed_tokens
+            ]
+            if unused_tokens:
+                self.record_unused_nosec(
+                    NosecComment(
+                        tests=[
+                            token
+                            for token in unused_tokens
+                            if self._resolve_token(token)
+                        ],
+                        raw_tokens=unused_tokens,
+                    ),
+                    fname,
+                    lineno,
+                )
+
     def _execute_ast_visitor(self, fname, fdata, data, nosec_lines):
         """Execute AST parse on each file
 
@@ -360,6 +629,7 @@ class BanditManager:
             self.debug,
             nosec_lines,
             self.metrics,
+            self,
         )
 
         score = res.process(data)
@@ -475,6 +745,13 @@ def _find_test_id_from_nosec_string(extman, match):
     return test_id  # We want to return None or the string here regardless
 
 
+def _looks_like_rule_token(extman, token):
+    """Return True when a nosec token could intentionally name a rule."""
+    if re.fullmatch(r"B\d+", token, re.IGNORECASE):
+        return True
+    return token in extman.plugin_names or token in extman.blacklist_by_name
+
+
 def _parse_nosec_comment(comment):
     found_no_sec_comment = NOSEC_COMMENT.search(comment)
     if not found_no_sec_comment:
@@ -484,16 +761,21 @@ def _parse_nosec_comment(comment):
     matches = found_no_sec_comment.groupdict()
     nosec_tests = matches.get("tests", set())
 
-    # empty set indicates that there was a nosec comment without specific
-    # test ids or names
+    # An empty NosecComment indicates a nosec without specific test ids or
+    # names. Both resolved ids and the original tokens are retained.
     test_ids = set()
+    raw_tokens = []
     if nosec_tests:
         extman = extension_loader.MANAGER
         # lookup tests by short code or name
         for test in NOSEC_COMMENT_TESTS.finditer(nosec_tests):
             test_match = test.group(1)
+            if not _looks_like_rule_token(extman, test_match):
+                # Natural language inside the comment is not a rule token.
+                continue
+            raw_tokens.append(test_match)
             test_id = _find_test_id_from_nosec_string(extman, test_match)
             if test_id:
                 test_ids.add(test_id)
 
-    return test_ids
+    return NosecComment(tests=test_ids, raw_tokens=raw_tokens)

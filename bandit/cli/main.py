@@ -620,7 +620,13 @@ def main():
         _log_info(args, profile)
 
         profile["include"].update(args.tests.split(",") if args.tests else [])
-        profile["exclude"].update(args.skips.split(",") if args.skips else [])
+        caller_skips = (
+            args.skips.split(",") if args.skips and args.skips.strip() else []
+        )
+        # Remember the caller supplied skips separately, then merge them into
+        # the profile so rule selection is unchanged. The manager uses the
+        # split lists when attributing audit entries.
+        profile["exclude"].update(caller_skips)
         extension_mgr.validate_profile(profile)
 
     except (utils.ProfileNotFound, ValueError) as e:
@@ -635,6 +641,7 @@ def main():
         verbose=args.verbose,
         quiet=args.quiet,
         ignore_nosec=args.ignore_nosec,
+        caller_skips=caller_skips,
     )
 
     if args.baseline is not None:

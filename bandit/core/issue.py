@@ -233,6 +233,67 @@ class Issue:
         self.end_col_offset = data.get("end_col_offset", 0)
 
 
+class SuppressionAudit:
+    """An auditable record of why a finding did not reach a report.
+
+    The record deliberately contains only metadata about the rule and the
+    exclusion decision. It never carries source lines or comment text so that
+    audit reports can be shared without leaking scanned source code.
+    """
+
+    def __init__(
+        self,
+        test_id,
+        reason,
+        knowledge,
+        source,
+        filename=None,
+        line_number=None,
+        test_name=None,
+        referenced_rule=None,
+        renamed_to=None,
+    ):
+        self.test_id = test_id
+        self.test_name = test_name or ""
+        self.reason = reason
+        self.knowledge = knowledge
+        self.source = source
+        self.filename = filename
+        self.line_number = line_number
+        # The rule token written by the author (for example a renamed B id).
+        self.referenced_rule = referenced_rule
+        # The current rule that an explicit rename mapping points to, if any.
+        self.renamed_to = renamed_to
+
+    def as_dict(self):
+        """Return a source-code-free dictionary for formatters."""
+        out = {
+            "filename": self.filename,
+            "line_number": self.line_number,
+            "test_id": self.test_id,
+            "test_name": self.test_name,
+            "reason": self.reason,
+            "knowledge": self.knowledge,
+            "source": self.source,
+        }
+        if self.referenced_rule is not None:
+            out["referenced_rule"] = self.referenced_rule
+        if self.renamed_to is not None:
+            out["renamed_to"] = self.renamed_to
+        return out
+
+    def __eq__(self, other):
+        return isinstance(other, SuppressionAudit) and (
+            self.as_dict() == other.as_dict()
+        )
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __hash__(self):
+        return hash(tuple(sorted(self.as_dict().items())))
+
+
 def cwe_from_dict(data):
     cwe = Cwe()
     cwe.from_dict(data)

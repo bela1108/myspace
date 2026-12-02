@@ -8,6 +8,7 @@ import warnings
 
 from bandit.core import constants
 from bandit.core import context as b_context
+from bandit.core import extension_loader
 from bandit.core import utils
 
 warnings.formatwarning = utils.warnings_formatter
@@ -15,13 +16,16 @@ LOG = logging.getLogger(__name__)
 
 
 class BanditTester:
-    def __init__(self, testset, debug, nosec_lines, metrics):
+    def __init__(
+        self, testset, debug, nosec_lines, metrics, manager=None
+    ):
         self.results = []
         self.testset = testset
         self.last_result = None
         self.debug = debug
         self.nosec_lines = nosec_lines
         self.metrics = metrics
+        self.manager = manager
 
     def run_tests(self, raw_context, checktype):
         """Runs all tests for a certain type of check, for example
@@ -78,20 +82,31 @@ class BanditTester:
 
                     # don't skip the test if there was no nosec comment
                     if nosec_tests_to_skip is not None:
-                        # If the set is empty then it means that nosec was
-                        # used without test number -> update nosecs counter.
-                        # If the test id is in the set of tests to skip,
-                        # log and increment the skip by test count.
-                        if not nosec_tests_to_skip:
-                            LOG.debug("skipped, nosec without test number")
-                            self.metrics.note_nosec()
-                            continue
-                        if result.test_id in nosec_tests_to_skip:
-                            LOG.debug(
-                                f"skipped, nosec for test {result.test_id}"
-                            )
-                            self.metrics.note_skipped_test()
-                            continue
+                        nosec_comment = self._find_nosec_comment(
+                            temp_context, result
+                        )
+                        if nosec_comment is not None:
+                            # A comment with tokens that all fail to resolve
+                            # is not a blanket nosec: it suppresses nothing.
+                            if not nosec_comment.raw_tokens:
+                                LOG.debug(
+                                    "skipped, nosec without test number"
+                                )
+                                self.metrics.note_nosec()
+                                self._audit_suppression(
+                                    temp_context, result, nosec_tests_to_skip
+                                )
+                                continue
+                            if result.test_id in nosec_comment.tests:
+                                LOG.debug(
+                                    "skipped, nosec for test %s",
+                                    result.test_id,
+                                )
+                                self.metrics.note_skipped_test()
+                                self._audit_suppression(
+                                    temp_context, result, nosec_tests_to_skip
+                                )
+                                continue
 
                     self.results.append(result)
 
@@ -152,6 +167,53 @@ class BanditTester:
             nosec_tests_to_skip.update(context_tests)
 
         return nosec_tests_to_skip
+
+    def _audit_suppression(self, context, result, nosec_tests_to_skip):
+        """Tell the manager which comment hid this finding."""
+        if self.manager is None:
+            return
+        nosec_comment = self._find_nosec_comment(context, result)
+        if nosec_comment is None:
+            return
+        nosec_comment.audit_recorded = True
+        if nosec_comment.tests:
+            nosec_comment.suppressed_tokens.update(
+                token
+                for token in nosec_comment.raw_tokens
+                if token == result.test_id
+                or token in self._token_names_for_id(result.test_id)
+            )
+        self.manager.record_inline_suppression(
+            result=result,
+            nosec_comment=nosec_comment,
+            lineno=getattr(nosec_comment, "lineno", result.lineno),
+        )
+
+    @staticmethod
+    def _token_names_for_id(test_id):
+        extman = extension_loader.MANAGER
+        names = {test_id}
+        plugin = extman.plugins_by_id.get(test_id)
+        if plugin is not None:
+            names.add(plugin.name)
+        blacklist = extman.blacklist_by_id.get(test_id)
+        if blacklist is not None:
+            names.add(blacklist["name"])
+        return names
+
+    def _find_nosec_comment(self, context, result):
+        candidate_lines = [result.lineno]
+        candidate_lines.extend(context.get("linerange", []))
+        for lineno in candidate_lines:
+            nosec_comment = self.nosec_lines.get(lineno)
+            if nosec_comment is None:
+                continue
+            if not nosec_comment.raw_tokens or (
+                result.test_id in nosec_comment.tests
+            ):
+                nosec_comment.lineno = lineno
+                return nosec_comment
+        return None
 
     @staticmethod
     def report_error(test, context, error):

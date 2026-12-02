@@ -26,6 +26,21 @@ FALSE_VALUES = [None, False, "False", 0, 0.0, 0j, "", (), [], {}]
 # override with "log_format" option in config file
 log_format_string = "[%(module)s]\t%(levelname)s\t%(message)s"
 
+# Where an exclusion decision came from. Keeping these sources separate lets
+# auditors tell inline comments, configuration files and caller supplied
+# policies apart.
+SUPPRESSION_SOURCE_INLINE = "inline_comment"
+SUPPRESSION_SOURCE_CONFIG = "config"
+SUPPRESSION_SOURCE_CALLER = "caller_policy"
+
+# How much bandit actually knows about an exclusion. These values describe the
+# strength of the evidence behind an audit entry, never source code.
+AUDIT_KNOWLEDGE_CONFIRMED = "confirmed"
+AUDIT_KNOWLEDGE_BLANKET = "blanket"
+AUDIT_KNOWLEDGE_RENAMED = "renamed_rule"
+AUDIT_KNOWLEDGE_STALE = "stale_rule"
+AUDIT_KNOWLEDGE_UNUSED = "unused"
+
 # Directories to exclude by default
 EXCLUDE = (
     ".svn",
