@@ -29,6 +29,8 @@ from . import sql
 MODULES.append(sql)
 from . import transactions
 MODULES.append(transactions)
+from . import write_review
+MODULES.append(write_review)
 from . import with_related_tests
 MODULES.append(with_related_tests)
 

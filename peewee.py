@@ -151,6 +151,18 @@ __all__ = [
     'Value',
     'ValuesList',
     'Window',
+    'WriteApproval',
+    'WriteReview',
+    'WriteReviewError',
+    'WriteReviewFinding',
+    'WriteReviewReport',
+    'write_review_context',
+    'write_review',
+    'WriteReviewer',
+    'WriteAuditor',
+    'WriteReviewGuard',
+    'WriteReviewDenied',
+    'WriteReviewResult',
 ]
 
 logger = logging.getLogger('peewee')
@@ -2142,11 +2154,22 @@ class BaseQuery(Node):
         self._cursor_wrapper = None
         self._row_type = None
         self._constructor = None
+        self._write_review = None
         super(BaseQuery, self).__init__(**kwargs)
 
     def bind(self, database=None):
         self._database = database
         return self
+
+    @Node.copy
+    def with_write_review(self, review):
+        self._write_review = review
+
+    def write_review(self, review):
+        return self.with_write_review(review)
+
+    def review(self, review):
+        return self.with_write_review(review)
 
     def clone(self):
         query = super(BaseQuery, self).clone()
@@ -2195,7 +2218,10 @@ class BaseQuery(Node):
         return context.parse(self)
 
     @database_required
-    def execute(self, database):
+    def execute(self, database=None, review=None, write_review=None):
+        review = review if review is not None else write_review
+        if review is not None:
+            self._write_review = review
         return self._execute(database)
 
     async def aexecute(self, database=None):
@@ -3761,7 +3787,7 @@ class Database(_callable_context_manager):
 
     def __init__(self, database, thread_safe=True, autorollback=False,
                  field_types=None, operations=None, autocommit=None,
-                 autoconnect=True, **kwargs):
+                 autoconnect=True, write_review=None, **kwargs):
         self._field_types = merge_dict(FIELD, self.field_types)
         self._operations = merge_dict(OP, self.operations)
         if field_types:
@@ -3771,6 +3797,7 @@ class Database(_callable_context_manager):
 
         self.autoconnect = autoconnect
         self.thread_safe = thread_safe
+        self.write_review = write_review
         self.query_hooks = []
         if thread_safe:
             self._state = _ConnectionLocal()
@@ -3927,9 +3954,23 @@ class Database(_callable_context_manager):
         return self._execute_cursor(sql, params)
 
     def execute(self, query, **context_options):
+        self._review_write_query(query)
         ctx = self.get_sql_context(**context_options)
         sql, params = ctx.sql(query).query()
         return self.execute_sql(sql, params)
+
+    def _review_write_query(self, query):
+        review = getattr(query, '_write_review', None)
+        if review is None:
+            review = _active_write_review.get(None)
+        if review is None:
+            review = getattr(self, 'write_review', None)
+        if review is None:
+            return None
+        report = _run_write_review(review, query)
+        if not report.allowed:
+            raise WriteReviewError(report)
+        return report
 
     def get_context_options(self):
         return {
@@ -5561,6 +5602,9 @@ class FieldAccessor(object):
     def __set__(self, instance, value):
         instance.__data__[self.name] = value
         instance._dirty.add(self.name)
+        explicit_fields = getattr(instance, '_write_review_explicit', None)
+        if explicit_fields is not None:
+            explicit_fields.add(self.name)
 
 
 class ForeignKeyAccessor(FieldAccessor):
@@ -5598,6 +5642,9 @@ class ForeignKeyAccessor(FieldAccessor):
                 if not keep:
                     del instance.__rel__[self.name]
         instance._dirty.add(self.name)
+        explicit_fields = getattr(instance, '_write_review_explicit', None)
+        if explicit_fields is not None:
+            explicit_fields.add(self.name)
 
 
 class BackrefAccessor(object):
@@ -7777,6 +7824,7 @@ class _BoundModelsContext(_callable_context_manager):
 
 class Model(Node, metaclass=ModelBase):
     def __init__(self, *args, **kwargs):
+        self._write_review_explicit = set()
         if kwargs.pop('__no_default__', None):
             self.__data__ = {}
             self._dirty = set()
@@ -8046,7 +8094,12 @@ class Model(Node, metaclass=ModelBase):
                 setattr(self, foreign_key, getattr(self, foreign_key))
                 field_dict[foreign_key] = self.__data__[foreign_key]
 
-    def save(self, force_insert=False, only=None):
+    def save(self, force_insert=False, only=None, write_review=None,
+             review=None, reviewer=None, approval=None):
+        review = (write_review if write_review is not None else
+                  review if review is not None else reviewer)
+        if approval is not None:
+            review = _write_review_with_approval(review, approval)
         field_dict = self.__data__.copy()
         if self._meta.primary_key is not False:
             pk_field = self._meta.primary_key
@@ -8062,6 +8115,7 @@ class Model(Node, metaclass=ModelBase):
                 return False
 
         self._populate_unsaved_relations(field_dict)
+        save_provenance = _build_save_review_provenance(self, field_dict, only)
         rows = 1
 
         if self._meta.auto_increment and pk_value is None:
@@ -8075,16 +8129,22 @@ class Model(Node, metaclass=ModelBase):
                 field_dict.pop(pk_field.name, None)
             if not field_dict:
                 raise ValueError('no data to save!')
-            rows = self.update(**field_dict).where(self._pk_expr()).execute()
+            save_query = self.update(**field_dict).where(self._pk_expr())
+            _attach_save_review(save_query, review, save_provenance)
+            rows = save_query.execute()
         elif pk_field is not None:
-            pk = self.insert(**field_dict).execute()
+            save_query = self.insert(**field_dict)
+            _attach_save_review(save_query, review, save_provenance)
+            pk = save_query.execute()
             if pk is not None and (self._meta.auto_increment or
                                    pk_value is None):
                 self._pk = pk
                 # Although we set the primary-key, do not mark it as dirty.
                 self._dirty.discard(pk_field.name)
         else:
-            self.insert(**field_dict).execute()
+            save_query = self.insert(**field_dict)
+            _attach_save_review(save_query, review, save_provenance)
+            save_query.execute()
 
         self._dirty -= set(field_dict)  # Remove any fields we saved.
         return rows
@@ -9135,6 +9195,7 @@ class ModelObjectCursorWrapper(ModelDictCursorWrapper):
             # Clear out any dirty fields before returning to the user.
             obj = self.constructor(__no_default__=1, **result)
             obj._dirty.clear()
+            obj._write_review_explicit.clear()
             return obj
         else:
             return self.constructor(**result)
@@ -9319,6 +9380,7 @@ class ModelCursorWrapper(BaseModelCursorWrapper):
         # When instantiating models from a cursor, we clear the dirty fields.
         for instance in model_list:
             instance._dirty.clear()
+            instance._write_review_explicit.clear()
 
         return objects[self.model]
 
@@ -9668,3 +9730,24 @@ def _load_related(parents, parent_query, loads, depth=0, database=None):
         if node._children:
             _load_related(children, child_query, node._children, depth + 1,
                           database)
+
+
+from write_review import (  # noqa: E402
+    WriteApproval,
+    WriteReview,
+    WriteReviewError,
+    WriteReviewFinding,
+    WriteReviewReport,
+    WriteAuditor,
+    WriteReviewDenied,
+    WriteReviewGuard,
+    WriteReviewResult,
+    WriteReviewer,
+    _active_write_review,
+    _attach_save_review,
+    _build_save_review_provenance,
+    _run_write_review,
+    _write_review_with_approval,
+    write_review,
+    write_review_context,
+)

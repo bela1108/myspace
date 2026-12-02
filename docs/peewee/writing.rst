@@ -741,3 +741,46 @@ specify a different row type:
        print('Added user "%s", id=%s' % (new_user['username'], new_user['id']))
 
 Just as with :class:`Select` queries, you can specify various :ref:`result row types <row-types>`.
+
+.. _write-review:
+
+Optional Write Review
+---------------------
+
+Applications that maintain sensitive fields through separate approval workflows
+can attach a :class:`WriteReview` policy to ``save()``, ``UPDATE`` and
+``INSERT ... ON CONFLICT`` queries. Review is opt-in; queries without a review
+continue through the normal execution path.
+
+.. code-block:: python
+
+   class AccountRisk(Model):
+       class Meta:
+           database = db
+
+       description = TextField(default='')
+       risk_level = CharField(default='low')
+
+   review = WriteReview(
+       protected_fields=[AccountRisk.risk_level],
+       approval=WriteApproval(
+           approver='risk-review-supervisor',
+           ticket='RISK-APPROVAL-001',
+           fields=[AccountRisk.risk_level]))
+
+   # Approved batch expression. The same review can be attached to an
+   # UPDATE, an ON CONFLICT upsert, or Model.save().
+   AccountRisk.update(risk_level='high').where(
+       AccountRisk.id == account_id).write_review(review).execute()
+
+   # Operations may still update ordinary description fields.
+   AccountRisk.update(description='third-party note').where(
+       AccountRisk.risk_tag == tag).execute()
+
+A denied review raises :class:`WriteReviewError` before SQL is executed. Its
+``report`` attribute and ``report.json()`` method contain stable, JSON-serializable
+findings with the model/field identity, write origin (``default``,
+``explicit``, ``expression_old_value`` or ``conflict_update``), operation and
+reason code. Dynamic model aliases such as ``AccountRisk.alias('risk_alias')``
+are normalized back to ``AccountRisk.risk_level``. When a denied write is run
+inside ``db.atomic()``, the surrounding transaction rolls back the whole batch.
