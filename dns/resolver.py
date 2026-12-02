@@ -672,6 +672,15 @@ class _Resolution:
         self.tcp = tcp
         self.raise_on_no_answer = raise_on_no_answer
         self.nxdomain_responses: dict[dns.name.Name, dns.message.QueryMessage] = {}
+        # If the cache supports generations, pin this resolution to the
+        # generation current when it started, so that answers from lookups
+        # still in flight across a generation boundary are not written into
+        # the new generation.
+        self.cache_token: Any = None
+        if resolver.cache is not None:
+            token_method = getattr(resolver.cache, "token", None)
+            if token_method is not None:
+                self.cache_token = token_method()
         # Initialize other things to help analysis tools
         self.qname = dns.name.empty
         self.nameservers: list[dns.nameserver.Nameserver] = []
@@ -758,6 +767,18 @@ class _Resolution:
         #
         raise NXDOMAIN(qnames=self.qnames_to_try, responses=self.nxdomain_responses)
 
+    def _cache_put(self, key: CacheKey, answer: "Answer") -> None:
+        # Put *answer* into the resolver's cache.  If a generation token
+        # was captured when the resolution started, present it so the
+        # cache can avoid writing stale conclusions into a newer
+        # generation.
+        cache = self.resolver.cache
+        assert cache is not None
+        if self.cache_token is not None:
+            cache.put(key, answer, token=self.cache_token)
+        else:
+            cache.put(key, answer)
+
     def next_nameserver(self) -> tuple[dns.nameserver.Nameserver, bool, float]:
         if self.retry_with_tcp:
             assert self.nameserver is not None
@@ -841,7 +862,7 @@ class _Resolution:
                 self.nameservers.remove(self.nameserver)
                 return (None, False)
             if self.resolver.cache:
-                self.resolver.cache.put((self.qname, self.rdtype, self.rdclass), answer)
+                self._cache_put((self.qname, self.rdtype, self.rdclass), answer)
             if answer.rrset is None and self.raise_on_no_answer:
                 raise NoAnswer(response=answer.response)
             return (answer, True)
@@ -867,9 +888,7 @@ class _Resolution:
                 return (None, False)
             self.nxdomain_responses[self.qname] = response
             if self.resolver.cache:
-                self.resolver.cache.put(
-                    (self.qname, dns.rdatatype.ANY, self.rdclass), answer
-                )
+                self._cache_put((self.qname, dns.rdatatype.ANY, self.rdclass), answer)
             # Make next_nameserver() return None, so caller breaks its
             # inner loop and calls next_request().
             return (None, True)

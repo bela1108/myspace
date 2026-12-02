@@ -6,6 +6,17 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Add ``dns.generation``, a caller-published cache generation (epoch) layer
+  for the resolver.  ``dns.generation.GenerationCache`` records every cached
+  answer with its kind (positive or negative), the generation it was written
+  in, and the names it depends on, including CNAME chain links and negative
+  answer SOA owners.  Publishing a new generation with
+  ``GenerationCache.publish()`` invalidates only the conclusions depending on
+  the changed zones, lookups in flight across the boundary are pinned to
+  their starting generation and cannot write stale conclusions into the new
+  one, and transitions are ordered by a logical clock so boundaries can be
+  proven exactly.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
