@@ -3,6 +3,14 @@ from sigma.matching.match import SigmaMatch
 from sigma.matching.matcher import SigmaMatcher
 from sigma.matching.rule_matcher import SigmaRuleMatcher
 from sigma.matching.correlation_matcher import SigmaCorrelationRuleMatcher
+from sigma.matching.notification import (
+    CorrelationVerdict,
+    CorrelationWindowInfo,
+    NotificationDecision,
+    NotificationGate,
+    SilencePolicy,
+    SilenceWindow,
+)
 
 __all__ = [
     "Event",
@@ -11,4 +19,10 @@ __all__ = [
     "SigmaMatcher",
     "SigmaRuleMatcher",
     "SigmaCorrelationRuleMatcher",
+    "CorrelationVerdict",
+    "CorrelationWindowInfo",
+    "NotificationDecision",
+    "NotificationGate",
+    "SilencePolicy",
+    "SilenceWindow",
 ]
