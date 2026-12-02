@@ -26,6 +26,7 @@ from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
 from auditlog.diff import get_mask_function
+from auditlog.identity import resolve_log_entry_actor
 
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
 
@@ -206,6 +207,22 @@ class LogEntryManager(models.Manager):
         content_type = ContentType.objects.get_for_model(model)
 
         return self.filter(content_type=content_type)
+
+    def resolve_actor_identity(
+        self, log_entry, identity_revisions, query_at, identifier=None
+    ):
+        """
+        Resolve the actor of a historical log entry at a specific point in time.
+
+        This method is read-only and never updates the log entry or the
+        referenced actor.
+        """
+        return resolve_log_entry_actor(
+            log_entry=log_entry,
+            revisions=identity_revisions,
+            query_at=query_at,
+            identifier=identifier,
+        )
 
     def _get_pk_value(self, instance):
         """

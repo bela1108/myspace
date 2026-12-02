@@ -21,6 +21,7 @@ Contents
 
    installation
    usage
+   actor_identity
    upgrade
    internals
 

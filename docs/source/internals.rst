@@ -13,6 +13,12 @@ Models and fields
 .. automodule:: auditlog.models
     :members: LogEntry, LogEntryManager, AuditlogHistoryField
 
+Actor identity
+--------------
+
+.. automodule:: auditlog.identity
+    :members:
+
 Middleware
 ----------
 
