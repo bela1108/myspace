@@ -1,0 +1,1 @@
+供应商撤回一条漏洞公告后，委员会要查过去哪些 BOM 决策引用了旧公告，当前哪些依赖仍需处置。请基于 CycloneDX 的 vulnerability、analysis、BOM reference 和 serial/version 增加离线影响计算。区分重发、编号别名和公告确实撤回的情况，给每个修订可追溯的状态。用两份小 BOM 和一条更正记录，分别导出历史与当前的结论。
