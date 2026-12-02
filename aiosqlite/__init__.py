@@ -22,6 +22,18 @@ from sqlite3 import (  # pylint: disable=redefined-builtin
 __author__ = "Amethyst Reese"
 from .__version__ import __version__
 from .core import connect, Connection, Cursor
+from .disclosure import (
+    AmbiguousColumnError,
+    build_column_contract,
+    ColumnContract,
+    ColumnDecision,
+    ColumnDisclosureError,
+    ColumnPolicy,
+    DisclosureContract,
+    DisclosurePolicy,
+    ExportColumn,
+    UnresolvedColumnsError,
+)
 
 __all__ = [
     "__version__",
@@ -33,6 +45,16 @@ __all__ = [
     "connect",
     "Connection",
     "Cursor",
+    "ColumnPolicy",
+    "ColumnContract",
+    "DisclosurePolicy",
+    "DisclosureContract",
+    "ColumnDecision",
+    "ColumnDisclosureError",
+    "ExportColumn",
+    "AmbiguousColumnError",
+    "UnresolvedColumnsError",
+    "build_column_contract",
     "Row",
     "Warning",
     "Error",

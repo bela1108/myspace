@@ -18,6 +18,29 @@ Cursors
 .. autoclass:: aiosqlite.cursor.Cursor
     :special-members: __aiter__, __anext__, __aenter__, __aexit__
 
+Column disclosure
+-----------------
+
+.. autoclass:: aiosqlite.ColumnPolicy
+    :members:
+
+.. autoclass:: aiosqlite.ColumnContract
+    :members:
+
+.. autoclass:: aiosqlite.ExportColumn
+    :members:
+
+.. autofunction:: aiosqlite.build_column_contract
+
+.. autoexception:: aiosqlite.ColumnDisclosureError
+    :members:
+
+.. autoexception:: aiosqlite.AmbiguousColumnError
+    :members:
+
+.. autoexception:: aiosqlite.UnresolvedColumnsError
+    :members:
+
 Errors
 ------
 
@@ -48,4 +71,3 @@ Advanced
 .. autofunction:: register_adapter
 
 .. autofunction:: register_converter
-

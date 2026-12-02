@@ -12,6 +12,7 @@
     :maxdepth: 2
 
     api
+    disclosure
 
 .. toctree::
     :hidden:
@@ -19,4 +20,3 @@
 
     changelog
     contributing
-

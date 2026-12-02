@@ -8,7 +8,7 @@ Core implementation of aiosqlite proxies
 import asyncio
 import logging
 import sqlite3
-from collections.abc import AsyncIterator, Generator, Iterable
+from collections.abc import AsyncIterator, Generator, Iterable, Mapping
 from functools import partial
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
@@ -18,6 +18,7 @@ from warnings import warn
 
 from .context import contextmanager
 from .cursor import Cursor
+from .disclosure import ColumnPolicy, ExportColumn
 
 __all__ = ["connect", "Connection", "Cursor"]
 
@@ -87,6 +88,7 @@ class Connection:
         self._connector = connector
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
+        self._column_policy: Optional[ColumnPolicy] = None
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
 
         if loop is not None:
@@ -221,7 +223,7 @@ class Connection:
         if parameters is None:
             parameters = []
         cursor = await self._execute(self._conn.execute, sql, parameters)
-        return Cursor(self, cursor)
+        return Cursor(self, cursor, sql)
 
     @contextmanager
     async def execute_insert(
@@ -247,13 +249,13 @@ class Connection:
     ) -> Cursor:
         """Helper to create a cursor and execute the given multiquery."""
         cursor = await self._execute(self._conn.executemany, sql, parameters)
-        return Cursor(self, cursor)
+        return Cursor(self, cursor, sql)
 
     @contextmanager
     async def executescript(self, sql_script: str) -> Cursor:
         """Helper to create a cursor and execute a user script."""
         cursor = await self._execute(self._conn.executescript, sql_script)
-        return Cursor(self, cursor)
+        return Cursor(self, cursor, sql_script)
 
     async def interrupt(self) -> None:
         """Interrupt pending queries."""
@@ -300,6 +302,56 @@ class Connection:
     @row_factory.setter
     def row_factory(self, factory: Optional[type]) -> None:
         self._conn.row_factory = factory
+
+    @property
+    def column_policy(self) -> Optional[ColumnPolicy]:
+        """The disclosure declarations for this connection only."""
+
+        return self._column_policy
+
+    @column_policy.setter
+    def column_policy(self, policy: Optional[ColumnPolicy]) -> None:
+        if policy is not None and not isinstance(policy, ColumnPolicy):
+            raise TypeError("column_policy must be a ColumnPolicy or None")
+        self._column_policy = policy
+
+    def declare_columns(
+        self,
+        fields: Union[Iterable[str], Mapping[str, Optional[str]]] = (),
+        *,
+        aliases: Optional[Mapping[str, str]] = None,
+        derived: Iterable[str] = (),
+        labels: Optional[Mapping[str, str]] = None,
+        on_unresolved: Optional[Callable[[ExportColumn], Any]] = None,
+        row_getter: Optional[Callable[[Any, ExportColumn], Any]] = None,
+    ) -> ColumnPolicy:
+        """Replace this connection's disclosure declarations."""
+
+        policy = ColumnPolicy(
+            fields,
+            aliases=aliases,
+            derived=derived,
+            labels=labels,
+            on_unresolved=on_unresolved,
+            row_getter=row_getter,
+        )
+        self._column_policy = policy
+        return policy
+
+    def clear_columns(self) -> None:
+        """Remove this connection's disclosure declarations."""
+
+        self._column_policy = None
+
+    def declare_fields(self, *args: Any, **kwargs: Any) -> ColumnPolicy:
+        """Alias for :meth:`declare_columns`."""
+
+        return self.declare_columns(*args, **kwargs)
+
+    def clear_fields(self) -> None:
+        """Alias for :meth:`clear_columns`."""
+
+        self.clear_columns()
 
     @property
     def text_factory(self) -> Callable[[bytes], Any]:
@@ -445,6 +497,7 @@ def connect(
     *,
     iter_chunk_size=64,
     loop: Optional[asyncio.AbstractEventLoop] = None,
+    column_policy: Optional[ColumnPolicy] = None,
     **kwargs: Any,
 ) -> Connection:
     """Create and return a connection proxy to the sqlite database."""
@@ -465,4 +518,6 @@ def connect(
 
         return sqlite3.connect(loc, **kwargs)
 
-    return Connection(connector, iter_chunk_size)
+    connection = Connection(connector, iter_chunk_size)
+    connection.column_policy = column_policy
+    return connection
