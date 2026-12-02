@@ -1,10 +1,16 @@
 import doctest
 
+import diskcache.budget
 import diskcache.core
 import diskcache.djangocache
 import diskcache.fanout
 import diskcache.persistent
 import diskcache.recipes
+
+
+def test_budget():
+    failures, _ = doctest.testmod(diskcache.budget)
+    assert failures == 0
 
 
 def test_core():

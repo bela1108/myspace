@@ -5,6 +5,7 @@ DiskCache API Reference
 The :doc:`tutorial` provides a helpful walkthrough of most methods.
 """
 
+from .budget import BudgetLedger, InsufficientBudget, Receipt
 from .core import (
     DEFAULT_SETTINGS,
     ENOVAL,
@@ -32,6 +33,7 @@ from .recipes import (
 __all__ = [
     'Averager',
     'BoundedSemaphore',
+    'BudgetLedger',
     'Cache',
     'DEFAULT_SETTINGS',
     'Deque',
@@ -41,9 +43,11 @@ __all__ = [
     'EmptyDirWarning',
     'FanoutCache',
     'Index',
+    'InsufficientBudget',
     'JSONDisk',
     'Lock',
     'RLock',
+    'Receipt',
     'Timeout',
     'UNKNOWN',
     'UnknownFileWarning',
