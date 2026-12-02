@@ -111,3 +111,29 @@ find in real life :-)
     Usage::
 
         ./manage-cupoftee.py runserver
+
+Approval Elevation
+==================
+
+`approval_elevation`
+
+    A backend integration example for the pattern where enterprise unified
+    authentication first establishes a temporary *visitor* session showing
+    part of the pages, and two independent approval results must complete
+    before the login endpoint elevates the same session.  It includes a
+    framework-agnostic reusable toolkit (`approval_kit.py`), a Werkzeug
+    `Request`/`Response` WSGI app, and a scripted
+    `werkzeug.test.Client` demo that prints the real session state
+    generations for a legal elevation and an old-proof replay.  The flow
+    also covers cross-redirect proof delivery across two legitimate paths,
+    principal attribution across the approval process, rejection of
+    cross-session proof reuse, preserved visitor scope after failure, and
+    detailed auditing when a browser silently drops the session cookie.
+
+    Usage::
+
+        .venv/bin/python examples/approval_elevation/demo.py
+        .venv/bin/python -m pytest tests/test_approval_elevation_example.py -q
+
+    See `examples/approval_elevation/README.rst` for the full route map
+    and API documentation.

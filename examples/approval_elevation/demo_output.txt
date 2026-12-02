@@ -1,0 +1,150 @@
+====================================================================================
+企业统一认证 + 两步审批 -> 登录端会话提升 | Werkzeug Request/Test Client 集成演示
+所有 generation 均在请求后直接读取 SessionStore 中的真实状态
+====================================================================================
+
+[1] 企业统一认证回调 GET /auth/sso-callback?principal=alice
+  -> GET /auth/sso-callback?principal=alice
+  <- 303 See Other  Location=/visitor/home  Set-Cookie: myspace_session=sess_165a18b8f9a1a9118cd9
+  [PASS] SSO 回调返回 303 并指向访客首页
+  真实会话: principal=alice sid=a9118cd9 role=visitor generation=1
+  [PASS] 统一认证后只建立访客会话，初始状态代次 generation=1
+
+[2] 访客可操作页面基线
+  -> GET /visitor/home
+  <- 200 OK  Location=-
+  [PASS] 访客首页 200 且列出访客可操作范围
+  -> GET /visitor/board
+  <- 200 OK  Location=-
+  [PASS] 访客公告板 200（统一认证后展示的部分页面）
+
+[3] 访客发起提升申请 POST /elevation/request
+  -> POST /elevation/request
+  <- 303 See Other  Location=/approvals/case_2448c5efd96573d0
+  [PASS] 申请创建审批案件并 303 到第一个合法路径 /approvals/<case_id>
+  [PASS] 审批案件保留主体归属 alice 并绑定 alice 的会话
+
+[4] 第一步独立审批结果（审批人 lead.wang，主体归属仍为 alice）
+  -> POST /approvals/case_2448c5efd96573d0/steps/1
+       form={'approver': 'lead.wang', 'decision': 'approved', 'comment': '直属主管确认身份与提升申请'}
+  <- 303 See Other  Location=/approvals/case_2448c5efd96573d0
+  [PASS] 第 1 步独立结果 sealed 落库后 PRG 回审批路径
+  真实会话状态: role=visitor steps=1 generation=2
+  [PASS] 独立审批结果更新会话：状态代次 1 -> 2
+
+[5] 第二步独立审批结果（审批人 security.chen）-> 签发证明并跨重定向交付
+  -> POST /approvals/case_2448c5efd96573d0/steps/2
+       form={'approver': 'security.chen', 'decision': 'approved', 'comment': '安全合规复核通过'}
+  <- 303 See Other  Location=/auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV8yNDQ4YzVlZmQ5NjU3M2QwIiwiZXhwIjoxNzk2MjM2NDYzLjYwMjIzOSwiaWF0IjoxNzk2MjM1NTYzLjYwMjIzOSwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfMTY1YTE4YjhmOWExYTkxMThjZDkiLCJzdWJqZWN0IjoiYWxpY2UiLCJ0aWNrZXRfaWQiOiJ0a18yYWU1Y2NmMmU2NmNmMWZiZDYxMiJ9.125c7fd01096835e4f595dfbd5cdb2b028ae1a8c3442af70a8f78f6874e16552
+  [PASS] 第 2 步完成后 303 跨两个合法路径交付证明到登录端 /auth/elevate
+  交付证明 ticket=f78f6874e16552... 会话 steps=2 generation=3
+  [PASS] 两步独立结果齐备：状态代次 2 -> 3（此刻会话仍是 visitor）
+
+[6] 登录端消费证明 GET /auth/elevate（第二个合法路径）-> 合法提升
+  -> GET /auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV8yNDQ4YzVlZmQ5NjU3M2QwIiwiZXhwIjoxNzk2MjM2NDYzLjYwMjIzOSwiaWF0IjoxNzk2MjM1NTYzLjYwMjIzOSwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfMTY1YTE4YjhmOWExYTkxMThjZDkiLCJzdWJqZWN0IjoiYWxpY2UiLCJ0aWNrZXRfaWQiOiJ0a18yYWU1Y2NmMmU2NmNmMWZiZDYxMiJ9.125c7fd01096835e4f595dfbd5cdb2b028ae1a8c3442af70a8f78f6874e16552
+  <- 303 See Other  Location=/console
+  [PASS] 登录端核验通过，303 到 /console 完成会话提升
+  真实会话状态: principal=alice role=elevated generation=4 elevated_at=True
+  [PASS] 同一会话提升为 elevated：真实状态代次 3 -> 4
+  -> GET /console
+  <- 200 OK  Location=-
+  [PASS] 控制台 200，且跨路径保留两步审批的主体/审批人归属链
+  -> GET /api/session
+  <- 200 OK  Location=-
+  GET /api/session -> {'ok': True, 'session_id': 'sess_165a18b8f9a1a9118cd9', 'session_short': 'a9118cd9', 'principal': 'alice', 'role': 'elevated', 'generation': 4, 'case_id': 'case_2448c5efd96573d0', 'approval_steps': 2, 'approval_status': 'approved'}
+  [PASS] /api/session 对外报告 generation=4 / role=elevated
+
+[7] 再次使用旧证明 T1（同一 alice 会话重放）
+  -> GET /auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV8yNDQ4YzVlZmQ5NjU3M2QwIiwiZXhwIjoxNzk2MjM2NDYzLjYwMjIzOSwiaWF0IjoxNzk2MjM1NTYzLjYwMjIzOSwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfMTY1YTE4YjhmOWExYTkxMThjZDkiLCJzdWJqZWN0IjoiYWxpY2UiLCJ0aWNrZXRfaWQiOiJ0a18yYWU1Y2NmMmU2NmNmMWZiZDYxMiJ9.125c7fd01096835e4f595dfbd5cdb2b028ae1a8c3442af70a8f78f6874e16552
+  <- 403 Forbidden  Location=-
+  拒绝响应 JSON: {'ok': False, 'reason': 'proof_replayed', 'detail': '提升证明 tk_2ae5ccf2e66cf1fbd612 已被一次性消费（consumed_at=1796235563.6023622）；旧证明不能再次提升会话，本次重放被拒绝，会话 generation 保持 4'}
+  [PASS] 旧证明重放被拒绝，审计原因码 proof_replayed
+  [PASS] 重放被拒后 alice 状态代次仍为 4，未发生新的状态提交
+  -> GET /visitor/home
+  <- 200 OK  Location=-
+  -> GET /visitor/board
+  <- 200 OK  Location=-
+  [PASS] 失败后访客页面范围仍可访问（访客能力不被收回）
+
+[8] 平行流程：bob 完成两步审批，取得尚未消费的证明 T2
+  -> GET /auth/sso-callback?principal=bob
+  <- 303 See Other  Location=/visitor/home  Set-Cookie: myspace_session=sess_acb4078f00f88ef47559
+  -> POST /elevation/request
+  <- 303 See Other  Location=/approvals/case_7016ae2f6f8e3a09
+  -> POST /approvals/case_7016ae2f6f8e3a09/steps/1
+       form={'approver': 'lead.wang', 'decision': 'approved', 'comment': 'ok'}
+  <- 303 See Other  Location=/approvals/case_7016ae2f6f8e3a09
+  -> POST /approvals/case_7016ae2f6f8e3a09/steps/2
+       form={'approver': 'security.chen', 'decision': 'approved', 'comment': 'ok'}
+  <- 303 See Other  Location=/auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV83MDE2YWUyZjZmOGUzYTA5IiwiZXhwIjoxNzk2MjM2NDYzLjYwMzEwNiwiaWF0IjoxNzk2MjM1NTYzLjYwMzEwNiwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfYWNiNDA3OGYwMGY4OGVmNDc1NTkiLCJzdWJqZWN0IjoiYm9iIiwidGlja2V0X2lkIjoidGtfNzM0NDY1NjljMmZjZjBkY2UxMGUifQ.b075a2dc2cf89d1fb41ef919de205a0f00a35252d73270392e8ac284550248ca
+  [PASS] bob 两步审批完成时代次=3（实际 3）
+
+[9] 另一个访客 carol 持自己的会话 cookie 直接复用 bob 的证明 T2
+  -> GET /auth/sso-callback?principal=carol
+  <- 303 See Other  Location=/visitor/home  Set-Cookie: myspace_session=sess_f12e2556062a5e5c48bc
+  -> GET /auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV83MDE2YWUyZjZmOGUzYTA5IiwiZXhwIjoxNzk2MjM2NDYzLjYwMzEwNiwiaWF0IjoxNzk2MjM1NTYzLjYwMzEwNiwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfYWNiNDA3OGYwMGY4OGVmNDc1NTkiLCJzdWJqZWN0IjoiYm9iIiwidGlja2V0X2lkIjoidGtfNzM0NDY1NjljMmZjZjBkY2UxMGUifQ.b075a2dc2cf89d1fb41ef919de205a0f00a35252d73270392e8ac284550248ca
+  <- 403 Forbidden  Location=-
+  拒绝响应 JSON: {'ok': False, 'reason': 'proof_session_mismatch', 'detail': '拒绝跨会话直接复用证明 tk_73446569c2fcf0dce10e：证明绑定会话 8ef47559（主体 bob），当前 cookie 属于会话 5e5c48bc（主体 carol）；证明保持未消费，当前访客会话状态不变'}
+  [PASS] 跨会话复用证明被拒绝，原因码 proof_session_mismatch
+  [PASS] carol 仍为访客且代次保持 1（拒绝不产生状态提交）
+  -> GET /visitor/board
+  <- 200 OK  Location=-
+  [PASS] carol 失败后访客公告板仍 200（访客范围保留）
+  -> GET /console
+  <- 403 Forbidden  Location=-
+  [PASS] carol 访问 elevated 控制台仍被 403 拒绝
+  [PASS] 跨会话尝试没有消费 bob 的证明（绑定校验先于消费）
+
+[10] 浏览器静默丢弃 cookie：无 Cookie 请求携带 T2
+  -> GET /auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV83MDE2YWUyZjZmOGUzYTA5IiwiZXhwIjoxNzk2MjM2NDYzLjYwMzEwNiwiaWF0IjoxNzk2MjM1NTYzLjYwMzEwNiwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfYWNiNDA3OGYwMGY4OGVmNDc1NTkiLCJzdWJqZWN0IjoiYm9iIiwidGlja2V0X2lkIjoidGtfNzM0NDY1NjljMmZjZjBkY2UxMGUifQ.b075a2dc2cf89d1fb41ef919de205a0f00a35252d73270392e8ac284550248ca
+  <- 403 Forbidden  Location=-
+  拒绝响应 JSON: {'ok': False, 'reason': 'session_cookie_missing', 'detail': '登录端收到提升证明 tk_73446569c2fcf0dce10e，但请求中没有可用的 myspace_session 会话 cookie（请求没有 Cookie 头）。浏览器可能已静默丢弃该 cookie（常见于 SameSite/Secure/域名策略或隐私模式）。证明仍绑定原始会话 8ef47559（主体 bob）；本次不消费证明、不改变任何会话状态，访客范围不受影响。'}
+  [PASS] 缺少会话 cookie 时被拒，原因码 session_cookie_missing
+  [PASS] 审计结果给出充分原因：cookie 名称、静默丢弃场景、证明绑定的原始会话
+  [PASS] 丢 cookie 路径不消费证明
+
+[11] bob 在正常持有 cookie 的客户端中消费自己的 T2 -> 合法提升
+  -> GET /auth/elevate?ticket=eyJjYXNlX2lkIjoiY2FzZV83MDE2YWUyZjZmOGUzYTA5IiwiZXhwIjoxNzk2MjM2NDYzLjYwMzEwNiwiaWF0IjoxNzk2MjM1NTYzLjYwMzEwNiwia2luZCI6ImVsZXZhdGlvbi1wcm9vZiIsInJlcXVpcmVkX3N0ZXBzIjpbMSwyXSwic2Vzc2lvbl9pZCI6InNlc3NfYWNiNDA3OGYwMGY4OGVmNDc1NTkiLCJzdWJqZWN0IjoiYm9iIiwidGlja2V0X2lkIjoidGtfNzM0NDY1NjljMmZjZjBkY2UxMGUifQ.b075a2dc2cf89d1fb41ef919de205a0f00a35252d73270392e8ac284550248ca
+  <- 303 See Other  Location=/console
+  [PASS] bob 本人会话消费绑定证明成功并跳转控制台
+  [PASS] bob 会话代次 3 -> 4（实际 generation=4）
+
+[12] 畸形证明的快速检查
+  -> GET /auth/elevate?ticket=not-a-valid-token
+  <- 403 Forbidden  Location=-
+  [PASS] 畸形 token 被拒，原因码 proof_malformed
+
+====================================================================================
+状态代次台账（直接读取 SessionStore.list()，数值为运行时真实发生值）
+  principal  sid_suffix   role       generation  steps  case_suffix
+  alice      a9118cd9     elevated            4      2  d96573d0
+  bob        8ef47559     elevated            4      2  6f8e3a09
+  carol      5e5c48bc     visitor             1      0  -
+GENERATION_FACTS alice=4/elevated bob=4/elevated carol=1/visitor
+
+审计结果全量轨迹（AuditLog；拒绝事件均带稳定 reason 与充分 detail）
+  #001 ok      sso_visitor_established    reason=-                          sid=a9118cd9   gen=1    企业统一认证成功，主体 alice 暂时以访客身份显示部分页面；签发 myspace_session 会话 cookie，初始状态代次 generation=1
+  #002 ok      elevation_request          reason=-                          sid=a9118cd9   gen=1    主体 alice 的访客会话发起两步审批；案件 case_2448c5efd96573d0 绑定会话 a9118cd9，等待独立审批结果
+  #003 ok      approval_result_applied    reason=-                          sid=a9118cd9   gen=2    独立审批结果 apr_27e3a6031b278696（第 1 步，审批人 lead.wang，决定 approved）更新会话状态；审批主体归属=alice；状态代次推进到 generation=2
+  #004 ok      approval_result_applied    reason=-                          sid=a9118cd9   gen=3    独立审批结果 apr_04db5e93511a55bb（第 2 步，审批人 security.chen，决定 approved）更新会话状态；审批主体归属=alice；状态代次推进到 generation=3
+  #005 ok      completion_proof_issued    reason=-                          sid=a9118cd9   gen=3    两步审批齐备（step1:lead.wang, step2:security.chen）；签发一次性提升证明 tk_2ae5ccf2e66cf1fbd612，绑定主体 alice/会话 a9118cd9；将通过 303 跨重定向交付到登录端 /auth/elevate
+  #006 ok      session_elevated           reason=-                          sid=a9118cd9   gen=4    登录端核验通过：案件 case_2448c5efd96573d0 两步审批齐备（step1:lead.wang, step2:security.chen），证明 tk_2ae5ccf2e66cf1fbd612 一次性消费；会话 a9118cd9（主体 alice）由 visitor 提升为 elevated，真实状态代次 generation=4
+  #007 denied  session_elevate            reason=proof_replayed             sid=a9118cd9   gen=4    提升证明 tk_2ae5ccf2e66cf1fbd612 已被一次性消费（consumed_at=1796235563.6023622）；旧证明不能再次提升会话，本次重放被拒绝，会话 generation 保持 4
+  #008 ok      sso_visitor_established    reason=-                          sid=8ef47559   gen=1    企业统一认证成功，主体 bob 暂时以访客身份显示部分页面；签发 myspace_session 会话 cookie，初始状态代次 generation=1
+  #009 ok      elevation_request          reason=-                          sid=8ef47559   gen=1    主体 bob 的访客会话发起两步审批；案件 case_7016ae2f6f8e3a09 绑定会话 8ef47559，等待独立审批结果
+  #010 ok      approval_result_applied    reason=-                          sid=8ef47559   gen=2    独立审批结果 apr_5093c5ceb2a38301（第 1 步，审批人 lead.wang，决定 approved）更新会话状态；审批主体归属=bob；状态代次推进到 generation=2
+  #011 ok      approval_result_applied    reason=-                          sid=8ef47559   gen=3    独立审批结果 apr_74b661aeeeb77ee0（第 2 步，审批人 security.chen，决定 approved）更新会话状态；审批主体归属=bob；状态代次推进到 generation=3
+  #012 ok      completion_proof_issued    reason=-                          sid=8ef47559   gen=3    两步审批齐备（step1:lead.wang, step2:security.chen）；签发一次性提升证明 tk_73446569c2fcf0dce10e，绑定主体 bob/会话 8ef47559；将通过 303 跨重定向交付到登录端 /auth/elevate
+  #013 ok      sso_visitor_established    reason=-                          sid=5e5c48bc   gen=1    企业统一认证成功，主体 carol 暂时以访客身份显示部分页面；签发 myspace_session 会话 cookie，初始状态代次 generation=1
+  #014 denied  session_elevate            reason=proof_session_mismatch     sid=5e5c48bc   gen=1    拒绝跨会话直接复用证明 tk_73446569c2fcf0dce10e：证明绑定会话 8ef47559（主体 bob），当前 cookie 属于会话 5e5c48bc（主体 carol）；证明保持未消费，当前访客会话状态不变
+  #015 denied  console_access             reason=elevated_required          sid=5e5c48bc   gen=1    会话 5e5c48bc 主体 carol 仍为 visitor（generation=1），禁止进入登录端控制台
+  #016 denied  session_elevate            reason=session_cookie_missing     sid=8ef47559   gen=-    登录端收到提升证明 tk_73446569c2fcf0dce10e，但请求中没有可用的 myspace_session 会话 cookie（请求没有 Cookie 头）。浏览器可能已静默丢弃该 cookie（常见于 SameSite/Secure/域名策略或隐私模式）。证明仍绑定原始会话 8ef47559（主体 bob）；本次不消费证明、不改变任何会话状态，访客范围不受影响。
+  #017 ok      session_elevated           reason=-                          sid=8ef47559   gen=4    登录端核验通过：案件 case_7016ae2f6f8e3a09 两步审批齐备（step1:lead.wang, step2:security.chen），证明 tk_73446569c2fcf0dce10e 一次性消费；会话 8ef47559（主体 bob）由 visitor 提升为 elevated，真实状态代次 generation=4
+  #018 denied  session_elevate            reason=proof_malformed            sid=-          gen=-    提升证明校验失败：token is not a sealed body.signature value
+
+------------------------------------------------------------------------------------
+DEMO OK: 29 项行为断言全部通过。
+关键代次事实：alice 合法提升 generation 1(访客) -> 2(审批1) -> 3(审批2) -> 4(提升)；
+旧证明 T1 重放命中 proof_replayed，alice generation 停在 4；
+bob 的 T2 被 carol 跨会话复用命中 proof_session_mismatch；无 cookie 请求命中
+session_cookie_missing（审计含 cookie 名与静默丢弃原因）；bob 本人随后合法提升到 4。
