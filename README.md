@@ -651,3 +651,22 @@ heuristics to try and prevent obvious cases of committing secrets.
 
   Ensure the file encoding of your baseline file is UTF-8.
   [More details here](https://github.com/Yelp/detect-secrets/issues/272#issuecomment-619187136).
+
+## File Evidence Binding for Approval Queues
+
+When the scan queue has approved a directory list but the workspace switches
+to another commit before results are prepared, the new detect-secrets evidence
+workflow binds current files back to the approved file objects (pinned by
+SHA-256). Teams choose a binding strategy (path, content, rename, or auto)
+that handles normal file replacement, confirmable equal-content copies, and
+renamed paths. Reports are always keyed by the approved file objects and
+retain the scan attribution of every observation; only objects whose approved
+bytes cannot be confirmed are marked for rescan.
+
+See docs/evidence-binding.md for the full guide and Python API, and
+evidence_binding_demo/README.md for a runnable end-to-end scenario using
+temporary directories and harmless placeholder strings:
+
+    bash evidence_binding_demo/run_demo.sh
+
+The scenario test suite is tests/core/evidence_binding_test.py.

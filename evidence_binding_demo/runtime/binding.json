@@ -1,0 +1,96 @@
+{
+  "format": "detect-secrets-evidence-binding/1",
+  "generated_at": "2026-12-03T20:27:46Z",
+  "binding_mode": "auto",
+  "workspace_root": "/Users/bill/.local/share/domain-feedback/codex/workers/W17/tmp/evidence-scenario-qityn_pg/workspace",
+  "workspace_revision": "f52a5c90d6258805d421554b4ee1e92f4eda6190",
+  "manifest_id": "AM-f75111ebbb09",
+  "manifest_revision": "c5f8b79fe21b18e664c81675cad3a12311ddc23f",
+  "summary": {
+    "approved_files": 3,
+    "status_counts": {
+      "bound": 1,
+      "renamed": 1,
+      "replaced": 1
+    },
+    "needs_rescan": true,
+    "rescan_file_ids": [
+      "AF-0001"
+    ],
+    "inventory_files": 5,
+    "unapproved_files": 1
+  },
+  "needs_rescan": true,
+  "rescan_file_ids": [
+    "AF-0001"
+  ],
+  "bindings": [
+    {
+      "file_id": "AF-0001",
+      "approved_path": "config/settings.env",
+      "approved_sha256": "7c2e96757ecfe8df48dd660d0c7314a47ab68be4fde46c879dbe395b390c6a54",
+      "status": "replaced",
+      "rescan_required": true,
+      "content_confirmed": false,
+      "rename_confirmed": false,
+      "reason": "approved path content changed and the approved digest is not present elsewhere; a rescan is required",
+      "locations": [
+        {
+          "path": "config/settings.env",
+          "sha256": "664e8a85ec3bfe90f326e4a449fad2591cb8b333912a74f1c5c8adf48fd0beef",
+          "size": 31,
+          "relation": "same-path-drifted"
+        }
+      ]
+    },
+    {
+      "file_id": "AF-0002",
+      "approved_path": "lib/shared.txt",
+      "approved_sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+      "status": "bound",
+      "rescan_required": false,
+      "content_confirmed": true,
+      "rename_confirmed": false,
+      "reason": "approved object confirmed at its approved path by SHA-256",
+      "locations": [
+        {
+          "path": "lib/shared.txt",
+          "sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+          "size": 29,
+          "relation": "approved-path"
+        },
+        {
+          "path": "lib/shared.copy.txt",
+          "sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+          "size": 29,
+          "relation": "equal-content-copy"
+        }
+      ]
+    },
+    {
+      "file_id": "AF-0003",
+      "approved_path": "old/legacy.txt",
+      "approved_sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+      "status": "renamed",
+      "rescan_required": false,
+      "content_confirmed": true,
+      "rename_confirmed": true,
+      "reason": "approved path is gone and identical content was found at one new path; the approved observations remain valid (git rename detected)",
+      "locations": [
+        {
+          "path": "renamed/legacy-moved.txt",
+          "sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+          "size": 29,
+          "relation": "rename-target"
+        }
+      ]
+    }
+  ],
+  "unapproved_files": [
+    {
+      "path": "new/extra.txt",
+      "sha256": "9b4901503981b43859852692966e8a6d39700c6dd08b4cc70e4fba8c8887e59f",
+      "size": 29
+    }
+  ]
+}

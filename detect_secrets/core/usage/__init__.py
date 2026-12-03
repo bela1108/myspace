@@ -6,6 +6,7 @@ from typing import Optional
 
 from . import audit
 from . import baseline
+from . import evidence
 from . import filters
 from . import plugins
 from . import scan
@@ -83,6 +84,8 @@ class ParserBuilder:
 
         audit.add_audit_action(subparser)
         self._post_processors.append(audit.parse_args)
+
+        evidence.add_evidence_action(subparser)
         return self
 
     def add_pre_commit_arguments(self) -> 'ParserBuilder':

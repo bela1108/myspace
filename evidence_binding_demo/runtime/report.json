@@ -1,0 +1,188 @@
+{
+  "format": "detect-secrets-evidence-report",
+  "version": 1,
+  "generated_at": "2026-12-03T20:27:46Z",
+  "team": "myspace-scan-queue",
+  "binding_mode": "auto",
+  "note": "",
+  "manifest": {
+    "manifest_id": "AM-f75111ebbb09",
+    "team": "myspace-scan-queue",
+    "approved_root": "/Users/bill/.local/share/domain-feedback/codex/workers/W17/tmp/evidence-scenario-qityn_pg/workspace",
+    "approved_revision": "c5f8b79fe21b18e664c81675cad3a12311ddc23f",
+    "manifest_sha256": "9077c1514c28405a5616e86175ea9b079a8890f39f55ebfc3b841b2859166206",
+    "file_count": 3
+  },
+  "workspace": {
+    "root": "/Users/bill/.local/share/domain-feedback/codex/workers/W17/tmp/evidence-scenario-qityn_pg/workspace",
+    "revision": "f52a5c90d6258805d421554b4ee1e92f4eda6190",
+    "inventory_file_count": 5
+  },
+  "summary": {
+    "approved_files": 3,
+    "status_counts": {
+      "bound": 1,
+      "renamed": 1,
+      "replaced": 1
+    },
+    "needs_rescan": true,
+    "rescan_file_ids": [
+      "AF-0001"
+    ],
+    "active_observations": 3,
+    "carried_observations": 2,
+    "fresh_observations": 1,
+    "superseded_observations": 1,
+    "unapproved_files": 1
+  },
+  "needs_rescan": true,
+  "rescan_file_ids": [
+    "AF-0001"
+  ],
+  "files": [
+    {
+      "file_id": "AF-0001",
+      "approved_path": "config/settings.env",
+      "approved_sha256": "7c2e96757ecfe8df48dd660d0c7314a47ab68be4fde46c879dbe395b390c6a54",
+      "status": "replaced",
+      "rescan_required": true,
+      "content_confirmed": false,
+      "rename_confirmed": false,
+      "reason": "approved path content changed and the approved digest is not present elsewhere; a rescan is required",
+      "locations": [
+        {
+          "path": "config/settings.env",
+          "sha256": "664e8a85ec3bfe90f326e4a449fad2591cb8b333912a74f1c5c8adf48fd0beef",
+          "size": 31,
+          "relation": "same-path-drifted"
+        }
+      ],
+      "observations": [
+        {
+          "observation_id": "OBS-df2fae4fafba1acb",
+          "file_id": "AF-0001",
+          "approved_path": "config/settings.env",
+          "type": "AWS Access Key",
+          "hashed_secret": "94b4a89d51ac14c564b2a4b1dd761b4590e73934",
+          "line_number": 1,
+          "scan_id": "reconcile-537df2c216d0",
+          "stage": "rescan",
+          "source_path": "config/settings.env",
+          "source_sha256": "664e8a85ec3bfe90f326e4a449fad2591cb8b333912a74f1c5c8adf48fd0beef",
+          "carried": false,
+          "is_verified": false
+        }
+      ],
+      "observation_count": 1,
+      "carried_observation_count": 0,
+      "fresh_observation_count": 1,
+      "superseded_observations": [
+        {
+          "observation_id": "OBS-7555d8e2f42e875a",
+          "file_id": "AF-0001",
+          "approved_path": "config/settings.env",
+          "type": "AWS Access Key",
+          "hashed_secret": "25910f981e85ca04baf359199dd0bd4a3ae738b6",
+          "line_number": 1,
+          "scan_id": "approval-2a5fe201c287",
+          "stage": "approval",
+          "source_path": "config/settings.env",
+          "source_sha256": "7c2e96757ecfe8df48dd660d0c7314a47ab68be4fde46c879dbe395b390c6a54",
+          "carried": false,
+          "is_verified": false,
+          "lifecycle": "superseded",
+          "superseded_reason": "replaced"
+        }
+      ]
+    },
+    {
+      "file_id": "AF-0002",
+      "approved_path": "lib/shared.txt",
+      "approved_sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+      "status": "bound",
+      "rescan_required": false,
+      "content_confirmed": true,
+      "rename_confirmed": false,
+      "reason": "approved object confirmed at its approved path by SHA-256",
+      "locations": [
+        {
+          "path": "lib/shared.txt",
+          "sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+          "size": 29,
+          "relation": "approved-path"
+        },
+        {
+          "path": "lib/shared.copy.txt",
+          "sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+          "size": 29,
+          "relation": "equal-content-copy"
+        }
+      ],
+      "observations": [
+        {
+          "observation_id": "OBS-70014d3902d07c63",
+          "file_id": "AF-0002",
+          "approved_path": "lib/shared.txt",
+          "type": "AWS Access Key",
+          "hashed_secret": "14701eede085d926f784d1959594211ea92e52b9",
+          "line_number": 1,
+          "scan_id": "approval-2a5fe201c287",
+          "stage": "approval",
+          "source_path": "lib/shared.txt",
+          "source_sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+          "carried": true,
+          "is_verified": false
+        }
+      ],
+      "observation_count": 1,
+      "carried_observation_count": 1,
+      "fresh_observation_count": 0,
+      "superseded_observations": []
+    },
+    {
+      "file_id": "AF-0003",
+      "approved_path": "old/legacy.txt",
+      "approved_sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+      "status": "renamed",
+      "rescan_required": false,
+      "content_confirmed": true,
+      "rename_confirmed": true,
+      "reason": "approved path is gone and identical content was found at one new path; the approved observations remain valid (git rename detected)",
+      "locations": [
+        {
+          "path": "renamed/legacy-moved.txt",
+          "sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+          "size": 29,
+          "relation": "rename-target"
+        }
+      ],
+      "observations": [
+        {
+          "observation_id": "OBS-8fcbe9147fdb7ca5",
+          "file_id": "AF-0003",
+          "approved_path": "old/legacy.txt",
+          "type": "AWS Access Key",
+          "hashed_secret": "75718842158ab3047ad5c9d59b34c18d1e6d2e42",
+          "line_number": 1,
+          "scan_id": "approval-2a5fe201c287",
+          "stage": "approval",
+          "source_path": "old/legacy.txt",
+          "source_sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+          "carried": true,
+          "is_verified": false
+        }
+      ],
+      "observation_count": 1,
+      "carried_observation_count": 1,
+      "fresh_observation_count": 0,
+      "superseded_observations": []
+    }
+  ],
+  "unapproved_files": [
+    {
+      "path": "new/extra.txt",
+      "sha256": "9b4901503981b43859852692966e8a6d39700c6dd08b4cc70e4fba8c8887e59f",
+      "size": 29
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "format": "detect-secrets-evidence-observations",
+  "version": 1,
+  "scan_id": "reconcile-537df2c216d0",
+  "stage": "reconcile",
+  "created_at": "2026-12-03T20:27:46Z",
+  "count": 3,
+  "observations": [
+    {
+      "observation_id": "OBS-df2fae4fafba1acb",
+      "file_id": "AF-0001",
+      "approved_path": "config/settings.env",
+      "type": "AWS Access Key",
+      "hashed_secret": "94b4a89d51ac14c564b2a4b1dd761b4590e73934",
+      "line_number": 1,
+      "scan_id": "reconcile-537df2c216d0",
+      "stage": "rescan",
+      "source_path": "config/settings.env",
+      "source_sha256": "664e8a85ec3bfe90f326e4a449fad2591cb8b333912a74f1c5c8adf48fd0beef",
+      "carried": false,
+      "is_verified": false
+    },
+    {
+      "observation_id": "OBS-70014d3902d07c63",
+      "file_id": "AF-0002",
+      "approved_path": "lib/shared.txt",
+      "type": "AWS Access Key",
+      "hashed_secret": "14701eede085d926f784d1959594211ea92e52b9",
+      "line_number": 1,
+      "scan_id": "approval-2a5fe201c287",
+      "stage": "approval",
+      "source_path": "lib/shared.txt",
+      "source_sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+      "carried": true,
+      "is_verified": false
+    },
+    {
+      "observation_id": "OBS-8fcbe9147fdb7ca5",
+      "file_id": "AF-0003",
+      "approved_path": "old/legacy.txt",
+      "type": "AWS Access Key",
+      "hashed_secret": "75718842158ab3047ad5c9d59b34c18d1e6d2e42",
+      "line_number": 1,
+      "scan_id": "approval-2a5fe201c287",
+      "stage": "approval",
+      "source_path": "old/legacy.txt",
+      "source_sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+      "carried": true,
+      "is_verified": false
+    }
+  ]
+}

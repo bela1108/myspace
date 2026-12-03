@@ -13,6 +13,7 @@ from .core.scan import scan_for_allowlisted_secrets_in_file
 from .core.scan import scan_line
 from .core.secrets_collection import SecretsCollection
 from .core.usage import ParserBuilder
+from .core.usage import evidence as evidence_usage
 from .exceptions import InvalidBaselineError
 from .settings import get_plugins
 from .settings import get_settings
@@ -30,6 +31,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         handle_scan_action(args)
     elif args.action == 'audit':
         handle_audit_action(args)
+    elif args.action == 'evidence':
+        return evidence_usage.handle_evidence_action(args)
 
     return 0
 

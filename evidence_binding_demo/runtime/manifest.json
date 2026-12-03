@@ -1,0 +1,35 @@
+{
+  "format": "detect-secrets-approval-manifest",
+  "version": 1,
+  "manifest_id": "AM-f75111ebbb09",
+  "created_at": "2026-12-03T20:27:46Z",
+  "team": "myspace-scan-queue",
+  "binding_mode": "auto",
+  "root": "/Users/bill/.local/share/domain-feedback/codex/workers/W17/tmp/evidence-scenario-qityn_pg/workspace",
+  "revision": "c5f8b79fe21b18e664c81675cad3a12311ddc23f",
+  "file_count": 3,
+  "manifest_sha256": "9077c1514c28405a5616e86175ea9b079a8890f39f55ebfc3b841b2859166206",
+  "files": [
+    {
+      "file_id": "AF-0001",
+      "path": "config/settings.env",
+      "sha256": "7c2e96757ecfe8df48dd660d0c7314a47ab68be4fde46c879dbe395b390c6a54",
+      "size": 31,
+      "revision": "c5f8b79fe21b18e664c81675cad3a12311ddc23f"
+    },
+    {
+      "file_id": "AF-0002",
+      "path": "lib/shared.txt",
+      "sha256": "c831877b8e065d8cddeb7f6fe3ce68927a832efeb1896073626017aeb8a3eb65",
+      "size": 29,
+      "revision": "c5f8b79fe21b18e664c81675cad3a12311ddc23f"
+    },
+    {
+      "file_id": "AF-0003",
+      "path": "old/legacy.txt",
+      "sha256": "2fd123ff27ec4d04303f31d894afa67c74dfd752f864c92782eb7c81d3f482fa",
+      "size": 29,
+      "revision": "c5f8b79fe21b18e664c81675cad3a12311ddc23f"
+    }
+  ]
+}
