@@ -70,6 +70,7 @@ from tuf.ngclient.config import EnvelopeType, UpdaterConfig
 from tuf.ngclient.urllib3_fetcher import Urllib3Fetcher
 
 if TYPE_CHECKING:
+    from tuf.ngclient.cache import TargetCache
     from tuf.ngclient.fetcher import FetcherInterface
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,13 @@ class Updater:
             download both metadata and targets. Default is ``Urllib3Fetcher``
         config: ``Optional``; ``UpdaterConfig`` could be used to setup common
             configuration options.
+        target_cache: ``Optional``; a ``TargetCache`` with an optional
+            ``CapacityPolicy`` that coordinates capacity-constrained target
+            downloads. When ``None`` (the default), ``download_target()``
+            keeps the original direct download behavior. When provided, the
+            download is staged inside the cache, verified and atomically
+            committed while the policy handles eviction, waiting, failed
+            staging cleanup and protection of trusted/approved artifacts.
         bootstrap: Initial root metadata bytes. This argument is required.
             Pass the embedded root metadata bytes for secure initialization.
             Pass ``None`` only if you explicitly want to use the cached
@@ -111,6 +119,7 @@ class Updater:
         target_base_url: str | None = None,
         fetcher: FetcherInterface | None = None,
         config: UpdaterConfig | None = None,
+        target_cache: TargetCache | None = None,
         *,
         bootstrap: bytes | None,
     ):
@@ -123,6 +132,7 @@ class Updater:
             self._target_base_url = _ensure_trailing_slash(target_base_url)
 
         self.config = config or UpdaterConfig()
+        self.target_cache = target_cache
         if fetcher is not None:
             self._fetcher = fetcher
         else:
@@ -266,6 +276,8 @@ class Updater:
             DownloadError: Download of the target file failed in some way
             RepositoryError: Downloaded target failed to be verified in some way
             OSError: Failed to write target to file
+            CacheCapacityError: The optional ``target_cache`` capacity policy
+                could not admit the download (see ``TargetCache``).
 
         Returns:
             Local path to downloaded file
@@ -293,6 +305,11 @@ class Updater:
             dirname, sep, basename = target_filepath.rpartition("/")
             target_filepath = f"{dirname}{sep}{hashes[0]}.{basename}"
         full_url = f"{target_base_url}{target_filepath}"
+
+        if self.target_cache is not None:
+            return self.target_cache.download(
+                self._fetcher, full_url, targetinfo, filepath
+            )
 
         with self._fetcher.download_file(
             full_url, targetinfo.length
