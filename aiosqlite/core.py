@@ -18,6 +18,7 @@ from warnings import warn
 
 from .context import contextmanager
 from .cursor import Cursor
+from .scope import Scope, register_cursor
 
 __all__ = ["connect", "Connection", "Cursor"]
 
@@ -88,6 +89,7 @@ class Connection:
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._scopes: set[Scope] = set()
 
         if loop is not None:
             warn(
@@ -186,7 +188,8 @@ class Connection:
     @contextmanager
     async def cursor(self) -> Cursor:
         """Create an aiosqlite cursor wrapping a sqlite3 cursor object."""
-        return Cursor(self, await self._execute(self._conn.cursor))
+        cursor = Cursor(self, await self._execute(self._conn.cursor))
+        return register_cursor(cursor)
 
     async def commit(self) -> None:
         """Commit the current transaction."""
@@ -195,6 +198,61 @@ class Connection:
     async def rollback(self) -> None:
         """Roll back the current transaction."""
         await self._execute(self._conn.rollback)
+
+    def _add_scope(self, scope: Scope) -> None:
+        """Register a live check scope with this connection."""
+        self._scopes.add(scope)
+
+    def _discard_scope(self, scope: Scope) -> None:
+        """Remove a finalized check scope from the registry."""
+        self._scopes.discard(scope)
+
+    @property
+    def active_scopes(self) -> tuple[Scope, ...]:
+        """Check scopes that have not yet completed finalization."""
+        return tuple(self._scopes)
+
+    def check_scope(
+        self,
+        name: Optional[str] = None,
+        *,
+        rollback_on_exit: bool = True,
+    ) -> Scope:
+        """Create an optional check scope for one investigation or cleanup.
+
+        The scope tracks cursors created through this connection while it is
+        active and, on exit (including task cancellation), closes them and
+        rolls back any unfinished transaction on the worker thread before
+        returning.  This keeps a cancelled investigation's transaction and
+        snapshot from being inherited by later tasks sharing the connection.
+
+        Existing direct ``await db.execute(...)`` usage keeps working
+        unchanged; cursors created inside the scope are adopted
+        automatically.
+        """
+        return Scope(self, name=name, rollback_on_exit=rollback_on_exit)
+
+    def scope(
+        self,
+        name: Optional[str] = None,
+        *,
+        rollback_on_exit: bool = True,
+    ) -> Scope:
+        """Short alias for :meth:`check_scope`."""
+        return self.check_scope(name, rollback_on_exit=rollback_on_exit)
+
+    async def check_scopes(self) -> list[dict[str, Any]]:
+        """Finalize every live check scope.
+
+        This is the entry point for the shared cleanup program: it inspects
+        the scopes still registered with the connection and runs each
+        scope's atomic cursor-close/rollback barrier, returning a report
+        per scope.
+        """
+        reports: list[dict[str, Any]] = []
+        for scope in tuple(self._scopes):
+            reports.append(await scope.close())
+        return reports
 
     async def close(self) -> None:
         """Complete queued queries/cursors and close the connection."""
@@ -221,7 +279,7 @@ class Connection:
         if parameters is None:
             parameters = []
         cursor = await self._execute(self._conn.execute, sql, parameters)
-        return Cursor(self, cursor)
+        return register_cursor(Cursor(self, cursor))
 
     @contextmanager
     async def execute_insert(
@@ -247,13 +305,13 @@ class Connection:
     ) -> Cursor:
         """Helper to create a cursor and execute the given multiquery."""
         cursor = await self._execute(self._conn.executemany, sql, parameters)
-        return Cursor(self, cursor)
+        return register_cursor(Cursor(self, cursor))
 
     @contextmanager
     async def executescript(self, sql_script: str) -> Cursor:
         """Helper to create a cursor and execute a user script."""
         cursor = await self._execute(self._conn.executescript, sql_script)
-        return Cursor(self, cursor)
+        return register_cursor(Cursor(self, cursor))
 
     async def interrupt(self) -> None:
         """Interrupt pending queries."""
