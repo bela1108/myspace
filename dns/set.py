@@ -28,7 +28,10 @@ class Set:
     based on an ordered dictionary.
     """
 
-    __slots__ = ["items"]
+    # "__weakref__" is included so that forensic provenance (see
+    # dns.forensics) can be associated with set objects, e.g. RRsets,
+    # without preventing their garbage collection.
+    __slots__ = ["items", "__weakref__"]
 
     def __init__(self, items=None):
         """Initialize the set.

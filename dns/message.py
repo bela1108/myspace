@@ -29,6 +29,7 @@ import dns.edns
 import dns.entropy
 import dns.enum
 import dns.exception
+import dns.forensics
 import dns.flags
 import dns.name
 import dns.opcode
@@ -186,6 +187,7 @@ class Message:
         self.errors: list[MessageError] = []
         self.time = 0.0
         self.wire: bytes | None = None
+        self._forensic_ledger: list[dns.forensics.ForensicRecord] = []
 
     @property
     def question(self) -> list[dns.rrset.RRset]:
@@ -286,6 +288,89 @@ class Message:
         # formatting
         #
         return s.getvalue()[:-1]
+
+    def _record_observation(
+        self,
+        section_number: int,
+        name: dns.name.Name,
+        rdclass: dns.rdataclass.RdataClass,
+        rdtype: dns.rdatatype.RdataType,
+        covers: dns.rdatatype.RdataType,
+        ttl: int,
+        rdata: dns.rdata.Rdata | None,
+        rrset: dns.rrset.RRset,
+        source: dns.forensics.ObservationSource,
+    ) -> None:
+        """Record a forensic observation of a resource record.
+
+        The observation is appended to the message's forensic ledger and
+        associated with *rrset*, so that its provenance can be traced
+        even if the RRset is later moved to another message.  This is an
+        internal method used by the message readers.
+        """
+        ledger = self._forensic_ledger
+        record = dns.forensics.ForensicRecord(
+            order=len(ledger),
+            section=self._section_enum.to_text(section_number).lower(),
+            name=name,
+            rdclass=rdclass,
+            rdtype=rdtype,
+            covers=covers,
+            ttl=ttl,
+            source=source,
+            observed_at=time.time(),
+            rdata=rdata,
+        )
+        ledger.append(record)
+        dns.forensics._note_observation(rrset, record)
+
+    def to_forensics(self) -> dns.forensics.ForensicReport:
+        """Build an offline forensic report for the message.
+
+        The report distinguishes raw observations made while parsing
+        (sources ``WIRE`` and ``TEXT``) from RRsets constructed by
+        hand (source ``MANUAL``), and provides an RRset-level aggregate
+        view (source ``AGGREGATE``) of the message's current content.
+        Each record carries the TTL, section, source, and observation
+        order; raw observations also carry the observation time.
+
+        The report is a snapshot; generating it does not affect the
+        message, and normal serialization (``to_wire()`` and
+        ``to_text()``) is unaffected by forensic recording.
+
+        :rtype: :py:class:`dns.forensics.ForensicReport`
+        """
+        observations = tuple(getattr(self, "_forensic_ledger", ()))
+        order = len(observations)
+        rrsets = []
+        for section_number, section in enumerate(self.sections):
+            section_name = self._section_enum.to_text(section_number).lower()
+            for rrset in section:
+                if dns.forensics.provenance(rrset):
+                    source = dns.forensics.ObservationSource.AGGREGATE
+                else:
+                    source = dns.forensics.ObservationSource.MANUAL
+                rrsets.append(
+                    dns.forensics.ForensicRecord(
+                        order=order,
+                        section=section_name,
+                        name=rrset.name,
+                        rdclass=rrset.rdclass,
+                        rdtype=rrset.rdtype,
+                        covers=rrset.covers,
+                        ttl=rrset.ttl,
+                        source=source,
+                        observed_at=None,
+                        rdata=None,
+                    )
+                )
+                order += 1
+        return dns.forensics.ForensicReport(
+            message_id=self.id,
+            generated_at=time.time(),
+            observations=observations,
+            rrsets=tuple(rrsets),
+        )
 
     def __eq__(self, other):
         """Two messages are equal if they have the same content in the
@@ -1272,13 +1357,24 @@ class _WireReader:
             rdclass, rdtype, _, _ = self.message._parse_rr_header(
                 section_number, qname, rdclass, rdtype
             )
-            self.message.find_rrset(
+            rrset = self.message.find_rrset(
                 section,
                 qname,
                 rdclass,
                 rdtype,
                 create=True,
                 force_unique=self.one_rr_per_rrset,
+            )
+            self.message._record_observation(
+                section_number,
+                rrset.name,
+                rrset.rdclass,
+                rrset.rdtype,
+                dns.rdatatype.NONE,
+                0,
+                None,
+                rrset,
+                dns.forensics.ObservationSource.WIRE,
             )
 
     def _add_error(self, e):
@@ -1302,6 +1398,7 @@ class _WireReader:
             else:
                 name = absolute_name
             rdtype, rdclass, ttl, rdlen = self.parser.get_struct("!HHIH")
+            observed_ttl = ttl
             if rdtype in (dns.rdatatype.OPT, dns.rdatatype.TSIG):
                 (
                     rdclass,
@@ -1378,6 +1475,17 @@ class _WireReader:
                         if ttl > 0x7FFFFFFF:
                             ttl = 0
                         rrset.add(rd, ttl)
+                    self.message._record_observation(
+                        section_number,
+                        rrset.name,
+                        rrset.rdclass,
+                        rrset.rdtype,
+                        covers,
+                        observed_ttl,
+                        rd,
+                        rrset,
+                        dns.forensics.ObservationSource.WIRE,
+                    )
             except Exception as e:
                 if self.continue_on_error:
                     self._add_error(e)
@@ -1645,13 +1753,24 @@ class _TextReader:
         rdclass, rdtype, _, _ = self.message._parse_rr_header(
             section_number, name, rdclass, rdtype
         )
-        self.message.find_rrset(
+        rrset = self.message.find_rrset(
             section,
             name,
             rdclass,
             rdtype,
             create=True,
             force_unique=self.one_rr_per_rrset,
+        )
+        self.message._record_observation(
+            section_number,
+            rrset.name,
+            rrset.rdclass,
+            rrset.rdtype,
+            dns.rdatatype.NONE,
+            0,
+            None,
+            rrset,
+            dns.forensics.ObservationSource.TEXT,
         )
         self.tok.get_eol()
 
@@ -1729,6 +1848,17 @@ class _TextReader:
         )
         if rd is not None:
             rrset.add(rd, ttl)
+        self.message._record_observation(
+            section_number,
+            rrset.name,
+            rrset.rdclass,
+            rrset.rdtype,
+            covers,
+            ttl,
+            rd,
+            rrset,
+            dns.forensics.ObservationSource.TEXT,
+        )
 
     def _make_message(self):
         factory = _message_factory_from_opcode(self.opcode)

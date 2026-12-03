@@ -27,3 +27,4 @@ for the details.
    message-edns
    message-query
    message-update
+   message-forensics
