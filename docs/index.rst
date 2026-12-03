@@ -20,6 +20,7 @@ Contents:
    installation
    configuration
    migration-guide
+   migration-comparison
    decorators
    nonce
    trusted_types
