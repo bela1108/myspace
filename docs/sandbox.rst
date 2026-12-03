@@ -24,6 +24,70 @@ template using that information. Your code would generate the report
 data and pass it to the user's sandboxed template to render.
 
 
+Temporary Disclosure Scopes
+---------------------------
+
+Some report sections may only be rendered after a separate approval step.
+The sandbox can optionally check those sections through a
+:class:`DisclosureScope`. A scope is created for one render or report and
+activated with a context manager:
+
+.. code-block:: python
+
+    from jinja2 import DictLoader
+    from jinja2.sandbox import SandboxedEnvironment
+
+    env = SandboxedEnvironment(
+        loader=DictLoader({
+            "report.html": "{% block approved %}...{% endblock %}",
+            "internal.html": "...",
+        }),
+        enable_async=True,
+    )
+    template = env.get_template("report.html")
+
+    def is_approved(context, resource):
+        return report.status == "approved"
+
+    grants = {
+        "block:approved": is_approved,
+        "include:internal.html": is_approved,
+        "macro:internal_section": is_approved,
+    }
+
+    async with env.disclosure_scope(grants, name=report.id) as scope:
+        async for chunk in template.generate_async(report=report):
+            write(chunk)
+
+The compiler and sandbox call layer identify the controlled constructs
+with stable resource names:
+
+- ``block:<name>`` for a block body, including a child override and
+  :func:`~jinja2.runtime.Context.super` rendering.
+- ``include:<template-name>`` for an ``include`` tag. A list of templates
+  uses the comma-separated selected names.
+- ``macro:<macro-name>`` for a named macro invoked through sandboxed code.
+  An anonymous call-block caller uses ``macro:<caller>``.
+
+Grant values may be ``True`` or ``False``, a callable receiving
+``(context, resource)``, or a :class:`DisclosureGrant`. Resource selectors
+support :mod:`fnmatch` patterns such as ``block:report-*``. A callable or
+:class:`DisclosureScope` policy can evaluate the current approval state at
+each render point.
+
+Resources without a matching rule are not controlled by the scope, so an
+existing template continues to render normally when no scope is active.
+A denied resource raises :class:`DisclosureDenied`, which is a subclass of
+:exc:`SecurityError`.
+
+The active scope is stored in a :class:`contextvars.ContextVar`, not on the
+:class:`SandboxedEnvironment`. Create one scope per concurrent render;
+parallel tasks therefore cannot inherit another report's grants. Leaving
+the context manager, including through streaming cancellation, releases the
+scope, resets the context variable, and runs release callbacks exactly
+once.
+
+
 Security Considerations
 -----------------------
 
@@ -60,11 +124,22 @@ API
 .. autoclass:: SandboxedEnvironment([options])
     :members: is_safe_attribute, is_safe_callable, default_binop_table,
               default_unop_table, intercepted_binops, intercepted_unops,
-              call_binop, call_unop
+              call_binop, call_unop, disclosure_scope,
+              current_disclosure_scope, disclosure_allowed,
+              authorize_disclosure, authorize_include
 
 .. autoclass:: ImmutableSandboxedEnvironment([options])
 
 .. autoexception:: SecurityError
+
+.. autoclass:: DisclosureScope
+    :members: permits, authorize, release, add_release_callback, active
+
+.. autoclass:: DisclosureGrant
+
+.. autoexception:: DisclosureDenied
+
+.. autofunction:: current_disclosure_scope
 
 .. autofunction:: unsafe
 

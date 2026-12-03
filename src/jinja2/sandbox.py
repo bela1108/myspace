@@ -14,9 +14,16 @@ from string import Formatter
 from markupsafe import EscapeFormatter
 from markupsafe import Markup
 
+from .disclosure import current_disclosure_scope as current_disclosure_scope
+from .disclosure import DisclosureDenied as DisclosureDenied
+from .disclosure import DisclosureGrant as DisclosureGrant
+from .disclosure import DisclosureScope as DisclosureScope
+from .disclosure import GrantsInput
+from .disclosure import Policy
 from .environment import Environment
 from .exceptions import SecurityError
 from .runtime import Context
+from .runtime import Macro
 from .runtime import Undefined
 
 F = t.TypeVar("F", bound=t.Callable[..., t.Any])
@@ -396,7 +403,59 @@ class SandboxedEnvironment(Environment):
         # errors when proxying the call.
         if not __self.is_safe_callable(__obj):
             raise SecurityError(f"{__obj!r} is not safely callable")
+        if isinstance(__obj, Macro):
+            resource_name = __obj.name if __obj.name is not None else "<caller>"
+            __self.authorize_disclosure(__context, f"macro:{resource_name}")
         return __context.call(__obj, *args, **kwargs)
+
+    def disclosure_scope(
+        self,
+        grants: GrantsInput = None,
+        *,
+        policy: Policy | None = None,
+        name: str | None = None,
+        on_release: t.Callable[[DisclosureScope], None] | None = None,
+    ) -> DisclosureScope:
+        """Create an opt-in temporary disclosure scope for one render."""
+        return DisclosureScope(grants, policy=policy, name=name, on_release=on_release)
+
+    def current_disclosure_scope(self) -> DisclosureScope | None:
+        """Return the disclosure scope active for the current execution context."""
+        return current_disclosure_scope()
+
+    def disclosure_allowed(self, context: Context, resource: str) -> bool:
+        """Check whether a sandbox construct may be disclosed.
+
+        When no :class:`DisclosureScope` is active, sandbox behavior is
+        unchanged.  A scope only enforces resources matched by its grants or
+        policy.
+        """
+        scope = current_disclosure_scope()
+        return True if scope is None else scope.permits(resource, context)
+
+    def authorize_disclosure(self, context: Context, resource: str) -> None:
+        """Raise :class:`~jinja2.disclosure.DisclosureDenied` if unavailable."""
+        scope = current_disclosure_scope()
+        if scope is not None:
+            scope.authorize(resource, context)
+
+    def authorize_include(self, context: Context, template: t.Any) -> None:
+        """Authorize an ``include`` target using its template name(s)."""
+        self.authorize_disclosure(context, self.disclosure_include_resource(template))
+
+    @staticmethod
+    def disclosure_include_resource(template: t.Any) -> str:
+        """Build the stable resource identifier for an include target."""
+        from .environment import Template
+
+        if isinstance(template, Template):
+            target = template.name or "<template>"
+            return f"include:{target}"
+        if isinstance(template, str):
+            return f"include:{template}"
+        if isinstance(template, abc.Sequence):
+            return "include:" + ",".join(str(item) for item in template)
+        return f"include:{template!r}"
 
 
 class ImmutableSandboxedEnvironment(SandboxedEnvironment):

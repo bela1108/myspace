@@ -13,6 +13,9 @@ Unreleased
 -   Use modern packaging metadata with ``pyproject.toml`` instead of ``setup.cfg``.
     :pr:`1793`
 -   Use ``flit_core`` instead of ``setuptools`` as build backend.
+-   Add opt-in ``DisclosureScope`` support to ``SandboxedEnvironment`` for
+    request-scoped approval checks around includes, inheritance blocks,
+    and macros in asynchronous rendering.
 
 
 Version 3.1.6

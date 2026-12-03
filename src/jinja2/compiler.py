@@ -916,6 +916,10 @@ class CodeGenerator(NodeVisitor):
             )
             self.indent()
             self.write_commons()
+            if self.environment.sandboxed:
+                self.writeline(
+                    f"environment.authorize_disclosure(context, {('block:' + name)!r})"
+                )
             # It's important that we do not make this frame a child of the
             # toplevel template.  This would cause a variety of
             # interesting issues with identifier tracking.
@@ -1048,6 +1052,10 @@ class CodeGenerator(NodeVisitor):
         elif isinstance(node.template, (nodes.Tuple, nodes.List)):
             func_name = "select_template"
 
+        if self.environment.sandboxed:
+            self.writeline("environment.authorize_include(context, ", node)
+            self.visit(node.template, frame)
+            self.write(")")
         self.writeline(f"template = environment.{func_name}(", node)
         self.visit(node.template, frame)
         self.write(f", {self.name!r})")
