@@ -1,8 +1,10 @@
 from functools import wraps
 
 from django.conf import settings
+from django.db import DEFAULT_DB_ALIAS
 
 from auditlog import get_logentry_model
+from auditlog.coordinator import run_after_business_commit, schedule_log_entry
 from auditlog.context import auditlog_disabled
 from auditlog.diff import model_instance_diff
 from auditlog.models import _get_manager_from_settings
@@ -57,7 +59,13 @@ def log_update(sender, instance, **kwargs):
     """
     if not instance._state.adding and instance.pk is not None:
         update_fields = kwargs.get("update_fields", None)
-        old = _get_manager_from_settings(sender).filter(pk=instance.pk).first()
+        business_alias = instance._state.db or DEFAULT_DB_ALIAS
+        old = (
+            _get_manager_from_settings(sender)
+            .using(business_alias)
+            .filter(pk=instance.pk)
+            .first()
+        )
         _create_log_entry(
             action=get_logentry_model().Action.UPDATE,
             instance=instance,
@@ -137,12 +145,23 @@ def _create_log_entry(
         )
 
         if force_log or changes:
-            log_entry = LogEntry.objects.log_create(
+            log_entry = schedule_log_entry(
+                action,
                 instance,
-                action=action,
                 changes=changes,
                 force_log=force_log,
             )
+            if log_entry is None:
+                log_entry = LogEntry.objects.log_create(
+                    instance,
+                    action=action,
+                    changes=changes,
+                    force_log=force_log,
+                )
+            else:
+                run_after_business_commit(
+                    log_entry.business_alias, log_entry.confirm
+                )
     except BaseException as e:
         error = e
     finally:
@@ -173,26 +192,40 @@ def make_log_m2m_changes(field_name):
             return
         LogEntry = get_logentry_model()
 
-        model_manager = _get_manager_from_settings(kwargs["model"])
+        business_alias = kwargs["instance"]._state.db or DEFAULT_DB_ALIAS
+        model_manager = _get_manager_from_settings(kwargs["model"]).using(
+            business_alias
+        )
 
         if action == "post_clear":
             changed_queryset = model_manager.all()
         else:
             changed_queryset = model_manager.filter(pk__in=kwargs["pk_set"])
 
-        if action in ["post_add"]:
+        m2m_operation = (
+            "add" if action == "post_add" else "delete"
+        )
+        m2m_changes = {
+            field_name: {
+                "type": "m2m",
+                "operation": m2m_operation,
+                "objects": [str(item) for item in changed_queryset],
+            }
+        }
+        commit = schedule_log_entry(
+            LogEntry.Action.UPDATE,
+            kwargs["instance"],
+            changes=m2m_changes,
+            force_log=True,
+        )
+        if commit is None:
             LogEntry.objects.log_m2m_changes(
                 changed_queryset,
                 kwargs["instance"],
-                "add",
+                m2m_operation,
                 field_name,
             )
-        elif action in ["post_remove", "post_clear"]:
-            LogEntry.objects.log_m2m_changes(
-                changed_queryset,
-                kwargs["instance"],
-                "delete",
-                field_name,
-            )
+        else:
+            run_after_business_commit(commit.business_alias, commit.confirm)
 
     return log_m2m_changes

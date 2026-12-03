@@ -67,6 +67,12 @@ settings.AUDITLOG_LOGENTRY_MODEL = getattr(
     settings, "AUDITLOG_LOGENTRY_MODEL", "auditlog.LogEntry"
 )
 
+# Coordinate audit writes across separate database aliases using a transactional
+# outbox record in the business database.
+settings.AUDITLOG_ENABLE_COMMIT_COORDINATION = getattr(
+    settings, "AUDITLOG_ENABLE_COMMIT_COORDINATION", False
+)
+
 # Use base model managers instead of default model managers
 settings.AUDITLOG_USE_BASE_MANAGER = getattr(
     settings, "AUDITLOG_USE_BASE_MANAGER", False

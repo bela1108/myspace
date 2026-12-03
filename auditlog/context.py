@@ -4,9 +4,11 @@ from contextvars import ContextVar
 from functools import partial
 
 from django.contrib.auth import get_user_model
+from django.db import DEFAULT_DB_ALIAS
 from django.db.models.signals import pre_save
 
 from auditlog import get_logentry_model
+from auditlog.models import AuditlogIdentityError
 
 auditlog_value = ContextVar("auditlog_value")
 auditlog_disabled = ContextVar("auditlog_disabled", default=False)
@@ -67,8 +69,17 @@ def _set_actor(auditlog, instance, sender):
             and isinstance(actor, auth_user_model)
             and instance.actor is None
         ):
+            actor_alias = actor._state.db or DEFAULT_DB_ALIAS
+            log_alias = instance._state.db or DEFAULT_DB_ALIAS
+            if actor_alias != log_alias:
+                raise AuditlogIdentityError(
+                    "Cannot assign an actor from database alias '%s' to a log "
+                    "entry in '%s'" % (actor_alias, log_alias)
+                )
             instance.actor = actor
             instance.actor_email = getattr(actor, "email", None)
+            instance.actor_alias = actor_alias
+            instance.actor_pk = str(actor.pk)
 
 
 def _set_extra_data(sender, instance, signal_duid, **kwargs):

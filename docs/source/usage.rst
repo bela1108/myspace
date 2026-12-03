@@ -543,6 +543,46 @@ corrupt data::
 .. versionadded:: 2.2.0
 
 
+Cross-database commit coordination
+----------------------------------
+
+Auditlog normally writes a ``LogEntry`` immediately. When a tracked object and the audit log live on
+different database aliases, those writes cannot share one database transaction. Enable commit
+coordination to make the business database the source of truth:
+
+.. code-block:: python
+
+    AUDITLOG_ENABLE_COMMIT_COORDINATION = True
+
+The coordination can also be enabled for one block:
+
+.. code-block:: python
+
+    from auditlog.coordinator import commit_coordination
+
+    with commit_coordination():
+        asset.save(using="business")
+
+While the business transaction is open, an ``AuditCommit`` outbox row is written in the same business
+transaction. If that transaction rolls back, both the business change and the pending audit record
+disappear. After commit, Auditlog tries to write the confirmed ``LogEntry`` in the audit database. A
+failed confirmation leaves the outbox row in ``pending``/``failed`` state instead of pretending that the
+audit was written. Re-running recovery is idempotent because the confirmation key is unique:
+
+.. code-block:: python
+
+    from auditlog.coordinator import recover_pending_commits
+
+    recover_pending_commits("business")
+
+``LogEntry.object_alias`` disambiguates objects that happen to have the same primary key in different
+databases. Cross-database actor foreign keys are intentionally not supported; the actor is stored with
+its alias and primary key, and assigning an actor from another alias raises ``AuditlogIdentityError``.
+
+Deploy migrations on both aliases. The audit alias receives the identity and coordination fields on
+``LogEntry``; each business alias that owns tracked objects receives the ``AuditCommit`` outbox table.
+
+
 Object history
 --------------
 
@@ -675,4 +715,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

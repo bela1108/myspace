@@ -1,6 +1,7 @@
 import ast
 import contextlib
 import json
+import uuid
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import timezone
@@ -17,7 +18,7 @@ from django.core.exceptions import (
     ObjectDoesNotExist,
     ValidationError,
 )
-from django.db import DEFAULT_DB_ALIAS, models
+from django.db import DEFAULT_DB_ALIAS, connections, models, transaction
 from django.db.models import Q, QuerySet
 from django.utils import formats
 from django.utils import timezone as django_timezone
@@ -28,6 +29,10 @@ from auditlog import get_logentry_model
 from auditlog.diff import get_mask_function
 
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
+
+
+class AuditlogIdentityError(ValueError):
+    """Raised when an identity from one database alias is used in another."""
 
 
 class LogEntryManager(models.Manager):
@@ -54,10 +59,14 @@ class LogEntryManager(models.Manager):
         pk = self._get_pk_value(instance)
 
         if changes is not None or force_log:
+            business_alias = _safe_database_alias(
+                instance._state.db or DEFAULT_DB_ALIAS
+            )
             kwargs.setdefault(
-                "content_type", ContentType.objects.get_for_model(instance)
+                "content_type", get_content_type(instance)
             )
             kwargs.setdefault("object_pk", pk)
+            kwargs.setdefault("object_alias", business_alias)
             try:
                 object_repr = smart_str(instance)
             except ObjectDoesNotExist:
@@ -100,10 +109,12 @@ class LogEntryManager(models.Manager):
 
         pk = self._get_pk_value(instance)
         if changed_queryset:
-            kwargs.setdefault(
-                "content_type", ContentType.objects.get_for_model(instance)
+            business_alias = _safe_database_alias(
+                instance._state.db or DEFAULT_DB_ALIAS
             )
+            kwargs.setdefault("content_type", get_content_type(instance))
             kwargs.setdefault("object_pk", pk)
+            kwargs.setdefault("object_alias", business_alias)
             try:
                 object_repr = smart_str(instance)
             except ObjectDoesNotExist:
@@ -132,7 +143,7 @@ class LogEntryManager(models.Manager):
 
         return None
 
-    def get_for_object(self, instance):
+    def get_for_object(self, instance, using=DEFAULT_DB_ALIAS):
         """
         Get log entries for the specified model instance.
 
@@ -147,11 +158,20 @@ class LogEntryManager(models.Manager):
 
         content_type = ContentType.objects.get_for_model(instance.__class__)
         pk = self._get_pk_value(instance)
+        object_alias = using if using is not DEFAULT_DB_ALIAS else _safe_database_alias(
+            instance._state.db or DEFAULT_DB_ALIAS
+        )
 
         if isinstance(pk, int):
-            return self.filter(content_type=content_type, object_id=pk)
+            return self.filter(
+                content_type=content_type, object_id=pk, object_alias=object_alias
+            )
         else:
-            return self.filter(content_type=content_type, object_pk=smart_str(pk))
+            return self.filter(
+                content_type=content_type,
+                object_pk=smart_str(pk),
+                object_alias=object_alias,
+            )
 
     def get_for_objects(self, queryset):
         """
@@ -166,6 +186,7 @@ class LogEntryManager(models.Manager):
             return self.none()
 
         content_type = ContentType.objects.get_for_model(queryset.model)
+        object_alias = queryset.db or DEFAULT_DB_ALIAS
         primary_keys = list(
             queryset.values_list(queryset.model._meta.pk.name, flat=True)
         )
@@ -174,6 +195,7 @@ class LogEntryManager(models.Manager):
             return (
                 self.filter(content_type=content_type)
                 .filter(Q(object_id__in=primary_keys))
+                .filter(object_alias=object_alias)
                 .distinct()
             )
         elif isinstance(queryset.model._meta.pk, models.UUIDField):
@@ -181,14 +203,23 @@ class LogEntryManager(models.Manager):
             return (
                 self.filter(content_type=content_type)
                 .filter(Q(object_pk__in=primary_keys))
+                .filter(object_alias=object_alias)
                 .distinct()
             )
         else:
             return (
                 self.filter(content_type=content_type)
                 .filter(Q(object_pk__in=primary_keys))
+                .filter(object_alias=object_alias)
                 .distinct()
             )
+
+    def create(self, **kwargs):
+        kwargs.setdefault("object_alias", DEFAULT_DB_ALIAS)
+        kwargs.setdefault("coordination_key", None)
+        instance = self.model(**kwargs)
+        instance.save(using=self._db)
+        return instance
 
     def get_for_model(self, model):
         """
@@ -387,6 +418,29 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    actor_pk = models.CharField(
+        blank=True,
+        null=True,
+        max_length=255,
+        verbose_name=_("actor primary key"),
+    )
+    actor_alias = models.CharField(
+        blank=True,
+        null=True,
+        max_length=255,
+        verbose_name=_("actor database alias"),
+    )
+    object_alias = models.CharField(
+        default=DEFAULT_DB_ALIAS,
+        max_length=255,
+        verbose_name=_("object database alias"),
+    )
+    coordination_key = models.UUIDField(
+        blank=True,
+        null=True,
+        unique=True,
+        verbose_name=_("coordination key"),
+    )
 
     objects = LogEntryManager()
 
@@ -396,6 +450,28 @@ class AbstractLogEntry(models.Model):
         ordering = ["-timestamp"]
         verbose_name = _("log entry")
         verbose_name_plural = _("log entries")
+
+    def save(self, *args, **kwargs):
+        self._validate_actor_identity()
+        super().save(*args, **kwargs)
+
+    def _validate_actor_identity(self):
+        if self.actor is None or self.actor.pk is None:
+            return
+
+        actor_alias = self.actor._state.db or DEFAULT_DB_ALIAS
+        target_alias = self._state.db or DEFAULT_DB_ALIAS
+        if self.actor_alias and self.actor_alias != actor_alias:
+            raise AuditlogIdentityError(
+                "actor_alias does not match the actor's database alias"
+            )
+        if actor_alias != target_alias:
+            raise AuditlogIdentityError(
+                "Cannot assign an actor from database alias '%s' to a log entry "
+                "in '%s'" % (actor_alias, target_alias)
+            )
+        self.actor_alias = actor_alias
+        self.actor_pk = str(self.actor.pk)
 
     def __str__(self):
         if self.action == self.Action.CREATE:
@@ -574,6 +650,118 @@ class LogEntry(AbstractLogEntry):
         swappable = "AUDITLOG_LOGENTRY_MODEL"
 
 
+class AuditCommit(models.Model):
+    PENDING = 0
+    CONFIRMED = 1
+    FAILED = 2
+
+    STATUS_CHOICES = (
+        (PENDING, _("pending")),
+        (CONFIRMED, _("confirmed")),
+        (FAILED, _("failed")),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business_alias = models.CharField(max_length=255)
+    log_alias = models.CharField(max_length=255)
+    status = models.PositiveSmallIntegerField(
+        choices=STATUS_CHOICES, default=PENDING, db_index=True
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    last_error = models.TextField(blank=True, default="")
+    content_type_app_label = models.CharField(max_length=100)
+    content_type_model = models.CharField(max_length=100)
+    object_pk = models.CharField(max_length=255)
+    object_id = models.BigIntegerField(blank=True, null=True)
+    object_repr = models.TextField()
+    object_alias = models.CharField(max_length=255)
+    serialized_data = models.JSONField(blank=True, null=True)
+    action = models.PositiveSmallIntegerField(choices=AbstractLogEntry.Action.choices)
+    changes_text = models.TextField(blank=True)
+    changes = models.JSONField(blank=True, null=True)
+    actor_pk = models.CharField(blank=True, null=True, max_length=255)
+    actor_alias = models.CharField(blank=True, null=True, max_length=255)
+    actor_email = models.CharField(blank=True, null=True, max_length=254)
+    cid = models.CharField(blank=True, null=True, max_length=255)
+    remote_addr = models.GenericIPAddressField(blank=True, null=True)
+    remote_port = models.PositiveIntegerField(blank=True, null=True)
+    additional_data = models.JSONField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = models.Manager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["business_alias", "status"]),
+            models.Index(fields=["object_alias", "object_pk"]),
+        ]
+        verbose_name = _("audit commit")
+        verbose_name_plural = _("audit commits")
+
+    def __str__(self):
+        return f"{self.get_status_display()} audit for {self.object_repr}"
+
+    @property
+    def payload(self):
+        return {
+            "object_pk": self.object_pk,
+            "object_id": self.object_id,
+            "object_repr": self.object_repr,
+            "object_alias": self.object_alias,
+            "serialized_data": self.serialized_data,
+            "action": self.action,
+            "changes_text": self.changes_text,
+            "changes": self.changes,
+            "actor_pk": self.actor_pk,
+            "actor_alias": self.actor_alias,
+            "actor_email": self.actor_email,
+            "cid": self.cid,
+            "remote_addr": self.remote_addr,
+            "remote_port": self.remote_port,
+            "additional_data": self.additional_data,
+        }
+
+    def confirm(self):
+        from auditlog import get_logentry_model
+
+        log_entry_model = get_logentry_model()
+        self.attempts += 1
+
+        try:
+            with transaction.atomic(using=self.business_alias):
+                content_type = ContentType.objects.db_manager(
+                    self.log_alias
+                ).get_by_natural_key(
+                    self.content_type_app_label,
+                    self.content_type_model,
+                )
+                values = dict(self.payload)
+                values["content_type"] = content_type
+                values["coordination_key"] = self.id
+
+                log_entry = (
+                    log_entry_model.objects.using(self.log_alias)
+                    .filter(coordination_key=self.id)
+                    .first()
+                )
+                if log_entry is None:
+                    log_entry = log_entry_model(**values)
+                    log_entry.save(using=self.log_alias)
+
+                self.status = self.CONFIRMED
+                self.last_error = ""
+                self.save(using=self.business_alias)
+            return log_entry
+        except Exception as error:
+            with transaction.atomic(using=self.business_alias):
+                self.status = self.FAILED
+                self.last_error = str(error)
+                self.save(using=self.business_alias)
+            raise
+
+
 class AuditlogHistoryField(GenericRelation):
     """
     A subclass of py:class:`django.contrib.contenttypes.fields.GenericRelation` that sets some default
@@ -650,3 +838,14 @@ def _get_manager_from_settings(model: type[models.Model]) -> models.Manager:
         return model._meta.base_manager
     else:
         return model._meta.default_manager
+
+
+def _safe_database_alias(alias):
+    if alias in connections:
+        return alias
+    return DEFAULT_DB_ALIAS
+
+
+def get_content_type(instance):
+    alias = _safe_database_alias(instance._state.db or DEFAULT_DB_ALIAS)
+    return ContentType.objects.db_manager(alias).get_for_model(instance)

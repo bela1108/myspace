@@ -79,7 +79,27 @@ elif TEST_DB_BACKEND == "sqlite3":
                     else "test_auditlog.sqlite3"
                 ),
             ),
-        }
+        },
+        "business": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+            "TEST": {"NAME": ":memory:"},
+        },
+        "coordination_business": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": os.path.join(
+                os.environ.get("TMPDIR", "/tmp"),
+                "auditlog-coordination-business.sqlite3",
+            ),
+            "TEST": {
+                "NAME": os.path.join(
+                    os.environ.get("TMPDIR", "/tmp"),
+                    "auditlog-coordination-business-test.sqlite3",
+                ),
+                "SERIALIZE": False,
+                "MIGRATE": False,
+            },
+        },
     }
 else:
     raise ValueError(f"Unsupported database backend: {TEST_DB_BACKEND}")
