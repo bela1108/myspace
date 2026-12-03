@@ -526,6 +526,63 @@ manager::
 
 .. versionadded:: 2.1.0
 
+Delegated actors
+****************
+
+A delegated operation keeps the initiating user, the identity that bears
+responsibility, and the audited object as separate roles. The existing
+``actor`` field remains the compatible audit actor; ``initiator`` stores the
+real requesting user and ``delegated_actor`` stores the employee or role
+represented by the operation. The audited model instance remains referenced by
+``content_type``, ``object_pk`` and ``object_repr`` on each ``LogEntry``.
+
+Use :func:`auditlog.context.set_delegation` to switch roles within one request:
+
+.. code-block:: python
+
+    from auditlog.context import set_delegation
+
+    with set_delegation(initiator=supervisor, responsible_actor=employee_a):
+        employee_a_task.save()
+
+    with set_delegation(initiator=supervisor, responsible_actor=employee_b):
+        employee_b_task.save()
+
+The optional ``delegation`` JSON field stores the credential id, reason, scope
+and source. Capture the credential in the request and bind it explicitly in a
+background thread or a late callback:
+
+.. code-block:: python
+
+    import threading
+
+    from auditlog.context import capture_delegation, set_delegation
+
+    credential = capture_delegation()
+
+    def run_background_task():
+        with set_delegation(credential, source='request-to-background'):
+            employee_a_background_task.save()
+
+    worker = threading.Thread(target=run_background_task)
+    worker.start()
+
+Anonymous tasks can omit both user references and record ``source`` and
+``reason`` in the credential. The new fields are nullable, so historical rows
+without delegation data continue to be queried through ``actor`` and ``cid``.
+
+.. code-block:: python
+
+    LogEntry.objects.filter(initiator=supervisor)
+    LogEntry.objects.filter(delegated_actor=employee_a)
+    employee_a_task.history.all()
+
+Delegation input can also be supplied through the CID/request path. Set
+``AUDITLOG_DELEGATION_HEADER`` to an encoded
+:class:`auditlog.delegation.DelegationCredential`, or configure
+``AUDITLOG_DELEGATION_CREDENTIAL_GETTER``. Header credentials are claims and
+should only be trusted when a trusted gateway adds or verifies them.
+
 
 Disable auditlog
 ****************
@@ -675,4 +732,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

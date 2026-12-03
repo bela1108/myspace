@@ -25,6 +25,7 @@ from django.utils.encoding import smart_str
 from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
+from auditlog.delegation import delegation_field_values, normalize_delegation
 from auditlog.diff import get_mask_function
 
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
@@ -35,7 +36,7 @@ class LogEntryManager(models.Manager):
     Custom manager for the :py:class:`LogEntry` model.
     """
 
-    def log_create(self, instance, force_log: bool = False, **kwargs):
+    def log_create(self, instance, force_log: bool = False, delegation=None, **kwargs):
         """
         Helper method to create a new log entry. This method automatically populates some fields when no
         explicit value is given.
@@ -49,6 +50,13 @@ class LogEntryManager(models.Manager):
         :rtype: LogEntry
         """
         from auditlog.cid import get_cid
+
+        delegation_credential = normalize_delegation(delegation)
+        if delegation_credential is None:
+            from auditlog.delegation import get_active_delegation
+
+            delegation_credential = get_active_delegation()
+        delegation_overrides = delegation_field_values(delegation_credential)
 
         changes = kwargs.get("changes", None)
         pk = self._get_pk_value(instance)
@@ -76,11 +84,19 @@ class LogEntryManager(models.Manager):
 
             # set correlation id
             kwargs.setdefault("cid", get_cid())
+            for field_name, value in delegation_overrides.items():
+                kwargs.setdefault(field_name, value)
             return self.create(**kwargs)
         return None
 
     def log_m2m_changes(
-        self, changed_queryset, instance, operation, field_name, **kwargs
+        self,
+        changed_queryset,
+        instance,
+        operation,
+        field_name,
+        delegation=None,
+        **kwargs,
     ):
         """Create a new "changed" log entry from m2m record.
 
@@ -97,6 +113,13 @@ class LogEntryManager(models.Manager):
         :rtype: LogEntry
         """
         from auditlog.cid import get_cid
+
+        delegation_credential = normalize_delegation(delegation)
+        if delegation_credential is None:
+            from auditlog.delegation import get_active_delegation
+
+            delegation_credential = get_active_delegation()
+        delegation_overrides = delegation_field_values(delegation_credential)
 
         pk = self._get_pk_value(instance)
         if changed_queryset:
@@ -128,6 +151,8 @@ class LogEntryManager(models.Manager):
             }
 
             kwargs.setdefault("cid", get_cid())
+            for field_name, value in delegation_overrides.items():
+                kwargs.setdefault(field_name, value)
             return self.create(**kwargs)
 
         return None
@@ -388,6 +413,37 @@ class AbstractLogEntry(models.Model):
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
 
+    initiator = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name=_("initiator"),
+    )
+    initiator_email = models.CharField(
+        blank=True, null=True, max_length=254, verbose_name=_("initiator email")
+    )
+    delegated_actor = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name=_("delegated actor"),
+    )
+    delegated_actor_email = models.CharField(
+        blank=True,
+        null=True,
+        max_length=254,
+        verbose_name=_("delegated actor email"),
+    )
+    delegation = models.JSONField(
+        blank=True,
+        null=True,
+        verbose_name=_("delegation credential"),
+    )
+
     objects = LogEntryManager()
 
     class Meta:
@@ -408,6 +464,26 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    @property
+    def delegation_credential(self):
+        return normalize_delegation(self.delegation)
+
+    @property
+    def delegator(self):
+        return self.initiator
+
+    @property
+    def delegated_by(self):
+        return self.initiator
+
+    @property
+    def delegatee(self):
+        return self.delegated_actor
+
+    @property
+    def on_behalf_of(self):
+        return self.delegated_actor
 
     @property
     def changes_dict(self):

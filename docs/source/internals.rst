@@ -25,6 +25,18 @@ Correlation ID
 .. automodule:: auditlog.cid
     :members: get_cid, set_cid
 
+Delegation credentials
+----------------------
+
+.. automodule:: auditlog.delegation
+    :members:
+
+Context
+-------
+
+.. automodule:: auditlog.context
+    :members:
+
 Signal receivers
 ----------------
 

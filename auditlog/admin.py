@@ -14,13 +14,15 @@ LogEntry = get_logentry_model()
 @admin.register(LogEntry)
 class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
     date_hierarchy = "timestamp"
-    list_select_related = ["content_type", "actor"]
+    list_select_related = ["content_type", "actor", "initiator", "delegated_actor"]
     list_display = [
         "created",
         "resource_url",
         "action",
         "msg_short",
         "user_url",
+        "initiator_url",
+        "delegated_actor_url",
         "cid_url",
     ]
     search_fields = [
@@ -30,11 +32,46 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
         "actor__first_name",
         "actor__last_name",
         f"actor__{get_user_model().USERNAME_FIELD}",
+        "actor_email",
+        "initiator__first_name",
+        "initiator__last_name",
+        f"initiator__{get_user_model().USERNAME_FIELD}",
+        "initiator_email",
+        "delegated_actor__first_name",
+        "delegated_actor__last_name",
+        f"delegated_actor__{get_user_model().USERNAME_FIELD}",
+        "delegated_actor_email",
     ]
-    list_filter = ["action", ResourceTypeFilter, CIDFilter]
-    readonly_fields = ["created", "resource_url", "action", "user_url", "msg"]
+    list_filter = [
+        "action",
+        ResourceTypeFilter,
+        CIDFilter,
+        "initiator",
+        "delegated_actor",
+    ]
+    readonly_fields = [
+        "created",
+        "resource_url",
+        "action",
+        "user_url",
+        "initiator_url",
+        "delegated_actor_url",
+        "msg",
+    ]
     fieldsets = [
-        (None, {"fields": ["created", "user_url", "resource_url", "cid"]}),
+        (
+            None,
+            {
+                "fields": [
+                    "created",
+                    "user_url",
+                    "initiator_url",
+                    "delegated_actor_url",
+                    "resource_url",
+                    "cid",
+                ]
+            },
+        ),
         (_("Changes"), {"fields": ["action", "msg"]}),
     ]
 

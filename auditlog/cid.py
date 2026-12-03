@@ -4,22 +4,35 @@ from django.conf import settings
 from django.http import HttpRequest
 from django.utils.module_loading import import_string
 
+from auditlog.delegation import (
+    delegation_from_request,
+    get_cid_delegation,
+    set_cid_delegation,
+)
+
 correlation_id = ContextVar("auditlog_correlation_id", default=None)
 
 
-def set_cid(request: HttpRequest | None = None) -> None:
+def set_cid(
+    request: HttpRequest | None = None,
+    delegation: object = None,
+) -> None:
     """
     A function to read the cid from a request.
     If the header is not in the request, then we set it to `None`.
 
     Note: we look for the value of `AUDITLOG_CID_HEADER` in `request.headers` and in `request.META`.
 
-    This function doesn't do anything if the user is supplying their own `AUDITLOG_CID_GETTER`.
+    A custom CID getter still controls the CID value; delegation input is stored separately.
 
     :param request: The request to get the cid from.
     :return: None
     """
+    if delegation is None and request is not None:
+        delegation = delegation_from_request(request)
+
     if settings.AUDITLOG_CID_GETTER:
+        set_cid_delegation(delegation)
         return
 
     cid = None
@@ -37,6 +50,12 @@ def set_cid(request: HttpRequest | None = None) -> None:
     # even if the request does not have the header present,
     # in which case it will be set to None
     correlation_id.set(cid)
+    set_cid_delegation(delegation)
+
+
+def get_delegation():
+    """Return the delegation credential stored with the current CID context."""
+    return get_cid_delegation()
 
 
 def _get_cid() -> str | None:

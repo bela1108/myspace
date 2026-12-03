@@ -37,6 +37,12 @@ settings.AUDITLOG_CID_HEADER = getattr(
     settings, "AUDITLOG_CID_HEADER", "x-correlation-id"
 )
 settings.AUDITLOG_CID_GETTER = getattr(settings, "AUDITLOG_CID_GETTER", None)
+settings.AUDITLOG_DELEGATION_HEADER = getattr(
+    settings, "AUDITLOG_DELEGATION_HEADER", None
+)
+settings.AUDITLOG_DELEGATION_CREDENTIAL_GETTER = getattr(
+    settings, "AUDITLOG_DELEGATION_CREDENTIAL_GETTER", None
+)
 
 # migration
 settings.AUDITLOG_TWO_STEP_MIGRATION = getattr(

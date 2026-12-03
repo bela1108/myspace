@@ -2,6 +2,10 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add optional delegation credentials to record the initiating user, responsible actor, and audited object as separate roles across request, CID, context, and `LogEntry` write paths.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

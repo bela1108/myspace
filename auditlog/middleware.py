@@ -1,8 +1,10 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
 
+from auditlog.cid import get_delegation as get_cid_delegation
 from auditlog.cid import set_cid
 from auditlog.context import set_extra_data
+from auditlog.delegation import normalize_delegation
 
 
 class AuditlogMiddleware:
@@ -54,12 +56,20 @@ class AuditlogMiddleware:
             return user
         return None
 
+    @staticmethod
+    def _get_delegation(request):
+        credential = getattr(request, "auditlog_delegation", None)
+        if credential is None:
+            credential = get_cid_delegation()
+        return normalize_delegation(credential)
+
     def get_extra_data(self, request):
         context_data = {}
         context_data["remote_addr"] = self._get_remote_addr(request)
         context_data["remote_port"] = self._get_remote_port(request)
 
         context_data["actor"] = self._get_actor(request)
+        context_data["delegation"] = self._get_delegation(request)
 
         return context_data
 

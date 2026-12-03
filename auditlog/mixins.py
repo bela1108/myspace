@@ -35,16 +35,30 @@ class LogEntryAdminMixin:
 
     @admin.display(description=_("User"))
     def user_url(self, obj):
-        if obj.actor:
+        return self._user_url(obj.actor, getattr(obj, "actor_email", None))
+
+    @admin.display(description=_("Initiator"))
+    def initiator_url(self, obj):
+        return self._user_url(obj.initiator, getattr(obj, "initiator_email", None))
+
+    @admin.display(description=_("Responsible actor"))
+    def delegated_actor_url(self, obj):
+        return self._user_url(
+            obj.delegated_actor, getattr(obj, "delegated_actor_email", None)
+        )
+
+    def _user_url(self, user, email=None, empty_text="system"):
+        if user:
             app_label, model = settings.AUTH_USER_MODEL.split(".")
             viewname = f"admin:{app_label}_{model.lower()}_change"
             try:
-                link = urlresolvers.reverse(viewname, args=[obj.actor.pk])
+                link = urlresolvers.reverse(viewname, args=[user.pk])
             except NoReverseMatch:
-                return "%s" % (obj.actor)
-            return format_html('<a href="{}">{}</a>', link, obj.actor)
-
-        return "system"
+                return "%s" % (user)
+            return format_html('<a href="{}">{}</a>', link, user)
+        if email:
+            return email
+        return empty_text
 
     @admin.display(description=_("Resource"))
     def resource_url(self, obj):
