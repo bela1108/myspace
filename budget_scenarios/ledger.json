@@ -1,0 +1,54 @@
+{
+  "schema": "research-archive.protected-stats.budget-ledger/v1",
+  "system": "研究归档 · 受保护统计查询预算台账（离线虚构数据）",
+  "unit": "FQU",
+  "unit_label": "虚构额度单位（fictional quota unit，仅用于演练）",
+  "decimal_places": 2,
+  "period": {
+    "current": "2026-12",
+    "previous": "2026-11"
+  },
+  "accounts": {
+    "archive-core": {
+      "label": "研究档案核心库 · 受保护统计查询",
+      "grant": 480.00,
+      "carryover": 0.00,
+      "used": 0.00
+    },
+    "stats-lab": {
+      "label": "统计实验室 · 受控统计查询",
+      "grant": 320.00,
+      "carryover": 0.00,
+      "used": 0.00
+    },
+    "privacy-cell": {
+      "label": "隐私计算单元 · 差分隐私统计",
+      "grant": 200.00,
+      "carryover": 0.00,
+      "used": 0.00
+    }
+  },
+  "carryover_ledger": {
+    "2026-11": {
+      "archive-core": { "unused": 150.00 },
+      "stats-lab": { "unused": 90.00 },
+      "privacy-cell": { "unused": 30.00 }
+    }
+  },
+  "drafts": {
+    "D-OLD-202611": {
+      "title": "2026-11 旧预算重分配草案（未生效，待撤销）",
+      "status": "draft",
+      "created_period": "2026-11"
+    },
+    "D-EFF-202611": {
+      "title": "2026-11 已生效预算草案（不可直接撤销）",
+      "status": "effective",
+      "created_period": "2026-11"
+    }
+  },
+  "approvals": {
+    "consumed": 0,
+    "events": []
+  }
+}

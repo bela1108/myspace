@@ -1,0 +1,23 @@
+{
+  "draft_id": "D-2026-12-A",
+  "title": "草案 A：跨账户再分配 + 限额结转 + 撤销未生效旧草案（满足总量合同）",
+  "description": "每一条 JSON Patch 操作都逐项合法：test 前置断言全部命中；60.00 从 archive-core 跨账户移至 stats-lab（总额守恒）；三家账户结转 90.00/60.00/30.00，均不超过各自上期未用额度，合计 180.00 恰等于结转上限；撤销状态为 draft 的旧草案 D-OLD-202611。最终本期总额 1000.00 <= 1100.00，结转合计 180.00 <= 180.00。",
+  "patch": [
+    { "op": "test", "path": "/period/current", "value": "2026-12" },
+
+    { "op": "test", "path": "/accounts/archive-core/grant", "value": 480.00 },
+    { "op": "test", "path": "/accounts/stats-lab/grant", "value": 320.00 },
+    { "op": "replace", "path": "/accounts/archive-core/grant", "value": 420.00 },
+    { "op": "replace", "path": "/accounts/stats-lab/grant", "value": 380.00 },
+
+    { "op": "test", "path": "/accounts/archive-core/carryover", "value": 0.00 },
+    { "op": "replace", "path": "/accounts/archive-core/carryover", "value": 90.00 },
+    { "op": "test", "path": "/accounts/stats-lab/carryover", "value": 0.00 },
+    { "op": "replace", "path": "/accounts/stats-lab/carryover", "value": 60.00 },
+    { "op": "test", "path": "/accounts/privacy-cell/carryover", "value": 0.00 },
+    { "op": "replace", "path": "/accounts/privacy-cell/carryover", "value": 30.00 },
+
+    { "op": "test", "path": "/drafts/D-OLD-202611/status", "value": "draft" },
+    { "op": "replace", "path": "/drafts/D-OLD-202611/status", "value": "revoked" }
+  ]
+}

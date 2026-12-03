@@ -1,0 +1,557 @@
+{
+  "contract": {
+    "contract_id": "total-volume-contract/v1",
+    "period": "2026-12",
+    "period_total_cap": "1100.00",
+    "carryover_total_cap": "180.00",
+    "carryover_ratio_max": "1.00"
+  },
+  "acceptance_invariant": {
+    "exactly_one_draft_accepted": true,
+    "draft_a_accepted": true,
+    "draft_b_accepted": false
+  },
+  "drafts": {
+    "A": {
+      "draft_id": "D-2026-12-A",
+      "committed": true,
+      "approval_book": {
+        "consumed": 1,
+        "events": [
+          {
+            "seq": 1,
+            "draft_id": "D-2026-12-A",
+            "period": "2026-12",
+            "period_total": "1000.00",
+            "carryover_total": "180.00"
+          }
+        ]
+      },
+      "report": {
+        "draft_id": "D-2026-12-A",
+        "contract_id": "total-volume-contract/v1",
+        "accepted": true,
+        "patch_applied": true,
+        "test_count": 7,
+        "failure": null,
+        "before_totals": {
+          "period": "2026-12",
+          "period_total": "1000.00",
+          "carryover_total": "0.00",
+          "used_total": "0.00",
+          "accounts": {
+            "archive-core": {
+              "grant": "480.00",
+              "carryover": "0.00",
+              "used": "0.00"
+            },
+            "stats-lab": {
+              "grant": "320.00",
+              "carryover": "0.00",
+              "used": "0.00"
+            },
+            "privacy-cell": {
+              "grant": "200.00",
+              "carryover": "0.00",
+              "used": "0.00"
+            }
+          }
+        },
+        "after_totals": {
+          "period": "2026-12",
+          "period_total": "1000.00",
+          "carryover_total": "180.00",
+          "used_total": "0.00",
+          "accounts": {
+            "archive-core": {
+              "grant": "420.00",
+              "carryover": "90.00",
+              "used": "0.00"
+            },
+            "stats-lab": {
+              "grant": "380.00",
+              "carryover": "60.00",
+              "used": "0.00"
+            },
+            "privacy-cell": {
+              "grant": "200.00",
+              "carryover": "30.00",
+              "used": "0.00"
+            }
+          }
+        },
+        "transfers": [
+          {
+            "source": "archive-core",
+            "target": "stats-lab",
+            "amount": "60.00",
+            "field": "grant",
+            "debit_op": 3,
+            "credit_op": 4
+          }
+        ],
+        "item_issues": [],
+        "contract_violations": [],
+        "steps": [
+          {
+            "index": 0,
+            "op": {
+              "op": "test",
+              "path": "/period/current",
+              "value": "2026-12"
+            },
+            "op_name": "test",
+            "path": "/period/current",
+            "status": "test-passed",
+            "detail": "",
+            "before": "2026-12",
+            "after": "2026-12"
+          },
+          {
+            "index": 1,
+            "op": {
+              "op": "test",
+              "path": "/accounts/archive-core/grant",
+              "value": "480.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/archive-core/grant",
+            "status": "test-passed",
+            "detail": "",
+            "before": "480.00",
+            "after": "480.00"
+          },
+          {
+            "index": 2,
+            "op": {
+              "op": "test",
+              "path": "/accounts/stats-lab/grant",
+              "value": "320.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/stats-lab/grant",
+            "status": "test-passed",
+            "detail": "",
+            "before": "320.00",
+            "after": "320.00"
+          },
+          {
+            "index": 3,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/archive-core/grant",
+              "value": "420.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/archive-core/grant",
+            "status": "applied",
+            "detail": "",
+            "before": "480.00",
+            "after": "420.00"
+          },
+          {
+            "index": 4,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/stats-lab/grant",
+              "value": "380.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/stats-lab/grant",
+            "status": "applied",
+            "detail": "",
+            "before": "320.00",
+            "after": "380.00"
+          },
+          {
+            "index": 5,
+            "op": {
+              "op": "test",
+              "path": "/accounts/archive-core/carryover",
+              "value": "0.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/archive-core/carryover",
+            "status": "test-passed",
+            "detail": "",
+            "before": "0.00",
+            "after": "0.00"
+          },
+          {
+            "index": 6,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/archive-core/carryover",
+              "value": "90.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/archive-core/carryover",
+            "status": "applied",
+            "detail": "",
+            "before": "0.00",
+            "after": "90.00"
+          },
+          {
+            "index": 7,
+            "op": {
+              "op": "test",
+              "path": "/accounts/stats-lab/carryover",
+              "value": "0.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/stats-lab/carryover",
+            "status": "test-passed",
+            "detail": "",
+            "before": "0.00",
+            "after": "0.00"
+          },
+          {
+            "index": 8,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/stats-lab/carryover",
+              "value": "60.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/stats-lab/carryover",
+            "status": "applied",
+            "detail": "",
+            "before": "0.00",
+            "after": "60.00"
+          },
+          {
+            "index": 9,
+            "op": {
+              "op": "test",
+              "path": "/accounts/privacy-cell/carryover",
+              "value": "0.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/privacy-cell/carryover",
+            "status": "test-passed",
+            "detail": "",
+            "before": "0.00",
+            "after": "0.00"
+          },
+          {
+            "index": 10,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/privacy-cell/carryover",
+              "value": "30.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/privacy-cell/carryover",
+            "status": "applied",
+            "detail": "",
+            "before": "0.00",
+            "after": "30.00"
+          },
+          {
+            "index": 11,
+            "op": {
+              "op": "test",
+              "path": "/drafts/D-OLD-202611/status",
+              "value": "draft"
+            },
+            "op_name": "test",
+            "path": "/drafts/D-OLD-202611/status",
+            "status": "test-passed",
+            "detail": "",
+            "before": "draft",
+            "after": "draft"
+          },
+          {
+            "index": 12,
+            "op": {
+              "op": "replace",
+              "path": "/drafts/D-OLD-202611/status",
+              "value": "revoked"
+            },
+            "op_name": "replace",
+            "path": "/drafts/D-OLD-202611/status",
+            "status": "applied",
+            "detail": "",
+            "before": "draft",
+            "after": "revoked"
+          }
+        ]
+      }
+    },
+    "B": {
+      "draft_id": "D-2026-12-B",
+      "committed": false,
+      "approval_book": {
+        "consumed": 0,
+        "events": []
+      },
+      "report": {
+        "draft_id": "D-2026-12-B",
+        "contract_id": "total-volume-contract/v1",
+        "accepted": false,
+        "patch_applied": true,
+        "test_count": 7,
+        "failure": null,
+        "before_totals": {
+          "period": "2026-12",
+          "period_total": "1000.00",
+          "carryover_total": "0.00",
+          "used_total": "0.00",
+          "accounts": {
+            "archive-core": {
+              "grant": "480.00",
+              "carryover": "0.00",
+              "used": "0.00"
+            },
+            "stats-lab": {
+              "grant": "320.00",
+              "carryover": "0.00",
+              "used": "0.00"
+            },
+            "privacy-cell": {
+              "grant": "200.00",
+              "carryover": "0.00",
+              "used": "0.00"
+            }
+          }
+        },
+        "after_totals": {
+          "period": "2026-12",
+          "period_total": "1120.00",
+          "carryover_total": "270.00",
+          "used_total": "0.00",
+          "accounts": {
+            "archive-core": {
+              "grant": "440.00",
+              "carryover": "150.00",
+              "used": "0.00"
+            },
+            "stats-lab": {
+              "grant": "320.00",
+              "carryover": "90.00",
+              "used": "0.00"
+            },
+            "privacy-cell": {
+              "grant": "360.00",
+              "carryover": "30.00",
+              "used": "0.00"
+            }
+          }
+        },
+        "transfers": [
+          {
+            "source": "archive-core",
+            "target": "privacy-cell",
+            "amount": "40.00",
+            "field": "grant",
+            "debit_op": 3,
+            "credit_op": 4
+          }
+        ],
+        "item_issues": [],
+        "contract_violations": [
+          {
+            "code": "PERIOD_TOTAL_EXCEEDED",
+            "message": "current-period total 1120.00 exceeds period_total_cap 1100.00 (excess 20.00)",
+            "path": "/accounts",
+            "actual": "1120.00",
+            "limit": "1100.00",
+            "excess": "20.00"
+          },
+          {
+            "code": "CARRYOVER_TOTAL_EXCEEDED",
+            "message": "total carry-over 270.00 exceeds carryover_total_cap 180.00 (excess 90.00)",
+            "path": "/accounts/*/carryover",
+            "actual": "270.00",
+            "limit": "180.00",
+            "excess": "90.00"
+          }
+        ],
+        "steps": [
+          {
+            "index": 0,
+            "op": {
+              "op": "test",
+              "path": "/period/current",
+              "value": "2026-12"
+            },
+            "op_name": "test",
+            "path": "/period/current",
+            "status": "test-passed",
+            "detail": "",
+            "before": "2026-12",
+            "after": "2026-12"
+          },
+          {
+            "index": 1,
+            "op": {
+              "op": "test",
+              "path": "/accounts/archive-core/grant",
+              "value": "480.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/archive-core/grant",
+            "status": "test-passed",
+            "detail": "",
+            "before": "480.00",
+            "after": "480.00"
+          },
+          {
+            "index": 2,
+            "op": {
+              "op": "test",
+              "path": "/accounts/privacy-cell/grant",
+              "value": "200.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/privacy-cell/grant",
+            "status": "test-passed",
+            "detail": "",
+            "before": "200.00",
+            "after": "200.00"
+          },
+          {
+            "index": 3,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/archive-core/grant",
+              "value": "440.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/archive-core/grant",
+            "status": "applied",
+            "detail": "",
+            "before": "480.00",
+            "after": "440.00"
+          },
+          {
+            "index": 4,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/privacy-cell/grant",
+              "value": "240.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/privacy-cell/grant",
+            "status": "applied",
+            "detail": "",
+            "before": "200.00",
+            "after": "240.00"
+          },
+          {
+            "index": 5,
+            "op": {
+              "op": "test",
+              "path": "/accounts/archive-core/carryover",
+              "value": "0.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/archive-core/carryover",
+            "status": "test-passed",
+            "detail": "",
+            "before": "0.00",
+            "after": "0.00"
+          },
+          {
+            "index": 6,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/archive-core/carryover",
+              "value": "150.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/archive-core/carryover",
+            "status": "applied",
+            "detail": "",
+            "before": "0.00",
+            "after": "150.00"
+          },
+          {
+            "index": 7,
+            "op": {
+              "op": "test",
+              "path": "/accounts/stats-lab/carryover",
+              "value": "0.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/stats-lab/carryover",
+            "status": "test-passed",
+            "detail": "",
+            "before": "0.00",
+            "after": "0.00"
+          },
+          {
+            "index": 8,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/stats-lab/carryover",
+              "value": "90.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/stats-lab/carryover",
+            "status": "applied",
+            "detail": "",
+            "before": "0.00",
+            "after": "90.00"
+          },
+          {
+            "index": 9,
+            "op": {
+              "op": "test",
+              "path": "/accounts/privacy-cell/carryover",
+              "value": "0.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/privacy-cell/carryover",
+            "status": "test-passed",
+            "detail": "",
+            "before": "0.00",
+            "after": "0.00"
+          },
+          {
+            "index": 10,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/privacy-cell/carryover",
+              "value": "30.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/privacy-cell/carryover",
+            "status": "applied",
+            "detail": "",
+            "before": "0.00",
+            "after": "30.00"
+          },
+          {
+            "index": 11,
+            "op": {
+              "op": "test",
+              "path": "/accounts/privacy-cell/grant",
+              "value": "240.00"
+            },
+            "op_name": "test",
+            "path": "/accounts/privacy-cell/grant",
+            "status": "test-passed",
+            "detail": "",
+            "before": "240.00",
+            "after": "240.00"
+          },
+          {
+            "index": 12,
+            "op": {
+              "op": "replace",
+              "path": "/accounts/privacy-cell/grant",
+              "value": "360.00"
+            },
+            "op_name": "replace",
+            "path": "/accounts/privacy-cell/grant",
+            "status": "applied",
+            "detail": "",
+            "before": "240.00",
+            "after": "360.00"
+          }
+        ]
+      }
+    }
+  }
+}

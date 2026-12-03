@@ -1,0 +1,9 @@
+{
+  "contract_id": "total-volume-contract/v1",
+  "name": "离线预演 · 可配置总量合同",
+  "period": "2026-12",
+  "period_total_cap": 1100.00,
+  "carryover_total_cap": 180.00,
+  "carryover_ratio_max": 1.00,
+  "description": "本期总额上限=各账户 grant 之和；结转上限=各账户 carryover 之和；单账户结转不得超过上期未用额度乘以 ratio。所有数值均为十进制虚构预算值。"
+}

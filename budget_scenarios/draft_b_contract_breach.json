@@ -1,0 +1,23 @@
+{
+  "draft_id": "D-2026-12-B",
+  "title": "草案 B：逐项合法但突破本期总额与结转限制",
+  "description": "每条操作单独看都合法：test 前置全部通过；40.00 跨账户移动 archive-core -> privacy-cell 资金充足；三家结转 150.00/90.00/30.00 分别等于各自上期未用额度（逐项合法）；追加拨款使 privacy-cell grant 由 240.00 增至 360.00。但整体结果：结转合计 270.00 > 180.00 结转上限；本期 grant 总额 1120.00 > 1100.00 总额上限。因此本草案被总量合同拒绝。",
+  "patch": [
+    { "op": "test", "path": "/period/current", "value": "2026-12" },
+
+    { "op": "test", "path": "/accounts/archive-core/grant", "value": 480.00 },
+    { "op": "test", "path": "/accounts/privacy-cell/grant", "value": 200.00 },
+    { "op": "replace", "path": "/accounts/archive-core/grant", "value": 440.00 },
+    { "op": "replace", "path": "/accounts/privacy-cell/grant", "value": 240.00 },
+
+    { "op": "test", "path": "/accounts/archive-core/carryover", "value": 0.00 },
+    { "op": "replace", "path": "/accounts/archive-core/carryover", "value": 150.00 },
+    { "op": "test", "path": "/accounts/stats-lab/carryover", "value": 0.00 },
+    { "op": "replace", "path": "/accounts/stats-lab/carryover", "value": 90.00 },
+    { "op": "test", "path": "/accounts/privacy-cell/carryover", "value": 0.00 },
+    { "op": "replace", "path": "/accounts/privacy-cell/carryover", "value": 30.00 },
+
+    { "op": "test", "path": "/accounts/privacy-cell/grant", "value": 240.00 },
+    { "op": "replace", "path": "/accounts/privacy-cell/grant", "value": 360.00 }
+  ]
+}
