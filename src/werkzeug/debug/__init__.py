@@ -20,10 +20,12 @@ from itertools import chain
 from multiprocessing import Value
 from os.path import basename
 from os.path import join
+from types import TracebackType
 from zlib import adler32
 
 from .._internal import _log
 from .._internal import _plain_int
+from ..exceptions import InternalServerError
 from ..exceptions import NotFound
 from ..exceptions import SecurityError
 from ..http import parse_cookie
@@ -250,9 +252,17 @@ class DebuggedApplication:
                                to `True`.
     :param pin_security: can be used to disable the pin based security system.
     :param pin_logging: enables the logging of the pin system.
+    :param debug: enable displaying the debugger for a request. This can be a
+                  boolean or a callable that takes the WSGI environment and
+                  returns a boolean. This can be used to limit the debugger to
+                  an application's routes when multiple applications share a
+                  server. Defaults to ``True``.
 
     .. versionchanged:: 3.2
         The ``reqeust_key`` parameter was removed.
+
+        The ``debug`` parameter was added. Traceback pages and debugger
+        resources now require a trusted host, matching the console.
 
     .. versionchanged:: 2.2
         Added the ``werkzeug.debug.preserve_context`` environ key.
@@ -270,11 +280,13 @@ class DebuggedApplication:
         show_hidden_frames: bool = False,
         pin_security: bool = True,
         pin_logging: bool = True,
+        debug: bool | t.Callable[[wt.WSGIEnvironment], bool] = True,
     ) -> None:
         if not console_init_func:
             console_init_func = None
         self.app = app
         self.evalex = evalex
+        self.debug = debug
         self.frames: dict[int, DebugFrameSummary | _ConsoleFrame] = {}
         self.frame_contexts: dict[int, list[t.ContextManager[None]]] = {}
         self.console_path = console_path
@@ -336,29 +348,116 @@ class DebuggedApplication:
             environ["werkzeug.debug.preserve_context"] = contexts.append
 
         app_iter: cabc.Iterator[bytes] | None = None
+        pending_response: (
+            tuple[
+                str,
+                list[tuple[str, str]],
+                tuple[type[BaseException], BaseException, TracebackType]
+                | tuple[None, None, None]
+                | None,
+            ]
+            | None
+        ) = None
+        response_started = False
+        app_iter_closed = False
+
+        def close_app_iter() -> None:
+            nonlocal app_iter_closed
+
+            if app_iter is not None and not app_iter_closed:
+                app_iter_closed = True
+                close = getattr(app_iter, "close", None)
+
+                if close is not None:
+                    close()
+
+        def flush_response() -> t.Callable[[bytes], object] | None:
+            """Send the captured response headers just before the first body
+            byte. If the application fails before writing a body, the response
+            can still be replaced with a debugger or error page.
+            """
+            nonlocal pending_response, response_started
+
+            if pending_response is None:
+                return None
+
+            status, headers, exc_info = pending_response
+            pending_response = None
+            write = start_response(status, headers, exc_info)
+            response_started = True
+            return write
+
+        def app_write(data: bytes) -> None:
+            write = flush_response()
+
+            if write is None:
+                raise AssertionError("write() before start_response")
+
+            write(data)
+
+        def app_start_response(
+            status: str,
+            headers: list[tuple[str, str]],
+            exc_info: tuple[type[BaseException], BaseException, TracebackType]
+            | tuple[None, None, None]
+            | None = None,
+        ) -> t.Callable[[bytes], object]:
+            nonlocal pending_response
+
+            if response_started:
+                if exc_info is not None:
+                    raise exc_info[1].with_traceback(exc_info[2])
+
+                raise AssertionError("Headers already set")
+
+            pending_response = (status, list(headers), exc_info)
+            return app_write
 
         try:
-            app_iter = self.app(environ, start_response)  # type: ignore[assignment]
-            yield from app_iter  # type: ignore[misc]
-            if app_iter is not None and hasattr(app_iter, "close"):
-                app_iter.close()
+            app_iter = self.app(environ, app_start_response)  # type: ignore[assignment]
+
+            for data in app_iter:
+                if data:
+                    flush_response()
+
+                yield data
+
+            flush_response()
+            close_app_iter()
+        except GeneratorExit:
+            close_app_iter()
+            raise
         except Exception as e:
-            if app_iter is not None and hasattr(app_iter, "close"):
-                app_iter.close()
+            close_app_iter()
 
             tb = DebugTraceback(e, skip=1, hide=not self.show_hidden_frames)
 
-            for frame in tb.all_frames:
-                self.frames[id(frame)] = frame
-                self.frame_contexts[id(frame)] = contexts
+            if response_started:
+                environ["wsgi.errors"].write(
+                    "Debugging middleware caught exception in streamed "
+                    "response at a point where response headers were already "
+                    "sent.\n"
+                )
+                environ["wsgi.errors"].write("".join(tb.render_traceback_text()))
+                raise
 
-            is_trusted = bool(self.check_pin_trust(environ))
-            html = tb.render_debugger_html(
-                evalex=self.evalex and self.check_host_trust(environ),
-                secret=self.secret,
-                evalex_trusted=is_trusted,
-            )
-            response = Response(html, status=500, mimetype="text/html")
+            if self._is_debug_enabled(environ) and self.check_host_trust(environ):
+                is_trusted = bool(self.check_pin_trust(environ))
+
+                for frame in tb.all_frames:
+                    self.frames[id(frame)] = frame
+                    self.frame_contexts[id(frame)] = contexts
+
+                html = tb.render_debugger_html(
+                    evalex=self.evalex,
+                    secret=self.secret,
+                    evalex_trusted=is_trusted,
+                )
+                response: wt.WSGIApplication = Response(
+                    html, status=500, mimetype="text/html"
+                )
+            else:
+                response = InternalServerError(original_exception=e)
 
             try:
                 yield from response(environ, start_response)
@@ -413,6 +512,9 @@ class DebuggedApplication:
 
     def get_resource(self, request: Request, filename: str) -> Response:
         """Return a static resource from the shared folder."""
+        if not self.check_host_trust(request.environ):
+            return SecurityError()  # type: ignore[return-value]
+
         path = join("shared", basename(filename))
 
         try:
@@ -457,6 +559,35 @@ class DebuggedApplication:
 
     def check_host_trust(self, environ: wt.WSGIEnvironment) -> bool:
         return host_is_trusted(environ.get("HTTP_HOST"), self.trusted_hosts)
+
+    def _is_debug_enabled(self, environ: wt.WSGIEnvironment) -> bool:
+        """Check whether the debugger is enabled for this request. This
+        respects the application boundary configured by ``debug``, and an
+        application can explicitly opt out by setting the
+        ``werkzeug.debug`` environ key to ``False``.
+        """
+        key = f"_werkzeug.debug.enabled.{id(self)}"
+
+        if key in environ:
+            enabled = environ[key]
+        else:
+            debug = self.debug
+
+            if callable(debug):
+                debug = debug(environ)
+
+            enabled = bool(debug)
+            environ[key] = enabled
+
+        if not enabled:
+            return False
+
+        debug = environ.get("werkzeug.debug", True)
+
+        if callable(debug):
+            debug = debug(environ)
+
+        return bool(debug)
 
     def _fail_pin_auth(self) -> None:
         with self._failed_pin_auth.get_lock():
@@ -540,7 +671,9 @@ class DebuggedApplication:
         # any more!
         request = Request(environ)
         response: wt.WSGIApplication = self.debug_application
-        if request.args.get("__debugger__") == "yes":
+        debug_enabled = self._is_debug_enabled(environ)
+
+        if debug_enabled and request.args.get("__debugger__") == "yes":
             cmd = request.args.get("cmd")
             arg = request.args.get("f")
             secret = request.args.get("s")
@@ -560,7 +693,8 @@ class DebuggedApplication:
             ):
                 response = self.execute_command(request, cmd, frame)
         elif (
-            self.evalex
+            debug_enabled
+            and self.evalex
             and self.console_path is not None
             and request.path == self.console_path
         ):

@@ -1,3 +1,4 @@
+import io
 import linecache
 import re
 import sys
@@ -5,7 +6,6 @@ from unittest import mock
 
 import pytest
 from conftest import mark_dev_server
-
 from werkzeug.debug import console
 from werkzeug.debug import DebuggedApplication
 from werkzeug.debug import DebugTraceback
@@ -15,8 +15,12 @@ from werkzeug.debug.repr import debug_repr
 from werkzeug.debug.repr import DebugReprGenerator
 from werkzeug.debug.repr import dump
 from werkzeug.debug.repr import helper
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 from werkzeug.test import Client
+from werkzeug.test import create_environ
+from werkzeug.test import run_wsgi_app
 from werkzeug.wrappers import Request
+from werkzeug.wrappers import Response
 
 
 class TestDebugRepr:
@@ -317,3 +321,167 @@ def test_debugged_application_pin_security_false():
     # This should not raise AttributeError
     debugged = DebuggedApplication(app, evalex=True, pin_security=False)
     assert debugged.pin is None
+
+
+def test_debugger_scoped_to_trusted_host():
+    @Request.application
+    def app(request):
+        raise ValueError("local failure")
+
+    debugged = DebuggedApplication(app, evalex=True)
+    debugged.trusted_hosts = ["local.example"]
+    client = Client(debugged)
+
+    response = client.get("/", headers={"Host": "local.example"})
+    assert response.status_code == 500
+    assert "local failure" in response.text
+    assert "Werkzeug Debugger" in response.text
+
+    response = client.get("/", headers={"Host": "public.example"})
+    assert response.status_code == 500
+    assert "local failure" not in response.text
+    assert "Werkzeug Debugger" not in response.text
+
+    response = client.get(
+        "/?__debugger__=yes&cmd=resource&f=style.css",
+        headers={"Host": "local.example"},
+    )
+    assert response.status_code == 200
+    assert response.mimetype == "text/css"
+
+    response = client.get(
+        "/?__debugger__=yes&cmd=resource&f=style.css",
+        headers={"Host": "public.example"},
+    )
+    assert response.status_code == 400
+    assert response.mimetype != "text/css"
+
+    response = client.get("/console", headers={"Host": "public.example"})
+    assert response.status_code == 400
+
+
+def test_debugger_per_app_boundary_alternating_requests():
+    @Request.application
+    def local_app(request):
+        raise ValueError("only local content")
+
+    @Request.application
+    def demo_app(request):
+        raise ValueError("only demo content")
+
+    local = DebuggedApplication(local_app, evalex=True)
+    local.trusted_hosts = ["local.example"]
+    demo = DebuggedApplication(demo_app, evalex=True)
+    demo.trusted_hosts = ["demo.example"]
+    client = Client(DispatcherMiddleware(local, {"/demo": demo}))
+
+    for host, path, own, other in (
+        ("local.example", "/", "only local content", "only demo content"),
+        ("demo.example", "/demo", "only demo content", "only local content"),
+    ):
+        response = client.get(path, headers={"Host": host})
+        assert response.status_code == 500
+        assert own in response.text
+        assert f"ValueError: {other}" not in response.text
+
+        response = client.get(path, headers={"Host": "other.example"})
+        assert response.status_code == 500
+        assert own not in response.text
+        assert other not in response.text
+        assert "Werkzeug Debugger" not in response.text
+
+        response = client.get(
+            f"{path}?__debugger__=yes&cmd=resource&f=style.css",
+            headers={"Host": "other.example"},
+        )
+        assert response.status_code == 400
+        assert response.mimetype != "text/css"
+
+
+def test_trusted_host_keeps_existing_pin_authorization(monkeypatch):
+    monkeypatch.delenv("WERKZEUG_DEBUG_PIN", raising=False)
+
+    @Request.application
+    def app(request):
+        return "OK"
+
+    debugged = DebuggedApplication(app, evalex=True)
+    debugged.trusted_hosts = ["local.example"]
+    client = Client(debugged)
+    url = f"/?__debugger__=yes&cmd=pinauth&pin={debugged.pin}&s={debugged.secret}"
+
+    response = client.get(url, headers={"Host": "local.example"})
+    assert response.json["auth"] is True
+    assert response.status_code == 200
+
+    response = client.get(url, headers={"Host": "public.example"})
+    assert response.status_code == 400
+    assert response.json is None
+
+
+def test_streaming_error_after_response_started():
+    calls = []
+
+    class Stream:
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            if not calls:
+                calls.append("yield")
+                return b"partial"
+
+            raise ValueError("after start")
+
+        def close(self):
+            calls.append("close")
+
+    @Request.application
+    def app(request):
+        return Response(Stream())
+
+    debugged = DebuggedApplication(app)
+    environ = create_environ("/", headers={"Host": "localhost"})
+    errors = io.StringIO()
+    environ["wsgi.errors"] = errors
+    app_iter, status, headers = run_wsgi_app(debugged, environ)
+    assert status == "200 OK"
+    chunks = []
+
+    with pytest.raises(ValueError, match="after start"):
+        for chunk in app_iter:
+            chunks.append(chunk)
+
+    assert chunks == [b"partial"]
+    assert calls == ["yield", "close"]
+    assert "response headers were already sent" in errors.getvalue()
+    assert "Werkzeug Debugger" not in b"".join(chunks).decode()
+
+
+def test_debug_can_be_disabled_per_request():
+    calls = []
+
+    @Request.application
+    def app(request):
+        calls.append(request.path)
+        raise ValueError("not disclosed")
+
+    debugged = DebuggedApplication(
+        app, evalex=True, debug=lambda environ: environ["PATH_INFO"] == "/local"
+    )
+    client = Client(debugged)
+
+    response = client.get("/local")
+    assert "not disclosed" in response.text
+
+    response = client.get("/demo")
+    assert response.status_code == 500
+    assert "not disclosed" not in response.text
+    assert "Werkzeug Debugger" not in response.text
+    assert calls == ["/local", "/demo"]
+
+    response = client.get("/local", environ_overrides={"werkzeug.debug": False})
+    assert response.status_code == 500
+    assert "not disclosed" not in response.text
+    assert "Werkzeug Debugger" not in response.text
+    assert calls == ["/local", "/demo", "/local"]

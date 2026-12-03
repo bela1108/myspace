@@ -92,12 +92,36 @@ intended to make it harder for an attacker to exploit the debugger.
 Never enable the debugger in production.**
 
 
+Scoping the Debugger
+--------------------
+
+The debugger is enabled for the whole application passed to
+:class:`DebuggedApplication`. To limit it to part of a server that hosts
+multiple applications, pass a callable as the ``debug`` argument. It is
+called with the WSGI environ for each request and returns whether the
+debugger should be shown. An application can also set
+``environ["werkzeug.debug"]`` to ``False`` before raising an exception.
+
+.. code-block:: python
+
+    local = DebuggedApplication(local_app, evalex=True)
+    app = DispatcherMiddleware(local, {"/training": demo_app})
+
+Each wrapped application has its own debugger secret, frames, and PIN
+authorization. Wrapping applications separately keeps their debugger
+state from being shared. A response iterator that raises after its first
+byte has been sent is closed once and the error is written to the server
+log, since the response can no longer be replaced.
+
+
 Allowed Hosts
 -------------
 
-The debug console will only be served if the request comes from a trusted host.
-If a request comes from a browser page that is not served on a trusted URL, a
-400 error will be returned.
+Debugger pages, resources, and console endpoints are only served if the
+request comes from a trusted host. If a request comes from a browser page that
+is not served on a trusted URL, a 400 error is returned for debugger endpoints,
+and an unhandled exception returns a generic 500 response instead of a traceback
+page. The traceback is still written to the server error log.
 
 By default, ``localhost``, any ``.localhost`` subdomain, and ``127.0.0.1`` are
 trusted. ``run_simple`` will trust its ``hostname`` argument as well. To change

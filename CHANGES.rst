@@ -82,6 +82,14 @@ Version 3.2.0
 -   The ``UserAgent`` class and ``Request.user_agent_class`` are deprecated.
     ``Request.user_agent`` is a string and can be parsed directly if needed.
     :issue:`3271`
+-   The debugger only shows traceback pages and serves its resources for
+    trusted hosts, using the same check as the console, pin, and command
+    endpoints. The new ``DebuggedApplication.debug`` parameter, or the
+    ``werkzeug.debug`` environ key, can limit the debugger to a specific
+    application's requests.
+-   When an error occurs after a response has started, the debugger closes the
+    response iterable once and logs the error instead of trying to replace the
+    response with a traceback page.
 -   The ``testapp`` module and its ``test_app`` are deprecated.
 -   The ``environ_property`` function, and the ``Request`` properties
     ``input_stream``, ``remote_user``, ``is_multithread``, ``is_multiprocess``,
