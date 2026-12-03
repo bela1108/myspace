@@ -1,0 +1,182 @@
+========================================================================
+TinyDB 归档服务：按字段清除 + 法定保留墓碑 + 防旧默认值恢复
+========================================================================
+数据库文件: /Users/bill/.local/share/domain-feedback/codex/workers/W27/tmp/tinydb-archive-demo-q5_jnt0z/archive.db
+存储: JSONStorage 外包 CachingMiddleware（写入先缓存、关闭时落盘）
+
+=== 步骤 1：清除前录入（敏感字段与公开状态同表）===
+  插入 Alice -> doc_id=1
+  插入 Bob   -> doc_id=2（本案纳入法定保留）
+
+--- 清除前：仍可公开的状态 ---
+  doc_id=1
+      name: '林晓 Alice'
+      status: 'active'
+      ssn: '110101199003071234'
+      email: 'alice.lin@example.com'
+      phone: '138-0000-0001'
+  doc_id=2
+      name: '陈默 Bob'
+      status: 'active'
+      ssn: '310104198811254321'
+      email: 'bob.chen@example.com'
+      phone: '139-0000-0002'
+
+=== 步骤 2：按字段清除（fields 可选，按文档/条件定位）===
+  Alice 清除字段 ssn/email，影响文档: [1]（直接删除）
+  Bob   清除字段 ssn/phone，影响文档: [2]（法定保留，记录占位）
+
+--- 清除后、更新前：仍可公开的状态 ---
+  doc_id=1
+      name: '林晓 Alice'
+      status: 'active'
+      phone: '138-0000-0001'
+  doc_id=2
+      name: '陈默 Bob'
+      status: 'active'
+      ssn: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      email: 'bob.chen@example.com'
+      phone: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+
+--- 清除后：墓碑（tombstone 台账） ---
+  doc_id=1
+      field='ssn' mode='remove' legal_hold=False blocked=0 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177284+00:00
+      field='email' mode='remove' legal_hold=False blocked=0 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177331+00:00
+  doc_id=2
+      field='ssn' mode='placeholder' legal_hold=True blocked=0 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177339+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      field='phone' mode='placeholder' legal_hold=True blocked=0 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177340+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+  [PASS] Alice 的 ssn 已从文档移除
+  [PASS] Alice 的 email 已从文档移除
+  [PASS] Bob 的 ssn 保留法定占位值
+  [PASS] Bob 的 phone 保留法定占位值
+  [PASS] Bob 墓碑带 legal_hold 标记
+
+=== 步骤 3：清除后更新与 upsert（载荷含旧默认敏感值）===
+  update(Alice): status -> published，同时携带旧默认 ssn/email
+  upsert(Bob, cond=name): status -> retained-public，同时携带旧默认 ssn/phone
+  [PASS] 缓存中间件内存图中无任何敏感/旧默认值（泄漏: []）
+  [PASS] 未清除的公开字段仍在缓存中（缺失: []）
+
+--- 清除后更新：仍可公开的状态 ---
+  doc_id=1
+      name: '林晓 Alice'
+      status: 'published'
+      phone: '138-0000-0001'
+  doc_id=2
+      name: '陈默 Bob'
+      status: 'retained-public'
+      ssn: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      email: 'bob.chen@example.com'
+      phone: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+
+--- 清除后更新：墓碑（tombstone 台账） ---
+  doc_id=1
+      field='ssn' mode='remove' legal_hold=False blocked=1 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177284+00:00
+      field='email' mode='remove' legal_hold=False blocked=1 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177331+00:00
+  doc_id=2
+      field='ssn' mode='placeholder' legal_hold=True blocked=1 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177339+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      field='phone' mode='placeholder' legal_hold=True blocked=1 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177340+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+  [PASS] Alice 公开状态正常更新为 published
+  [PASS] Alice 的 ssn 未被旧默认值恢复
+  [PASS] Alice 的 email 未被旧默认值恢复
+  [PASS] Bob 公开状态正常更新为 retained-public
+  [PASS] Bob 的 ssn 仍为法定占位，未被旧默认值覆盖
+  [PASS] Bob 的 phone 仍为法定占位，未被旧默认值覆盖
+  [PASS] Bob 未封禁字段 email 的 upsert 正常生效
+  [PASS] Alice ssn 墓碑记录 1 次拦截恢复尝试
+  [PASS] Alice email 墓碑记录 1 次拦截恢复尝试
+  [PASS] Bob ssn 墓碑记录 1 次拦截恢复尝试
+  [PASS] Bob phone 墓碑记录 1 次拦截恢复尝试
+
+=== 步骤 4：关闭数据库（CachingMiddleware flush 到 JSON）===
+  [PASS] 落盘 JSON 中无原始/旧默认敏感值（泄漏: []）
+  [PASS] 落盘文件包含法定保留占位文本
+  [PASS] 落盘文件保留未清除的公开字段（Alice phone / Bob email）
+  [PASS] 落盘文件包含墓碑原因/案件号
+
+=== 步骤 5：重新打开存储（CachingMiddleware + JSONStorage）===
+
+--- 重启后：仍可公开的状态 ---
+  doc_id=1
+      name: '林晓 Alice'
+      status: 'published'
+      phone: '138-0000-0001'
+  doc_id=2
+      name: '陈默 Bob'
+      status: 'retained-public'
+      ssn: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      email: 'bob.chen@example.com'
+      phone: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+
+--- 重启后：墓碑（tombstone 台账） ---
+  doc_id=1
+      field='ssn' mode='remove' legal_hold=False blocked=1 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177284+00:00
+      field='email' mode='remove' legal_hold=False blocked=1 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177331+00:00
+  doc_id=2
+      field='ssn' mode='placeholder' legal_hold=True blocked=1 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177339+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      field='phone' mode='placeholder' legal_hold=True blocked=1 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177340+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+  [PASS] 重启后 Alice 公开状态仍为 published
+  [PASS] 重启后 Alice ssn 仍处于清除状态
+  [PASS] 重启后 Bob 法定占位仍然存在
+  [PASS] 重启后 legal_hold 墓碑标记持久化
+  [PASS] 重启后拦截计数随墓碑持久化
+
+--- 重启后再次用旧值更新 Alice（ssn='POST-RESTART-SSN-999'）---
+  [PASS] 重启后的公开状态更新生效（archived-final）
+  [PASS] 重启后的旧值写入仍被墓碑拦截
+  [PASS] 重启后被拦截的敏感值未写入磁盘
+
+=== 步骤 6：用裸 JSONStorage 再次重开，做最终核对 ===
+
+--- 最终（裸 JSONStorage 重开）：仍可公开的状态 ---
+  doc_id=1
+      name: '林晓 Alice'
+      status: 'archived-final'
+      phone: '138-0000-0001'
+  doc_id=2
+      name: '陈默 Bob'
+      status: 'retained-public'
+      ssn: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      email: 'bob.chen@example.com'
+      phone: '〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+
+--- 最终：墓碑（tombstone 台账） ---
+  doc_id=1
+      field='ssn' mode='remove' legal_hold=False blocked=2 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177284+00:00
+      field='email' mode='remove' legal_hold=False blocked=1 reason='隐私清除请求 #2026-014'
+          purged_at=2026-12-03T16:34:00.177331+00:00
+  doc_id=2
+      field='ssn' mode='placeholder' legal_hold=True blocked=1 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177339+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+      field='phone' mode='placeholder' legal_hold=True blocked=1 reason='法定保留案件 CASE-2026-007'
+          purged_at=2026-12-03T16:34:00.177340+00:00
+          placeholder='〈法定保留占位：敏感字段已按案件 CASE-2026-007 清除〉'
+  [PASS] 最终 Alice 公开状态为 archived-final
+  [PASS] 最终 Alice 敏感字段保持清除
+  [PASS] 最终 Bob 法定占位保持
+  [PASS] Alice ssn 累计拦截 2 次（清除后更新 + 重启后更新）
+
+========================================================================
+场景全部校验通过：公开状态可正常更新，敏感字段不可恢复，墓碑与占位跨缓存/重启持久存在。
+可检查的数据库文件: /Users/bill/.local/share/domain-feedback/codex/workers/W27/tmp/tinydb-archive-demo-q5_jnt0z/archive.db
+========================================================================

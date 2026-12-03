@@ -364,6 +364,54 @@ with ``doc_id`` is passed instead of a query:
 
 >>> db.upsert(Document({'name': 'John', 'logged-in': True}, doc_id=12))
 
+Purging sensitive fields with tombstones
+........................................
+
+When a small archive service keeps sensitive fields and public status in the
+same table, :meth:`~tinydb.table.Table.purge_fields` erases selected fields
+while leaving the rest of the document (for example ``status``) intact:
+
+>>> doc_id = db.insert({'name': 'John', 'status': 'active', 'ssn': '123-45-6789'})
+>>> db.purge_fields(['ssn', 'email'], doc_ids=[doc_id], reason='privacy-request')
+[1]
+
+For every cleared field a tombstone record is stored inside the document
+(under the reserved ``__tinydb_tombstones__`` key) with the purge timestamp,
+the reason, the guard mode and the number of blocked restoration attempts.
+The ledger can be inspected with
+:meth:`~tinydb.table.Table.tombstones`,
+:meth:`~tinydb.table.Table.tombstone_fields` and
+:meth:`~tinydb.table.Table.is_tombstoned`.
+
+Tombstones are sticky. A later :meth:`~tinydb.table.Table.update` or
+:meth:`~tinydb.table.Table.upsert` payload that carries a tombstoned field
+name -- for example an old default value from a service template such as
+``{'ssn': '000-00-0000'}`` -- is screened before being applied, so the
+sensitive value cannot be restored while public fields are still updated:
+
+>>> db.update({'status': 'published', 'ssn': '000-00-0000'}, doc_ids=[doc_id])
+>>> db.get(doc_id=doc_id)['status']
+'published'
+>>> db.is_tombstoned(doc_id, 'ssn')
+True
+
+For a document under legal retention, pass ``legal_hold=True`` together with
+an explicit ``placeholder`` so the cleared field keeps a visible placeholder
+(``None`` or a redaction marker) instead of being deleted:
+
+>>> db.purge_fields(
+...     ['ssn'], doc_ids=[doc_id], legal_hold=True,
+...     placeholder='[LEGAL-HOLD-REDACTED]', reason='retention-case-2026-007',
+... )
+
+The protection is enforced at the single write chokepoint, so it covers
+mapping and callable ``update``, ``update_multiple`` and ``upsert`` as well as
+inserts. Because the tombstone ledger is persisted with the documents, the
+guarantee also holds through :class:`~tinydb.middlewares.CachingMiddleware`
+and after closing and reopening the storage. By default offending writes are
+stripped and audited; create the table with ``tombstone_guard='raise'`` to
+make them raise :class:`~tinydb.table.TombstoneViolation` instead.
+
 Retrieving data
 ...............
 

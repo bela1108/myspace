@@ -4,7 +4,9 @@ data in TinyDB.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from datetime import datetime, timezone
 from typing import (
+    Any,
     NoReturn,
     Optional,
     Union,
@@ -16,7 +18,40 @@ from .queries import QueryLike
 from .storages import Storage
 from .utils import LRUCache
 
-__all__ = ('Document', 'Table')
+__all__ = (
+    'Document', 'Table', 'TombstoneViolation', 'TOMBSTONE_META_KEY',
+)
+
+#: Reserved document key holding the per-field tombstone ledger.
+TOMBSTONE_META_KEY = '__tinydb_tombstones__'
+
+#: Sentinel distinguishing "placeholder not supplied" from an explicit
+#: ``None`` placeholder.
+_UNSET_PLACEHOLDER: Any = object()
+
+
+def _tombstone_timestamp() -> str:
+    """Return a timezone-aware ISO-8601 timestamp for tombstone records."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+class TombstoneViolation(ValueError):
+    """
+    Raised when a write tries to restore a field sealed by a tombstone.
+
+    This only happens when the table is configured with
+    ``tombstone_guard='raise'``. With the default ``'strip'`` guard the
+    offending field is removed from the write (or reset to its placeholder)
+    instead and the blocked attempt is recorded on the tombstone.
+    """
+
+    def __init__(self, doc_id: int, fields: Iterable[str]):
+        self.doc_id = doc_id
+        self.fields = list(fields)
+        super().__init__(
+            f'Cannot restore purged field(s) {self.fields!r} '
+            f'of document {doc_id!r}: they are sealed by a tombstone.'
+        )
 
 
 class Document(dict):
@@ -69,6 +104,10 @@ class Table:
     :param name: The table name
     :param cache_size: Maximum capacity of query cache
     :param persist_empty: Store new table even with no operations on it
+    :param tombstone_guard: Policy for writes that try to restore a
+                            tombstoned field: ``'strip'`` removes the field
+                            and records the blocked attempt (default),
+                            ``'raise'`` raises :class:`TombstoneViolation`
     """
 
     #: The class used to represent documents
@@ -96,7 +135,8 @@ class Table:
         storage: Storage,
         name: str,
         cache_size: int = default_query_cache_capacity,
-        persist_empty: bool = False
+        persist_empty: bool = False,
+        tombstone_guard: str = 'strip'
     ):
         """
         Create a table instance.
@@ -108,6 +148,14 @@ class Table:
             = self.query_cache_class(capacity=cache_size)
 
         self._next_id: Optional[int] = None
+
+        if tombstone_guard not in ('strip', 'raise'):
+            raise ValueError(
+                'tombstone_guard must be either \'strip\' or \'raise\', '
+                f'got {tombstone_guard!r}'
+            )
+        self._tombstone_guard = tombstone_guard
+
         # Only persist a brand-new empty table. Never clear existing documents
         # when reopen/construct with persist_empty=True (see issue #636).
         if persist_empty and not self._read_table():
@@ -453,7 +501,13 @@ class Table:
         else:
             def perform_update(table, doc_id):
                 # Update documents by setting all fields from the provided data
-                table[doc_id].update(fields)
+                document = table[doc_id]
+                # Screen tombstoned fields first so stale defaults carried in
+                # the update payload can never restore purged sensitive data.
+                screened = self._screen_tombstoned_fields(
+                    document, fields, doc_id
+                )
+                document.update(screened)
 
         if doc_ids is not None:
             # Perform the update operation for documents specified by a list
@@ -549,7 +603,11 @@ class Table:
             else:
                 # Update documents by setting all fields from the provided
                 # data
-                table[doc_id].update(fields)
+                document = table[doc_id]
+                screened = self._screen_tombstoned_fields(
+                    document, fields, doc_id
+                )
+                document.update(screened)
 
         # Perform the update operation for documents specified by a query
 
@@ -621,6 +679,279 @@ class Table:
         # There are no documents that match the specified query -> insert the
         # data as a new document
         return [self.insert(document)]
+
+    def purge_fields(
+        self,
+        fields: Union[str, Iterable[str]],
+        cond: Optional[QueryLike] = None,
+        doc_ids: Optional[Iterable[int]] = None,
+        *,
+        placeholder: Any = _UNSET_PLACEHOLDER,
+        reason: Optional[str] = None,
+        legal_hold: bool = False,
+    ) -> list[int]:
+        """
+        Clear selected fields from matching documents and seal them with
+        tombstones.
+
+        This is the field-level erasure operation for an archive service
+        that keeps sensitive fields and public status in the same table:
+        sensitive fields (for example ``ssn`` or ``email``) are removed from
+        the documents while public fields such as ``status`` are untouched.
+        For every cleared field a tombstone record is stored inside the
+        document (under :data:`TOMBSTONE_META_KEY`), recording the purge
+        timestamp, the reason, the placeholder mode and whether the document
+        is under legal retention.
+
+        Tombstones are sticky. A later :meth:`update` or :meth:`upsert`
+        payload that contains a tombstoned field name -- for instance an old
+        application default like ``{'ssn': '000-00-0000'}`` -- is screened so
+        the sensitive value cannot be restored. The guarantee also holds for
+        callable updates, inserts, the :class:`~tinydb.middlewares
+        .CachingMiddleware` and after reopening the storage.
+
+        :param fields: a field name or an iterable of field names to clear
+        :param cond: only purge fields from documents matching this query
+        :param doc_ids: only purge fields from these document IDs; IDs that
+                        do not exist are silently skipped
+        :param placeholder: when provided (including ``None``), cleared fields
+                           are replaced by this placeholder instead of being
+                           deleted. Pass a redaction marker to leave an
+                           explicit retention placeholder. When omitted,
+                           the fields are removed.
+        :param reason: optional reason stored in every tombstone record
+        :param legal_hold: mark the records as belonging to a document under
+                           legal retention
+        :returns: the IDs of the documents whose fields were purged
+        """
+        field_names = self._normalize_purge_fields(fields)
+        use_placeholder = placeholder is not _UNSET_PLACEHOLDER
+
+        purged_ids: list[int] = []
+
+        def apply_purge(table: dict, doc_id: int) -> None:
+            document = table[doc_id]
+            registry = document.get(TOMBSTONE_META_KEY)
+            if not isinstance(registry, dict):
+                registry = {}
+                document[TOMBSTONE_META_KEY] = registry
+
+            for field_name in field_names:
+                entry = registry.get(field_name)
+                if not isinstance(entry, dict):
+                    entry = {}
+                    registry[field_name] = entry
+
+                entry['purged_at'] = _tombstone_timestamp()
+                entry['legal_hold'] = bool(legal_hold)
+                entry['mode'] = (
+                    'placeholder' if use_placeholder else 'remove'
+                )
+                entry['blocked_resurrections'] = int(
+                    entry.get('blocked_resurrections', 0)
+                )
+                entry.setdefault('last_blocked_at', None)
+                if reason is not None:
+                    entry['reason'] = reason
+
+                if use_placeholder:
+                    entry['placeholder'] = placeholder
+                    document[field_name] = placeholder
+                else:
+                    entry['placeholder'] = None
+                    document.pop(field_name, None)
+
+            purged_ids.append(doc_id)
+
+        if doc_ids is not None:
+            requested_ids = list(doc_ids)
+
+            def updater(table: dict):
+                for doc_id in requested_ids:
+                    if doc_id in table:
+                        apply_purge(table, doc_id)
+
+            self._update_table(updater)
+            return purged_ids
+
+        if cond is not None:
+            def updater(table: dict):
+                _cond = cast(QueryLike, cond)
+                for doc_id in list(table.keys()):
+                    if _cond(table[doc_id]):
+                        apply_purge(table, doc_id)
+
+            self._update_table(updater)
+            return purged_ids
+
+        def updater(table: dict):
+            for doc_id in list(table.keys()):
+                apply_purge(table, doc_id)
+
+        self._update_table(updater)
+        return purged_ids
+
+    #: Alias for :meth:`purge_fields`.
+    purge = purge_fields
+
+    def tombstones(
+        self,
+        cond: Optional[QueryLike] = None,
+        doc_ids: Optional[Iterable[int]] = None,
+    ) -> dict[int, dict[str, dict[str, Any]]]:
+        """
+        Return the tombstone ledger for this table.
+
+        The result maps document IDs to a mapping of purged field names to
+        their tombstone records (purge timestamp, reason, legal-hold flag,
+        placeholder mode and the number of blocked resurrection attempts).
+
+        :param cond: only include documents matching this query
+        :param doc_ids: only include these document IDs
+        """
+        table = self._read_table()
+
+        wanted_ids: Optional[set[int]] = None
+        if doc_ids is not None:
+            wanted_ids = {
+                self.document_id_class(doc_id) for doc_id in doc_ids
+            }
+
+        ledger: dict[int, dict[str, dict[str, Any]]] = {}
+        for raw_doc_id, document in table.items():
+            doc_id = self.document_id_class(raw_doc_id)
+            if wanted_ids is not None and doc_id not in wanted_ids:
+                continue
+
+            registry = document.get(TOMBSTONE_META_KEY)
+            if not isinstance(registry, dict) or not registry:
+                continue
+            if cond is not None and not cond(document):
+                continue
+
+            ledger[doc_id] = {
+                field_name: dict(entry)
+                for field_name, entry in registry.items()
+                if isinstance(entry, dict)
+            }
+
+        return ledger
+
+    def tombstone_fields(self, doc_id: int) -> list[str]:
+        """Return the names of the fields tombstoned for ``doc_id``."""
+        return list(
+            self.tombstones(doc_ids=[doc_id]).get(doc_id, {}).keys()
+        )
+
+    def is_tombstoned(self, doc_id: int, field: str) -> bool:
+        """Check whether ``field`` of ``doc_id`` is sealed by a tombstone."""
+        return field in self.tombstone_fields(doc_id)
+
+    @staticmethod
+    def _normalize_purge_fields(
+        fields: Union[str, Iterable[str]],
+    ) -> list[str]:
+        if isinstance(fields, str):
+            field_names = [fields]
+        else:
+            field_names = list(fields)
+
+        if not field_names or any(
+            not isinstance(name, str) or not name for name in field_names
+        ):
+            raise ValueError(
+                'purge_fields expects at least one non-empty field name'
+            )
+        if TOMBSTONE_META_KEY in field_names:
+            raise ValueError(
+                f'{TOMBSTONE_META_KEY!r} is reserved for tombstone metadata'
+            )
+
+        normalized: list[str] = []
+        for field_name in field_names:
+            if field_name not in normalized:
+                normalized.append(field_name)
+        return normalized
+
+    @staticmethod
+    def _tombstone_registry(
+        document: MutableMapping,
+    ) -> Optional[dict[str, dict[str, Any]]]:
+        registry = document.get(TOMBSTONE_META_KEY)
+        if isinstance(registry, dict) and registry:
+            return cast(dict[str, dict[str, Any]], registry)
+        return None
+
+    @staticmethod
+    def _record_tombstone_block(entry: dict[str, Any]) -> None:
+        entry['blocked_resurrections'] = (
+            int(entry.get('blocked_resurrections', 0)) + 1
+        )
+        entry['last_blocked_at'] = _tombstone_timestamp()
+
+    def _screen_tombstoned_fields(
+        self,
+        document: MutableMapping,
+        fields: Mapping[Any, Any],
+        doc_id: int,
+    ) -> dict[Any, Any]:
+        """
+        Remove tombstoned keys from a mapping update before it is applied.
+
+        In ``'raise'`` guard mode a :class:`TombstoneViolation` is raised;
+        in the default ``'strip'`` mode the offending keys are dropped and
+        the blocked attempt is recorded on the tombstone.
+        """
+        registry = self._tombstone_registry(document)
+        if registry is None:
+            return dict(fields)
+
+        screened = dict(fields)
+        blocked = [name for name in screened if name in registry]
+        if not blocked:
+            return screened
+
+        if self._tombstone_guard == 'raise':
+            raise TombstoneViolation(doc_id, blocked)
+
+        for field_name in blocked:
+            del screened[field_name]
+            entry = registry[field_name]
+            if isinstance(entry, dict):
+                self._record_tombstone_block(entry)
+        return screened
+
+    def _enforce_tombstones(self, table: dict) -> None:
+        """
+        Final tombstone guard over a table being written.
+
+        Catches writes that bypass mapping screening (notably callable
+        ``update`` callbacks and document inserts) and guarantees a
+        tombstoned field never reaches the persisted state with a restored
+        value.
+        """
+        for doc_id, document in table.items():
+            registry = self._tombstone_registry(document)
+            if registry is None:
+                continue
+
+            for field_name, entry in registry.items():
+                if field_name not in document or not isinstance(entry, dict):
+                    continue
+
+                if entry.get('mode') == 'placeholder':
+                    sanctioned_placeholder = entry.get('placeholder')
+                    if document[field_name] == sanctioned_placeholder:
+                        continue
+
+                if self._tombstone_guard == 'raise':
+                    raise TombstoneViolation(doc_id, [field_name])
+
+                if entry.get('mode') == 'placeholder':
+                    document[field_name] = entry.get('placeholder')
+                else:
+                    document.pop(field_name, None)
+                self._record_tombstone_block(entry)
 
     def remove(
         self,
@@ -838,6 +1169,11 @@ class Table:
 
         # Perform the table update operation
         updater(table)
+
+        # Enforce field tombstones at the single write chokepoint so no
+        # update/upsert/insert path (or custom updater) can restore a
+        # purged sensitive field.
+        self._enforce_tombstones(table)
 
         # Convert the document IDs back to strings.
         # This is required as some storages (most notably the JSON file format)

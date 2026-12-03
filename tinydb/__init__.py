@@ -28,6 +28,10 @@ Usage example:
 from .queries import Query, where
 from .storages import Storage, JSONStorage
 from .database import TinyDB
+from .table import TombstoneViolation, TOMBSTONE_META_KEY
 from .version import __version__
 
-__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'Query', 'where')
+__all__ = (
+    'TinyDB', 'Storage', 'JSONStorage', 'Query', 'where',
+    'TombstoneViolation', 'TOMBSTONE_META_KEY',
+)
