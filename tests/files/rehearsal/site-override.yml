@@ -1,0 +1,38 @@
+# 分站本地层（区域工作区）：两份本地配置中的第二层，顺序在后、优先级更高。
+# 与共享层同名的条目（pipeline name、item id、mapping 键、条件名、变量、后端范围）
+# 由预演合并器按层顺序覆盖，并记录真正生效的来源。
+name: regional-vocab-pipeline
+priority: 20
+allowed_backends:
+  - splunk
+vars:
+  region: cn-north
+transformations:
+  - id: shared-field-map
+    type: field_name_mapping
+    mapping:
+      # 在审核词汇内的同名覆盖：生效来源应为本文件此指针。
+      Hostname: host.alias
+      # 词汇内的新增键，但规则未引用，不应出现在“真正引用的查找表条目”中。
+      SiteField: site.region
+      # 超出审核区域词汇：记录为无效配置并拒绝该覆盖。
+      ForbiddenField: forbidden.internal
+    rule_conditions:
+      # 与共享层同名条件：后层定义生效，条件名称映射仍可核对。
+      win_logsource:
+        type: logsource
+        product: windows
+    rule_cond_expr: win_logsource
+  - id: shared-value-map
+    type: map_string
+    mapping:
+      # 同名值替换键覆盖共享层 Critical: critical。
+      Critical: crit
+  - id: site-broken-condition
+    type: field_name_mapping
+    mapping:
+      SomeField: some.target
+    rule_conditions:
+      bad_condition_name:
+        type: not_a_real_condition_type
+    rule_cond_expr: bad_condition_name

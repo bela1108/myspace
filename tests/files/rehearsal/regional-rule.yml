@@ -1,0 +1,15 @@
+title: Regional onboarding rehearsal rule
+id: a1b2c3d4-0000-4000-8000-000000000124
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Hostname: DC01.region.example
+    User: alice
+    ProcessName: cmd.exe
+    Severity: Critical
+  condition: selection
+falsepositives:
+  - No expected regional service account
+level: medium

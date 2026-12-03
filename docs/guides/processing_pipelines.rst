@@ -778,3 +778,69 @@ Additionally, the backend automatically sets these pipeline variables:
 * ``backend``: Name of the current backend.
 * ``output_format``: Current output format.
 * ``backend_<option>``: Backend options passed by the user.
+
+Offline Change Rehearsal with Configuration Layers
+---------------------------------------------------
+
+When a shared pipeline is introduced into a substation workspace, local layers may only
+override entries inside the audited regional vocabulary. The
+:mod:`sigma.processing.rehearsal` module provides a construction-stage, offline dry run
+that merges ordered configuration layers (shared/base first, regional/local last),
+records the source that actually takes effect for every same-named element, and replays
+the effective pipeline against one valid Sigma rule on a deep copy. The caller's rule is
+never modified.
+
+Layer precedence and provenance:
+
+* Scalar declarations (``name``, ``priority``) and ``vars`` keys are overridden by the
+  later layer; ``allowed_backends`` is replaced by the later layer's scope and compared
+  as a backend difference.
+* Transformation, post-processing and finalizer lists are merged by item ``id``; an item
+  with the same id in a later layer replaces the earlier one.
+* Inside merged ``field_name_mapping`` and ``map_string`` tables, mapping keys are merged
+  by key with the later value winning. Override keys outside an
+  :class:`~sigma.processing.rehearsal.AuditedVocabulary` are recorded as
+  ``vocabulary_violation`` invalid configuration and rejected.
+* Named condition mappings (``rule_conditions``/``detection_item_conditions``/
+  ``field_name_conditions`` used with ``*_cond_expr``) are merged by condition name and
+  reported with their resolved condition type and expression references.
+
+The report keeps one terminology for the three change families:
+``field_replacement`` (字段替换), ``value_replacement`` (值替换) and
+``backend_difference`` (后端差异). ``lookup_tables`` contains only tables and entries
+that the rule actually referenced. :meth:`~sigma.processing.rehearsal.ChangeReport.short_report`
+returns a few lines and exposes ``approval_entry``, the source pointer of the first
+referenced same-name override that caused the approved change.
+
+Python API:
+
+.. code-block:: python
+
+    from sigma.processing.rehearsal import rehearse_files
+
+    report = rehearse_files(
+        ["shared-base.yml", "site-override.yml"],
+        "regional-rule.yml",
+    )
+    print(report.short_report())
+    for issue in report.invalid_configs:
+        print(issue.code, issue.source, issue.pointer, issue.message)
+    print(report.to_json())
+
+An already constructed pipeline can be rehearsed with
+:meth:`sigma.processing.pipeline.ProcessingPipeline.rehearse`.
+
+The same scenario is shipped as fixtures under ``tests/files/rehearsal/`` (two local
+configurations and one valid rule) and can be reproduced from the command line:
+
+.. code-block:: bash
+
+    python -m sigma.processing.rehearsal \
+        tests/files/rehearsal/shared-base.yml \
+        tests/files/rehearsal/site-override.yml \
+        --rule tests/files/rehearsal/regional-rule.yml
+
+Add ``--full`` for the complete report, ``--json`` for machine-readable output, or
+``--vocabulary vocabulary.yml`` to supply an explicit audited vocabulary. The shared
+fixture embeds its vocabulary in an ``audited_vocabulary`` block, which the rehearsal
+loader extracts and strips before constructing the ``ProcessingPipeline``.

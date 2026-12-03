@@ -58,6 +58,7 @@ from sigma.types import SigmaFieldReference, SigmaType
 if TYPE_CHECKING:
     from sigma.policy.regex_engine import RegexEngine
     from sigma.policy import SigmaPolicy
+    from sigma.processing.rehearsal import ChangeReport
 
 
 @dataclass
@@ -972,6 +973,23 @@ class ProcessingPipeline:
             if applied and (itid := item.identifier):
                 self.applied_ids.add(itid)
         return rule
+
+    def rehearse(
+        self,
+        rule: SigmaRule | SigmaCorrelationRule,
+        *,
+        vocabulary: Any | None = None,
+    ) -> "ChangeReport":
+        """Run an offline change rehearsal of this pipeline against *rule*.
+
+        The rule is deep-copied before execution, so the caller's rule is not mutated.
+        The returned :class:`~sigma.processing.rehearsal.ChangeReport` records the lookup
+        tables and condition name mappings actually referenced by the rule, the unified
+        field/value/backend change categories and any invalid configuration.
+        """
+        from sigma.processing.rehearsal import ChangeRehearsal
+
+        return ChangeRehearsal(self, vocabulary=vocabulary).run(rule)
 
     def postprocess_query(self, rule: SigmaRule | SigmaCorrelationRule, query: Any) -> Any:
         """Post-process queries with postprocessing_items."""

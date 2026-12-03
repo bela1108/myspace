@@ -1,0 +1,40 @@
+# 共享规则层（总部发布）：两份本地配置中的第一层，顺序在前。
+# audited_vocabulary 是离线变更预演的区域词汇策略，由 rehearsal 层加载器提取并在
+# 构建 ProcessingPipeline 前剥离，不会传给上游 Pipeline.from_dict。
+name: regional-vocab-pipeline
+priority: 10
+allowed_backends:
+  - elasticsearch
+  - splunk
+vars:
+  region: shared
+  table_version: "2026.11"
+audited_vocabulary:
+  name: cn-north-audited-vocabulary
+  fields:
+    - Hostname
+    - User
+    - ProcessName
+    - Severity
+    - SiteField
+    - SomeField
+  values:
+    - high
+    - Critical
+transformations:
+  - id: shared-field-map
+    type: field_name_mapping
+    mapping:
+      Hostname: host.name
+      User: user.name
+      ProcessName: process.name
+    rule_conditions:
+      win_logsource:
+        type: logsource
+        product: windows
+    rule_cond_expr: win_logsource
+  - id: shared-value-map
+    type: map_string
+    mapping:
+      high: high
+      Critical: critical
