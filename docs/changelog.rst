@@ -54,6 +54,17 @@ Release 0.14 (in development)
 .. rubric:: New features
 
 * ``bottle.HTTPError`` raised on invalid JSON now include the underlying exception in the ``exception`` field.
+* Added an optional, privacy-minimal source report for request parsing and
+  :class:`MultiDict`. ``Request.source_report`` (or the ``bottle.source_report``
+  environ key / ``Request(environ, source_report=True)``) returns a
+  :class:`SourceReport` with one :class:`SourceRecord` per field occurrence.
+  Records distinguish the ``query``, ``form`` (url-encoded or multipart text)
+  and ``upload`` (multipart file) channels and keep the field name, raw value
+  length, input order/index and raw byte span into the original request
+  document; field values are never stored. Uploads spooled to temporary disk
+  files remain locatable through their span and the record's ``location``
+  path. ``MultiDict`` accepts ``source_report=`` and ``append(..., source=,
+  start=, end=, ...)`` records provenance without changing default behavior.
 
 
 Release 0.13
@@ -272,4 +283,3 @@ This is an incomplete list of new features and improved functionality.
 * New :func:`get`, :func:`post`, :func:`put` and :func:`delete` decorators.
 * The :class:`SimpleTemplate` engine got full unicode support.
 * Lots of non-critical bugfixes.
-

@@ -141,6 +141,12 @@ Data Structures
 .. autoclass:: MultiDict
    :members:
 
+.. autoclass:: SourceReport
+   :members:
+
+.. autoclass:: SourceRecord
+   :members:
+
 .. autoclass:: WSGIHeaderDict
    :members:
 

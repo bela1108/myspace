@@ -1124,12 +1124,87 @@ class BaseRequest:
     #: Maximum size of memory buffer for :attr:`body` in bytes.
     MEMFILE_MAX = 102400
 
-    def __init__(self, environ=None):
-        """ Wrap a WSGI environ dictionary. """
+    def __init__(self, environ=None, source_report=False, report=False):
+        """ Wrap a WSGI environ dictionary.
+
+        Pass ``source_report=True`` (or set the ``bottle.source_report``
+        environ key to a :class:`SourceReport`) to enable optional provenance
+        reporting for this request. The report is also available on demand via
+        the :attr:`source_report` property (alias :attr:`report`) without a
+        constructor flag. ``report`` is accepted as an alias for
+        ``source_report``.
+        """
         #: The wrapped WSGI environ dictionary. This is the only real attribute.
         #: All other attributes actually are read-only properties.
         self.environ = {} if environ is None else environ
         self.environ['bottle.request'] = self
+        if source_report or report:
+            self.environ.setdefault('bottle.source_report', SourceReport())
+
+    def _source_report_sink(self):
+        """ Return the optional shared :class:`SourceReport` for this request.
+
+        The ``bottle.source_report`` environ key may hold a
+        :class:`SourceReport` instance (used as-is) or a truthy value (a new
+        report is created and cached in the environ). Returns ``None`` when
+        reporting is disabled.
+        """
+        # Resolve by key membership: a SourceReport with zero records is
+        # falsy via __len__, so an ``or`` chain would skip a stored report.
+        flag = None
+        for key in ('bottle.source_report', 'bottle.report', 'source_report'):
+            if key in self.environ:
+                flag = self.environ[key]
+                break
+        if isinstance(flag, SourceReport):
+            return flag
+        if flag:
+            report = SourceReport()
+            self.environ['bottle.source_report'] = report
+            return report
+        return None
+
+    @property
+    def source_report(self):
+        """ A :class:`SourceReport` for every field occurrence Bottle parsed
+        from the query string and request body.
+
+        Each record keeps the field name and raw value length plus the source
+        channel (``query``, ``form`` or ``upload``), the input order and the
+        raw byte span into the original request document. Field values are
+        never stored. Duplicate values with identical content are still
+        distinguishable by their order/index and byte span; uploads spooled
+        to temporary disk files remain locatable via their span and
+        ``location`` path.
+
+        Accessing this property performs the usual lazy parsing (the body is
+        buffered and made seekable) and returns the same report on repeated
+        access. It is also callable (``request.source_report()``) as an
+        alias.
+        """
+        report = self._source_report_sink()
+        if report is None:
+            report = SourceReport()
+            self.environ['bottle.source_report'] = report
+        # If the cached root dicts were built before reporting was enabled,
+        # rebuild them so the report covers every parsed occurrence.
+        for cache_key in ('bottle.request.query', 'bottle.request.post'):
+            cached = self.environ.get(cache_key)
+            if cached is not None and getattr(cached, 'source_report', None) \
+                    is not report:
+                self.environ.pop(cache_key, None)
+        self.query
+        self.POST
+        return report
+
+    def get_source_report(self):
+        """ Method-style alias for the :attr:`source_report` property. """
+        return self.source_report
+
+    @property
+    def report(self):
+        """ Alias for the :attr:`source_report` provenance report. """
+        return self.source_report
 
     @DictProperty('environ', 'bottle.app', read_only=True)
     def app(self):
@@ -1199,10 +1274,16 @@ class BaseRequest:
             values are sometimes called "URL arguments" or "GET parameters", but
             not to be confused with "URL wildcards" as they are provided by the
             :class:`Router`. """
-        get = self.environ['bottle.get'] = FormsDict()
-        pairs = _parse_qsl(self.environ.get('QUERY_STRING', ''), 'utf8')
-        for key, value in pairs:
-            get[key] = value
+        return self._parse_query(self._source_report_sink())
+
+    def _parse_query(self, report):
+        """ Parse ``QUERY_STRING`` into a :class:`FormsDict`, recording
+        source records (with raw byte spans) into ``report`` when given. """
+        get = self.environ['bottle.get'] = FormsDict(source_report=report)
+        query_string = self.environ.get('QUERY_STRING', '')
+        for key, value, start, end in _parse_qsl_spans(query_string, 'utf8'):
+            get.append(key, value, source=SOURCE_QUERY,
+                       start=start, end=end, length=end - start)
         return get
 
     @DictProperty('environ', 'bottle.request.forms', read_only=True)
@@ -1351,15 +1432,22 @@ class BaseRequest:
             :class:`FormsDict`. Values are either strings (form values) or
             instances of :class:`FileUpload`.
         """
-        post = FormsDict()
+        return self._parse_post(self._source_report_sink())
+
+    def _parse_post(self, report):
+        """ Parse the request body into a combined :class:`FormsDict` of form
+        values and :class:`FileUpload` instances, recording source records
+        (channel, order and raw byte spans) into ``report`` when given. """
+        post = FormsDict(source_report=report)
         content_type = self.environ.get('CONTENT_TYPE', '')
         content_type, options = _parse_http_header(content_type)[0]
         # We default to application/x-www-form-urlencoded for everything that
         # is not multipart and take the fast path (also: 3.1 workaround)
         if not content_type.startswith('multipart/'):
-            body = self._get_body_string(self.MEMFILE_MAX).decode('utf8', 'surrogateescape')
-            for key, value in _parse_qsl(body, 'utf8'):
-                post[key] = value
+            raw_body = self._get_body_string(self.MEMFILE_MAX)
+            for key, value, start, end in _parse_qsl_spans(raw_body, 'utf8'):
+                post.append(key, value, source=SOURCE_FORM,
+                            start=start, end=end, length=end - start)
             return post
 
         charset = options.get("charset", "utf8")
@@ -1371,11 +1459,20 @@ class BaseRequest:
             charset=charset)
 
         for part in parser.parse():
+            span = part.body_span
+            start, end = span if span is not None else (None, None)
+            length = (end - start) if span is not None else part.size
+            location = _source_location(part.file)
             if not part.filename and part.is_buffered():
-                post[part.name] = part.value
+                post.append(part.name, part.value, source=SOURCE_FORM,
+                            start=start, end=end, length=length,
+                            location=location)
             else:
-                post[part.name] = FileUpload(part.file, part.name,
-                                            part.filename, part.headerlist)
+                upload = FileUpload(part.file, part.name,
+                                    part.filename, part.headerlist)
+                post.append(part.name, upload, source=SOURCE_UPLOAD,
+                            start=start, end=end, length=length,
+                            location=location, is_file=True)
 
         return post
 
@@ -2060,14 +2157,282 @@ class _ImportRedirect:
 ###############################################################################
 
 
+###############################################################################
+# Source reports ###############################################################
+###############################################################################
+# Optional, privacy-minimal provenance reports for parsed request fields.
+# A report records the source channel, input order and raw byte span of each
+# field occurrence plus its length; it never stores the field value itself.
+# The source-report extension is dedicated to the public domain.
+
+#: Field came from the URL query string (``QUERY_STRING``).
+SOURCE_QUERY = 'query'
+#: Field came from a ``application/x-www-form-urlencoded`` body or from a
+#: non-file ``multipart/form-data`` part (an ordinary form field).
+SOURCE_FORM = 'form'
+#: Field came from a ``multipart/form-data`` file part (an upload); its value
+#: may have been spooled to a temporary disk file.
+SOURCE_UPLOAD = 'upload'
+
+SOURCE_CHANNELS = (SOURCE_QUERY, SOURCE_FORM, SOURCE_UPLOAD)
+
+
+def _source_value_length(value):
+    """ Best-effort byte length of a value handed to a MultiDict without a
+        known raw span. Strings are measured as UTF-8 bytes; binary values as
+        their raw length. """
+    if isinstance(value, str):
+        return len(value.encode('utf-8', 'surrogateescape'))
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return len(value)
+    if value is None:
+        return 0
+    try:
+        return len(value)
+    except TypeError:
+        return 0
+
+
+def _source_location(fileobj):
+    """ Return a filesystem locator for a parsed value spooled to disk.
+
+    In-memory buffers (e.g. :class:`~io.BytesIO`) have no persistent location
+    and yield ``None``. Spooled temporary files expose their path via ``name``.
+    """
+    if isinstance(fileobj, BytesIO):
+        return None
+    name = getattr(fileobj, 'name', None)
+    return name if isinstance(name, str) and name else None
+
+
+class SourceRecord:
+    """ Provenance information for a single field occurrence handed to the
+    application.
+
+    A record intentionally contains **no field value**: it keeps the field
+    :attr:`name` and its :attr:`length` (in raw document bytes) together with
+    the :attr:`source` channel (``query``, ``form`` or ``upload``), the
+    1-based global :attr:`order`, the 0-based per-name :attr:`index` and the
+    raw byte :attr:`span` ``(start, end)`` into the original request document.
+    Uploads spooled to a temporary file additionally carry the temp path as
+    :attr:`location`, so the occurrence stays locatable after parsing.
+    """
+
+    __slots__ = ('name', 'length', 'source', 'order', 'index',
+                 'start', 'end', 'location', 'is_file', 'extra')
+
+    def __init__(self, name, length, source, order, index,
+                 start=None, end=None, location=None, is_file=False, **extra):
+        self.name = name
+        self.length = int(length or 0)
+        self.source = source
+        self.order = int(order)
+        self.index = int(index)
+        self.start = start
+        self.end = end
+        self.location = location
+        self.is_file = bool(is_file)
+        self.extra = extra
+
+    @property
+    def span(self):
+        """ Raw byte span as ``(start, end)`` (end exclusive) or ``None``. """
+        if self.start is None or self.end is None:
+            return None
+        return (self.start, self.end)
+
+    #: Alias for :attr:`span`.
+    byte_span = span
+    #: Alias for :attr:`span`.
+    range = span
+
+    @property
+    def offset(self):
+        """ Start offset of the value in the raw document. """
+        return self.start
+
+    @property
+    def path(self):
+        """ Alias for :attr:`location` (temporary file path for uploads). """
+        return self.location
+
+    def as_dict(self):
+        """ Return a JSON-serializable plain dict (name/length + metadata). """
+        data = {
+            'name': self.name,
+            'length': self.length,
+            'source': self.source,
+            'order': self.order,
+            'index': self.index,
+            'start': self.start,
+            'end': self.end,
+            'span': self.span,
+            'location': self.location,
+            'is_file': self.is_file,
+        }
+        data.update(self.extra)
+        return data
+
+    to_dict = as_dict
+
+    def __getitem__(self, key):
+        return self.as_dict()[key]
+
+    def __repr__(self):
+        span = '' if self.span is None else ' span=%r' % (self.span,)
+        location = '' if not self.location else ' location=%r' % self.location
+        return ('<SourceRecord %s %r length=%d order=%d index=%d%s%s>'
+                % (self.source, self.name, self.length, self.order,
+                   self.index, span, location))
+
+
+class SourceReport:
+    """ Collects :class:`SourceRecord` instances while a :class:`MultiDict`
+    or the request parser processes a request.
+
+    The report is optional and never stores field values. Records are kept in
+    input/parse order and can be queried by field name or source channel.
+    """
+
+    def __init__(self):
+        self.records = []
+        self._order = 0
+        self._indexes = {}
+
+    def add(self, name, length=None, source=None, *, start=None, end=None,
+            span=None, location=None, is_file=False, index=None, **extra):
+        """ Record one field occurrence and return its :class:`SourceRecord`. """
+        if span is not None:
+            start, end = span
+        if length is None:
+            length = ((end - start)
+                      if start is not None and end is not None else 0)
+        self._order += 1
+        if index is None:
+            key = (source, name)
+            index = self._indexes.get(key, 0)
+            self._indexes[key] = index + 1
+        record = SourceRecord(
+            name, length, source, self._order, index,
+            start=start, end=end, location=location,
+            is_file=is_file, **extra)
+        self.records.append(record)
+        return record
+
+    def attach(self, record):
+        """ Append an existing :class:`SourceRecord` (re-numbered in order). """
+        self._order += 1
+        record.order = self._order
+        self.records.append(record)
+        return record
+
+    def __iter__(self):
+        return iter(self.records)
+
+    def __len__(self):
+        return len(self.records)
+
+    def __getitem__(self, item):
+        return self.records[item]
+
+    def __contains__(self, name):
+        return any(record.name == name for record in self.records)
+
+    def __call__(self):
+        """ Allow ``request.source_report()`` style access as an alias. """
+        return self
+
+    def names(self):
+        """ Return field names in first-seen order (duplicates collapsed). """
+        result = []
+        for record in self.records:
+            if record.name not in result:
+                result.append(record.name)
+        return result
+
+    keys = names
+
+    def for_name(self, name):
+        """ Return all records for one field name, in input order. """
+        return [record for record in self.records if record.name == name]
+
+    #: Alias for :meth:`for_name` (mirrors ``MultiDict.getall``).
+    getall = for_name
+
+    def get(self, name, default=None):
+        """ Return the records for ``name`` or ``default`` if unknown. """
+        records = self.for_name(name)
+        return records if records else default
+
+    def by_source(self, source):
+        """ Return all records from one source channel. """
+        return [record for record in self.records if record.source == source]
+
+    def filter(self, name=None, source=None):
+        """ Return records matching the given name and/or source channel. """
+        result = self.records
+        if name is not None:
+            result = [r for r in result if r.name == name]
+        if source is not None:
+            result = [r for r in result if r.source == source]
+        return result
+
+    def summary(self):
+        """ Return ``{field_name: [record-dict, ...]}`` grouped by name. """
+        result = {}
+        for record in self.records:
+            result.setdefault(record.name, []).append(record.as_dict())
+        return result
+
+    def as_dicts(self):
+        """ Return all records as JSON-serializable plain dicts. """
+        return [record.as_dict() for record in self.records]
+
+    to_list = as_dicts
+    to_dicts = as_dicts
+
+    def to_json(self, **options):
+        """ Serialize the report to a JSON string (names/lengths only). """
+        return json_dumps(self.as_dicts(), **options)
+
+    json = to_json
+
+    def __repr__(self):
+        return '<SourceReport %d record(s)>' % len(self.records)
+
+
+def source_report(request):
+    """ Return the :class:`SourceReport` attached to a :class:`BaseRequest`. """
+    return request.source_report
+
+
 class MultiDict(DictMixin):
     """ This dict stores multiple values per key, but behaves exactly like a
         normal dict in that it returns only the newest value for any given key.
         There are special methods available to access the full list of values.
     """
 
-    def __init__(self, *a, **k):
+    def __init__(self, *a, source_report=None, report=None, **k):
         self.dict = {key: [value] for key, value in dict(*a, **k).items()}
+        if source_report is None:
+            source_report = report
+        if source_report is True:
+            source_report = SourceReport()
+        #: Optional :class:`SourceReport` collecting provenance records.
+        #: ``None`` (the default) disables source reporting entirely.
+        self.source_report = (
+            source_report if isinstance(source_report, SourceReport) else None)
+        #: Alias for :attr:`source_report`.
+        self.report = self.source_report
+
+    def attach_source_report(self, report=None):
+        """ Attach a :class:`SourceReport` (or ``True`` to create one) and
+        return it. Subsequent :meth:`append` calls record provenance. """
+        if report is None or report is True:
+            report = SourceReport()
+        self.source_report = report if isinstance(report, SourceReport) else None
+        self.report = self.source_report
+        return self.source_report
 
     def __len__(self):
         return len(self.dict)
@@ -2121,9 +2486,21 @@ class MultiDict(DictMixin):
             pass
         return default
 
-    def append(self, key, value):
-        """ Add a new value to the list of values for this key. """
+    def append(self, key, value, *, source=None, start=None, end=None,
+               span=None, length=None, location=None, is_file=False, **extra):
+        """ Add a new value to the list of values for this key.
+
+        When a :attr:`source_report` is attached, optional provenance metadata
+        (``source`` channel, raw byte ``span``/``start``/``end``, ``length``
+        and disk ``location``) is recorded alongside the value. The report
+        never stores ``value`` itself. """
         self.dict.setdefault(key, []).append(value)
+        report = self.source_report
+        if report is not None:
+            if length is None:
+                length = _source_value_length(value)
+            report.add(key, length, source, start=start, end=end, span=span,
+                       location=location, is_file=is_file, **extra)
 
     def replace(self, key, value):
         """ Replace the list of values with a single value. """
@@ -2174,6 +2551,8 @@ class HeaderDict(MultiDict):
 
     def __init__(self, *a, **ka):
         self.dict = {}
+        self.source_report = None
+        self.report = None
         if a or ka: self.update(*a, **ka)
 
     def __contains__(self, key):
@@ -2963,6 +3342,48 @@ def _parse_qsl(qs, encoding="utf8"):
     return r
 
 
+def _qsl_value_spans(raw):
+    """ Yield ``(value_start, value_end)`` byte offsets for every non-empty
+    ``&``-separated pair in the raw query/body bytes. Offsets point at the
+    still percent/plus-encoded value fragment; pairs without ``=`` yield an
+    empty span at the pair start. Pair ordering matches :func:`_parse_qsl`. """
+    spans = []
+    total = len(raw)
+    pair_start = 0
+    while pair_start < total:
+        amp = raw.find(b'&', pair_start)
+        pair_end = total if amp < 0 else amp
+        if pair_end > pair_start:
+            eq = raw.find(b'=', pair_start, pair_end)
+            if eq >= 0:
+                spans.append((eq + 1, pair_end))
+            else:
+                spans.append((pair_start, pair_start))
+        if amp < 0:
+            break
+        pair_start = amp + 1
+    return spans
+
+
+def _parse_qsl_spans(qs, encoding="utf8"):
+    """ Like :func:`_parse_qsl`, but returns ``(key, value, start, end)``
+    tuples where ``(start, end)`` is the raw byte span of the value within
+    the original query string or url-encoded body. Decoding is delegated to
+    :func:`_parse_qsl` so parsed keys/values stay identical to the default
+    parser. """
+    if isinstance(qs, bytes):
+        raw = qs
+        text = qs.decode('utf8', 'surrogateescape')
+    else:
+        text = qs
+        # WSGI environ strings are latin-1 decoded wire bytes.
+        raw = qs.encode('latin-1')
+    pairs = _parse_qsl(text, encoding)
+    spans = _qsl_value_spans(raw)
+    return [(key, value, start, end)
+            for (key, value), (start, end) in zip(pairs, spans)]
+
+
 def _lscmp(a, b):
     """ Compares two strings in a cryptographically safe way:
         Runtime is not affected by length of common prefix. """
@@ -3146,6 +3567,10 @@ class _MultipartParser:
         self.buffer_size = min(buffer_size, self.mem_limit)
         self.charset = charset
 
+        #: Absolute byte span ``(start, end)`` of the most recently yielded
+        #: line (including its CRLF when present). Used for source reports.
+        self._last_line_span = (0, 0)
+
         if not boundary:
             raise MultipartError("No boundary.")
 
@@ -3163,31 +3588,48 @@ class _MultipartParser:
         read = self.stream.read
         maxread, maxbuf = self.content_length, self.buffer_size
         partial = b""  # Contains the last (partial) line
+        partial_start = 0  # Absolute stream offset of ``partial[0]``
+        stream_pos = 0      # Absolute offset of the next stream byte to read
 
         while True:
             chunk = read(maxbuf if maxread < 0 else min(maxbuf, maxread))
             maxread -= len(chunk)
+            chunk_start = stream_pos
+            stream_pos += len(chunk)
             if not chunk:
                 if partial:
+                    self._last_line_span = (partial_start,
+                                            partial_start + len(partial))
                     yield partial, b''
                 break
 
             if partial:
-                chunk = partial + chunk
+                combined = partial + chunk
+                combined_base = partial_start
+            else:
+                combined = chunk
+                combined_base = chunk_start
 
             scanpos = 0
             while True:
-                i = chunk.find(b'\r\n', scanpos)
+                i = combined.find(b'\r\n', scanpos)
                 if i >= 0:
-                    yield chunk[scanpos:i], b'\r\n'
+                    self._last_line_span = (combined_base + scanpos,
+                                            combined_base + i + 2)
+                    yield combined[scanpos:i], b'\r\n'
                     scanpos = i + 2
                 else:  # CRLF not found
-                    partial = chunk[scanpos:] if scanpos else chunk
+                    partial = combined[scanpos:] if scanpos else combined
+                    partial_start = combined_base + scanpos
                     break
 
             if len(partial) > maxbuf:
-                yield partial[:-1], b""
+                fragment = partial[:-1]
+                self._last_line_span = (partial_start,
+                                        partial_start + len(fragment))
+                yield fragment, b""
                 partial = partial[-1:]
+                partial_start += len(fragment)
 
     def parse(self):
         """ Return a MultiPart iterator. Can only be called once. """
@@ -3221,6 +3663,10 @@ class _MultipartParser:
 
         for line, nl in lines:
             if not is_tail and (line == separator or line == terminator):
+                if part.body_start is not None:
+                    # The CRLF immediately before the boundary delimiter is the
+                    # transport separator, not part of the body value.
+                    part.body_end = self._last_line_span[0] - 2
                 part.finish()
                 if part.is_buffered():
                     mem_used += part.size
@@ -3234,6 +3680,11 @@ class _MultipartParser:
                 is_tail = not nl  # The next line continues this one
                 try:
                     part.feed(line, nl)
+                    if (part.body_start is None and line == b''
+                            and nl == b'\r\n' and part.file):
+                        # The blank line terminating the headers is followed
+                        # by the first body byte.
+                        part.body_start = self._last_line_span[1]
                     if part.is_buffered():
                         if part.size + mem_used > self.mem_limit:
                             raise MultipartError("Memory limit reached.")
@@ -3263,6 +3714,9 @@ class _MultipartPart:
         self.charset = charset
         self.memfile_limit = memfile_limit
         self.buffer_size = buffer_size
+        #: Absolute byte span of the part body within the raw request stream.
+        self.body_start = None
+        self.body_end = None
 
     def feed(self, line, nl=""):
         if self.file:
@@ -3338,6 +3792,13 @@ class _MultipartPart:
     def is_buffered(self):
         """ Return true if the data is fully buffered in memory."""
         return isinstance(self.file, BytesIO)
+
+    @property
+    def body_span(self):
+        """ ``(start, end)`` byte offsets of the raw part body, or ``None``. """
+        if self.body_start is None or self.body_end is None:
+            return None
+        return (self.body_start, self.body_end)
 
     @property
     def value(self):
