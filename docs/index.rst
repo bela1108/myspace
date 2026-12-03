@@ -817,6 +817,37 @@ and particular plugins in it:
   canonical name
 
 
+Auditing callable plugins
+^^^^^^^^^^^^^^^^^^^^^^^^^
+For security reviews and diagnostics, :py:meth:`~pluggy.PluginManager.plugin_inventory()`
+returns an on-demand snapshot rather than a raw registry dump. It reports each
+name as one of :class:`pluggy.PluginState`: **callable**, **blocked**,
+**unregistered**, **replaced** by a later registration that reused the name, or
+**missing_hookspec** (registered but no implementation is backed by a hook
+specification yet).
+
+The snapshot also keeps the registration history. Every registration gets a
+stable ``registration_id``; unregister, block and re-registration events point
+at that id, and a re-registration records the id it replaced. This makes it
+possible to ask why a name is unavailable now, and why it was unavailable
+before:
+
+.. code-block:: python
+
+    inventory = pm.plugin_inventory()
+    assert inventory["callable"].state == "callable"
+    assert inventory["blocked"].state == "blocked"
+
+    explanation = pm.explain_plugin("reused")
+    assert explanation.callable
+    assert explanation.last_unavailable_reason == "unregistered"
+    for event in explanation.history:
+        print(event.kind, event.registration_id, event.previous_registration_id)
+
+The inventory is built only when one of these methods is called. Ordinary hook
+calls never generate it and do not pay for a full registry scan.
+
+
 Parsing mark options
 ^^^^^^^^^^^^^^^^^^^^
 You can retrieve the *options* applied to a particular

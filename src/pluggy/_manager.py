@@ -4,6 +4,7 @@ from collections.abc import Callable
 from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
+import dataclasses
 import inspect
 import types
 from typing import Any
@@ -26,6 +27,12 @@ from ._hooks import HookimplOpts
 from ._hooks import HookRelay
 from ._hooks import HookspecOpts
 from ._hooks import normalize_hookimpl_opts
+from ._inventory import _make_explanation
+from ._inventory import PluginEvent
+from ._inventory import PluginExplanation
+from ._inventory import PluginInventory
+from ._inventory import PluginRecord
+from ._inventory import PluginState
 from ._result import Result
 
 
@@ -50,6 +57,22 @@ def _warn_for_function(warning: Warning, function: Callable[..., object]) -> Non
 
 
 _ABSENT: Final = object()
+
+
+@dataclasses.dataclass
+class _Registration:
+    """Internal bookkeeping for one registration occurrence."""
+
+    id: int
+    name: str
+    plugin: _Plugin
+    hooks: tuple[str, ...]
+    verified_hooks: tuple[str, ...]
+    created_seq: int | None = None
+    ended_seq: int | None = None
+    ended_reason: str | None = None
+    replaces: int | None = None
+    replaced_by: int | None = None
 
 
 def _instance_dict(obj: object) -> dict[str, Any]:
@@ -160,6 +183,13 @@ class PluginManager:
         self.project_name: Final = project_name
         self._name2plugin: Final[dict[str, _Plugin]] = {}
         self._name2dist: Final[dict[str, importlib.metadata.Distribution]] = {}
+        # Registration history. Kept as plain dicts/lists so appending it never
+        # builds an inventory; PluginInventory is assembled on demand only.
+        self._registrations: dict[int, _Registration] = {}
+        self._registration_events: list[PluginEvent] = []
+        self._name_registration: dict[str, int] = {}
+        self._registration_sequence = 0
+        self._registration_id_sequence = 0
         #: The "hook relay", used to call a hook on all registered plugins.
         #: See :ref:`calling`.
         self.hook: Final = HookRelay()
@@ -179,6 +209,48 @@ class PluginManager:
         # called from all hookcaller instances.
         # enable_tracing will set its own wrapping function at self._inner_hookexec
         return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+
+    def _next_registration_id(self) -> int:
+        self._registration_id_sequence += 1
+        return self._registration_id_sequence
+
+    def _next_event_sequence(self) -> int:
+        self._registration_sequence += 1
+        return self._registration_sequence
+
+    def _record_event(
+        self,
+        kind: str,
+        name: str,
+        *,
+        registration_id: int | None = None,
+        plugin: _Plugin | None = None,
+        hook_name: str | None = None,
+        previous_registration_id: int | None = None,
+        reason: str | None = None,
+        message: str = "",
+    ) -> PluginEvent:
+        event = PluginEvent(
+            sequence=self._next_event_sequence(),
+            kind=kind,
+            name=name,
+            registration_id=registration_id,
+            plugin=plugin,
+            hook_name=hook_name,
+            previous_registration_id=previous_registration_id,
+            reason=reason,
+            message=message,
+        )
+        self._registration_events.append(event)
+        return event
+
+    def _registration_for(self, name: str, plugin: _Plugin) -> _Registration | None:
+        registration = self._registrations.get(self._name_registration.get(name, -1))
+        if registration is None:
+            return None
+        if registration.plugin is not plugin or registration.name != name:
+            return None
+        return registration
 
     def register(self, plugin: _Plugin, name: str | None = None) -> str | None:
         """Register a plugin and return its name.
@@ -203,7 +275,18 @@ class PluginManager:
 
         if plugin_name in self._name2plugin:
             if self._name2plugin.get(plugin_name, -1) is None:
-                return None  # blocked plugin, return None to indicate no registration
+                # blocked plugin, return None to indicate no registration
+                self._record_event(
+                    "register_blocked",
+                    plugin_name,
+                    plugin=plugin,
+                    reason="blocked",
+                    message=(
+                        f"Registration of plugin {plugin_name!r} was blocked by "
+                        "the plugin manager."
+                    ),
+                )
+                return None
             raise ValueError(
                 "Plugin name already registered: "
                 f"{plugin_name}={plugin}\n{self._name2plugin}"
@@ -244,7 +327,34 @@ class PluginManager:
                     verified = True
                 hookimpls.append((hook_name, hookimpl, verified))
 
+        previous_registration_id = self._name_registration.get(plugin_name)
+        registration_id = self._next_registration_id()
+        registration = _Registration(
+            id=registration_id,
+            name=plugin_name,
+            plugin=plugin,
+            hooks=tuple(hook_name for hook_name, _, _ in hookimpls),
+            verified_hooks=(),
+            replaces=previous_registration_id,
+        )
         self._name2plugin[plugin_name] = plugin
+        self._registrations[registration_id] = registration
+        self._name_registration[plugin_name] = registration_id
+        if previous_registration_id is not None:
+            previous_registration = self._registrations[previous_registration_id]
+            previous_registration.replaced_by = registration_id
+            self._record_event(
+                "replaced",
+                plugin_name,
+                registration_id=previous_registration_id,
+                plugin=previous_registration.plugin,
+                reason="replaced",
+                message=(
+                    f"Plugin {plugin_name!r} registration "
+                    f"{previous_registration_id} was replaced by "
+                    f"registration {registration_id}."
+                ),
+            )
         for hook_name, hookimpl, verified in hookimpls:
             hook = getattr(self.hook, hook_name, None)
             if hook is None:
@@ -257,6 +367,52 @@ class PluginManager:
                 self._verify_hook(hook, hookimpl)
             hook._maybe_apply_history(hookimpl)
             hook._add_hookimpl(hookimpl)
+        callable_hooks = tuple(
+            name
+            for name in dict.fromkeys(hook_name for hook_name, _, _ in hookimpls)
+            if (hook := getattr(self.hook, name, None)) is not None and hook.has_spec()
+        )
+        registration.verified_hooks = callable_hooks
+        registration_event = PluginEvent(
+            sequence=self._next_event_sequence(),
+            kind="registered",
+            name=plugin_name,
+            registration_id=registration_id,
+            plugin=plugin,
+            previous_registration_id=previous_registration_id,
+            reason="callable" if callable_hooks else None,
+            message=f"Plugin {plugin_name!r} was registered.",
+        )
+        registration.created_seq = registration_event.sequence
+        self._registration_events.append(registration_event)
+        implemented_hooks = tuple(
+            dict.fromkeys(hook_name for hook_name, _, _ in hookimpls)
+        )
+        missing_hooks = tuple(
+            name for name in implemented_hooks if name not in callable_hooks
+        )
+        for hook_name in missing_hooks:
+            self._record_event(
+                "missing_hookspec",
+                plugin_name,
+                registration_id=registration_id,
+                plugin=plugin,
+                hook_name=hook_name,
+                reason="missing_hookspec",
+                message=(
+                    f"Hook {hook_name!r} of plugin {plugin_name!r} has no "
+                    "hook specification."
+                ),
+            )
+        if not implemented_hooks:
+            self._record_event(
+                "no_hooks",
+                plugin_name,
+                registration_id=registration_id,
+                plugin=plugin,
+                reason="no_hooks",
+                message=f"Plugin {plugin_name!r} has no hook implementations.",
+            )
         return plugin_name
 
     def parse_hookimpl_opts(self, plugin: _Plugin, name: str) -> HookimplOpts | None:
@@ -297,6 +453,15 @@ class PluginManager:
         :raises ValueError:
             If ``plugin`` is given but is not registered.
         """
+        return self._unregister(plugin, name, reason="unregistered")
+
+    def _unregister(
+        self,
+        plugin: _Plugin | None = None,
+        name: str | None = None,
+        *,
+        reason: str = "unregistered",
+    ) -> Any | None:
         if name is None:
             if plugin is None:
                 raise TypeError("one of name or plugin needs to be specified")
@@ -322,6 +487,11 @@ class PluginManager:
                     f" plugin is registered as {registered_name!r})"
                 )
 
+        registration = (
+            self._registration_for(name, plugin)
+            if self._name2plugin.get(name) is plugin
+            else None
+        )
         hookcallers = self.get_hookcallers(plugin)
         if hookcallers:
             for hookcaller in hookcallers:
@@ -331,12 +501,56 @@ class PluginManager:
             self._name2plugin.pop(name, None)
         self._name2dist.pop(name, None)
 
+        if registration is not None:
+            event = self._record_event(
+                reason,
+                name,
+                registration_id=registration.id,
+                plugin=plugin,
+                reason=reason,
+                message=(
+                    f"Plugin {name!r} was "
+                    + ("blocked." if reason == "blocked" else "unregistered.")
+                ),
+            )
+            registration.ended_seq = event.sequence
+            registration.ended_reason = reason
+
         return plugin
 
     def set_blocked(self, name: str) -> None:
         """Block registrations of the given name, unregister if already registered."""
+        was_blocked = self.is_blocked(name)
+        previous_registration_id = self._name_registration.get(name)
+        previous_event_count = len(self._registration_events)
+        # Keep using the public method so subclasses overriding unregister()
+        # still observe the removal.
         self.unregister(name=name)
         self._name2plugin[name] = None
+        new_events = self._registration_events[previous_event_count:]
+        if new_events and new_events[-1].kind == "unregistered":
+            # The removal happened because of blocking, not because the caller
+            # explicitly unregistered the plugin.
+            event = new_events[-1]
+            self._registration_events[-1] = dataclasses.replace(
+                event,
+                kind="blocked",
+                reason="blocked",
+                message=f"Plugin {name!r} was blocked.",
+            )
+            registration = self._registrations.get(
+                previous_registration_id if previous_registration_id else -1
+            )
+            if registration is not None:
+                registration.ended_reason = "blocked"
+        elif not was_blocked:
+            self._record_event(
+                "blocked",
+                name,
+                registration_id=previous_registration_id,
+                reason="blocked",
+                message=f"Plugin name {name!r} was blocked.",
+            )
 
     def is_blocked(self, name: str) -> bool:
         """Return whether the given plugin name is blocked."""
@@ -349,6 +563,14 @@ class PluginManager:
         """
         if self._name2plugin.get(name, -1) is None:
             del self._name2plugin[name]
+            registration_id = self._name_registration.get(name)
+            self._record_event(
+                "unblocked",
+                name,
+                registration_id=registration_id,
+                reason="unblocked",
+                message=f"Plugin name {name!r} was unblocked.",
+            )
             return True
         return False
 
@@ -371,6 +593,36 @@ class PluginManager:
                     hc.set_specification(module_or_class, spec_opts)
                     for hookfunction in hc.get_hookimpls():
                         self._verify_hook(hc, hookfunction)
+                    registered_ids = set()
+                    for hookfunction in hc.get_hookimpls():
+                        registration_id = self._name_registration.get(
+                            hookfunction.plugin_name
+                        )
+                        registration = self._registrations.get(
+                            registration_id if registration_id is not None else -1
+                        )
+                        if (
+                            registration is None
+                            or registration.ended_seq is not None
+                            or registration_id in registered_ids
+                        ):
+                            continue
+                        assert registration_id is not None
+                        registered_ids.add(registration_id)
+                        registration.verified_hooks = tuple(
+                            dict.fromkeys((*registration.verified_hooks, name))
+                        )
+                        self._record_event(
+                            "hookspec_registered",
+                            hookfunction.plugin_name,
+                            registration_id=registration_id,
+                            plugin=hookfunction.plugin,
+                            hook_name=name,
+                            message=(
+                                f"Hookspec {name!r} was added for plugin "
+                                f"{hookfunction.plugin_name!r}."
+                            ),
+                        )
                 names.append(name)
 
         if not names:
@@ -569,6 +821,271 @@ class PluginManager:
     def list_name_plugin(self) -> list[tuple[str, _Plugin]]:
         """Return a list of (name, plugin) pairs for all registered plugins."""
         return list(self._name2plugin.items())
+
+    def _implementation_snapshot(
+        self,
+    ) -> dict[str, tuple[list[HookImpl], set[str], set[str]]]:
+        """Group current implementations by registration name.
+
+        Only called while building an inventory or explanation, never from a
+        hook call.
+        """
+        snapshot: dict[str, tuple[list[HookImpl], set[str], set[str]]] = {}
+        for hookcaller in self.hook.__dict__.values():
+            if not isinstance(hookcaller, HookCaller):
+                continue
+            callable_hook = hookcaller.has_spec()
+            for hookimpl in hookcaller.get_hookimpls():
+                plugin_name = hookimpl.plugin_name
+                if plugin_name not in snapshot:
+                    snapshot[plugin_name] = ([], set(), set())
+                implementations, callable_hooks, missing_hooks = snapshot[plugin_name]
+                implementations.append(hookimpl)
+                if callable_hook:
+                    callable_hooks.add(hookcaller.name)
+                else:
+                    missing_hooks.add(hookcaller.name)
+        return snapshot
+
+    def _record_for_registration(
+        self,
+        registration: _Registration,
+        snapshot: Mapping[str, tuple[list[HookImpl], set[str], set[str]]],
+    ) -> PluginRecord:
+        name = registration.name
+        current_plugin = self._name2plugin.get(name)
+        is_active = (
+            current_plugin is not None
+            and current_plugin is registration.plugin
+            and registration.ended_seq is None
+        )
+
+        if (
+            registration.replaced_by is not None
+            or self._name_registration.get(name) != registration.id
+        ):
+            state = PluginState.REPLACED
+            active = False
+        elif self.is_blocked(name):
+            state = PluginState.BLOCKED
+            active = False
+        elif not is_active:
+            state = PluginState.UNREGISTERED
+            active = False
+        else:
+            active = True
+            implementations, callable_hooks, missing_hooks = snapshot.get(
+                name, ([], set(), set())
+            )
+            if callable_hooks:
+                state = PluginState.CALLABLE
+            elif implementations:
+                state = PluginState.MISSING_HOOKSPEC
+            else:
+                state = PluginState.NO_HOOKS
+
+        if active:
+            implementations, callable_hooks, missing_hooks = snapshot.get(
+                name, ([], set(), set())
+            )
+            hookimpls = tuple(implementations)
+            callable_hook_names = tuple(sorted(callable_hooks))
+            missing_hook_names = tuple(sorted(missing_hooks))
+        else:
+            hookimpls = ()
+            callable_hook_names = registration.verified_hooks
+            missing_hook_names = tuple(
+                hook_name
+                for hook_name in registration.hooks
+                if hook_name not in registration.verified_hooks
+            )
+
+        return PluginRecord(
+            name=name,
+            plugin=registration.plugin,
+            registration_id=registration.id,
+            state=state,
+            callable=state is PluginState.CALLABLE,
+            hookimpls=hookimpls,
+            hook_names=registration.hooks,
+            callable_hooks=callable_hook_names,
+            missing_hookspecs=missing_hook_names,
+            replaces=registration.replaces,
+            replaced_by=registration.replaced_by,
+            ended_reason=registration.ended_reason,
+            created_seq=registration.created_seq,
+            ended_seq=registration.ended_seq,
+            active=active,
+        )
+
+    def _build_plugin_inventory(self) -> PluginInventory:
+        """Assemble a fresh inventory snapshot.
+
+        This is deliberately explicit: ordinary hook calls never reach this
+        method, so they pay no inventory cost.
+        """
+        snapshot = self._implementation_snapshot()
+        entries = tuple(
+            self._record_for_registration(registration, snapshot)
+            for registration in self._registrations.values()
+        )
+        current: dict[str, PluginRecord] = {}
+        names = list(self._name_registration)
+        names.extend(
+            name for name in self._name2plugin if name not in self._name_registration
+        )
+        for name in names:
+            registration_id = self._name_registration.get(name)
+            if registration_id is None:
+                current[name] = PluginRecord(
+                    name=name,
+                    plugin=None,
+                    registration_id=None,
+                    state=(
+                        PluginState.BLOCKED
+                        if self.is_blocked(name)
+                        else PluginState.UNKNOWN
+                    ),
+                    callable=False,
+                )
+            else:
+                current[name] = self._record_for_registration(
+                    self._registrations[registration_id], snapshot
+                )
+        return PluginInventory(entries, current, self._registration_events)
+
+    def plugin_inventory(self) -> PluginInventory:
+        """Return an on-demand inventory of plugin states and history.
+
+        The inventory distinguishes callable registrations from blocked names,
+        explicitly unregistered plugins, registrations replaced by later name
+        reuse, and plugins whose hooks still lack a hook specification. It is
+        only built when this method (or one of its aliases) is called; regular
+        hook calls do not generate it.
+        """
+        return self._build_plugin_inventory()
+
+    def get_plugin_inventory(self) -> PluginInventory:
+        """Alias for :meth:`plugin_inventory`."""
+        return self.plugin_inventory()
+
+    def plugin_audit(self) -> PluginInventory:
+        """Alias for :meth:`plugin_inventory`."""
+        return self.plugin_inventory()
+
+    def callable_plugin_inventory(self) -> PluginInventory:
+        """Alias for :meth:`plugin_inventory`."""
+        return self.plugin_inventory()
+
+    def plugin_roster(self) -> PluginInventory:
+        """Alias for :meth:`plugin_inventory`."""
+        return self.plugin_inventory()
+
+    def list_plugin_inventory(self) -> list[PluginRecord]:
+        """Return the current record for every known plugin name."""
+        return list(self.plugin_inventory().current.values())
+
+    def list_plugin_records(self) -> list[PluginRecord]:
+        """Alias for :meth:`list_plugin_inventory`."""
+        return self.list_plugin_inventory()
+
+    def get_plugin_record(self, name: str) -> PluginRecord | None:
+        """Return the current record for ``name``, or ``None``."""
+        return self.plugin_inventory().get(name)
+
+    def get_plugin_state(self, name: str) -> PluginState:
+        """Return the current :class:`PluginState` for ``name``."""
+        return self.explain_plugin(name).state
+
+    def get_plugin_status(self, name: str) -> PluginState:
+        """Alias for :meth:`get_plugin_state`."""
+        return self.get_plugin_state(name)
+
+    def plugin_status(self, name: str) -> PluginState:
+        """Alias for :meth:`get_plugin_state`."""
+        return self.get_plugin_state(name)
+
+    def is_plugin_callable(self, name: str) -> bool:
+        """Return whether ``name`` currently resolves to a callable plugin."""
+        return self.explain_plugin(name).callable
+
+    def get_callable_plugins(self) -> set[_Plugin]:
+        """Return the set of plugin objects which are currently callable."""
+        return set(self.plugin_inventory().callable_plugins)
+
+    def list_callable_plugins(self) -> list[_Plugin]:
+        """Return plugin objects which are currently callable, in name order."""
+        return [
+            record.plugin
+            for record in self.plugin_inventory().callable
+            if record.plugin is not None
+        ]
+
+    def list_callable_plugin_records(self) -> list[PluginRecord]:
+        """Return records for plugins which are currently callable."""
+        return list(self.plugin_inventory().callable)
+
+    def explain_plugin(self, name: str) -> PluginExplanation:
+        """Explain the current state of ``name`` and why it changed.
+
+        The returned explanation contains every lifecycle and hookspec event
+        for the name, linked by stable registration ids. When the name is
+        callable again, :attr:`PluginExplanation.last_unavailable_reason`
+        still reports the most recent reason it could not be called.
+        """
+        inventory = self.plugin_inventory()
+        return _make_explanation(
+            name, inventory.get(name), inventory.history(name)
+        )
+
+    def get_plugin_explanation(self, name: str) -> PluginExplanation:
+        """Alias for :meth:`explain_plugin`."""
+        return self.explain_plugin(name)
+
+    def explain(self, name: str) -> PluginExplanation:
+        """Alias for :meth:`explain_plugin`."""
+        return self.explain_plugin(name)
+
+    def plugin_history(self, name: str) -> list[PluginEvent]:
+        """Return the ordered registration/hookspec events for ``name``."""
+        return list(self.plugin_inventory().history(name))
+
+    def get_plugin_history(self, name: str) -> list[PluginEvent]:
+        """Alias for :meth:`plugin_history`."""
+        return self.plugin_history(name)
+
+    def registration_history(self, name: str) -> list[PluginEvent]:
+        """Alias for :meth:`plugin_history`."""
+        return self.plugin_history(name)
+
+    def get_registration_history(self, name: str) -> list[PluginEvent]:
+        """Alias for :meth:`plugin_history`."""
+        return self.plugin_history(name)
+
+    def why_plugin_unavailable(self, name: str) -> str | None:
+        """Return why ``name`` cannot be called, or ``None`` if it can."""
+        explanation = self.explain_plugin(name)
+        return None if explanation.callable else explanation.reason
+
+    def why_unavailable(self, name: str) -> str | None:
+        """Alias for :meth:`why_plugin_unavailable`."""
+        return self.why_plugin_unavailable(name)
+
+    def get_plugin_reason(self, name: str) -> str:
+        """Return the machine-readable reason for ``name``'s current state."""
+        return self.explain_plugin(name).reason
+
+    def explain_unavailable(self, name: str) -> str | None:
+        """Alias for :meth:`why_plugin_unavailable`."""
+        return self.why_plugin_unavailable(name)
+
+    def last_unavailable_reason(self, name: str) -> str | None:
+        """Return the most recent reason ``name`` could not be called."""
+        return self.explain_plugin(name).last_unavailable_reason
+
+    def get_last_unavailable_reason(self, name: str) -> str | None:
+        """Alias for :meth:`last_unavailable_reason`."""
+        return self.last_unavailable_reason(name)
 
     def get_hookcallers(self, plugin: _Plugin) -> list[HookCaller] | None:
         """Get all hook callers for the specified plugin.

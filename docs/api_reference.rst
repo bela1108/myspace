@@ -12,6 +12,21 @@ API Reference
     :show-inheritance:
     :members:
 
+.. autoclass:: pluggy.PluginInventory()
+    :members:
+
+.. autoclass:: pluggy.PluginRecord()
+    :members:
+
+.. autoclass:: pluggy.PluginExplanation()
+    :members:
+
+.. autoclass:: pluggy.PluginEvent()
+    :members:
+
+.. autoclass:: pluggy.PluginState()
+    :members:
+
 .. autodecorator:: pluggy.HookspecMarker
 
 .. autodecorator:: pluggy.HookimplMarker
