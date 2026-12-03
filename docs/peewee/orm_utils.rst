@@ -1010,8 +1010,66 @@ Signal callback signature:
       :param instance: a model instance
 
       Iterates over the receivers and will call them in the order in which
-      they were connected. If the receiver specified a sender, it will only
-      be called if the instance is an instance of the sender.
+     they were connected. If the receiver specified a sender, it will only
+     be called if the instance is an instance of the sender.
+
+
+.. _soft-delete:
+
+Soft-delete retention
+---------------------
+
+.. module:: playhouse.soft_delete
+
+``playhouse.soft_delete`` adds an optional soft-delete retention policy.
+Revoking a record hides its content from the public query view, while
+related records carrying a statutory retention duty may still query a
+*minimal identifier* (primary key, revocation timestamp and a content
+digest) through the retained view. Models must subclass
+``playhouse.soft_delete.SoftDeleteModel``:
+
+.. code-block:: python
+
+   from playhouse.soft_delete import SoftDeleteModel
+
+   class Archive(SoftDeleteModel):
+       title = CharField()
+       content = TextField()
+
+The policy spans three layers:
+
+* **Query generation** -- :meth:`SoftDeleteModel.select` only exposes active
+  rows, and joins against other soft-delete models (including backref
+  traversals and lazy foreign-key loads) are rewritten so revoked rows never
+  leak into the public view. Use :meth:`SoftDeleteModel.select_with_revoked`
+  for an unfiltered administrative view, and
+  :meth:`SoftDeleteModel.select_retained` for the retained view, in which
+  revoked rows are masked down to their minimal identifier.
+* **Model relations** -- :meth:`SoftDeleteModel.revoke` and
+  :meth:`SoftDeleteModel.restore` use atomic compare-and-set updates, so
+  concurrent restores and revokes from parallel connections are safe
+  (exactly one transition wins). Direct writes to the policy fields
+  (``revoked_at``, ``retention``, ``revoked_digest``) via
+  :meth:`SoftDeleteModel.update` or :meth:`SoftDeleteModel.save` are
+  rejected, and hard deletes are disabled in favor of the policy methods.
+* **Transactions** -- :meth:`SoftDeleteModel.purge` performs ordinary
+  cleanup inside a transaction, but cannot erase rows belonging to a
+  committed legal-hold chain: rows marked with
+  :meth:`SoftDeleteModel.place_legal_hold` plus everything reachable from
+  them by following foreign keys, transitively. A legal hold that rolls
+  back with its transaction protects nothing.
+
+.. code-block:: python
+
+   archive.revoke()                 # hide content (soft delete)
+   archive.restore()                # undo, race-safe
+   order.place_legal_hold()         # statutory retention duty
+   Archive.purge()                  # ordinary cleanup; legal chain survives
+   archive.minimal_identifier()     # {'pk': ..., 'digest': ..., ...}
+
+See ``examples/soft_delete_retention.py`` for a two-connection SQLite demo
+that reads the public and retained views inside the revoke window and
+prints their diff.
 
 
 .. _dataset:
