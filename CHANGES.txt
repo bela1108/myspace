@@ -65,6 +65,26 @@ Feature
   See https://github.com/Pylons/webob/pull/376 and
   https://github.com/Pylons/webob/pull/379
 
+- Add opt-in Partitioned Cookie (CHIPS) support to webob.cookies:
+  make_cookie and Response.set_cookie/delete_cookie accept a partitioned
+  flag, and serializing Partitioned without Secure raises ValueError just
+  like SameSite='none' without Secure. The new caller-selected
+  CookieCompatibilityPlan offers plain, partitioned and dual modes, so the
+  ordinary and partitioned issuance forms can be reviewed together during
+  a gradual rollout; dual mode emits both Set-Cookie headers. The plan
+  resolves a PartitionContext (the embedding top-level site) from an
+  explicit argument, a context_provider callable or the trusted WSGI key
+  webob.partition_context, and raises the stable PartitionContextUnavailable
+  (code partition_context_unavailable) or InvalidPartitionContext
+  (code invalid_partition_context) diagnostics when context is missing or
+  malformed. Deletion (value=None) keeps the Max-Age=0 and past Expires
+  semantics for every selected form, including the matching Partitioned
+  deletion. CookieProfile and SignedCookieProfile accept plan and
+  partition_context and preserve them through bind. A stdlib-only cookie
+  jar model plus tests/verify_partition_cookies.py verify that partitioned
+  entries are independent across top-level-site switches while ordinary
+  cookies remain available. See docs/experimental/partitioned-cookies.txt.
+
 Compatibility
 ~~~~~~~~~~~~~
 

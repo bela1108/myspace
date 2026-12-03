@@ -21,6 +21,12 @@ __all__ = [
     "JSONSerializer",
     "Base64Serializer",
     "make_cookie",
+    "CookieCompatibilityPlan",
+    "CookieIssuance",
+    "PartitionContext",
+    "PartitionedCookieError",
+    "PartitionContextUnavailable",
+    "InvalidPartitionContext",
 ]
 
 _marker = object()
@@ -28,6 +34,29 @@ _marker = object()
 # Module flag to handle validation of SameSite attributes
 # See the documentation for ``make_cookie`` for more information.
 SAMESITE_VALIDATION = True
+
+# Compatibility plan modes for Partitioned (CHIPS) cookies.
+# ``plain`` emits only the ordinary cookie, ``partitioned`` emits only the
+# Partitioned form, and ``dual`` emits both forms as separate Set-Cookie
+# headers so rollouts and log reviews can compare the two issuance shapes.
+PARTITION_PLAN_PLAIN = "plain"
+PARTITION_PLAN_PARTITIONED = "partitioned"
+PARTITION_PLAN_DUAL = "dual"
+
+_PARTITION_PLAN_MODE_ALIASES = {
+    "plain": PARTITION_PLAN_PLAIN,
+    "normal": PARTITION_PLAN_PLAIN,
+    "legacy": PARTITION_PLAN_PLAIN,
+    "off": PARTITION_PLAN_PLAIN,
+    "partitioned": PARTITION_PLAN_PARTITIONED,
+    "partition": PARTITION_PLAN_PARTITIONED,
+    "chips": PARTITION_PLAN_PARTITIONED,
+    "partition-cookie": PARTITION_PLAN_PARTITIONED,
+    "dual": PARTITION_PLAN_DUAL,
+    "both": PARTITION_PLAN_DUAL,
+    "split": PARTITION_PLAN_DUAL,
+    "shadow": PARTITION_PLAN_DUAL,
+}
 
 
 class RequestCookies(MutableMapping):
@@ -283,6 +312,7 @@ class Morsel(dict):
     httponly = cookie_property(b"httponly", bool)
     secure = cookie_property(b"secure", bool)
     samesite = cookie_property(b"samesite", serialize_samesite)
+    partitioned = cookie_property(b"partitioned", bool)
 
     def __setitem__(self, k, v):
         k = bytes_(k.lower(), "ascii")
@@ -322,6 +352,17 @@ class Morsel(dict):
                         "when the samesite equals 'none', then the secure must be True"
                     )
                 add(b"SameSite=" + self.samesite)
+
+            if self.partitioned:
+                # The Partitioned attribute is only legal together with
+                # Secure (CHIPS / RFC 6265bis).  Raise at serialization time
+                # so an illegal header can never reach the response.
+                if not self.secure:
+                    raise ValueError(
+                        "Incompatible cookie attributes: "
+                        "the 'Partitioned' attribute requires the 'Secure' attribute"
+                    )
+                add(b"Partitioned")
 
         return text_(b"; ".join(result), "ascii")
 
@@ -493,7 +534,7 @@ _c_renames = {
 }
 _c_valkeys = sorted(_c_renames)
 _c_keys = set(_c_renames)
-_c_keys.update([b"expires", b"secure", b"httponly", b"samesite"])
+_c_keys.update([b"expires", b"secure", b"httponly", b"samesite", b"partitioned"])
 
 
 def make_cookie(
@@ -506,6 +547,7 @@ def make_cookie(
     httponly=False,
     comment=None,
     samesite=None,
+    partitioned=False,
 ):
     """
     Generate a cookie value.
@@ -562,6 +604,23 @@ def make_cookie(
 
           For more information please see :ref:`Experimental: SameSite Cookies
           <samesiteexp>`
+
+    ``partitioned``
+      Add the ``Partitioned`` attribute (the CHIPS / Cookies Having
+      Independent Partitioned State mechanism).  A Partitioned cookie is
+      stored by the browser in a separate jar partition keyed by the
+      top-level site of the embedding page, so cookies embedded in an
+      external workbench no longer leak across top-level sites.
+
+      The ``Partitioned`` attribute is only legal in combination with
+      ``secure=True``; serializing a partitioned cookie without ``Secure``
+      raises :class:`ValueError`, matching the validation applied to
+      ``SameSite='none'``.
+
+      Prefer selecting :class:`CookieCompatibilityPlan` explicitly when
+      rolling out partitioned cookies: it emits the ordinary and/or
+      partitioned issuance forms and gives a stable diagnostic when the
+      deployment cannot provide the partition context (the top-level site).
     """
 
     # We are deleting the cookie, override max_age and expires
@@ -617,7 +676,354 @@ def make_cookie(
     if samesite is not None:
         morsel.samesite = samesite
 
+    if partitioned:
+        morsel.partitioned = True
+
     return morsel.serialize()
+
+
+class PartitionedCookieError(ValueError):
+    """Base class for diagnostics raised by the Partitioned cookie plan.
+
+    Every error carries a stable ``code`` attribute so that deployments and
+    log parsers can branch on the failure class without matching wording.
+    """
+
+    code = "partitioned_cookie_error"
+
+    def __init__(self, message=None, *, code=None):
+        self.code = code or type(self).code
+        if message is None:
+            message = self.code
+        super().__init__(message)
+
+
+class InvalidPartitionContext(PartitionedCookieError):
+    """Raised when a partition context cannot be normalized to a top-level site."""
+
+    code = "invalid_partition_context"
+
+
+class PartitionContextUnavailable(PartitionedCookieError):
+    """Raised when partitioned issuance is requested without a top-level site."""
+
+    code = "partition_context_unavailable"
+
+
+_partition_site_allowed = set(string.ascii_lowercase + string.digits + ".-")
+
+
+def _normalize_top_level_site(value):
+    if isinstance(value, PartitionContext):
+        return value.top_level_site
+    if isinstance(value, bytes):
+        try:
+            value = value.decode("ascii")
+        except UnicodeDecodeError as exc:
+            raise InvalidPartitionContext(
+                "partition context top-level site must be ASCII"
+            ) from exc
+    if not isinstance(value, str):
+        raise InvalidPartitionContext(
+            "partition context top-level site must be a string "
+            "(got %r)" % type(value).__name__
+        )
+
+    site = value.strip()
+    if "://" in site:
+        site = site.split("://", 1)[1]
+    # Drop user info, path/query/fragment and an explicit port so that
+    # "https://Portal-A.Example:8443/embed" normalizes to "portal-a.example".
+    site = site.rsplit("@", 1)[-1]
+    for separator in ("/", "?", "#"):
+        site = site.split(separator, 1)[0]
+    if ":" in site:
+        site = site.split(":", 1)[0]
+    site = site.strip(".").lower()
+
+    if not site or any(char not in _partition_site_allowed for char in site):
+        raise InvalidPartitionContext(
+            "invalid partition context top-level site: %r" % value
+        )
+    if ".." in site:
+        raise InvalidPartitionContext(
+            "invalid partition context top-level site: %r" % value
+        )
+    return site
+
+
+class PartitionContext:
+    """The partition key used for a Partitioned (CHIPS) cookie.
+
+    ``top_level_site`` is the registrable site of the outermost (top-level)
+    page that embeds the external workbench, for example ``"portal.example"``
+    for an embedded page served from ``workbench.example`` inside
+    ``https://portal.example/``.
+
+    The ``Partitioned`` Set-Cookie attribute is flag-only: browsers derive
+    the actual storage partition from the top-level site themselves.  WebOb
+    nonetheless requires callers to supply an explicit context when they opt
+    into partitioned issuance, so the rollout is auditable and deployments
+    that cannot name the top-level site fail with
+    :class:`PartitionContextUnavailable` instead of emitting an unverifiable
+    cookie.
+    """
+
+    def __init__(self, top_level_site, *, scheme=None):
+        self.top_level_site = _normalize_top_level_site(top_level_site)
+        self.scheme = scheme.lower() if isinstance(scheme, str) and scheme else None
+
+    @classmethod
+    def coerce(cls, value):
+        """Return a :class:`PartitionContext`, or ``None`` for ``None``."""
+        if value is None or isinstance(value, PartitionContext):
+            return value
+        return cls(value)
+
+    @classmethod
+    def from_environ(cls, environ):
+        """Read the deployment-provided context from a WSGI ``environ``.
+
+        Deployments set ``environ["webob.partition_context"]`` (a
+        :class:`PartitionContext` or a top-level site string) in trusted
+        middleware that knows the embedding top-level site.  Cookie headers
+        or untrusted request data are never used as the partition key.
+        """
+        if not isinstance(environ, dict):
+            return None
+        return cls.coerce(environ.get("webob.partition_context"))
+
+    @property
+    def key(self):
+        """Stable string key used by the pure-Python partition model."""
+        return self.top_level_site
+
+    def __str__(self):
+        return self.top_level_site
+
+    def __repr__(self):
+        return "<{}: {!r}>".format(type(self).__name__, self.top_level_site)
+
+    def __eq__(self, other):
+        return (
+            isinstance(other, PartitionContext)
+            and other.top_level_site == self.top_level_site
+        )
+
+    def __hash__(self):
+        return hash(self.top_level_site)
+
+
+class CookieIssuance:
+    """The headers produced by :meth:`CookieCompatibilityPlan.issue`.
+
+    Attributes:
+        headers: A list of ``(header_name, header_value)`` tuples ready to
+            extend ``Response.headerlist``.
+        forms: The issuance forms actually produced, a subset of
+            ``("plain", "partitioned")``.
+        context: The resolved :class:`PartitionContext`, or ``None`` for a
+            plain-only plan.
+    """
+
+    def __init__(self, headers, forms, context):
+        self.headers = list(headers)
+        self.forms = tuple(forms)
+        self.context = context
+
+    def __repr__(self):
+        return "<CookieIssuance forms={!r} context={!r} headers={}> ".format(
+            self.forms, self.context, len(self.headers)
+        )
+
+
+def _coerce_cookie_plan(plan, partition_context=None):
+    if plan is None or isinstance(plan, CookieCompatibilityPlan):
+        return plan
+    if isinstance(plan, str):
+        return CookieCompatibilityPlan(plan, partition_context=partition_context)
+    # Duck-typed plan objects implementing ``issue``/``headers_for`` are
+    # accepted so callers can supply their own compatibility strategy.
+    return plan
+
+
+class CookieCompatibilityPlan:
+    """Explicitly selected compatibility plan for Partitioned (CHIPS) cookies.
+
+    WebOb keeps its historical cookie output unchanged unless a caller
+    explicitly opts in by constructing a plan and passing it to
+    :class:`CookieProfile` or calling :meth:`headers_for` directly.
+
+    ``mode`` selects the issuance forms:
+
+    ``"plain"`` (default)
+        Emit the ordinary, unpartitioned cookie only.  Output matches
+        :func:`make_cookie` without ``partitioned``.
+
+    ``"partitioned"``
+        Emit only the Partitioned form (``...; secure; Partitioned``).  A
+        partition context (the top-level site) must be resolvable from the
+        constructor, ``partition_context``, a ``context_provider`` callable,
+        or ``request.environ["webob.partition_context"]``; otherwise
+        :class:`PartitionContextUnavailable` is raised with a stable code.
+
+    ``"dual"``
+        Emit both forms as separate ``Set-Cookie`` headers: one ordinary
+        cookie and one Partitioned cookie.  This supports the gradual rollout
+        of Partitioned Cookies and lets logs review the two issuance shapes
+        side by side.  The partitioned form requires a partition context.
+
+    The partitioned form always carries ``Partitioned`` together with the
+    mandatory ``Secure`` attribute (``Secure`` is added by default unless the
+    caller passes ``secure=False`` explicitly, in which case the low-level
+    attribute validation raises).  Deletion (``value=None``) keeps the
+    standard ``Max-Age=0`` and past ``Expires`` semantics and is emitted for
+    every selected form.
+    """
+
+    PLAIN = PARTITION_PLAN_PLAIN
+    PARTITIONED = PARTITION_PLAN_PARTITIONED
+    DUAL = PARTITION_PLAN_DUAL
+    VALID_MODES = (
+        PARTITION_PLAN_PLAIN,
+        PARTITION_PLAN_PARTITIONED,
+        PARTITION_PLAN_DUAL,
+    )
+
+    def __init__(
+        self,
+        mode=PARTITION_PLAN_PLAIN,
+        *,
+        partition_context=None,
+        context_provider=None,
+        require_context=True,
+    ):
+        self.mode = self.normalize_mode(mode)
+        self.partition_context = PartitionContext.coerce(partition_context)
+        self.context_provider = context_provider
+        self.require_context = bool(require_context)
+
+    @staticmethod
+    def normalize_mode(mode):
+        if not isinstance(mode, str):
+            raise ValueError(
+                "Partitioned cookie plan mode must be a string, got %r"
+                % type(mode).__name__
+            )
+        normalized = _PARTITION_PLAN_MODE_ALIASES.get(mode.strip().lower())
+        if normalized is None:
+            raise ValueError(
+                "Unknown Partitioned cookie compatibility mode %r; expected "
+                "one of %s (aliases such as 'legacy', 'chips' and 'both' "
+                "are also accepted)"
+                % (mode, ", ".join(CookieCompatibilityPlan.VALID_MODES))
+            )
+        return normalized
+
+    def forms_for_mode(self):
+        """Return the issuance forms selected by this plan's mode."""
+        if self.mode == self.PLAIN:
+            return (self.PLAIN,)
+        if self.mode == self.PARTITIONED:
+            return (self.PARTITIONED,)
+        return (self.PLAIN, self.PARTITIONED)
+
+    def resolve_context(self, request=None, context=None, *, required=None):
+        """Resolve the :class:`PartitionContext` for an issuance call.
+
+        Resolution order: the explicit ``context`` argument, the plan's own
+        ``partition_context``, the ``context_provider`` callable (receiving
+        the bound request or raw environ), and
+        ``environ['webob.partition_context']``.
+
+        When the plan needs a partitioned form and no context can be found,
+        :class:`PartitionContextUnavailable` is raised unless
+        ``require_context`` is false (or ``required=False`` is passed).
+        """
+        resolved = PartitionContext.coerce(context)
+        if resolved is None:
+            resolved = self.partition_context
+
+        if resolved is None and self.context_provider is not None:
+            supplied = self.context_provider(request)
+            resolved = PartitionContext.coerce(supplied)
+
+        if resolved is None and request is not None:
+            environ = getattr(request, "environ", request)
+            if isinstance(environ, dict):
+                resolved = PartitionContext.from_environ(environ)
+
+        context_required = self.require_context if required is None else required
+        if resolved is None and context_required:
+            raise PartitionContextUnavailable(
+                "The %r Partitioned cookie compatibility plan requires a "
+                "partition context (the top-level site of the embedding "
+                "page), but none could be resolved: pass "
+                "partition_context=..., set "
+                "environ['webob.partition_context'], or provide a "
+                "context_provider. Stable diagnostic code: %s"
+                % (self.mode, PartitionContextUnavailable.code)
+            )
+        return resolved
+
+    def issue(
+        self,
+        name,
+        value,
+        *,
+        request=None,
+        context=None,
+        max_age=None,
+        path="/",
+        domain=None,
+        secure=_marker,
+        httponly=False,
+        comment=None,
+        samesite=None,
+    ):
+        """Build the ``Set-Cookie`` headers for ``name``/``value``.
+
+        Returns a :class:`CookieIssuance`.  ``value=None`` produces deletion
+        headers with the standard expiry/max-age semantics for every form.
+        """
+        forms = self.forms_for_mode()
+        context_obj = None
+        if self.PARTITIONED in forms:
+            context_obj = self.resolve_context(request=request, context=context)
+
+        headers = []
+        for form in forms:
+            cookie_kwargs = {
+                "max_age": max_age,
+                "path": path,
+                "httponly": httponly,
+                "comment": comment,
+                "samesite": samesite,
+            }
+            if domain is not None:
+                cookie_kwargs["domain"] = domain
+
+            if form == self.PARTITIONED:
+                cookie_kwargs["partitioned"] = True
+                if secure is _marker:
+                    # Partitioned is only legal with Secure; default to it
+                    # for the partitioned form unless the caller chose otherwise.
+                    cookie_kwargs["secure"] = True
+                else:
+                    cookie_kwargs["secure"] = bool(secure)
+            elif secure is not _marker:
+                cookie_kwargs["secure"] = bool(secure)
+
+            headers.append(("Set-Cookie", make_cookie(name, value, **cookie_kwargs)))
+
+        return CookieIssuance(headers=headers, forms=forms, context=context_obj)
+
+    def headers_for(self, name, value, **kwargs):
+        """Return a list of ``("Set-Cookie", header)`` tuples for the plan."""
+        return self.issue(name, value, **kwargs).headers
+
+    def __call__(self, name, value, **kwargs):
+        return self.headers_for(name, value, **kwargs)
 
 
 class JSONSerializer:
@@ -797,6 +1203,20 @@ class CookieProfile:
       should be raised for malformed inputs.  Default: ``None``, which will use
       a derivation of :func:`json.dumps` and :func:`json.loads`.
 
+    ``plan``
+      An explicitly selected :class:`CookieCompatibilityPlan` (or a
+      mode string such as ``"plain"``, ``"partitioned"`` or
+      ``"dual"``).  When omitted the profile emits ordinary cookies
+      exactly as before; the plan selects the ordinary, Partitioned
+      or dual issuance forms.
+
+    ``partition_context``
+      A :class:`PartitionContext` or top-level site string used by a
+      partitioned plan when no per-call context is supplied.
+      Deployments may instead set
+      ``environ["webob.partition_context"]`` or configure the plan
+      ``context_provider`` callable.
+
     """
 
     def __init__(
@@ -809,6 +1229,8 @@ class CookieProfile:
         path="/",
         domains=None,
         serializer=None,
+        plan=None,
+        partition_context=None,
     ):
         self.cookie_name = cookie_name
         self.secure = secure
@@ -822,6 +1244,8 @@ class CookieProfile:
             serializer = Base64Serializer()
 
         self.serializer = serializer
+        self.plan = _coerce_cookie_plan(plan)
+        self.partition_context = PartitionContext.coerce(partition_context)
         self.request = None
 
     def __call__(self, request):
@@ -841,6 +1265,8 @@ class CookieProfile:
             self.path,
             self.domains,
             self.serializer,
+            plan=self.plan,
+            partition_context=self.partition_context,
         )
         selfish.request = request
 
@@ -877,6 +1303,8 @@ class CookieProfile:
         secure=_default,
         httponly=_default,
         samesite=_default,
+        plan=_default,
+        partition_context=_default,
     ):
         """Set the cookies on a response."""
         cookies = self.get_headers(
@@ -887,6 +1315,8 @@ class CookieProfile:
             secure=secure,
             httponly=httponly,
             samesite=samesite,
+            plan=plan,
+            partition_context=partition_context,
         )
         response.headerlist.extend(cookies)
 
@@ -901,6 +1331,8 @@ class CookieProfile:
         secure=_default,
         httponly=_default,
         samesite=_default,
+        plan=_default,
+        partition_context=_default,
     ):
         """Retrieve raw headers for setting cookies.
 
@@ -922,9 +1354,22 @@ class CookieProfile:
             secure=secure,
             httponly=httponly,
             samesite=samesite,
+            plan=plan,
+            partition_context=partition_context,
         )
 
-    def _get_cookies(self, value, domains, max_age, path, secure, httponly, samesite):
+    def _get_cookies(
+        self,
+        value,
+        domains,
+        max_age,
+        path,
+        secure,
+        httponly,
+        samesite,
+        plan=_default,
+        partition_context=_default,
+    ):
         """Internal function
 
         This returns a list of cookies that are valid HTTP Headers.
@@ -961,6 +1406,12 @@ class CookieProfile:
         if samesite is _default:
             samesite = self.samesite
 
+        if plan is _default:
+            plan = self.plan
+
+        if partition_context is _default:
+            partition_context = self.partition_context
+
         # Length selected based upon http://browsercookielimits.x64.me
 
         if value is not None and len(value) > 4093:
@@ -969,6 +1420,31 @@ class CookieProfile:
             )
 
         cookies = []
+
+        if plan is not None:
+            if not hasattr(plan, "issue"):
+                raise TypeError(
+                    "plan must be a CookieCompatibilityPlan or implement "
+                    "issue(name, value, ...); got %r" % type(plan).__name__
+                )
+
+            domain_list = list(domains) if domains else [None]
+            for domain in domain_list:
+                issuance = plan.issue(
+                    self.cookie_name,
+                    value,
+                    request=self.request,
+                    context=partition_context,
+                    max_age=max_age,
+                    path=path,
+                    domain=domain,
+                    secure=secure,
+                    httponly=httponly,
+                    samesite=samesite,
+                )
+                cookies.extend(issuance.headers)
+
+            return cookies
 
         if not domains:
             cookievalue = make_cookie(
@@ -1068,6 +1544,8 @@ class SignedCookieProfile(CookieProfile):
         domains=None,
         hashalg="sha512",
         serializer=None,
+        plan=None,
+        partition_context=None,
     ):
         self.secret = secret
         self.salt = salt
@@ -1087,6 +1565,8 @@ class SignedCookieProfile(CookieProfile):
             path=path,
             domains=domains,
             serializer=signed_serializer,
+            plan=plan,
+            partition_context=partition_context,
         )
 
     def bind(self, request):
@@ -1104,6 +1584,8 @@ class SignedCookieProfile(CookieProfile):
             self.domains,
             self.hashalg,
             self.original_serializer,
+            plan=self.plan,
+            partition_context=self.partition_context,
         )
         selfish.request = request
 

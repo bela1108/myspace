@@ -1,0 +1,194 @@
+.. _partitionedcookies:
+
+Partitioned Cookies (CHIPS)
+===========================
+
+An external workbench is often embedded as an iframe inside several
+different customer portals.  Ordinary cookies are shared across those
+top-level sites, which is incompatible with browser efforts to isolate
+third-party state.  The CHIPS mechanism (Cookies Having Independent
+Partitioned State) adds the Partitioned Set-Cookie attribute: the browser
+stores such a cookie in a separate jar partition keyed by the top-level
+site of the embedding page.
+
+WebOb adds Partitioned Cookie support as an additive, explicitly opted-in
+feature.  Existing cookie output is unchanged unless the caller selects a
+compatibility plan or passes partitioned=True.
+
+Reference: https://privacycg.github.io/chips/
+
+Emitting a partitioned cookie
+-----------------------------
+
+The low-level webob.cookies.make_cookie helper gains a partitioned
+keyword.  The Partitioned attribute is a flag and is only legal together
+with Secure; serializing a partitioned cookie without Secure raises
+ValueError, mirroring the existing SameSite='none' validation.  All other
+attribute combinations are preserved exactly as before, including
+SameSite=None together with Secure.
+
+.. code-block:: python
+
+    from webob.cookies import make_cookie
+
+    header = make_cookie(
+        "wb_session",
+        "token-value",
+        secure=True,
+        samesite="None",
+        partitioned=True,
+    )
+    # wb_session=token-value; Path=/; secure; SameSite=None; Partitioned
+
+Deletion keeps the standard semantics: passing value=None still emits
+Max-Age=0 and the fixed past Expires date.  Pass partitioned=True (and
+secure=True) on the deletion header so the browser removes the entry from
+the matching partition instead of the ordinary jar.
+
+The compatibility plan
+----------------------
+
+webob.cookies.CookieCompatibilityPlan is the caller-selected compatibility
+strategy.  Construct it explicitly and pass its headers to a response, or
+hand it to webob.cookies.CookieProfile.
+
+.. code-block:: python
+
+    from webob.cookies import CookieCompatibilityPlan
+
+    plan = CookieCompatibilityPlan(
+        mode="dual",  # "plain" (default), "partitioned", or "dual"
+        partition_context="portal-a.example",
+    )
+    response.headerlist.extend(
+        plan.headers_for(
+            "wb_session", "token-value", secure=True, samesite="None"
+        )
+    )
+
+The three modes produce the two issuance forms that logs want to review:
+
+plain
+    One ordinary, unpartitioned Set-Cookie header.  Output is identical to
+    historical WebOb behavior.  Mode aliases: legacy, normal, off.
+
+partitioned
+    One Set-Cookie header carrying Partitioned together with the mandatory
+    Secure flag (Secure is supplied by default for the partitioned form).
+    A partition context is required.  Aliases: partition, chips.
+
+dual
+    Two Set-Cookie headers for the same cookie: the ordinary form and the
+    Partitioned form.  This supports a gradual rollout and lets audit logs
+    compare both issuance shapes.  The partitioned form requires a
+    partition context.  Aliases: both, split, shadow.
+
+When value=None is passed to the plan, every selected form gets the usual
+deletion attributes (Max-Age=0 plus a past Expires), and the partitioned
+deletion also carries Partitioned and Secure.
+
+Partition context and stable diagnostics
+----------------------------------------
+
+The Partitioned attribute itself is flag-only: browsers derive the storage
+partition from the top-level site.  WebOb nonetheless asks the deployment
+to name that top-level site when it opts into partitioned issuance, so the
+rollout is auditable and the behavior can be verified with the small model
+described below.
+
+webob.cookies.PartitionContext normalizes a site or URL into a stable
+lower-case host key:
+
+.. code-block:: python
+
+    from webob.cookies import PartitionContext
+
+    ctx = PartitionContext("https://Portal-A.Example:8443/embed?x=1")
+    assert ctx.top_level_site == "portal-a.example"
+
+Context resolution for a plan follows this order:
+
+1. the context= argument of issue / headers_for / CookieProfile.get_headers;
+2. the plan partition_context constructor argument;
+3. the plan context_provider callable (receiving the bound request or raw
+   WSGI environ);
+4. the trusted WSGI environ key webob.partition_context.
+
+A deployment middleware can publish the context it knows from its routing
+or embedding configuration:
+
+.. code-block:: python
+
+    def partition_context_middleware(app, top_level_site="portal-a.example"):
+        def middleware(environ, start_response):
+            environ["webob.partition_context"] = top_level_site
+            return app(environ, start_response)
+
+        return middleware
+
+If a partitioned form is requested but no context can be resolved, WebOb
+raises webob.cookies.PartitionContextUnavailable, a ValueError subclass
+with the stable code partition_context_unavailable.  Malformed context
+values raise webob.cookies.InvalidPartitionContext with code
+invalid_partition_context.  Log parsers and callers can branch on
+exc.code instead of matching the message text.  Pass require_context=False
+to a plan only when the deployment explicitly accepts emitting flag-only
+partitioned headers without a recorded context.
+
+CookieProfile and Response integration
+--------------------------------------
+
+webob.cookies.CookieProfile and webob.cookies.SignedCookieProfile accept
+plan and partition_context keyword arguments; the plan is copied by bind so
+signed profiles keep working after request binding.  get_headers and
+set_cookies also accept per-call plan and partition_context overrides
+(pass plan=None to temporarily use the legacy single-cookie path).
+
+.. code-block:: python
+
+    from webob.cookies import CookieProfile, CookieCompatibilityPlan
+
+    profile = CookieProfile(
+        "wb_session",
+        secure=True,
+        samesite="None",
+        plan=CookieCompatibilityPlan(
+            mode="dual", partition_context="portal-a.example"
+        ),
+    )
+    bound = profile(request)
+    bound.set_cookies(response, {"user": "ada"})
+
+webob.response.Response gains partitioned on Response.set_cookie and
+Response.delete_cookie; partitioned deletion automatically includes the
+mandatory Secure flag.
+
+Verifying partition independence with a pure-Python model
+---------------------------------------------------------
+
+The repository ships a small standard-library-only cookie jar model in
+tests/partition_cookie_model.py and an executable scenario in
+tests/verify_partition_cookies.py.  The scenario emits the dual forms for
+top site portal-a.example, emits a partitioned cookie for
+portal-b.example after switching the top-level site, and asserts that the
+two partitioned entries for the same cookie name stay independent, that an
+ordinary cookie remains visible in both sites, and that deleting in site
+A removes only A's partition while B's entry survives.
+
+.. code-block:: shell
+
+    .venv/bin/python tests/verify_partition_cookies.py
+    .venv/bin/python -m pytest tests/test_cookies_partitioned.py
+
+The pytest module tests/test_cookies_partitioned.py covers the header
+attribute rules, every plan mode and diagnostic, Profile/SignedProfile and
+Response integration, the jar model, and the end-to-end report.
+
+Compatibility notes
+-------------------
+
+Partitioned Cookies (CHIPS) and the surrounding RFC 6265bis work are still
+evolving.  WebOb does not sniff user agents or rewrite attributes based on
+them; callers remain responsible for choosing modes and attribute
+combinations appropriate to their deployment.  The feature is additive and
+the default plain behavior preserves the historical output.

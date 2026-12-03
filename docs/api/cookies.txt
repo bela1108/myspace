@@ -14,3 +14,23 @@ Cookies
    :members:
 .. autofunction:: webob.cookies.make_cookie
 
+Partitioned Cookies (CHIPS)
+---------------------------
+
+.. autoclass:: webob.cookies.CookieCompatibilityPlan
+   :members:
+
+.. autoclass:: webob.cookies.PartitionContext
+   :members:
+
+.. autoclass:: webob.cookies.CookieIssuance
+   :members:
+
+.. autoclass:: webob.cookies.PartitionedCookieError
+   :members:
+
+.. autoclass:: webob.cookies.PartitionContextUnavailable
+   :members:
+
+.. autoclass:: webob.cookies.InvalidPartitionContext
+   :members:

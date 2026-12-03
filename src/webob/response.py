@@ -1011,6 +1011,7 @@ class Response:
         comment=None,
         overwrite=False,
         samesite=None,
+        partitioned=False,
     ):
         """
         Set (add) a cookie for the response.
@@ -1074,6 +1075,17 @@ class Response:
            If ``comment`` is ``None``, no ``Comment`` value will be sent in
            the cookie.
 
+        ``partitioned``
+
+           A boolean.  If True, the Partitioned attribute (CHIPS)
+           is sent in the cookie.  The attribute is only legal
+           together with secure=True; serializing a partitioned
+           cookie without Secure raises ValueError.  For a
+           caller-selected plan emitting ordinary and/or
+           partitioned forms, use
+           webob.cookies.CookieCompatibilityPlan and extend
+           response.headerlist with its headers.
+
         ``overwrite``
 
            If this key is ``True``, before setting the cookie, unset any
@@ -1095,18 +1107,31 @@ class Response:
             httponly=httponly,
             comment=comment,
             samesite=samesite,
+            partitioned=partitioned,
         )
         self.headerlist.append(("Set-Cookie", cookie))
 
-    def delete_cookie(self, name, path="/", domain=None):
+    def delete_cookie(self, name, path="/", domain=None, partitioned=False):
         """
         Delete a cookie from the client.  Note that ``path`` and ``domain``
         must match how the cookie was originally set.
 
         This sets the cookie to the empty string, and ``max_age=0`` so
         that it should expire immediately.
+
+        When partitioned is True, the deletion header carries the
+        Partitioned attribute together with the mandatory Secure flag so
+        that the matching partitioned cookie (keyed by the top-level site
+        in the browser) is removed.
         """
-        self.set_cookie(name, None, path=path, domain=domain)
+        self.set_cookie(
+            name,
+            None,
+            path=path,
+            domain=domain,
+            partitioned=partitioned,
+            secure=True if partitioned else False,
+        )
 
     def unset_cookie(self, name, strict=True):
         """
