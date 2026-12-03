@@ -2,6 +2,7 @@
 
 ## Development
 
+* Added ``ijson.archive``, an explicit input-ownership and cancellation contract for service-level reads of per-tenant JSON packages: ``TenantArchiveSession`` and ``ArchiveService`` cover synchronous and asynchronous ``items`` and event streams, classify completion / application early stop / cancellation / parse errors, preserve the last complete record and already-forwarded records, and close a session-owned reader exactly once (with caller-owned mode for callers that close the input themselves). Each tenant run gets a fresh parser, preventing state leakage between tenants. The contract is exercised by ``tests/test_archive_ownership.py`` with a controllable in-memory reader that triggers cancellation at exact chunk boundaries and asserts the last complete entry and close counts.
 * Fixed handling of integers longer than `sys.get_int_max_str_digits()`:
   the `yajl2_c` backend no longer crashes on them, and all backends
   now raise the `ValueError` produced by `int()` (#188).

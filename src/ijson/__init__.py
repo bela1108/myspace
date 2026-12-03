@@ -58,3 +58,17 @@ items_async = backend.items_async
 kvitems_async = backend.kvitems_async
 backend_name = backend.backend_name
 backend = backend.backend
+
+# Explicit ownership/lifecycle contract for service-level tenant package
+# reads built on top of the streaming APIs above.
+from ijson.archive import (  # noqa: E402
+    ArchiveCancelled,
+    ArchiveOutcome,
+    ArchiveService,
+    CancelToken,
+    InputOwnership,
+    StopReason,
+    TenantArchiveSession,
+    aread_tenant_package,
+    read_tenant_package,
+)

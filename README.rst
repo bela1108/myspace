@@ -256,6 +256,60 @@ this was the only way to access
 the ``asyncio`` support.
 
 
+Input ownership and cancellation
+--------------------------------
+
+ijson never closes the input reader it is given:
+the lifecycle of the stream stays with the caller.
+Service code that reads one JSON package per tenant
+(for example an archival service processing a tenant's
+compliance package) can use ``ijson.archive`` to make that
+ownership explicit and to get deterministic shutdown on
+normal completion, application early stop, external
+cancellation and parser errors.
+
+``ArchiveService`` creates a fresh ``TenantArchiveSession``
+for every tenant, so no parser generator or accumulated
+state is shared between tenants::
+
+   from ijson.archive import ArchiveService, InputOwnership, StopReason
+
+   service = ArchiveService(prefix="compliance_records.item")
+   package = open("tenant-019-compliance.json", "rb")
+   outcome = service.read_tenant(
+       "tenant-019",
+       package,
+       sink=lambda record: downstream_handler.handle(record),
+       should_stop=lambda record: record["record_id"] == "C-010",
+   )
+   # With the default InputOwnership.SESSION the session closes ``package``
+   # exactly once on every exit path (completion, stop, cancellation, error).
+   if outcome.reason is StopReason.PARSE_ERROR:
+       # outcome.records and outcome.last_complete still hold the complete
+       # entries received before the parse failure.
+       forward_to_another_processor(outcome.records)
+
+Callers that want to close the input themselves select
+``InputOwnership.CALLER``; the session then only closes the
+ijson parser and never touches the reader::
+
+   reader = ControllableMemoryReader(payload)  # any file-like reader
+   session = service.session("tenant-020", reader,
+                              ownership=InputOwnership.CALLER)
+   try:
+       outcome = session.run_items()
+   finally:
+       reader.close()  # the caller's own ownership contract
+
+The same contract covers raw events (``run_events`` /
+``arun_events``) and asynchronous item reads
+(``arun_items``).  A real ``asyncio.CancelledError`` is
+recorded on the session outcome and re-raised after cleanup,
+while records completed before cancellation remain available
+in ``outcome.records`` / ``outcome.last_complete`` and have
+already been delivered to the sink.
+
+
 Intercepting events
 -------------------
 
