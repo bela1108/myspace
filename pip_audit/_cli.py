@@ -30,8 +30,17 @@ from pip_audit._format import (
     CycloneDxFormat,
     JsonFormat,
     MarkdownFormat,
+    ResponsibilityFormat,
     VulnerabilityFormat,
 )
+from pip_audit._ownership import (
+    DependencyGraph,
+    DependencyGraphError,
+    OwnershipMap,
+    OwnershipError,
+    build_responsibility_items,
+)
+from pip_audit._ownership.ledger import LedgerError, SignOffLedger
 from pip_audit._service import EcosystemsService, OsvService, PyPIService
 from pip_audit._service.interface import ConnectionError as VulnServiceConnectionError
 from pip_audit._service.interface import (
@@ -78,8 +87,15 @@ class OutputFormatChoice(str, enum.Enum):
     CycloneDxJson = "cyclonedx-json"
     CycloneDxXml = "cyclonedx-xml"
     Markdown = "markdown"
+    Responsibility = "responsibility"
 
-    def to_format(self, output_desc: bool, output_aliases: bool) -> VulnerabilityFormat:
+    def to_format(
+        self,
+        output_desc: bool,
+        output_aliases: bool,
+        graph: DependencyGraph | None = None,
+        ownership: OwnershipMap | None = None,
+    ) -> VulnerabilityFormat:
         if self is OutputFormatChoice.Columns:
             return ColumnsFormat(output_desc, output_aliases)
         elif self is OutputFormatChoice.Json:
@@ -90,6 +106,14 @@ class OutputFormatChoice(str, enum.Enum):
             return CycloneDxFormat(inner_format=CycloneDxFormat.InnerFormat.Xml)
         elif self is OutputFormatChoice.Markdown:
             return MarkdownFormat(output_desc, output_aliases)
+        elif self is OutputFormatChoice.Responsibility:
+            # ResponsibilityFormat requires --lockfile and --ownership; audit()
+            # validates both and rebuilds the formatter with the real context.
+            if graph is None or ownership is None:
+                return ResponsibilityFormat(
+                    DependencyGraph(packages={}), OwnershipMap(owners={})
+                )
+            return ResponsibilityFormat(graph, ownership)
         else:
             assert_never(self)  # pragma: no cover
 
@@ -391,6 +415,60 @@ def _parser() -> argparse.ArgumentParser:  # pragma: no cover
         "this can only be used with hashed requirements files or if the `--no-deps` flag has been "
         "provided",
     )
+    parser.add_argument(
+        "--lockfile",
+        type=Path,
+        metavar="LOCKFILE",
+        action="append",
+        dest="lockfiles",
+        default=[],
+        help="PEP 751 `pylock.*.toml` used to attribute vulnerabilities to direct-dependency paths; "
+        "required by the `responsibility` format and may be passed multiple times",
+    )
+    parser.add_argument(
+        "--ownership",
+        type=Path,
+        metavar="OWNERSHIP",
+        help="JSON or TOML file mapping each direct dependency to its responsible team; "
+        "required by the `responsibility` format",
+    )
+    parser.add_argument(
+        "--default-owner",
+        type=str,
+        metavar="TEAM",
+        help="team assigned to direct dependencies missing from the ownership file",
+    )
+    parser.add_argument(
+        "--ledger",
+        type=Path,
+        metavar="LEDGER",
+        help="sign-off ledger to reconcile against the current lockfile; historical records for "
+        "removed paths are retained with their original fingerprints",
+    )
+    parser.add_argument(
+        "--merge-ledger",
+        type=Path,
+        metavar="LEDGER",
+        action="append",
+        dest="merge_ledgers",
+        default=[],
+        help="merge another independently maintained ledger into `--ledger`; may be repeated",
+    )
+    parser.add_argument(
+        "--sign-off",
+        type=str,
+        metavar="ITEM_FINGERPRINT",
+        action="append",
+        dest="sign_offs",
+        default=[],
+        help="record an acceptance for the given item fingerprint; requires `--ledger` and `--signer`",
+    )
+    parser.add_argument(
+        "--signer",
+        type=str,
+        metavar="TEAM_OR_USER",
+        help="identity recorded on items passed to `--sign-off`",
+    )
     return parser
 
 
@@ -457,7 +535,27 @@ def audit() -> None:  # pragma: no cover
 
     output_desc = args.desc.to_bool(args.format)
     output_aliases = args.aliases.to_bool(args.format)
-    formatter = args.format.to_format(output_desc, output_aliases)
+    dependency_graph: DependencyGraph | None = None
+    ownership: OwnershipMap | None = None
+    if args.format is OutputFormatChoice.Responsibility:
+        if not args.lockfiles:
+            parser.error("the `responsibility` format requires at least one `--lockfile`")
+        if args.ownership is None:
+            parser.error("the `responsibility` format requires an `--ownership` file")
+        try:
+            dependency_graph = DependencyGraph.from_pylock(args.lockfiles)
+            ownership = OwnershipMap.from_file(args.ownership, args.default_owner)
+        except (DependencyGraphError, OwnershipError) as e:
+            _fatal(str(e))
+
+    if args.sign_offs and (args.ledger is None or args.signer is None):
+        parser.error("`--sign-off` requires both `--ledger` and `--signer`")
+    if args.merge_ledgers and args.ledger is None:
+        parser.error("`--merge-ledger` requires a target `--ledger`")
+
+    formatter = args.format.to_format(
+        output_desc, output_aliases, dependency_graph, ownership
+    )
 
     # Check for flags that are only valid with project paths
     if args.project_path is None:
@@ -504,7 +602,12 @@ def audit() -> None:  # pragma: no cover
         state = stack.enter_context(AuditState(members=actors))
 
         source: DependencySource
-        if args.requirements is not None:
+        if args.lockfiles and args.format is OutputFormatChoice.Responsibility:
+            for lockfile in args.lockfiles:
+                if not lockfile.exists():
+                    _fatal(f"invalid lockfile input: {lockfile}")
+            source = PyLockSource(args.lockfiles)
+        elif args.requirements is not None:
             for req in args.requirements:
                 if not req.exists():
                     _fatal(f"invalid requirements input: {req}")
@@ -612,6 +715,24 @@ def audit() -> None:  # pragma: no cover
                         logger.debug(skip_reason)
                         fix = SkippedFixVersion(fix.dep, skip_reason)
                 fixes.append(fix)
+
+    ledger: SignOffLedger | None = None
+    if args.ledger is not None:
+        try:
+            ledger = SignOffLedger.load(args.ledger)
+            for merge_path in args.merge_ledgers:
+                ledger.merge(SignOffLedger.load(merge_path))
+            if args.format is OutputFormatChoice.Responsibility:
+                assert dependency_graph is not None and ownership is not None
+                current_items = build_responsibility_items(result, dependency_graph, ownership)
+                ledger.reconcile(current_items)
+                for item_fingerprint in args.sign_offs:
+                    ledger.sign_off(item_fingerprint, args.signer)
+            ledger.save(args.ledger)
+            if args.format is OutputFormatChoice.Responsibility:
+                formatter = ResponsibilityFormat(dependency_graph, ownership, ledger)
+        except (LedgerError, DependencyGraphError, OwnershipError) as e:
+            _fatal(str(e))
 
     if vuln_count > 0:
         if vuln_ignore_count:

@@ -51,6 +51,8 @@ with support from Google, and is currently maintained under the
   [CycloneDX](https://cyclonedx.org/) XML or JSON
 * Support for automatically fixing vulnerable dependencies (`--fix`)
 * Human and machine-readable output formats (columnar, Markdown, JSON)
+* Path-based responsibility sheets that attribute shared vulnerabilities to
+  the owning team of every direct dependency that pulls them in
 * Seamlessly reuses your existing local `pip` caches
 
 ## Installation
@@ -266,6 +268,64 @@ an audit (or fix) step is actually performed.
 * In fix mode, `pip-audit --fix --dry-run` performs the auditing step and prints
   out the fix behavior (i.e., which dependencies would be upgraded or skipped)
   that *would have been performed*.
+
+## Responsibility tracking by direct dependency path
+
+When several components share a library, a single vulnerability report can create
+duplicate remediation tickets with no clear answer to "who still owes a
+confirmation?" `pip-audit` can emit a `responsibility` sheet that expands each
+vulnerability into one independently accepted item **per direct dependency path**.
+
+The caller provides two inputs alongside the audit:
+
+* a PEP 751 `pylock.*.toml` lockfile (`--lockfile`, repeatable), which supplies the
+  resolved packages and the dependency edges between them;
+* an ownership file (`--ownership`, JSON or TOML) mapping each direct dependency to
+  the team responsible for it, for example:
+
+```json
+{
+  "owners": {
+    "entry-a": "team-a",
+    "entry-b": "team-b"
+  }
+}
+```
+
+Each item in the emitted sheet carries three stable SHA-256 fingerprints:
+
+* the **risk fingerprint** for the package name, version and vulnerability ID;
+* the **path fingerprint** for the ordered direct-dependency-to-package chain;
+* the **item fingerprint** binding the risk, the path and the owning team.
+
+Items reached through different entry points share a risk fingerprint (the common
+blast radius) but keep distinct item fingerprints, so each team signs off
+independently. A sign-off ledger (`--ledger`) is reconciled against every new
+lockfile: current items keep or request their own acceptance, while paths that no
+longer exist are retained as historical records keyed by their original
+fingerprints. Independent team ledgers can be combined with `--merge-ledger`.
+
+```bash
+# Emit the responsibility sheet and create or reconcile the acceptance ledger.
+pip-audit -f responsibility \
+  --lockfile pylock.toml \
+  --ownership owners.json \
+  --ledger sign-offs.json -o responsibility.json
+
+# Record one team's independent acceptance using an item fingerprint from the sheet.
+pip-audit -f responsibility --lockfile pylock.toml --ownership owners.json \
+  --ledger sign-offs.json \
+  --sign-off 54f3077bfbfef981945d166e5d1f4d051f7f3c5b20fa20d3946b47d23910b77d \
+  --signer team-a-oncall
+
+# Merge another team's independently maintained ledger into the shared one.
+pip-audit -f responsibility --lockfile pylock.toml --ownership owners.json \
+  --ledger sign-offs.json --merge-ledger team-b-ledger.json
+```
+
+A fully offline, end-to-end simulation of two entry points sharing one risk and
+one entry point later exiting is included in
+`examples/ownership/offline_simulation.py`.
 
 ## Examples
 
