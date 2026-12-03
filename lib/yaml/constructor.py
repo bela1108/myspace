@@ -20,6 +20,7 @@ class BaseConstructor:
 
     yaml_constructors = {}
     yaml_multi_constructors = {}
+    node_policy = None
 
     def __init__(self):
         self.constructed_objects = {}
@@ -52,6 +53,8 @@ class BaseConstructor:
         return None
 
     def construct_document(self, node):
+        if self.node_policy is not None:
+            self.node_policy.check_document(node)
         data = self.construct_object(node)
         while self.state_generators:
             state_generators = self.state_generators

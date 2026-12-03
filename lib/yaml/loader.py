@@ -6,6 +6,7 @@ from .scanner import *
 from .parser import *
 from .composer import *
 from .constructor import *
+from .policy import StandardYAMLNodePolicy
 from .resolver import *
 
 class BaseLoader(Reader, Scanner, Parser, Composer, BaseConstructor, BaseResolver):
@@ -20,6 +21,8 @@ class BaseLoader(Reader, Scanner, Parser, Composer, BaseConstructor, BaseResolve
 
 class FullLoader(Reader, Scanner, Parser, Composer, FullConstructor, Resolver):
 
+    node_policy = None
+
     def __init__(self, stream):
         Reader.__init__(self, stream)
         Scanner.__init__(self)
@@ -29,6 +32,8 @@ class FullLoader(Reader, Scanner, Parser, Composer, FullConstructor, Resolver):
         Resolver.__init__(self)
 
 class SafeLoader(Reader, Scanner, Parser, Composer, SafeConstructor, Resolver):
+
+    node_policy = StandardYAMLNodePolicy()
 
     def __init__(self, stream):
         Reader.__init__(self, stream)
@@ -53,6 +58,8 @@ class Loader(Reader, Scanner, Parser, Composer, Constructor, Resolver):
 # FullLoad should be able to load almost all YAML safely. Loader is left intact
 # to ensure backwards compatibility.
 class UnsafeLoader(Reader, Scanner, Parser, Composer, Constructor, Resolver):
+
+    node_policy = None
 
     def __init__(self, stream):
         Reader.__init__(self, stream)
