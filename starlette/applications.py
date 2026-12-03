@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, ParamSpec, TypeVar
 
+from starlette.cachecontrol import CacheControl
 from starlette.datastructures import State, URLPath
 from starlette.middleware import Middleware, _MiddlewareFactory
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
@@ -29,6 +30,7 @@ class Starlette:
         lifespan: Lifespan[AppType] | None = None,
         *,
         max_body_size: int | None = None,
+        cache_control: CacheControl | None = None,
     ) -> None:
         """Initializes the application.
 
@@ -51,11 +53,14 @@ class Starlette:
                 `on_startup` and `on_shutdown` handlers. Use one or the other, not both.
             max_body_size: Non-negative maximum total size in bytes of an HTTP request
                 body. The default, `None`, does not limit request body size.
+            cache_control: Default cache classification applied to every response.
+                Individual mounts, routes and responses can only tighten it.
         """
         self.debug = debug
         self.state = State()
-        self.router = Router(routes, lifespan=lifespan)
+        self.router = Router(routes, lifespan=lifespan, cache_control=cache_control)
         self.max_body_size = max_body_size
+        self.cache_control = cache_control
         self.exception_handlers = {} if exception_handlers is None else dict(exception_handlers)
         self.user_middleware = [] if middleware is None else list(middleware)
         self.middleware_stack: ASGIApp | None = None

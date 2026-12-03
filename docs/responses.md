@@ -209,6 +209,44 @@ range unit is supported.
 If the request includes a `Range` header, and the file exists, the response will be a `206 Partial Content` response
 with the requested range of bytes. If the range is invalid, the response will be a `416 Range Not Satisfiable` response.
 
+## Cache classification
+
+Responses can declare how shared and browser caches are allowed to store them. The optional `cache_control`
+argument accepts a `CacheControl` member, which Starlette maps to a `Cache-Control` header. Every response class
+accepts the same argument, including `FileResponse`, where it also changes the generated `ETag` so private
+variants never share a validator with the public variant of the same file.
+
+The three classifications are ordered from the least to the most restrictive:
+
+* `CacheControl.PUBLIC` emits `Cache-Control: public`, so the response may be stored by shared caches.
+* `CacheControl.PRIVATE` emits `Cache-Control: private`, restricting storage to the end user's browser.
+* `CacheControl.NO_STORE` emits `Cache-Control: no-store`, so the response must not be written to any cache.
+
+A response may always send a stricter header than the one it was constructed with, but sending a weaker header
+raises an error rather than silently publishing private data.
+
+```python
+from starlette.cachecontrol import CacheControl
+from starlette.responses import FileResponse, JSONResponse
+
+
+async def public_thumbnail(request):
+    return FileResponse("statics/thumb.png")
+
+
+async def watermarked_thumbnail(request):
+    # The watermark embeds the user's identity, so it never touches a shared cache.
+    return FileResponse("statics/thumb.png", cache_control=CacheControl.NO_STORE)
+
+
+async def profile(request):
+    return JSONResponse({"email": "user@example.com"}, cache_control=CacheControl.PRIVATE)
+```
+
+The classification is also checked when the response is sent. If the surrounding route requires a stricter
+classification than the response provides through its own `Cache-Control` header, sending the response raises a
+`ValueError` instead of weakening the route's requirement.
+
 ## Third party responses
 
 #### [EventSourceResponse](https://github.com/sysid/sse-starlette)

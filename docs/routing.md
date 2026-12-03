@@ -362,6 +362,40 @@ app = Router(routes=[
 ])
 ```
 
+## Cache classification
+
+`Starlette`, `Router`, `Mount` and `Route` accept an optional `cache_control` argument. A value set on a parent
+acts as the default classification for every response; inner mounts and routes can only tighten it. The strictest
+classification along the matched path is enforced on the final response headers, including responses produced from
+exceptions and redirects.
+
+```python
+from starlette.applications import Starlette
+from starlette.cachecontrol import CacheControl
+from starlette.routing import Mount, Route
+
+
+app = Starlette(
+    # Public assets are cacheable by default.
+    cache_control=CacheControl.PUBLIC,
+    routes=[
+        Route("/thumbnails/{name}", thumbnail),
+        # This mount tightens the default: nothing below it is shared.
+        Mount(
+            "/watermarked",
+            cache_control=CacheControl.PRIVATE,
+            routes=[
+                Route("/{name}", watermarked, cache_control=CacheControl.NO_STORE),
+            ],
+        ),
+    ],
+)
+```
+
+If an endpoint returns a `Cache-Control` header weaker than the classification required by its route, sending the
+response raises a `ValueError`. Returning a stricter header, or building the response with a stricter `cache_control`,
+is always allowed.
+
 ## Request body size limits
 
 Use a non-negative `max_body_size` to limit the total number of request body

@@ -21,6 +21,14 @@ import anyio.to_thread
 
 from starlette._utils import create_collapsing_task_group
 from starlette.background import BackgroundTask
+from starlette.cachecontrol import (
+    SCOPE_CACHE_CONTROL,
+    CacheControl,
+    cache_control_salt,
+    classify_cache_control_header,
+    enforce_cache_control,
+    scope_cache_control,
+)
 from starlette.concurrency import iterate_in_threadpool
 from starlette.datastructures import URL, Headers, MutableHeaders
 from starlette.requests import ClientDisconnect
@@ -38,13 +46,38 @@ class Response:
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
         background: BackgroundTask | None = None,
+        *,
+        cache_control: CacheControl | None = None,
     ) -> None:
         self.status_code = status_code
         if media_type is not None:
             self.media_type = media_type
         self.background = background
+        self.cache_control = cache_control
         self.body = self.render(content)
         self.init_headers(headers)
+        self._apply_cache_control()
+
+    def _apply_cache_control(self) -> None:
+        """Validate and emit the declared ``Cache-Control`` header.
+
+        An explicit header is allowed to be stricter than the classification the
+        response was built with, but never weaker, so a private response cannot
+        be published into a shared cache by mistake.
+        """
+        if self.cache_control is None:
+            return
+        existing_header = self.headers.get("cache-control")
+        if existing_header is None:
+            self.headers["cache-control"] = self.cache_control.header_value
+        else:
+            header_classification = classify_cache_control_header(existing_header)
+            if header_classification.level < self.cache_control.level:
+                raise ValueError(
+                    f"Cache-Control header {existing_header!r} is weaker than the "
+                    f"declared cache classification {self.cache_control.header_value!r}."
+                )
+            self.cache_control = header_classification
 
     def render(self, content: Any) -> bytes | memoryview:
         if content is None:
@@ -165,9 +198,25 @@ class Response:
 
         return wrapped
 
+    def _wrap_cache_control_send(self, scope: Scope, send: Send) -> Send:
+        async def wrapped(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                effective = enforce_cache_control(message["headers"], scope)
+                self.cache_control = effective
+            await send(message)
+
+        return wrapped
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
             send = self._wrap_websocket_denial_send(send)
+        elif SCOPE_CACHE_CONTROL in scope:
+            required = scope_cache_control(scope)
+            if required is not None and (self.cache_control is None or required.level > self.cache_control.level):
+                self.cache_control = required
+                if self.headers.get("cache-control") is None:
+                    self.headers["cache-control"] = required.header_value
+            send = self._wrap_cache_control_send(scope, send)
         await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
         await send({"type": "http.response.body", "body": self.body})
 
@@ -193,8 +242,10 @@ class JSONResponse(Response):
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
         background: BackgroundTask | None = None,
+        *,
+        cache_control: CacheControl | None = None,
     ) -> None:
-        super().__init__(content, status_code, headers, media_type, background)
+        super().__init__(content, status_code, headers, media_type, background, cache_control=cache_control)
 
     def render(self, content: Any) -> bytes:
         return json.dumps(
@@ -213,8 +264,16 @@ class RedirectResponse(Response):
         status_code: int = 307,
         headers: Mapping[str, str] | None = None,
         background: BackgroundTask | None = None,
+        *,
+        cache_control: CacheControl | None = None,
     ) -> None:
-        super().__init__(content=b"", status_code=status_code, headers=headers, background=background)
+        super().__init__(
+            content=b"",
+            status_code=status_code,
+            headers=headers,
+            background=background,
+            cache_control=cache_control,
+        )
         self.headers["location"] = quote(str(url), safe=":/%#?=@[]!$&'()*+,;")
 
 
@@ -234,6 +293,8 @@ class StreamingResponse(Response):
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
         background: BackgroundTask | None = None,
+        *,
+        cache_control: CacheControl | None = None,
     ) -> None:
         if isinstance(content, AsyncIterable):
             self.body_iterator = content
@@ -242,7 +303,9 @@ class StreamingResponse(Response):
         self.status_code = status_code
         self.media_type = self.media_type if media_type is None else media_type
         self.background = background
+        self.cache_control = cache_control
         self.init_headers(headers)
+        self._apply_cache_control()
 
     async def listen_for_disconnect(self, receive: Receive) -> None:
         while True:
@@ -314,6 +377,8 @@ class FileResponse(Response):
         filename: str | None = None,
         stat_result: os.stat_result | None = None,
         content_disposition_type: str = "attachment",
+        *,
+        cache_control: CacheControl | None = None,
     ) -> None:
         self.path = path
         self.status_code = status_code
@@ -322,7 +387,9 @@ class FileResponse(Response):
             media_type = guess_type(filename or path)[0] or "application/octet-stream"
         self.media_type = media_type
         self.background = background
+        self.cache_control = cache_control
         self.init_headers(headers)
+        self._apply_cache_control()
         self.headers.setdefault("accept-ranges", "bytes")
         if self.filename is not None:
             content_disposition_filename = quote(self.filename)
@@ -338,12 +405,35 @@ class FileResponse(Response):
     def set_stat_headers(self, stat_result: os.stat_result) -> None:
         content_length = str(stat_result.st_size)
         last_modified = formatdate(stat_result.st_mtime, usegmt=True)
-        etag_base = str(stat_result.st_mtime) + "-" + str(stat_result.st_size)
-        etag = f'"{hashlib.md5(etag_base.encode(), usedforsecurity=False).hexdigest()}"'
+        etag = self.build_etag(stat_result)
 
         self.headers.setdefault("content-length", content_length)
         self.headers.setdefault("last-modified", last_modified)
         self.headers.setdefault("etag", etag)
+
+    def build_etag(self, stat_result: os.stat_result) -> str:
+        """Build the validator for this response variant.
+
+        Private and ``no-store`` variants get a distinct ETag so a conditional
+        request authenticated against one identity can never reuse the validator
+        of the public variant of the same underlying file.
+        """
+        etag_base = str(stat_result.st_mtime) + "-" + str(stat_result.st_size)
+        salt = cache_control_salt(self.cache_control or CacheControl.PUBLIC)
+        if salt is not None:
+            etag_base = salt.decode() + ":" + etag_base
+        return f'"{hashlib.md5(etag_base.encode(), usedforsecurity=False).hexdigest()}"'
+
+    def _refresh_etag(self, cache_control: CacheControl) -> None:
+        """Recompute a framework-managed ETag after the classification changed."""
+        if self.stat_result is None or cache_control is CacheControl.PUBLIC:
+            return
+        etag_header = self.headers.get("etag")
+        if etag_header is None:
+            return
+        refreshed = self.build_etag(self.stat_result)
+        if etag_header != refreshed:
+            self.headers["etag"] = refreshed
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         scope_type = scope["type"]
@@ -351,6 +441,13 @@ class FileResponse(Response):
         send_pathsend = scope_type == "http" and "http.response.pathsend" in scope.get("extensions", {})
         if scope_type == "websocket":
             send = self._wrap_websocket_denial_send(send)
+        elif SCOPE_CACHE_CONTROL in scope:
+            required = scope_cache_control(scope)
+            if required is not None and (self.cache_control is None or required.level > self.cache_control.level):
+                self.cache_control = required
+                self._apply_cache_control()
+                self._refresh_etag(required)
+            send = self._wrap_cache_control_send(scope, send)
 
         if self.stat_result is None:
             try:
@@ -380,9 +477,14 @@ class FileResponse(Response):
             try:
                 ranges = self._parse_range_header(http_range, stat_result.st_size)
             except MalformedRangeHeader as exc:
-                return await PlainTextResponse(exc.content, status_code=400)(scope, receive, send)
+                response = PlainTextResponse(exc.content, status_code=400, cache_control=self.cache_control)
+                return await response(scope, receive, send)
             except RangeNotSatisfiable as exc:
-                response = PlainTextResponse(status_code=416, headers={"Content-Range": f"bytes */{exc.max_size}"})
+                response = PlainTextResponse(
+                    status_code=416,
+                    headers={"Content-Range": f"bytes */{exc.max_size}"},
+                    cache_control=self.cache_control,
+                )
                 return await response(scope, receive, send)
 
             if len(ranges) == 0:

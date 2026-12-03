@@ -11,6 +11,7 @@ import anyio
 import anyio.to_thread
 
 from starlette._utils import get_route_path
+from starlette.cachecontrol import CacheControl, apply_scope_cache_control, scope_cache_control
 from starlette.datastructures import URL, Headers
 from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, RedirectResponse, Response
@@ -46,6 +47,7 @@ class StaticFiles:
         html: bool = False,
         check_dir: bool = True,
         follow_symlink: bool = False,
+        cache_control: CacheControl | None = None,
     ) -> None:
         self.directory = directory
         self.packages = packages
@@ -53,6 +55,7 @@ class StaticFiles:
         self.html = html
         self.config_checked = False
         self.follow_symlink = follow_symlink
+        self.cache_control = cache_control
         if check_dir and directory is not None and not os.path.isdir(directory):
             raise RuntimeError(f"Directory '{directory}' does not exist")
 
@@ -99,6 +102,9 @@ class StaticFiles:
         if not self.config_checked:
             await self.check_config()
             self.config_checked = True
+
+        if self.cache_control is not None:
+            apply_scope_cache_control(scope, self.cache_control)
 
         path = self.get_path(scope)
         response = await self.get_response(path, scope)
@@ -154,7 +160,12 @@ class StaticFiles:
             # Check for '404.html' if we're in HTML mode.
             full_path, stat_result = await anyio.to_thread.run_sync(self.lookup_path, "404.html")
             if stat_result and stat.S_ISREG(stat_result.st_mode):
-                return FileResponse(full_path, stat_result=stat_result, status_code=404)
+                return FileResponse(
+                    full_path,
+                    stat_result=stat_result,
+                    status_code=404,
+                    cache_control=self._effective_cache_control(scope),
+                )
         raise HTTPException(status_code=404)
 
     def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
@@ -186,11 +197,29 @@ class StaticFiles:
         status_code: int = 200,
     ) -> Response:
         request_headers = Headers(scope=scope)
+        cache_control = self._effective_cache_control(scope)
 
-        response = FileResponse(full_path, status_code=status_code, stat_result=stat_result)
-        if self.is_not_modified(response.headers, request_headers):
+        response = FileResponse(
+            full_path,
+            status_code=status_code,
+            stat_result=stat_result,
+            cache_control=cache_control,
+        )
+        # A `no-store` variant must be revalidated against the current identity on
+        # every request and never answer a conditional request with a stored 304.
+        allows_conditional = cache_control is None or cache_control.allows_conditional_response()
+        if allows_conditional and self.is_not_modified(response.headers, request_headers):
             return NotModifiedResponse(response.headers)
         return response
+
+    def _effective_cache_control(self, scope: Scope) -> CacheControl | None:
+        """Return the strictest classification inherited by this request."""
+        inherited = scope_cache_control(scope)
+        if self.cache_control is None:
+            return inherited
+        if inherited is None:
+            return self.cache_control
+        return self.cache_control if self.cache_control.level >= inherited.level else inherited
 
     async def check_config(self) -> None:
         """

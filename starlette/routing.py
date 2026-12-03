@@ -15,6 +15,12 @@ from typing import Any, TypeVar
 
 from starlette._exception_handler import wrap_app_handling_exceptions
 from starlette._utils import get_route_path, is_async_callable, parse_host_header
+from starlette.cachecontrol import (
+    SCOPE_CACHE_CONTROL,
+    CacheControl,
+    CacheControlMiddleware,
+    apply_scope_cache_control,
+)
 from starlette.concurrency import run_in_threadpool
 from starlette.convertors import CONVERTOR_TYPES, Convertor
 from starlette.datastructures import URL, Headers, URLPath
@@ -192,7 +198,11 @@ class BaseRoute:
         match, child_scope = self.matches(scope)
         if match is Match.NONE:
             if scope["type"] == "http":
-                response = PlainTextResponse("Not Found", status_code=404)
+                response = PlainTextResponse(
+                    "Not Found",
+                    status_code=404,
+                    cache_control=scope.get(SCOPE_CACHE_CONTROL),
+                )
                 await response(scope, receive, send)
             elif scope["type"] == "websocket":  # pragma: no branch
                 websocket_close = WebSocketClose()
@@ -214,12 +224,14 @@ class Route(BaseRoute):
         include_in_schema: bool = True,
         middleware: Sequence[Middleware] | None = None,
         max_body_size: int | None = None,
+        cache_control: CacheControl | None = None,
     ) -> None:
         assert path.startswith("/"), "Routed paths must start with '/'"
         self.path = path
         self.endpoint = endpoint
         self.name = get_name(endpoint) if name is None else name
         self.include_in_schema = include_in_schema
+        self.cache_control = cache_control
 
         endpoint_handler = endpoint
         while isinstance(endpoint_handler, functools.partial):
@@ -278,12 +290,19 @@ class Route(BaseRoute):
         return URLPath(path=path, protocol="http")
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.cache_control is not None:
+            apply_scope_cache_control(scope, self.cache_control)
         if self.methods and scope["method"] not in self.methods:
             headers = {"Allow": ", ".join(self.methods)}
             if "app" in scope:
                 raise HTTPException(status_code=405, headers=headers)
             else:
-                response = PlainTextResponse("Method Not Allowed", status_code=405, headers=headers)
+                response = PlainTextResponse(
+                    "Method Not Allowed",
+                    status_code=405,
+                    headers=headers,
+                    cache_control=self.cache_control,
+                )
             await response(scope, receive, send)
         else:
             await self.app(scope, receive, send)
@@ -379,10 +398,12 @@ class Mount(BaseRoute):
         *,
         middleware: Sequence[Middleware] | None = None,
         max_body_size: int | None = None,
+        cache_control: CacheControl | None = None,
     ) -> None:
         assert path == "" or path.startswith("/"), "Routed paths must start with '/'"
         assert app is not None or routes is not None, "Either 'app=...', or 'routes=' must be specified"
         self.path = path.rstrip("/")
+        self.cache_control = cache_control
         if app is not None:
             self._base_app: ASGIApp = app
         else:
@@ -461,6 +482,8 @@ class Mount(BaseRoute):
         raise NoMatchFound(name, path_params)
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.cache_control is not None:
+            apply_scope_cache_control(scope, self.cache_control)
         await self.app(scope, receive, send)
 
     def __eq__(self, other: Any) -> bool:
@@ -595,10 +618,12 @@ class Router:
         *,
         middleware: Sequence[Middleware] | None = None,
         max_body_size: int | None = None,
+        cache_control: CacheControl | None = None,
     ) -> None:
         self.routes = [] if routes is None else list(routes)
         self.redirect_slashes = redirect_slashes
         self.default = self.not_found if default is None else default
+        self.cache_control = cache_control
 
         if lifespan is None:
             self.lifespan_context: Lifespan[Any] = _DefaultLifespan(self)
@@ -620,6 +645,10 @@ class Router:
             self.lifespan_context = lifespan
 
         self.middleware_stack = self.app
+        if cache_control is not None:
+            # The wrapper records the parent default in the scope; nested mounts
+            # and routes can only tighten it, never relax it.
+            self.middleware_stack = CacheControlMiddleware(self.middleware_stack, cache_control)
         if middleware:
             for cls, args, kwargs in reversed(middleware):
                 self.middleware_stack = cls(self.middleware_stack, *args, **kwargs)
@@ -638,7 +667,11 @@ class Router:
         if "app" in scope:
             raise HTTPException(status_code=404)
         else:
-            response = PlainTextResponse("Not Found", status_code=404)
+            response = PlainTextResponse(
+                "Not Found",
+                status_code=404,
+                cache_control=scope.get(SCOPE_CACHE_CONTROL),
+            )
         await response(scope, receive, send)
 
     def url_path_for(self, name: str, /, **path_params: Any) -> URLPath:
