@@ -2,14 +2,25 @@ from __future__ import annotations
 
 import html
 import inspect
+import logging
+import re
 import sys
 import traceback
+import uuid
+from collections.abc import Mapping
 
 from starlette._utils import is_async_callable
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, ExceptionHandler, Message, Receive, Scope, Send
+
+logger = logging.getLogger(__name__)
+
+_ERROR_BOUNDARY_SCOPE_KEY = "starlette.error_boundary"
+_CORRELATION_ID_SCOPE_KEY = "starlette.correlation_id"
+_CORRELATION_ID_HEADERS = (b"x-request-id", b"x-correlation-id", b"x-trace-id")
+_CORRELATION_ID_PATTERN = re.compile(r"[^A-Za-z0-9._~:/+=@-]")
 
 STYLES = """
 p {
@@ -131,6 +142,10 @@ class ServerErrorMiddleware:
     If 'debug' is set, then traceback responses will be returned,
     otherwise the designated 'handler' will be called.
 
+    For mounted applications, the outermost middleware owns the error response.
+    Debug details are only disclosed when every application boundary on the
+    request path has debug enabled.
+
     This middleware class should generally be used to wrap *everything*
     else up, so that unhandled exceptions anywhere in the stack
     always result in an appropriate 500 response.
@@ -151,6 +166,20 @@ class ServerErrorMiddleware:
             await self.app(scope, receive, send)
             return
 
+        boundaries: list[ServerErrorMiddleware] = scope.setdefault(_ERROR_BOUNDARY_SCOPE_KEY, [])
+        is_outermost = not boundaries
+        if is_outermost:
+            correlation_id = self._resolve_correlation_id(scope)
+            scope[_CORRELATION_ID_SCOPE_KEY] = correlation_id
+            scope.setdefault("correlation_id", correlation_id)
+            scope.setdefault("request_id", correlation_id)
+
+        # Register this application's policy before entering the rest of the
+        # stack. If an exception is raised, the outermost boundary can see every
+        # policy that participated in the request. Nested boundaries deliberately
+        # do not send their own error responses: only the outermost one may
+        # disclose details or commit to a safe error page.
+        boundaries.append(self)
         response_started = False
 
         async def _send(message: Message) -> None:
@@ -163,27 +192,110 @@ class ServerErrorMiddleware:
         try:
             await self.app(scope, receive, _send)
         except Exception as exc:
-            request = Request(scope)
-            if self.debug:
-                # In debug mode, return traceback responses.
-                response = await run_in_threadpool(self.debug_response, request, exc)
-            elif self.handler is None:
-                # Use our default 500 error handler.
-                response = self.error_response(request, exc)
-            else:
-                # Use an installed 500 error handler.
-                if is_async_callable(self.handler):
-                    response = await self.handler(request, exc)  # type: ignore[assignment, arg-type]
-                else:
-                    response = await run_in_threadpool(self.handler, request, exc)  # type: ignore[arg-type]
+            if not is_outermost:
+                # A surrounding Starlette application owns the response. Let it
+                # decide whether this error may be disclosed.
+                raise
 
-            if not response_started:
-                await response(scope, receive, send)
+            try:
+                correlation_id = self._resolve_correlation_id(scope)
+                scope[_CORRELATION_ID_SCOPE_KEY] = correlation_id
+                self._log_error(exc, correlation_id)
+
+                request = Request(scope)
+                # Details are only disclosed when every application boundary on
+                # the request path allows debug responses. This makes an inner
+                # development tool unable to leak a traceback through a public
+                # deployment wrapper.
+                if all(boundary.debug for boundary in boundaries):
+                    response = await run_in_threadpool(self.debug_response, request, exc)
+                else:
+                    if self.debug:
+                        handler = next(
+                            (boundary.handler for boundary in boundaries if boundary.handler is not None), None
+                        )
+                    else:
+                        # A public boundary never delegates error disclosure to a
+                        # handler installed by a mounted application.
+                        handler = self.handler
+                    if handler is None:
+                        # Use our default 500 error handler.
+                        response = self.error_response(request, exc)
+                    else:
+                        # Prefer the outermost installed 500 handler, so the
+                        # public site's safe error page wins over handlers on
+                        # applications mounted deeper in the stack.
+                        if is_async_callable(handler):
+                            response = await handler(request, exc)  # type: ignore[assignment, arg-type]
+                        else:
+                            response = await run_in_threadpool(handler, request, exc)  # type: ignore[arg-type]
+
+                if not response_started:
+                    await response(scope, receive, send)
+            finally:
+                boundaries.clear()
+                scope.pop(_ERROR_BOUNDARY_SCOPE_KEY, None)
 
             # We always continue to raise the exception.
             # This allows servers to log the error, or allows test clients
             # to optionally raise the error within the test case.
-            raise exc
+            raise
+        else:
+            boundaries.remove(self)
+            if is_outermost:
+                scope.pop(_ERROR_BOUNDARY_SCOPE_KEY, None)
+
+    def _resolve_correlation_id(self, scope: Scope) -> str:
+        state = scope.get("state")
+        if isinstance(state, Mapping):
+            for key in ("correlation_id", "request_id"):
+                value = state.get(key)
+                if isinstance(value, str):
+                    correlation_id = self._sanitize_correlation_id(value)
+                    if correlation_id is not None:
+                        return correlation_id
+
+        for key in ("correlation_id", "request_id"):
+            value = scope.get(key)
+            if isinstance(value, str):
+                correlation_id = self._sanitize_correlation_id(value)
+                if correlation_id is not None:
+                    return correlation_id
+
+        headers = scope.get("headers", [])
+        for name in _CORRELATION_ID_HEADERS:
+            for header_name, header_value in headers:
+                if header_name.lower() == name:
+                    value = self._sanitize_correlation_id(header_value.decode("latin-1"))
+                    if value is not None:
+                        return value
+
+        correlation_id = scope.get(_CORRELATION_ID_SCOPE_KEY)
+        if isinstance(correlation_id, str):
+            existing = self._sanitize_correlation_id(correlation_id)
+            if existing is not None:
+                return existing
+
+        return uuid.uuid4().hex
+
+    @staticmethod
+    def _sanitize_correlation_id(value: str) -> str | None:
+        value = _CORRELATION_ID_PATTERN.sub("", value.strip())[:128]
+        return value or None
+
+    def _log_error(self, exc: Exception, correlation_id: str) -> None:
+        exception_type = type(exc).__name__
+        logger.error(
+            "Unhandled exception request_id=%s exception_type=%s",
+            correlation_id,
+            exception_type,
+            extra={
+                "request_id": correlation_id,
+                "correlation_id": correlation_id,
+                "exception_type": exception_type,
+                "exception_class": exception_type,
+            },
+        )
 
     def format_line(self, index: int, line: str, frame_lineno: int, frame_index: int) -> str:
         values = {

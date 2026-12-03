@@ -113,6 +113,58 @@ In order to deal with this behaviour correctly, the middleware stack of a
 * Router
 * Endpoints
 
+### Nested applications and disclosure boundaries
+
+Each `Starlette` application is an error disclosure boundary. An application only renders
+debug tracebacks when its own `debug` setting allows it and every enclosing application on
+the request path also allows them. A mounted development tool can therefore keep tracebacks
+for local development, while a public wrapper still returns its own safe 500 response for
+errors raised deep inside the mount.
+
+When an error escapes a mounted application, the mounted application re-raises without
+committing its own error response. Only the outermost error boundary sends the response,
+preferring its installed 500 handler over handlers configured deeper in the stack. A public
+boundary never delegates to a mounted handler: it uses its own 500 handler, or the default
+safe 500 response when none is configured. A debug boundary may use an outer mounted handler
+if it has no handler of its own.
+
+```python
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+from starlette.routing import Mount, Route
+
+
+async def boom(request):
+    raise RuntimeError("local-only detail")
+
+
+async def public_error(request, exc):
+    return PlainTextResponse("Internal Server Error", status_code=500)
+
+
+tool = Starlette(debug=True, routes=[Route("/boom", boom)])
+middle = Starlette(debug=True, routes=[Mount("/tool", tool)])
+
+# This wrapper is public, so the inner debug setting cannot disclose details.
+app = Starlette(
+    debug=False,
+    routes=[Mount("/api", middle)],
+    exception_handlers={Exception: public_error},
+)
+```
+
+Unhandled errors are also written to the `starlette.middleware.errors` logger. Each record
+contains the request correlation ID and the exception class, but never the exception message
+or traceback. The correlation ID is read from `X-Request-ID`, `X-Correlation-ID`, `X-Trace-ID`,
+`scope["correlation_id"]`, `scope["request_id"]`, or request state, and is generated when
+none is present. The ID may be sanitized before it is logged, and is exposed to downstream
+middleware as `scope["correlation_id"]` and `scope["request_id"]` when those keys are absent.
+
+If the response has already started, including when a background task fails after the response
+body was sent, the boundary still logs the error and runs the configured error handler, but
+the handler's response is discarded. A second error page is never appended to bytes that have
+already been sent.
+
 ## HTTPException
 
 The `HTTPException` class provides a base class that you can use for any handled exceptions.
