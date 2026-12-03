@@ -10,19 +10,27 @@ import os
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from dataclasses import astuple, dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from urllib.parse import unquote, urlparse
 
 from tests import utils
 from tests.repository_simulator import RepositorySimulator
-from tuf.api.exceptions import UnsignedMetadataError
+from tuf.api.exceptions import DownloadHTTPError, UnsignedMetadataError
 from tuf.api.metadata import (
     SPECIFICATION_VERSION,
     TOP_LEVEL_ROLE_NAMES,
     DelegatedRole,
     Targets,
 )
-from tuf.ngclient import Updater
+from tuf.ngclient import (
+    DelegationSearchDiagnostic,
+    DelegationSearchStopReason,
+    FetcherInterface,
+    Updater,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -118,14 +126,21 @@ class TestDelegations(unittest.TestCase):
             self.sim.targets.version += 1
         self.sim.update_snapshot()
 
-    def _init_updater(self) -> Updater:
+    def _init_updater(
+        self,
+        delegation_diagnostics: list[
+            DelegationSearchDiagnostic
+        ] | None = None,
+        fetcher: FetcherInterface | None = None,
+    ) -> Updater:
         """Create a new Updater instance"""
         return Updater(
             self.metadata_dir,
             "https://example.com/metadata/",
             self.targets_dir,
             "https://example.com/targets/",
-            self.sim,
+            fetcher or self.sim,
+            delegation_diagnostics=delegation_diagnostics,
             bootstrap=self.sim.signed_roots[0],
         )
 
@@ -617,6 +632,147 @@ class TestTargetFileSearch(TestDelegations):
         # order and the corresponding metadata files were persisted
         self.assertListEqual(self.sim.fetch_tracker.metadata, exp_calls)
         self._assert_files_exist(exp_files)
+
+
+class MissingMetadataFetcher(FetcherInterface):
+    """Serve repository metadata except for the configured roles."""
+
+    def __init__(
+        self,
+        repository: RepositorySimulator,
+        missing_roles: set[str],
+    ) -> None:
+        self._repository = repository
+        self._missing_roles = missing_roles
+
+    def _fetch(self, url: str) -> Iterator[bytes]:
+        path = urlparse(url).path
+        if path.startswith("/metadata/") and path.endswith(".json"):
+            metadata_name = path[len("/metadata/") : -len(".json")]
+            _, _, role = metadata_name.partition(".")
+            if not role:
+                role = metadata_name
+            if unquote(role) in self._missing_roles:
+                raise DownloadHTTPError(f"Unknown role {role}", 404)
+
+        yield from self._repository._fetch(url)
+
+
+class TestDelegationSearchDiagnostics(TestDelegations):
+    def _init_small_repository(
+        self, *delegations: TestDelegation
+    ) -> None:
+        self._init_repo(DelegationsTestCase(list(delegations)))
+        self.setup_subtest()
+
+    def assert_stop_diagnostic(
+        self,
+        diagnostics: list[DelegationSearchDiagnostic],
+        role: str,
+        reason: DelegationSearchStopReason,
+    ) -> None:
+        self.assertEqual(len(diagnostics), 1)
+        diagnostic = diagnostics[0]
+        self.assertEqual(diagnostic.role, role)
+        self.assertEqual(diagnostic.stop_reason, reason)
+        self.assertIsInstance(diagnostic.timestamp, datetime)
+        self.assertEqual(diagnostic.timestamp.tzinfo, UTC)
+
+    def test_terminating_delegation_stops_search(self) -> None:
+        self._init_small_repository(
+            TestDelegation("targets", "A", terminating=True),
+            TestDelegation("targets", "B"),
+        )
+        diagnostics: list[DelegationSearchDiagnostic] = []
+        updater = self._init_updater(diagnostics)
+        updater.refresh()
+        self.sim.fetch_tracker.metadata.clear()
+
+        self.assertIsNone(updater.get_targetinfo("missingpath"))
+
+        self.assert_stop_diagnostic(
+            diagnostics,
+            "A",
+            DelegationSearchStopReason.TERMINATING,
+        )
+        self.assertEqual(self.sim.fetch_tracker.metadata, [("A", 1)])
+
+    def test_missing_metadata_stops_search(self) -> None:
+        self._init_small_repository(
+            TestDelegation("targets", "A"),
+            TestDelegation("targets", "B"),
+        )
+        diagnostics: list[DelegationSearchDiagnostic] = []
+        fetcher = MissingMetadataFetcher(self.sim, {"A"})
+        updater = self._init_updater(diagnostics, fetcher)
+        updater.refresh()
+        self.sim.fetch_tracker.metadata.clear()
+
+        with self.assertRaises(DownloadHTTPError):
+            updater.get_targetinfo("missingpath")
+
+        self.assert_stop_diagnostic(
+            diagnostics,
+            "A",
+            DelegationSearchStopReason.METADATA_UNAVAILABLE,
+        )
+
+    def test_exhausted_delegations_stop_search(self) -> None:
+        self._init_small_repository(
+            TestDelegation("targets", "A"),
+            TestDelegation("targets", "B"),
+        )
+        diagnostics: list[DelegationSearchDiagnostic] = []
+        updater = self._init_updater(diagnostics)
+        updater.refresh()
+        self.sim.fetch_tracker.metadata.clear()
+
+        self.assertIsNone(updater.get_targetinfo("missingpath"))
+
+        self.assert_stop_diagnostic(
+            diagnostics,
+            "B",
+            DelegationSearchStopReason.EXHAUSTED,
+        )
+        self.assertEqual(
+            self.sim.fetch_tracker.metadata,
+            [("A", 1), ("B", 1)],
+        )
+
+    def test_max_delegations_stops_search(self) -> None:
+        self._init_small_repository(
+            TestDelegation("targets", "A"),
+            TestDelegation("targets", "B"),
+        )
+        diagnostics: list[DelegationSearchDiagnostic] = []
+        updater = self._init_updater(diagnostics)
+        updater.config.max_delegations = 1
+        updater.refresh()
+        self.sim.fetch_tracker.metadata.clear()
+
+        self.assertIsNone(updater.get_targetinfo("missingpath"))
+
+        self.assert_stop_diagnostic(
+            diagnostics,
+            "A",
+            DelegationSearchStopReason.MAX_DELEGATIONS_REACHED,
+        )
+
+    def test_successful_search_records_no_stop_diagnostic(self) -> None:
+        test_case = DelegationsTestCase(
+            delegations=[TestDelegation("targets", "A")],
+            target_files=[TestTarget("A", b"content", "package")],
+        )
+        self._init_repo(test_case)
+        self.sim.md_delegates["A"].signed.version += 1
+        self.sim.update_snapshot()
+        self.setup_subtest()
+
+        diagnostics: list[DelegationSearchDiagnostic] = []
+        updater = self._init_updater(diagnostics)
+
+        self.assertIsNotNone(updater.get_targetinfo("package"))
+        self.assertEqual(diagnostics, [])
 
 
 if __name__ == "__main__":

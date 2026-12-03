@@ -5,11 +5,17 @@
 
 from tuf.api.metadata import TargetFile
 from tuf.ngclient.config import UpdaterConfig
+from tuf.ngclient.diagnostics import (
+    DelegationSearchDiagnostic,
+    DelegationSearchStopReason,
+)
 from tuf.ngclient.fetcher import FetcherInterface
 from tuf.ngclient.updater import Updater
 from tuf.ngclient.urllib3_fetcher import Urllib3Fetcher
 
 __all__ = [  # noqa: PLE0604
+    DelegationSearchDiagnostic.__name__,
+    DelegationSearchStopReason.__name__,
     FetcherInterface.__name__,
     Urllib3Fetcher.__name__,
     TargetFile.__name__,

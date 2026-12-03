@@ -13,7 +13,7 @@ The ngclient module contains a complete TUF client library implementation.
 
    tuf.ngclient.updater
    tuf.ngclient.config
+   tuf.ngclient.diagnostics
    tuf.ngclient.fetcher
 
 .. _detailed client workflow: https://theupdateframework.github.io/specification/latest/#detailed-client-workflow
-

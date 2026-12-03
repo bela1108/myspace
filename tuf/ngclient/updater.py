@@ -54,6 +54,7 @@ Custom ``FetcherInterface`` implementations are possible. The alternative
 
 from __future__ import annotations
 
+from collections.abc import MutableSequence
 import contextlib
 import logging
 import os
@@ -67,6 +68,10 @@ from tuf.api import exceptions
 from tuf.api.metadata import Root, Snapshot, TargetFile, Targets, Timestamp
 from tuf.ngclient._internal.trusted_metadata_set import TrustedMetadataSet
 from tuf.ngclient.config import EnvelopeType, UpdaterConfig
+from tuf.ngclient.diagnostics import (
+    DelegationSearchDiagnostic,
+    DelegationSearchStopReason,
+)
 from tuf.ngclient.urllib3_fetcher import Urllib3Fetcher
 
 if TYPE_CHECKING:
@@ -92,6 +97,9 @@ class Updater:
             download both metadata and targets. Default is ``Urllib3Fetcher``
         config: ``Optional``; ``UpdaterConfig`` could be used to setup common
             configuration options.
+        delegation_diagnostics: ``Optional``; mutable sequence used to collect
+            one diagnostic when a delegation search stops. Defaults to
+            ``None``, which disables diagnostics.
         bootstrap: Initial root metadata bytes. This argument is required.
             Pass the embedded root metadata bytes for secure initialization.
             Pass ``None`` only if you explicitly want to use the cached
@@ -111,6 +119,9 @@ class Updater:
         target_base_url: str | None = None,
         fetcher: FetcherInterface | None = None,
         config: UpdaterConfig | None = None,
+        delegation_diagnostics: MutableSequence[
+            DelegationSearchDiagnostic
+        ] | None = None,
         *,
         bootstrap: bytes | None,
     ):
@@ -129,6 +140,7 @@ class Updater:
             self._fetcher = Urllib3Fetcher(
                 app_user_agent=self.config.app_user_agent
             )
+        self._delegation_diagnostics = delegation_diagnostics
         supported_envelopes = [EnvelopeType.METADATA, EnvelopeType.SIMPLE]
         if self.config.envelope_type not in supported_envelopes:
             raise ValueError(
@@ -517,6 +529,15 @@ class Updater:
         # is needed to load and verify the delegated targets metadata.
         delegations_to_visit = [(Targets.type, Root.type)]
         visited_role_names: set[str] = set()
+        terminating_role: str | None = None
+
+        def record_stop(
+            role: str, reason: DelegationSearchStopReason
+        ) -> None:
+            if self._delegation_diagnostics is not None:
+                self._delegation_diagnostics.append(
+                    DelegationSearchDiagnostic.create(role, reason)
+                )
 
         # Preorder depth-first traversal of the graph of target delegations.
         while (
@@ -533,7 +554,14 @@ class Updater:
 
             # The metadata for 'role_name' must be downloaded/updated before
             # its targets, delegations, and child roles can be inspected.
-            targets = self._load_targets(role_name, parent_role)
+            try:
+                targets = self._load_targets(role_name, parent_role)
+            except exceptions.DownloadError:
+                record_stop(
+                    role_name,
+                    DelegationSearchStopReason.METADATA_UNAVAILABLE,
+                )
+                raise
 
             target = targets.targets.get(target_filepath)
 
@@ -556,6 +584,7 @@ class Updater:
                     child_roles_to_visit.append((child_name, role_name))
                     if terminating:
                         logger.debug("Not backtracking to other roles")
+                        terminating_role = child_name
                         delegations_to_visit = []
                         break
                 # Push 'child_roles_to_visit' in reverse order of appearance
@@ -565,10 +594,24 @@ class Updater:
                 delegations_to_visit.extend(child_roles_to_visit)
 
         if len(delegations_to_visit) > 0:
+            record_stop(
+                role_name,
+                DelegationSearchStopReason.MAX_DELEGATIONS_REACHED,
+            )
             logger.debug(
                 "%d roles left to visit, but allowed at most %d delegations",
                 len(delegations_to_visit),
                 self.config.max_delegations,
+            )
+        elif terminating_role is not None:
+            record_stop(
+                terminating_role,
+                DelegationSearchStopReason.TERMINATING,
+            )
+        else:
+            record_stop(
+                role_name,
+                DelegationSearchStopReason.EXHAUSTED,
             )
 
         # If this point is reached then target is not found, return None
