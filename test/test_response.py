@@ -32,6 +32,7 @@ from urllib3.response import (  # type: ignore[attr-defined]
     BytesQueueBuffer,
     GzipDecoder,
     HTTPResponse,
+    ResponseQuota,
     brotli,
 )
 from urllib3.util.response import is_fp_closed
@@ -209,6 +210,127 @@ def sock() -> typing.Generator[socket.socket]:
     s = socket.socket()
     yield s
     s.close()
+
+
+class TestResponseQuota:
+    @staticmethod
+    def _gzip_response(data: bytes, **kwargs: typing.Any) -> HTTPResponse:
+        return HTTPResponse(
+            BytesIO(gzip.compress(data)),
+            headers={"content-encoding": "gzip"},
+            preload_content=False,
+            **kwargs,
+        )
+
+    def test_quota_disabled_by_default(self) -> None:
+        resp = HTTPResponse(BytesIO(b"foo"), preload_content=False)
+        assert resp.quota is None
+        assert resp.read() == b"foo"
+
+    def test_quota_records_transport_and_decoded(self) -> None:
+        quota = ResponseQuota()
+        resp = self._gzip_response(b"local compressed text", quota=quota)
+
+        assert resp.read() == b"local compressed text"
+        assert quota.decoded_bytes == len(b"local compressed text")
+        assert quota.transport_bytes == resp.tell()
+        assert quota.transport_bytes > 0
+        assert quota.entries == [
+            ("transport", quota.transport_bytes),
+            ("decoded", quota.decoded_bytes),
+        ]
+        assert quota.state == "active"
+
+    def test_quota_mixed_read_and_readinto(self) -> None:
+        # Mixing the two read APIs must keep both counters contiguous:
+        # decoded output adds up to the plain text, transport input adds up
+        # to the compressed bytes on the wire.
+        payload = b"mixed read APIs keep the quota ledger in sync"
+        quota = ResponseQuota()
+        resp = self._gzip_response(payload, quota=quota)
+
+        chunks = [resp.read(7)]
+        buf = bytearray(11)
+        assert resp.readinto(buf) == 11
+        chunks.append(bytes(buf))
+        chunks.append(resp.read())
+
+        assert b"".join(chunks) == payload
+        assert quota.decoded_bytes == len(payload)
+        assert quota.transport_bytes == resp.tell()
+        decoded_entries = [n for kind, n in quota.entries if kind == "decoded"]
+        transport_entries = [n for kind, n in quota.entries if kind == "transport"]
+        assert sum(decoded_entries) == len(payload)
+        assert sum(transport_entries) == quota.transport_bytes
+        # One decoded entry per read call, each matching what the caller got.
+        assert decoded_entries == [7, 11, len(payload) - 18]
+
+    def test_quota_readinto_then_stream(self) -> None:
+        payload = b"stream picks up where readinto left off"
+        quota = ResponseQuota()
+        resp = self._gzip_response(payload, quota=quota)
+
+        buf = bytearray(5)
+        assert resp.readinto(buf) == 5
+        streamed = list(resp.stream(amt=6))
+
+        assert bytes(buf) + b"".join(streamed) == payload
+        assert quota.decoded_bytes == len(payload)
+        assert quota.transport_bytes == resp.tell()
+        decoded_entries = [n for kind, n in quota.entries if kind == "decoded"]
+        # One decoded entry for the readinto call plus one per stream chunk.
+        assert len(decoded_entries) == 1 + len(streamed)
+        assert sum(decoded_entries) == len(payload)
+
+    def test_quota_exceeded_state(self) -> None:
+        payload = b"local compressed text"
+        quota = ResponseQuota(limit=len(payload) - 1)
+        resp = self._gzip_response(payload, quota=quota)
+
+        assert resp.read() == payload
+        assert quota.exceeded is True
+        assert quota.state == "exceeded"
+
+    def test_quota_not_exceeded_without_limit(self) -> None:
+        quota = ResponseQuota()
+        resp = self._gzip_response(b"local compressed text", quota=quota)
+        resp.read()
+        assert quota.exceeded is False
+        assert quota.state == "active"
+
+    def test_quota_caller_close_state(self) -> None:
+        quota = ResponseQuota()
+        resp = self._gzip_response(b"local compressed text", quota=quota)
+        resp.close()
+        assert quota.closed is True
+        assert quota.state == "closed"
+
+    def test_quota_auto_release_state(self) -> None:
+        quota = ResponseQuota()
+        pool = mock.Mock()
+        connection = mock.Mock()
+        resp = self._gzip_response(
+            b"local compressed text", quota=quota, pool=pool, connection=connection
+        )
+
+        assert resp.read() == b"local compressed text"
+        resp.release_conn()
+
+        pool._put_conn.assert_called_once_with(connection)
+        assert quota.released is True
+        assert quota.state == "released"
+
+    def test_quota_release_takes_precedence_over_close(self) -> None:
+        quota = ResponseQuota()
+        pool = mock.Mock()
+        resp = self._gzip_response(
+            b"local compressed text", quota=quota, pool=pool, connection=mock.Mock()
+        )
+        resp.close()
+        resp.release_conn()
+        assert quota.closed is True
+        assert quota.released is True
+        assert quota.state == "released"
 
 
 class TestResponse:

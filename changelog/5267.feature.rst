@@ -1,0 +1,5 @@
+Added optional ``urllib3.ResponseQuota` ledger for ``HTTPResponse``. When attached
+via the ``quota`` parameter, every read records two quota entries -- one measuring
+transport input and one measuring decoded output -- accumulated across ``read()``,
+``readinto()`` and ``stream()``. The ledger exposes the counters along with
+``exceeded``, ``closed`` and ``released`` state through ``ResponseQuota.state``.

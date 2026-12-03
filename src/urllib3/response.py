@@ -403,6 +403,83 @@ def _get_decoder(mode: str) -> ContentDecoder:
     return DeflateDecoder()
 
 
+class ResponseQuota:
+    """
+    Optional quota ledger for a single response.
+
+    When attached to an :class:`HTTPResponse` (via the ``quota`` parameter or
+    by assigning to :attr:`HTTPResponse.quota`), every read records two
+    entries: one measuring transport input (bytes pulled from the connection,
+    before decoding) and one measuring decoded output (bytes returned to the
+    caller). Reads through :meth:`HTTPResponse.read`,
+    :meth:`HTTPResponse.readinto` and :meth:`HTTPResponse.stream` all
+    accumulate into the same ledger, so the different read APIs can be mixed
+    freely without losing or double-counting quota.
+
+    The ledger only observes; it never interrupts a read. All counters and
+    state flags are readable at any time from the outside.
+
+    :param limit:
+        Optional byte limit. Once either counter grows past it, the ledger is
+        marked as :attr:`exceeded` and :attr:`state` reports ``"exceeded"``.
+    """
+
+    def __init__(self, limit: int | None = None) -> None:
+        self.limit = limit
+        self.transport_bytes = 0
+        self.decoded_bytes = 0
+        self.entries: list[tuple[str, int]] = []
+        self.exceeded = False
+        self.closed = False
+        self.released = False
+
+    def record_transport(self, amount: int) -> None:
+        """Record one transport-input entry of ``amount`` bytes."""
+        if amount <= 0:
+            return
+        self.transport_bytes += amount
+        self.entries.append(("transport", amount))
+        self._check_limit()
+
+    def record_decoded(self, amount: int) -> None:
+        """Record one decoded-output entry of ``amount`` bytes."""
+        if amount <= 0:
+            return
+        self.decoded_bytes += amount
+        self.entries.append(("decoded", amount))
+        self._check_limit()
+
+    def mark_closed(self) -> None:
+        """Mark that the caller closed the response."""
+        self.closed = True
+
+    def mark_released(self) -> None:
+        """Mark that the connection was released back to the pool."""
+        self.released = True
+
+    def _check_limit(self) -> None:
+        if self.limit is not None and (
+            self.transport_bytes > self.limit or self.decoded_bytes > self.limit
+        ):
+            self.exceeded = True
+
+    @property
+    def state(self) -> str:
+        """
+        Externally readable lifecycle state of the ledger: ``"released"`` once
+        the connection was (automatically) released to the pool, ``"closed"``
+        once the caller closed the response, ``"exceeded"`` once the limit was
+        exceeded, otherwise ``"active"``.
+        """
+        if self.released:
+            return "released"
+        if self.closed:
+            return "closed"
+        if self.exceeded:
+            return "exceeded"
+        return "active"
+
+
 class BytesQueueBuffer:
     """Memory-efficient bytes buffer
 
@@ -756,6 +833,11 @@ class HTTPResponse(BaseHTTPResponse):
     :param enforce_content_length:
         Enforce content length checking. Body returned by server must match
         value of Content-Length header, if present. Otherwise, raise error.
+
+    :param quota:
+        Optional :class:`ResponseQuota` ledger. When given, every read
+        records two quota entries, one for transport input and one for
+        decoded output. Can also be assigned later as :attr:`quota`.
     """
 
     def __init__(
@@ -778,6 +860,7 @@ class HTTPResponse(BaseHTTPResponse):
         request_url: str | None = None,
         auto_close: bool = True,
         sock_shutdown: typing.Callable[[int], None] | None = None,
+        quota: ResponseQuota | None = None,
     ) -> None:
         super().__init__(
             headers=headers,
@@ -793,6 +876,7 @@ class HTTPResponse(BaseHTTPResponse):
         self.enforce_content_length = enforce_content_length
         self.auto_close = auto_close
 
+        self.quota = quota
         self._body = None
         self._uncached_read_occurred = False
         self._fp: _HttplibHTTPResponse | None = None
@@ -829,6 +913,8 @@ class HTTPResponse(BaseHTTPResponse):
 
         self._pool._put_conn(self._connection)
         self._connection = None
+        if self.quota is not None:
+            self.quota.mark_released()
 
     def drain_conn(self) -> None:
         """
@@ -1096,6 +1182,8 @@ class HTTPResponse(BaseHTTPResponse):
 
         if data:
             self._fp_bytes_read += len(data)
+            if self.quota is not None:
+                self.quota.record_transport(len(data))
             if self.length_remaining is not None:
                 self.length_remaining -= len(data)
         return data
@@ -1108,7 +1196,8 @@ class HTTPResponse(BaseHTTPResponse):
     ) -> bytes:
         """
         Similar to :meth:`http.client.HTTPResponse.read`, but with two additional
-        parameters: ``decode_content`` and ``cache_content``.
+        parameters: ``decode_content`` and ``cache_content``. Records decoded
+        output into :attr:`quota` if one is attached.
 
         :param amt:
             How much of the content to read. If specified, caching is skipped
@@ -1126,6 +1215,19 @@ class HTTPResponse(BaseHTTPResponse):
             after having ``.read()`` the file object. (Overridden if ``amt`` is
             set.)
         """
+        data = self._read(
+            amt, decode_content=decode_content, cache_content=cache_content
+        )
+        if self.quota is not None and data:
+            self.quota.record_decoded(len(data))
+        return data
+
+    def _read(
+        self,
+        amt: int | None = None,
+        decode_content: bool | None = None,
+        cache_content: bool = False,
+    ) -> bytes:
         self._init_decoder()
         if decode_content is None:
             decode_content = self.decode_content
@@ -1333,6 +1435,9 @@ class HTTPResponse(BaseHTTPResponse):
 
     def close(self) -> None:
         self._sock_shutdown = None
+
+        if self.quota is not None:
+            self.quota.mark_closed()
 
         if not self.closed and self._fp:
             self._fp.close()
