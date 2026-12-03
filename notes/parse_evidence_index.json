@@ -1,0 +1,192 @@
+{
+  "schema": "ijson.offline_parse_evidence_index.v1",
+  "comparison_basis": "ijson.parse events (prefix, event, value)",
+  "chunking": {
+    "kind": "fixed-byte-chunks",
+    "chunk_size": 3,
+    "adapter": "ijson.from_iter"
+  },
+  "equivalence_contract": {
+    "scope": {
+      "api": "ijson.parse",
+      "event_shape": "[prefix, event, value]",
+      "event_index_base": 0,
+      "use_float": false
+    },
+    "must_match_across_available_backends": {
+      "structure": {
+        "applies_to": "start/end container, null and boolean events",
+        "match": [
+          "prefix",
+          "event",
+          "boolean value"
+        ]
+      },
+      "exact_integer": {
+        "applies_to": "number events whose value is int",
+        "match": [
+          "prefix",
+          "event",
+          "int value exactly"
+        ]
+      },
+      "decimal": {
+        "applies_to": "number events whose value is decimal.Decimal",
+        "match": [
+          "prefix",
+          "event",
+          "Decimal sign",
+          "Decimal digits",
+          "Decimal exponent"
+        ]
+      },
+      "utf8_text": {
+        "applies_to": "string and map_key events",
+        "match": [
+          "prefix",
+          "event",
+          "decoded str codepoints"
+        ]
+      }
+    },
+    "not_allowed": {
+      "float_for_decimal": "no float coercion or float-to-Decimal conversion",
+      "int_for_decimal": "no collapsing decimal/exponent tokens into int",
+      "text_normalisation": "no Unicode normalisation or escaping/unescaping differences"
+    },
+    "backend_absence": "an unavailable backend is reported separately and is not an output difference"
+  },
+  "backends": [
+    {
+      "name": "yajl2_c",
+      "status": "unavailable",
+      "error_type": "ImportError",
+      "reason": "cannot import name '_yajl2' from 'ijson.backends'"
+    },
+    {
+      "name": "yajl2_cffi",
+      "status": "unavailable",
+      "error_type": "ModuleNotFoundError",
+      "reason": "No module named 'cffi'"
+    },
+    {
+      "name": "yajl2",
+      "status": "unavailable",
+      "error_type": "YAJLImportError",
+      "reason": "YAJL shared object not found."
+    },
+    {
+      "name": "yajl",
+      "status": "unavailable",
+      "error_type": "YAJLImportError",
+      "reason": "YAJL shared object not found."
+    },
+    {
+      "name": "python",
+      "status": "available"
+    }
+  ],
+  "summary": {
+    "available_backends": [
+      "python"
+    ],
+    "unavailable_backends": [
+      "yajl2_c",
+      "yajl2_cffi",
+      "yajl2",
+      "yajl"
+    ],
+    "comparison": "single_backend_reference_only",
+    "cases_total": 4,
+    "cases_consistent": 4,
+    "cases_not_evaluable": 0,
+    "true_inconsistencies": 0,
+    "backend_absence_is_not_inconsistency": true,
+    "verdict": "pass_available_backends"
+  },
+  "cases": [
+    {
+      "id": "exact_integers",
+      "json": "[0,42,-17,9007199254740993]",
+      "chunk_size": 3,
+      "expected_event_count": 6,
+      "expected_event_digest": "sha256:8d08a2cfe7b07e48d60aca13f4827b6c99baf67d13ff7929c79d44b28a5a1a57",
+      "backends": {
+        "python": {
+          "status": "ok",
+          "event_count": 6,
+          "event_digest": "sha256:8d08a2cfe7b07e48d60aca13f4827b6c99baf67d13ff7929c79d44b28a5a1a57"
+        }
+      },
+      "verdict": "consistent",
+      "discrepancies": []
+    },
+    {
+      "id": "decimals",
+      "json": "[1.5,-0.125,1e2,1.0e+2,1E-3]",
+      "chunk_size": 3,
+      "expected_event_count": 7,
+      "expected_event_digest": "sha256:f5f4213b9caf6abe77e9b26f307b29108bee8fb6b7c6f747e3571dc3719e3289",
+      "backends": {
+        "python": {
+          "status": "ok",
+          "event_count": 7,
+          "event_digest": "sha256:f5f4213b9caf6abe77e9b26f307b29108bee8fb6b7c6f747e3571dc3719e3289"
+        }
+      },
+      "verdict": "consistent",
+      "discrepancies": []
+    },
+    {
+      "id": "utf8_cross_chunk",
+      "json": "{\"文本\":\"跨块中文\",\"em\":\"café\"}",
+      "chunk_size": 3,
+      "expected_event_count": 6,
+      "expected_event_digest": "sha256:66dee937c4333fe4d9ca286899bd4e3b90e5bb8d81509183d52f75d5e4fc8730",
+      "backends": {
+        "python": {
+          "status": "ok",
+          "event_count": 6,
+          "event_digest": "sha256:66dee937c4333fe4d9ca286899bd4e3b90e5bb8d81509183d52f75d5e4fc8730"
+        }
+      },
+      "verdict": "consistent",
+      "discrepancies": []
+    },
+    {
+      "id": "nested_structure",
+      "json": "{\"a\":[1,{\"b\":\"x\"}],\"c\":true}",
+      "chunk_size": 3,
+      "expected_event_count": 12,
+      "expected_event_digest": "sha256:506aebac55cd7f9fcfab830d27f7241f159b831868cc41babec7de73b742bfc4",
+      "backends": {
+        "python": {
+          "status": "ok",
+          "event_count": 12,
+          "event_digest": "sha256:506aebac55cd7f9fcfab830d27f7241f159b831868cc41babec7de73b742bfc4"
+        }
+      },
+      "verdict": "consistent",
+      "discrepancies": []
+    }
+  ],
+  "pass_evidence": {
+    "status": "pass",
+    "case": "utf8_cross_chunk",
+    "value": "跨块中文",
+    "event_index": 2,
+    "prefix": "文本",
+    "event": "string",
+    "chunk_size": 3,
+    "chunk_boundaries_inside_value": [
+      12,
+      15,
+      18,
+      21
+    ],
+    "observed_identical_in": [
+      "python"
+    ]
+  },
+  "true_inconsistencies": []
+}
