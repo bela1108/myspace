@@ -36,6 +36,17 @@ documented [in-toto#663](https://github.com/in-toto/in-toto/issues/663).
 
 ```
 
+## Evidence Alias Reconciliation
+
+```{eval-rst}
+.. autofunction:: in_toto.evidence_aliases.reconcile_material_aliases
+
+.. autofunction:: in_toto.evidence_aliases.audit_material_alias_files
+
+.. autofunction:: in_toto.evidence_aliases.load_alias_input
+
+```
+
 ## Supply Chain Verification
 
 ```{eval-rst}
