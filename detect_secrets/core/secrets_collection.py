@@ -99,27 +99,47 @@ class SecretsCollection:
         Therefore, this function serves to extract this information from the old results,
         and amend the new results with it.
         """
-        for filename in old_results.files:
-            if filename not in self.files:
-                continue
+        new_secret_index = {
+            (new_filename, secret.secret_hash, secret.type): secret
+            for new_filename, secrets in self.data.items()
+            for secret in secrets
+        }
+        new_secret_by_fingerprint: Dict[Tuple[str, str], List[PotentialSecret]] = defaultdict(list)
+        for (_, secret_hash, secret_type), secret in new_secret_index.items():
+            new_secret_by_fingerprint[(secret_hash, secret_type)].append(secret)
 
-            # This allows us to obtain the same secret, by accessing the hash.
-            mapping = {
-                secret: secret
-                for secret in self.data[filename]
-            }
+        for old_filename, old_secret_set in old_results.data.items():
+            for old_secret in old_secret_set:
+                if (
+                    old_secret.approved_directory or old_secret.approved_purpose
+                ) and old_secret.has_complete_approval():
+                    for new_secret in new_secret_by_fingerprint.get(
+                        (old_secret.secret_hash, old_secret.type),
+                        [],
+                    ):
+                        if not old_secret.is_approved_for(new_secret):
+                            continue
 
-            for old_secret in old_results.data[filename]:
-                if old_secret not in mapping:
+                        new_secret.is_secret = False
+                        new_secret.approved_directory = old_secret.approved_directory
+                        new_secret.approved_purpose = old_secret.approved_purpose
+                        if not new_secret.is_verified:
+                            new_secret.is_verified = old_secret.is_verified
                     continue
 
-                # Only override if there's no newer value.
-                if mapping[old_secret].is_secret is None:
-                    mapping[old_secret].is_secret = old_secret.is_secret
+                new_secret = new_secret_index.get(
+                    (old_filename, old_secret.secret_hash, old_secret.type),
+                )
+                if new_secret is None:
+                    continue
+
+                if new_secret.is_secret is None:
+                    # Only override if there's no newer value.
+                    new_secret.is_secret = old_secret.is_secret
 
                 # If the old value is false, it won't make a difference.
-                if not mapping[old_secret].is_verified:
-                    mapping[old_secret].is_verified = old_secret.is_verified
+                if not new_secret.is_verified:
+                    new_secret.is_verified = old_secret.is_verified
 
     def trim(
         self,
@@ -294,19 +314,37 @@ class SecretsCollection:
         # We want to create a copy to follow convention and adhere to the principle
         # of least surprise.
         output = SecretsCollection()
-        for filename in other.files:
-            if filename not in self.files:
-                continue
-
-            output[filename] = self[filename] - other[filename]
-
-        for filename in self.files:
-            if filename in other.files:
-                continue
-
-            output[filename] = self[filename]
+        for filename, secrets in self.data.items():
+            remaining_secrets = {
+                secret
+                for secret in secrets
+                if not any(
+                    self._is_secret_allowed_by_baseline(secret, baseline_secret)
+                    for baseline_secret_set in other.data.values()
+                    for baseline_secret in baseline_secret_set
+                )
+            }
+            if remaining_secrets:
+                output[filename] = remaining_secrets
 
         return output
+
+    @staticmethod
+    def _is_secret_allowed_by_baseline(
+        secret: PotentialSecret,
+        baseline_secret: PotentialSecret,
+    ) -> bool:
+        if baseline_secret.approved_directory or baseline_secret.approved_purpose:
+            return (
+                baseline_secret.has_complete_approval()
+                and baseline_secret.is_approved_for(secret)
+            )
+
+        return (
+            secret.filename == baseline_secret.filename
+            and secret.secret_hash == baseline_secret.secret_hash
+            and secret.type == baseline_secret.type
+        )
 
     def __len__(self) -> int:
         """Returns the total number of secrets in the collection."""

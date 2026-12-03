@@ -212,6 +212,255 @@ def test_merge():
         index += 1
 
 
+def test_merge_keeps_approval_bound_to_training_sample_directory():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    sample_filename = 'test_data/training_samples/credentials.py'
+    application_filename = 'test_data/application_config.py'
+
+    old_secrets = SecretsCollection()
+    old_secrets[sample_filename].add(
+        potential_secret_factory(
+            filename=sample_filename,
+            secret=placeholder,
+            is_secret=False,
+            approved_directory='test_data/training_samples',
+            approved_purpose='training test credential',
+        ),
+    )
+
+    new_secrets = SecretsCollection()
+    new_secrets[sample_filename].add(
+        potential_secret_factory(filename=sample_filename, secret=placeholder),
+    )
+    new_secrets[application_filename].add(
+        potential_secret_factory(filename=application_filename, secret=placeholder),
+    )
+
+    new_secrets.merge(old_secrets)
+
+    sample_secret = next(iter(new_secrets[sample_filename]))
+    application_secret = next(iter(new_secrets[application_filename]))
+    assert sample_secret.secret_hash == application_secret.secret_hash
+    assert sample_secret.is_secret is False
+    assert sample_secret.approved_directory == 'test_data/training_samples'
+    assert sample_secret.approved_purpose == 'training test credential'
+    assert application_secret.is_secret is None
+    assert application_secret.approved_directory == ''
+    assert application_secret.approved_purpose == ''
+
+
+def test_merge_preserves_existing_manual_decision_for_same_location():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    filename = 'test_data/application_config.py'
+    old_secrets = SecretsCollection()
+    old_secrets[filename].add(
+        potential_secret_factory(filename=filename, secret=placeholder, is_secret=True),
+    )
+    new_secrets = SecretsCollection()
+    new_secrets[filename].add(potential_secret_factory(filename=filename, secret=placeholder))
+
+    new_secrets.merge(old_secrets)
+
+    assert next(iter(new_secrets[filename])).is_secret is True
+
+
+def test_merge_drops_approval_when_sample_leaves_approved_directory():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    approved_secret = potential_secret_factory(
+        filename='test_data/training_samples/credentials.py',
+        secret=placeholder,
+        is_secret=False,
+        approved_directory='test_data/training_samples',
+        approved_purpose='training test credential',
+    )
+    moved_secret = potential_secret_factory(
+        filename='test_data/application_config.py',
+        secret=placeholder,
+    )
+
+    old_secrets = SecretsCollection()
+    old_secrets[approved_secret.filename].add(approved_secret)
+    new_secrets = SecretsCollection()
+    new_secrets[moved_secret.filename].add(moved_secret)
+
+    new_secrets.merge(old_secrets)
+
+    merged_secret = next(iter(new_secrets[moved_secret.filename]))
+    assert merged_secret.is_secret is None
+    assert merged_secret.approved_directory == ''
+    assert merged_secret.approved_purpose == ''
+
+
+def test_merge_keeps_approval_when_sample_moves_within_approved_directory():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    approved_secret = potential_secret_factory(
+        filename='test_data/training_samples/credentials.py',
+        secret=placeholder,
+        is_secret=False,
+        approved_directory='test_data/training_samples',
+        approved_purpose='training test credential',
+    )
+    moved_secret = potential_secret_factory(
+        filename='test_data/training_samples/copied_credentials.py',
+        secret=placeholder,
+    )
+
+    old_secrets = SecretsCollection()
+    old_secrets[approved_secret.filename].add(approved_secret)
+    new_secrets = SecretsCollection()
+    new_secrets[moved_secret.filename].add(moved_secret)
+
+    new_secrets.merge(old_secrets)
+
+    merged_secret = next(iter(new_secrets[moved_secret.filename]))
+    assert merged_secret.is_secret is False
+    assert merged_secret.approved_directory == 'test_data/training_samples'
+    assert merged_secret.approved_purpose == 'training test credential'
+
+
+def test_incomplete_approval_does_not_allow_secret():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    filename = 'test_data/training_samples/credentials.py'
+    baseline_secrets = SecretsCollection()
+    baseline_secrets[filename].add(
+        potential_secret_factory(
+            filename=filename,
+            secret=placeholder,
+            is_secret=False,
+            approved_directory='test_data/training_samples',
+        ),
+    )
+    scanned_secrets = SecretsCollection()
+    scanned_secrets[filename].add(potential_secret_factory(filename=filename, secret=placeholder))
+
+    remaining_secrets = scanned_secrets - baseline_secrets
+
+    assert next(iter(remaining_secrets[filename])).is_secret is None
+
+
+def test_approval_does_not_allow_same_fingerprint_outside_directory():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    sample_filename = 'test_data/training_samples/credentials.py'
+    application_filename = 'test_data/application_config.py'
+    baseline_secrets = SecretsCollection()
+    baseline_secrets[sample_filename].add(
+        potential_secret_factory(
+            filename=sample_filename,
+            secret=placeholder,
+            is_secret=False,
+            approved_directory='test_data/training_samples',
+            approved_purpose='training test credential',
+        ),
+    )
+    scanned_secrets = SecretsCollection()
+    scanned_secrets[sample_filename].add(
+        potential_secret_factory(filename=sample_filename, secret=placeholder),
+    )
+    scanned_secrets[application_filename].add(
+        potential_secret_factory(filename=application_filename, secret=placeholder),
+    )
+
+    remaining_secrets = scanned_secrets - baseline_secrets
+
+    assert sample_filename not in remaining_secrets.files
+    assert application_filename in remaining_secrets.files
+
+
+def test_complete_approval_overrides_new_manual_decision_in_approved_directory():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    filename = 'test_data/training_samples/credentials.py'
+    old_secrets = SecretsCollection()
+    old_secrets[filename].add(
+        potential_secret_factory(
+            filename=filename,
+            secret=placeholder,
+            is_secret=False,
+            approved_directory='test_data/training_samples',
+            approved_purpose='training test credential',
+        ),
+    )
+    new_secrets = SecretsCollection()
+    new_secrets[filename].add(
+        potential_secret_factory(filename=filename, secret=placeholder, is_secret=True),
+    )
+
+    new_secrets.merge(old_secrets)
+
+    merged_secret = next(iter(new_secrets[filename]))
+    assert merged_secret.is_secret is False
+    assert merged_secret.approved_purpose == 'training test credential'
+
+
+def test_approval_does_not_cross_detector_types():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    filename = 'test_data/training_samples/credentials.py'
+    old_secrets = SecretsCollection()
+    old_secrets[filename].add(
+        potential_secret_factory(
+            type='Base64 High Entropy String',
+            filename=filename,
+            secret=placeholder,
+            is_secret=False,
+            approved_directory='test_data/training_samples',
+            approved_purpose='training test credential',
+        ),
+    )
+    new_secrets = SecretsCollection()
+    new_secrets[filename].add(
+        potential_secret_factory(type='Secret Keyword', filename=filename, secret=placeholder),
+    )
+
+    new_secrets.merge(old_secrets)
+
+    merged_secret = next(iter(new_secrets[filename]))
+    assert merged_secret.is_secret is None
+    assert merged_secret.approved_purpose == ''
+
+
+def test_legacy_decision_is_kept_without_approval_metadata():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    filename = 'test_data/training_samples/credentials.py'
+    old_secrets = SecretsCollection()
+    old_secrets[filename].add(
+        potential_secret_factory(
+            filename=filename,
+            secret=placeholder,
+            is_secret=False,
+        ),
+    )
+    new_secrets = SecretsCollection()
+    new_secrets[filename].add(potential_secret_factory(filename=filename, secret=placeholder))
+
+    new_secrets.merge(old_secrets)
+
+    merged_secret = next(iter(new_secrets[filename]))
+    assert merged_secret.is_secret is False
+    assert merged_secret.approved_purpose == ''
+
+
+def test_partial_approval_still_preserves_same_location_manual_decision():
+    placeholder = 'cGxhY2Vob2xkZXItY3JlZGVudGlhbC10cmFpbmluZy0wMTIzNDU2Nzg5MA=='
+    filename = 'test_data/training_samples/credentials.py'
+    old_secrets = SecretsCollection()
+    old_secrets[filename].add(
+        potential_secret_factory(
+            filename=filename,
+            secret=placeholder,
+            is_secret=False,
+            approved_purpose='training test credential',
+        ),
+    )
+    new_secrets = SecretsCollection()
+    new_secrets[filename].add(potential_secret_factory(filename=filename, secret=placeholder))
+
+    new_secrets.merge(old_secrets)
+
+    merged_secret = next(iter(new_secrets[filename]))
+    assert merged_secret.is_secret is False
+    assert merged_secret.approved_directory == ''
+    assert merged_secret.approved_purpose == ''
+
+
 class TestTrim:
     @staticmethod
     def test_deleted_secret():

@@ -83,6 +83,30 @@ def test_baseline_filters_out_known_secrets():
             ])
 
 
+def test_approved_sample_does_not_allow_same_value_in_application_config():
+    sample_filename = 'test_data/training_samples/credentials.py'
+    application_filename = 'test_data/application_config.py'
+    secrets = SecretsCollection()
+    secrets.scan_file(sample_filename)
+
+    sample_secret = next(iter(secrets[sample_filename]))
+    scanned_application_secret = SecretsCollection()
+    scanned_application_secret.scan_file(application_filename)
+    application_secret = next(iter(scanned_application_secret[application_filename]))
+    assert sample_secret.secret_hash == application_secret.secret_hash
+
+    sample_secret.is_secret = False
+    sample_secret.approved_directory = 'test_data/training_samples'
+    sample_secret.approved_purpose = 'training test credential'
+
+    with mock_named_temporary_file() as f:
+        baseline.save_to_file(secrets, f.name)
+        f.seek(0)
+
+        assert_commit_succeeds([sample_filename, '--baseline', f.name])
+        assert_commit_blocked([application_filename, '--baseline', f.name])
+
+
 def test_console_output():
     command = ['test_data/files/file_with_secrets.py']
 

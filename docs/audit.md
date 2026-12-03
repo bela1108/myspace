@@ -65,6 +65,28 @@ special types of secrets, and will treat all secrets equally. If you are looking
 systematic method of excluding "test" secrets, try
 [writing your own filter](filters.md#Writing-Your-Own-Filter).
 
+### Binding Training Credential Approvals
+
+Training or synthetic credentials can be explicitly marked as safe when the approval is stored
+with the same fingerprinted value, its approved purpose, and the synthetic sample directory that
+is allowed to contain it. In the baseline, these manual decisions use `is_secret: false`,
+`approved_directory`, and `approved_purpose` alongside the existing `hashed_secret` and detector
+`type` fields.
+
+When a baseline is rebuilt, this approval remains valid only if the newly scanned finding has the
+same secret fingerprint and detector type, and its current path is inside `approved_directory`.
+This makes a copied sample remain compliant when it stays within the approved synthetic sample
+directory, even if its line number changes or it is moved to another sample file in that
+directory. The non-empty `approved_purpose` records why the credential is allowed.
+
+The approval metadata is dropped when the fingerprint changes, the detector type changes, the
+purpose is missing, or the value appears outside the approved synthetic sample directory. In
+particular, copying the same harmless placeholder into ordinary application configuration does
+not inherit the sample's approval because its location no longer satisfies the directory
+binding. Existing manual decisions, including `is_secret` values from baselines without complete
+approval metadata, continue to be preserved for the same repository path, fingerprint, and
+detector type.
+
 ## Comparing Baselines
 
 ```bash

@@ -1,4 +1,5 @@
 import hashlib
+import os
 from typing import Any
 from typing import Dict
 from typing import Optional
@@ -30,6 +31,8 @@ class PotentialSecret:
         line_number: int = 0,
         is_secret: Optional[bool] = None,
         is_verified: bool = False,
+        approved_directory: str = '',
+        approved_purpose: str = '',
     ) -> None:
         """
         :param type: human-readable secret type, defined by the plugin
@@ -47,6 +50,8 @@ class PotentialSecret:
         self.set_secret(secret)
         self.is_secret = is_secret
         self.is_verified = is_verified
+        self.approved_directory = approved_directory
+        self.approved_purpose = approved_purpose
 
         # If two PotentialSecrets have the same values for these fields,
         # they are considered equal. Note that line numbers aren't included
@@ -85,9 +90,16 @@ class PotentialSecret:
             'line_number',
             'is_secret',
             'is_verified',
+            'approved_directory',
+            'approved_purpose',
         }:
             if parameter in data:
-                kwargs[parameter] = data[parameter]
+                if parameter == 'line_number':
+                    kwargs[parameter] = int(data[parameter])
+                elif parameter in {'is_secret', 'is_verified'}:
+                    kwargs[parameter] = bool(data[parameter])
+                else:
+                    kwargs[parameter] = str(data[parameter])
 
         output = cls(**kwargs)
         output.secret_value = None
@@ -110,7 +122,33 @@ class PotentialSecret:
         if hasattr(self, 'is_secret') and self.is_secret is not None:
             attributes['is_secret'] = self.is_secret
 
+        if self.approved_directory:
+            attributes['approved_directory'] = self.approved_directory
+
+        if self.approved_purpose:
+            attributes['approved_purpose'] = self.approved_purpose
+
         return attributes
+
+    def is_approved_for(self, other: 'PotentialSecret') -> bool:
+        has_complete_approval = (
+            bool(self.approved_purpose.strip())
+            and bool(self.approved_directory.strip())
+        )
+        return (
+            self.is_secret is False
+            and has_complete_approval
+            and self.secret_hash == other.secret_hash
+            and self.type == other.type
+            and _is_path_in_directory(other.filename, self.approved_directory)
+        )
+
+    def has_complete_approval(self) -> bool:
+        return (
+            self.is_secret is False
+            and bool(self.approved_purpose.strip())
+            and bool(self.approved_directory.strip())
+        )
 
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, PotentialSecret):
@@ -137,3 +175,27 @@ class PotentialSecret:
             f'Secret Type: {colorize(self.type, AnsiColor.BOLD)}\n'
             f'Location:    {self.filename}:{self.line_number}\n'
         )
+
+
+def _is_path_in_directory(filename: str, directory: str) -> bool:
+    normalized_filename = os.path.normpath(convert_local_os_path(filename))
+    normalized_directory = os.path.normpath(convert_local_os_path(directory))
+    if (
+        not normalized_filename
+        or not normalized_directory
+        or normalized_directory == '.'
+        or normalized_filename.startswith('..')
+        or normalized_directory.startswith('..')
+        or os.path.isabs(normalized_filename)
+        or os.path.isabs(normalized_directory)
+    ):
+        return False
+
+    if normalized_filename == normalized_directory:
+        return True
+
+    directory_prefix = normalized_directory.rstrip(os.sep) + os.sep
+    if normalized_filename.startswith(directory_prefix):
+        return True
+
+    return False
