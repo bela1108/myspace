@@ -1,0 +1,4 @@
+Add opt-in connection evidence that records per-cycle connection state,
+termination reason, event numbers, and header names/counts without retaining
+header values or message bodies. Completed cycles remain individually
+available after :meth:`Connection.start_next_cycle`.

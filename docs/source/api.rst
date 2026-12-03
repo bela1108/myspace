@@ -445,6 +445,51 @@ The Connection object
 
    .. autoattribute:: trailing_data
 
+   .. autoattribute:: evidence
+
+   .. automethod:: enable_evidence
+
+   .. automethod:: get_termination_report
+
+
+.. _connection-evidence:
+
+Connection evidence
+-------------------
+
+When a :class:`Connection` is created with ``record_evidence=True``, it
+optionally keeps a small, privacy-preserving diagnostic record.  Header
+field values and message bodies are never retained: each header is
+represented by its lowercased name, its occurrence count, and the event
+number of the message that carried it.
+
+Evidence is grouped by request/response cycle.  Calling
+:meth:`Connection.start_next_cycle` archives the completed cycle in
+``connection.evidence.completed`` and starts a new ``current`` cycle,
+so older records remain individually inspectable.  A terminal event (or
+an incomplete message at EOF) produces a :class:`TerminationReport`
+containing the role states, the termination reason, the relevant event
+number, and separately attributed request, informational-response,
+final-response, and incomplete-message evidence.
+
+.. autoclass:: EvidenceLog
+   :members:
+
+.. autoclass:: CycleEvidence
+   :members:
+
+.. autoclass:: EventEvidence
+   :members:
+
+.. autoclass:: HeaderEvidence
+   :members:
+
+.. autoclass:: TerminationReport
+   :members:
+
+.. autoclass:: TerminationReason
+   :members:
+
 
 .. _error-handling:
 

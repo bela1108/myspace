@@ -13,6 +13,7 @@ from typing import (
     Union,
 )
 
+from ._diagnostics import EvidenceLog, TerminationReason, TerminationReport
 from ._events import (
     ConnectionClosed,
     Data,
@@ -32,8 +33,10 @@ from ._state import (
     ConnectionState,
     DONE,
     ERROR,
+    IDLE,
     MIGHT_SWITCH_PROTOCOL,
     SEND_BODY,
+    SEND_RESPONSE,
     SERVER,
     SWITCHED_PROTOCOL,
 )
@@ -162,12 +165,19 @@ class Connection:
             exceeded, then :meth:`next_event` will raise
             :exc:`RemoteProtocolError`.
 
+        record_evidence (bool):
+            If true, collect optional per-cycle diagnostic evidence.  Only
+            header names, occurrence counts, event numbers, role states, and
+            termination reasons are retained -- never header values or
+            message bodies.  See :ref:`connection-evidence`.
+
     """
 
     def __init__(
         self,
         our_role: Type[Sentinel],
         max_incomplete_event_size: int = DEFAULT_MAX_INCOMPLETE_EVENT_SIZE,
+        record_evidence: bool = False,
     ) -> None:
         self._max_incomplete_event_size = max_incomplete_event_size
         # State and role tracking
@@ -202,6 +212,12 @@ class Connection:
         # This is pure flow-control and doesn't at all affect the set of legal
         # transitions, so no need to bother ConnectionState with it:
         self.client_is_waiting_for_100_continue = False
+
+        # Optional, privacy-preserving diagnostics.  Header values are never
+        # stored; see h11._diagnostics.
+        self._evidence = EvidenceLog(enabled=record_evidence)
+        self._cycle_number = 1
+        self._cycle_event_number = 0
 
     @property
     def states(self) -> Dict[Type[Sentinel], Type[Sentinel]]:
@@ -251,6 +267,119 @@ class Connection:
         # beyond a single request/response cycle
         assert not self.client_is_waiting_for_100_continue
         self._respond_to_state_changes(old_states)
+        self._cycle_number += 1
+        self._cycle_event_number = 0
+        self._evidence._start_next_cycle()
+
+    @property
+    def evidence(self) -> EvidenceLog:
+        """Optional connection evidence collected for this connection.
+
+        Evidence is disabled unless ``record_evidence=True`` was passed to
+        :class:`Connection`.  When enabled, it contains only header names,
+        occurrence counts, event numbers, role states, and a termination
+        reason -- never header values or message bodies.
+        """
+
+        return self._evidence
+
+    @property
+    def termination_report(self) -> Optional[TerminationReport]:
+        """The report for the cycle in progress, if it has terminated."""
+
+        return self._evidence.termination_report
+
+    def get_termination_report(self) -> Optional[TerminationReport]:
+        """Equivalent to :attr:`termination_report`."""
+
+        return self._evidence.termination_report
+
+    def enable_evidence(self) -> None:
+        """Enable evidence collection for subsequent events."""
+
+        self._evidence._enable()
+        self._evidence._set_cycle(self._cycle_number)
+
+    def _take_event_number(self) -> int:
+        self._cycle_event_number += 1
+        return self._cycle_event_number
+
+    def _record_processed_event(self, role: Type[Sentinel], event: Event) -> None:
+        if not self._evidence.enabled:
+            return
+        if type(event) is ConnectionClosed and self._evidence.termination_report:
+            return
+        event_number = self._take_event_number()
+        self._evidence._record_event(role, event, event_number)
+        if type(event) is ConnectionClosed:
+            if role is self.their_role:
+                reason = TerminationReason.PEER_CLOSED
+            else:
+                reason = TerminationReason.LOCAL_CLOSED
+            self._evidence._record_termination(
+                reason=reason,
+                event_number=event_number,
+                our_role=self.our_role,
+                their_role=self.their_role,
+                our_state=self.our_state,
+                their_state=self.their_state,
+            )
+
+    def _record_remote_failure(
+        self,
+        exc: BaseException,
+        reason: Optional[str],
+        state_before: Type[Sentinel],
+    ) -> None:
+        if not self._evidence.enabled:
+            return
+        event_number = self._take_event_number()
+        parse_headers = state_before in (IDLE, SEND_RESPONSE)
+        partial = bytes(self._receive_buffer) if parse_headers else b""
+        include_incomplete = (
+            bool(partial)
+            or reason
+            in (
+                TerminationReason.PEER_CLOSED_INCOMPLETE,
+                TerminationReason.RECEIVE_BUFFER_TOO_LONG,
+            )
+            or state_before is SEND_BODY
+        )
+        if include_incomplete:
+            self._evidence._record_incomplete(
+                role=self.their_role,
+                event_number=event_number,
+                partial=partial,
+                parse_headers=parse_headers,
+            )
+        hint = getattr(exc, "error_status_hint", None)
+        error_status_hint = hint if isinstance(hint, int) else None
+        self._evidence._record_termination(
+            reason=reason or TerminationReason.REMOTE_PROTOCOL_ERROR,
+            event_number=event_number,
+            our_role=self.our_role,
+            their_role=self.their_role,
+            our_state=self.our_state,
+            their_state=self.their_state,
+            error_type=type(exc).__name__,
+            error_status_hint=error_status_hint,
+        )
+
+    def _record_local_failure(self, exc: BaseException) -> None:
+        if not self._evidence.enabled:
+            return
+        hint = getattr(exc, "error_status_hint", None)
+        error_status_hint = hint if isinstance(hint, int) else None
+        self._evidence._record_termination(
+            reason=TerminationReason.LOCAL_PROTOCOL_ERROR,
+            event_number=self._take_event_number(),
+            our_role=self.our_role,
+            their_role=self.their_role,
+            our_state=self.our_state,
+            their_state=self.their_state,
+            error_type=type(exc).__name__,
+            error_status_hint=error_status_hint,
+        )
 
     def _process_error(self, role: Type[Sentinel]) -> None:
         old_states = dict(self._cstate.states)
@@ -316,6 +445,7 @@ class Connection:
             self.client_is_waiting_for_100_continue = False
 
         self._respond_to_state_changes(old_states, event)
+        self._record_processed_event(role, event)
 
     def _get_io_object(
         self,
@@ -477,6 +607,7 @@ class Connection:
 
         if self.their_state is ERROR:
             raise RemoteProtocolError("Can't receive data when peer state is ERROR")
+        failure_reason: Optional[str] = None
         try:
             event = self._extract_next_receive_event()
             if event not in [NEED_DATA, PAUSED]:
@@ -485,16 +616,20 @@ class Connection:
                 if len(self._receive_buffer) > self._max_incomplete_event_size:
                     # 431 is "Request header fields too large" which is pretty
                     # much the only situation where we can get here
+                    failure_reason = TerminationReason.RECEIVE_BUFFER_TOO_LONG
                     raise RemoteProtocolError(
                         "Receive buffer too long", error_status_hint=431
                     )
                 if self._receive_buffer_closed:
                     # We're still trying to complete some event, but that's
                     # never going to happen because no more data is coming
+                    failure_reason = TerminationReason.PEER_CLOSED_INCOMPLETE
                     raise RemoteProtocolError("peer unexpectedly closed connection")
             return event
         except BaseException as exc:
+            state_before = self.their_state
             self._process_error(self.their_role)
+            self._record_remote_failure(exc, failure_reason, state_before)
             if isinstance(exc, LocalProtocolError):
                 exc._reraise_as_remote_protocol_error()
             else:
@@ -570,8 +705,9 @@ class Connection:
                 data_list: List[bytes] = []
                 writer(event, data_list.append)
                 return data_list
-        except:
+        except BaseException as exc:
             self._process_error(self.our_role)
+            self._record_local_failure(exc)
             raise
 
     def send_failed(self) -> None:
@@ -583,6 +719,15 @@ class Connection:
 
         """
         self._process_error(self.our_role)
+        if self._evidence.enabled:
+            self._evidence._record_termination(
+                reason=TerminationReason.SEND_FAILED,
+                event_number=self._take_event_number(),
+                our_role=self.our_role,
+                their_role=self.their_role,
+                our_state=self.our_state,
+                their_state=self.their_state,
+            )
 
     # When sending a Response, we take responsibility for a few things:
     #
