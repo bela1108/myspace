@@ -177,6 +177,8 @@ Changes to many-to-many fields are not tracked by default. If you want to enable
 
 This functionality is based on the ``m2m_changed`` signal sent by the ``through`` model of the relationship.
 
+The recorded change contains the operation (``add`` or ``delete``), the display names of the affected objects (names of protected objects that cannot be represented are hidden), the ``direction`` of the operation (``forward`` or ``reverse``, depending on which side of the relation was changed) and a ``verified`` flag. Cleared relations are snapshotted before and after the clear so that only the relations that were actually removed are reported; if such a snapshot is unavailable, the database cannot fully confirm the removed relations and the entry is flagged with ``verified: False``. Operations that do not actually change the relation, such as repeating an identical ``set()``, do not create log entries.
+
 Note that when the user changes multiple many-to-many fields on the same object through the admin, both adding and removing some objects from each, this code will generate multiple log entries: each log entry will represent a single operation (add or delete) of a single field, e.g. if you both add and delete values from 2 fields on the same form in the same request, you'll get 4 log entries.
 
 .. versionadded:: 2.1.0
@@ -675,4 +677,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

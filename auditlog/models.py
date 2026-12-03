@@ -80,7 +80,14 @@ class LogEntryManager(models.Manager):
         return None
 
     def log_m2m_changes(
-        self, changed_queryset, instance, operation, field_name, **kwargs
+        self,
+        changed_queryset,
+        instance,
+        operation,
+        field_name,
+        direction="forward",
+        verified=True,
+        **kwargs,
     ):
         """Create a new "changed" log entry from m2m record.
 
@@ -92,6 +99,10 @@ class LogEntryManager(models.Manager):
         :type action: str
         :param field_name: The name of the changed m2m field.
         :type field_name: str
+        :param direction: "forward" or "reverse", the side the relation was changed from.
+        :type direction: str
+        :param verified: Whether the database state fully confirms the reported objects.
+        :type verified: bool
         :param kwargs: Field overrides for the :py:class:`LogEntry` object.
         :return: The new log entry or `None` if there were no changes.
         :rtype: LogEntry
@@ -118,12 +129,20 @@ class LogEntryManager(models.Manager):
             if callable(get_additional_data):
                 kwargs.setdefault("additional_data", get_additional_data())
 
-            objects = [smart_str(instance) for instance in changed_queryset]
+            objects = []
+            for related_obj in changed_queryset:
+                try:
+                    objects.append(smart_str(related_obj))
+                except ObjectDoesNotExist:
+                    # Hide the display name of protected objects.
+                    objects.append(DEFAULT_OBJECT_REPR)
             kwargs["changes"] = {
                 field_name: {
                     "type": "m2m",
                     "operation": operation,
                     "objects": objects,
+                    "direction": direction,
+                    "verified": verified,
                 }
             }
 

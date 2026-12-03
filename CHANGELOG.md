@@ -2,6 +2,10 @@
 
 ## Next Release
 
+#### Improvements
+
+- Many-to-many log entries now record the actual changes: clear operations report only the relations that were really removed (snapshotted before and after the clear), repeated identical `set()` calls no longer create misleading records, entries note whether the relation was changed from the forward or reverse side and whether the database state could fully verify the change, and display names of protected related objects are hidden.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

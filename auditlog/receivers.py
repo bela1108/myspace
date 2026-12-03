@@ -1,6 +1,7 @@
 from functools import wraps
 
 from django.conf import settings
+from django.core.exceptions import FieldDoesNotExist
 
 from auditlog import get_logentry_model
 from auditlog.context import auditlog_disabled
@@ -165,34 +166,69 @@ def _create_log_entry(
 
 def make_log_m2m_changes(field_name):
     """Return a handler for m2m_changed with field_name enclosed."""
+    pre_clear_snapshots = {}
+
+    def snapshot_key(instance, reverse):
+        return (instance._meta.label_lower, instance.pk, reverse)
+
+    def relation_manager(instance, reverse, model):
+        """Return the m2m manager for field_name as seen from instance's side."""
+        if not reverse:
+            return getattr(instance, field_name, None)
+        try:
+            field = model._meta.get_field(field_name)
+        except FieldDoesNotExist:
+            return None
+        return getattr(instance, field.remote_field.get_accessor_name(), None)
 
     @check_disable
     def log_m2m_changes(signal, action, **kwargs):
         """Handle m2m_changed and call LogEntry.objects.log_m2m_changes as needed."""
-        if action not in ["post_add", "post_clear", "post_remove"]:
+        if action not in ("pre_clear", "post_add", "post_remove", "post_clear"):
             return
         LogEntry = get_logentry_model()
+
+        instance = kwargs["instance"]
+        reverse = kwargs["reverse"]
+        direction = "reverse" if reverse else "forward"
+
+        if action == "pre_clear":
+            # Snapshot the relations about to be cleared so that post_clear
+            # can report the relations that were actually removed.
+            manager = relation_manager(instance, reverse, kwargs["model"])
+            if manager is not None:
+                pre_clear_snapshots[snapshot_key(instance, reverse)] = set(
+                    manager.values_list("pk", flat=True)
+                )
+            return
 
         model_manager = _get_manager_from_settings(kwargs["model"])
 
         if action == "post_clear":
-            changed_queryset = model_manager.all()
+            key = snapshot_key(instance, reverse)
+            before = pre_clear_snapshots.pop(key, None)
+            manager = relation_manager(instance, reverse, kwargs["model"])
+            if before is not None and manager is not None:
+                after = set(manager.values_list("pk", flat=True))
+                changed_queryset = model_manager.filter(pk__in=before - after)
+                verified = True
+            else:
+                # Without a before/after snapshot the database cannot fully
+                # confirm which relations were removed; flag the entry.
+                changed_queryset = model_manager.all()
+                verified = False
         else:
             changed_queryset = model_manager.filter(pk__in=kwargs["pk_set"])
+            verified = True
 
-        if action in ["post_add"]:
-            LogEntry.objects.log_m2m_changes(
-                changed_queryset,
-                kwargs["instance"],
-                "add",
-                field_name,
-            )
-        elif action in ["post_remove", "post_clear"]:
-            LogEntry.objects.log_m2m_changes(
-                changed_queryset,
-                kwargs["instance"],
-                "delete",
-                field_name,
-            )
+        operation = "add" if action == "post_add" else "delete"
+        LogEntry.objects.log_m2m_changes(
+            changed_queryset,
+            instance,
+            operation,
+            field_name,
+            direction=direction,
+            verified=verified,
+        )
 
     return log_m2m_changes

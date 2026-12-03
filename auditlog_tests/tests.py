@@ -505,6 +505,8 @@ class ManyRelatedModelTest(TestCase):
                     "type": "m2m",
                     "operation": "add",
                     "objects": [smart_str(self.related)],
+                    "direction": "forward",
+                    "verified": True,
                 }
             },
         )
@@ -526,6 +528,8 @@ class ManyRelatedModelTest(TestCase):
                     "type": "m2m",
                     "operation": "add",
                     "objects": [smart_str(self.related)],
+                    "direction": "forward",
+                    "verified": True,
                 }
             },
         )
@@ -547,6 +551,80 @@ class ManyRelatedModelTest(TestCase):
         self.obj_reusable.related.add(self.obj_reusable_related)
         entries = self.obj_reusable.history.all()
         self.assertEqual(len(entries), 1)
+
+    def test_set_twice_logs_actual_changes_only(self):
+        """Setting the same three relations twice logs a single 3-object add."""
+        related_one = ManyRelatedOtherModel.objects.create()
+        related_two = ManyRelatedOtherModel.objects.create()
+        related_three = ManyRelatedOtherModel.objects.create()
+
+        self.obj.related.set([related_one, related_two, related_three])
+        self.assertEqual(LogEntry.objects.count(), self.base_log_entry_count + 1)
+        log_entry = self.obj.history.filter(action=LogEntry.Action.UPDATE).first()
+        changes = log_entry.changes["related"]
+        self.assertEqual(changes["operation"], "add")
+        self.assertEqual(changes["direction"], "forward")
+        self.assertIs(changes["verified"], True)
+        self.assertCountEqual(
+            changes["objects"],
+            [smart_str(related_one), smart_str(related_two), smart_str(related_three)],
+        )
+
+        # Repeating the identical set() changes nothing: no new log entries.
+        self.obj.related.set([related_one, related_two, related_three])
+        self.assertEqual(LogEntry.objects.count(), self.base_log_entry_count + 1)
+
+    def test_reverse_clear_logs_only_actual_removals(self):
+        """A clear() from the reverse side logs exactly the removed relations."""
+        related_one = ManyRelatedOtherModel.objects.create()
+        related_two = ManyRelatedOtherModel.objects.create()
+        related_three = ManyRelatedOtherModel.objects.create()
+        self.obj.related.set([related_one, related_two, related_three])
+        self.assertEqual(LogEntry.objects.count(), self.base_log_entry_count + 1)
+
+        # Clearing from related_one's side removes only the (obj, related_one) link.
+        related_one.related.clear()
+        self.assertEqual(LogEntry.objects.count(), self.base_log_entry_count + 2)
+        log_entry = related_one.history.filter(action=LogEntry.Action.UPDATE).first()
+        changes = log_entry.changes["related"]
+        self.assertEqual(changes["operation"], "delete")
+        self.assertEqual(changes["direction"], "reverse")
+        self.assertIs(changes["verified"], True)
+        self.assertEqual(changes["objects"], [smart_str(self.obj)])
+        self.assertEqual(
+            list(self.obj.related.order_by("pk")), [related_two, related_three]
+        )
+
+    def test_clear_without_snapshot_is_flagged_unverified(self):
+        """A post_clear without a pre_clear snapshot cannot be fully verified."""
+        from test_app.models import m2m_only_auditlog
+
+        self.obj.related.add(self.related)
+        receiver = m2m_only_auditlog._m2m_signals[ManyRelatedModel]["related"]
+        # Simulate a post_clear signal whose pre_clear snapshot is missing.
+        receiver(
+            signal=None,
+            sender=ManyRelatedModel.related.through,
+            action="post_clear",
+            instance=self.obj,
+            reverse=False,
+            model=ManyRelatedOtherModel,
+            using="default",
+        )
+        log_entry = self.obj.history.filter(action=LogEntry.Action.UPDATE).first()
+        changes = log_entry.changes["related"]
+        self.assertEqual(changes["operation"], "delete")
+        self.assertIs(changes["verified"], False)
+
+    def test_protected_object_names_are_hidden(self):
+        """Objects whose repr is protected are not named in the log entry."""
+        with mock.patch.object(ManyRelatedOtherModel, "__str__") as mock_str:
+            mock_str.side_effect = ManyRelatedOtherModel.DoesNotExist("I am fake")
+            self.obj.related.add(self.related)
+        log_entry = self.obj.history.filter(action=LogEntry.Action.UPDATE).first()
+        self.assertEqual(
+            log_entry.changes["related"]["objects"], [DEFAULT_OBJECT_REPR]
+        )
 
 
 class MiddlewareTest(TestCase):
@@ -3150,6 +3228,8 @@ class BaseManagerSettingTest(TestCase):
                     "type": "m2m",
                     "operation": "add",
                     "objects": [smart_str(obj_two)],
+                    "direction": "forward",
+                    "verified": True,
                 }
             },
         )
