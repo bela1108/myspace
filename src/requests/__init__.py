@@ -183,22 +183,43 @@ from .exceptions import (
 )
 from .models import PreparedRequest, Request, Response
 from .sessions import Session, session
+from .session_audit import (
+    EXPLICIT_REVOCATION,
+    EXPLICIT_VALUE,
+    INHERITED_ENVIRONMENT,
+    INHERITED_SESSION,
+    LEGACY_UNRESOLVED,
+    RecordingAdapter,
+    SessionMergeAudit,
+    audited_session,
+    redact_cert,
+    redact_verify,
+    safe_audit_url,
+)
 from .status_codes import codes
 
 __all__ = (
     "ConnectionError",
     "ConnectTimeout",
+    "EXPLICIT_REVOCATION",
+    "EXPLICIT_VALUE",
     "HTTPError",
+    "INHERITED_ENVIRONMENT",
+    "INHERITED_SESSION",
     "JSONDecodeError",
+    "LEGACY_UNRESOLVED",
     "PreparedRequest",
     "ReadTimeout",
     "Request",
     "RequestException",
     "Response",
+    "RecordingAdapter",
     "Session",
+    "SessionMergeAudit",
     "Timeout",
     "TooManyRedirects",
     "URLRequired",
+    "audited_session",
     "codes",
     "delete",
     "get",
@@ -208,6 +229,9 @@ __all__ = (
     "patch",
     "post",
     "put",
+    "redact_cert",
+    "redact_verify",
+    "safe_audit_url",
     "request",
     "session",
     "utils",
