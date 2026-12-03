@@ -137,6 +137,49 @@ A ``Collection`` can also be instantiated directly:
     for manifest_resource in as_pages(collection.get_manifest, per_request=50):
         print(manifest_resource)
 
+Reconciling repeated manifest batches
+----------------------------------------
+
+The same STIX id and manifest version can appear in more than one receiving
+batch. The taxii2client.reconcile module deduplicates those observations by
+object and version while keeping the evidence needed for audit:
+
+- manifest / manifest_by_key: one canonical record per (id, version);
+- server_added_times: the server-provided date_added value and each
+  occurrence's provenance;
+- observation_order and batch_reports: client arrival order and each batch's
+  original response order;
+- unconfirmed_objects: malformed identities and final-manifest keys not
+  supported by any received batch.
+
+.. code-block:: python
+
+    from taxii2client.v21 import Collection
+    from taxii2client import reconcile_collection_manifests
+
+    collection = Collection('https://example.com/api1/collections/<id>/')
+    report = reconcile_collection_manifests(
+        collection,
+        [
+            {'added_after': '2026-01-01T00:00:00Z'},
+            {'added_after': '2026-01-02T00:00:00Z'},
+        ],
+        batch_ids=['first-batch', 'second-batch'],
+        final_manifest_request={},
+    )
+
+    final_manifest = report['manifest']
+    observation_order = report['observation_order']
+    server_added_times = report['server_added_times']
+    unconfirmed_objects = report['unconfirmed_objects']
+
+For already captured payloads, pass the ordered batch envelopes directly to
+reconcile_manifest_batches(batches, final_manifest=current_manifest). The
+function is JSON-serializable and does not perform any HTTP request itself;
+the collection helper only uses the normal client get_manifest path, so
+responses-style fake HTTP fixtures can exercise the complete client-to-
+reconciliation flow.
+
 In addition to the object-specific properties and methods, all classes have a
 ``refresh()`` method that reloads the URL corresponding to that resource, to
 ensure properties have the most up-to-date values.

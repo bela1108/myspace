@@ -21,4 +21,14 @@ MEDIA_TYPE_TAXII_V20 = "application/vnd.oasis.taxii+json; version=2.0"
 MEDIA_TYPE_TAXII_V21 = "application/taxii+json;version=2.1"
 
 from .v21 import *  # This import will always be the latest TAXII 2.X version
+from .reconcile import (
+    ManifestBatch,
+    ManifestReconciler,
+    fetch_manifest_batches,
+    reconcile_batch_reports,
+    reconcile_collection_manifests,
+    reconcile_manifest,
+    reconcile_manifest_batches,
+    reconcile_manifests,
+)
 from .version import __version__

@@ -24,6 +24,14 @@ taxii2client.common module
    :undoc-members:
    :show-inheritance:
 
+taxii2client.reconcile module
+*****************************
+
+.. automodule:: taxii2client.reconcile
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 taxii2client.exceptions module
 ******************************
 
