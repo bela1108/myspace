@@ -12,6 +12,7 @@ from bandit.core import constants as C
 from bandit.core import manager as b_manager
 from bandit.core import metrics
 from bandit.core import test_set as b_test_set
+from bandit.plugins import return_confirmation
 
 
 class FunctionalTests(testtools.TestCase):
@@ -933,3 +934,53 @@ class FunctionalTests(testtools.TestCase):
             "CONFIDENCE": {"UNDEFINED": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 15},
         }
         self.check_example("huggingface_unsafe_download.py", expect)
+
+    def test_return_confirmation_opt_in_locations(self):
+        config = return_confirmation.gen_config("return_confirmation")
+        config.update(
+            {
+                "enabled": True,
+                "status_writes": {
+                    "calls": ["*.update_status"],
+                    "assignments": ["*.status"],
+                },
+                "completed_returns": {
+                    "values": ["completed"],
+                    "calls": [],
+                    "dict_keys": ["status"],
+                },
+                "legacy_returns": {
+                    "values": ["unchanged"],
+                    "calls": [],
+                },
+                "logging_calls": [
+                    "logging.*",
+                    "logger.*",
+                    "log.*",
+                ],
+            }
+        )
+        plugin = return_confirmation.return_confirmation
+        plugin._config = config
+        self.b_mgr.b_ts.tests["File"] = [plugin]
+        self.run_example("return_confirmation.py")
+        lines = {issue.lineno for issue in self.b_mgr.results}
+        self.assertEqual(
+            {29, 46, 54, 64, 77, 83, 89, 93}, lines
+        )
+        by_line = {issue.lineno: issue for issue in self.b_mgr.results}
+        self.assertEqual("HIGH", by_line[54].confidence)
+        self.assertEqual("LOW", by_line[77].confidence)
+        self.assertEqual("LOW", by_line[89].confidence)
+        self.assertIn(
+            "only observed in logging calls", by_line[83].text
+        )
+
+    def test_return_confirmation_disabled_by_default(self):
+        plugin = return_confirmation.return_confirmation
+        plugin._config = return_confirmation.gen_config(
+            "return_confirmation"
+        )
+        self.b_mgr.b_ts.tests["File"] = [plugin]
+        self.run_example("return_confirmation.py")
+        self.assertEqual([], self.b_mgr.results)
