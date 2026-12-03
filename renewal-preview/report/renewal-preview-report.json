@@ -1,0 +1,338 @@
+{
+  "schema": "tuf.renewal-preview/1",
+  "clock": "2026-12-04T00:00:00Z",
+  "actor": "oncall",
+  "policy": {
+    "oncall_max_span_days": 30.0,
+    "escalation_approver": "maintainer",
+    "authorities": {
+      "oncall": 30.0,
+      "maintainer": 365.0
+    }
+  },
+  "summary": {
+    "total": 3,
+    "ready": 1,
+    "pending_approval": 1,
+    "invalid": 1
+  },
+  "roles": [
+    {
+      "role": "catalog",
+      "parent": "ops",
+      "delegation_chain": [
+        "root",
+        "targets",
+        "ops",
+        "catalog"
+      ],
+      "verdict": "READY",
+      "clock": "2026-12-04T00:00:00Z",
+      "current": {
+        "version": 3,
+        "expires": "2026-12-14T00:00:00Z",
+        "signature_threshold_met": true
+      },
+      "proposed": {
+        "version": 4,
+        "expires": "2026-12-25T00:00:00Z",
+        "requested_span_days": 21.0,
+        "extension_days": 11.0
+      },
+      "parent_binding": {
+        "threshold": 1,
+        "keyids": [
+          "fix-catalog"
+        ]
+      },
+      "signature_coverage": [
+        {
+          "keyid": "fix-catalog",
+          "authorized": true,
+          "signature_present": true,
+          "verifies": true,
+          "covers_version": 3,
+          "detail": "valid signature covers catalog v3"
+        }
+      ],
+      "time_check": {
+        "clock": "2026-12-04T00:00:00Z",
+        "current_expires": "2026-12-14T00:00:00Z",
+        "proposed_expires": "2026-12-25T00:00:00Z",
+        "requested_span_days": 21.0,
+        "current_expired_at_clock": false,
+        "version_bump": 1,
+        "version_rollback": false,
+        "expiry_rollback": false,
+        "expiry_no_extension": false,
+        "proposed_expires_in_future": true
+      },
+      "approval": {
+        "oncall_max_span_days": 30.0,
+        "requested_span_days": 21.0,
+        "direct_oncall_allowed": true,
+        "approvals": [
+          {
+            "approver": "oncall",
+            "ticket": "ONCALL-20261204-CATALOG-01",
+            "granted": true,
+            "note": "21d extension inside the 30d on-call cap",
+            "authority_days": 30.0
+          }
+        ],
+        "granted_authority_days": 30.0,
+        "complete": true,
+        "missing_approvers": [],
+        "required_approver": "oncall"
+      },
+      "issues": [],
+      "draft": {
+        "signed": true,
+        "signature_keyids": [
+          "fix-catalog"
+        ],
+        "verified_by_parent": true
+      },
+      "draft_metadata": {
+        "signatures": [
+          {
+            "keyid": "fix-catalog",
+            "sig": "adff0278d0d3cef1f7a6e4d03894461f0424671a0c46e911235b4384d859542d86a7005d3a593aca9dbecf5eba685b41fa9039983115759b18ede83b7e0a870f"
+          }
+        ],
+        "signed": {
+          "_type": "targets",
+          "version": 4,
+          "spec_version": "1.0.31",
+          "expires": "2026-12-25T00:00:00Z",
+          "targets": {}
+        }
+      }
+    },
+    {
+      "role": "infra",
+      "parent": "ops",
+      "delegation_chain": [
+        "root",
+        "targets",
+        "ops",
+        "infra"
+      ],
+      "verdict": "PENDING_APPROVAL",
+      "clock": "2026-12-04T00:00:00Z",
+      "current": {
+        "version": 1,
+        "expires": "2026-12-12T00:00:00Z",
+        "signature_threshold_met": true
+      },
+      "proposed": {
+        "version": 2,
+        "expires": "2027-06-02T00:00:00Z",
+        "requested_span_days": 180.0,
+        "extension_days": 172.0
+      },
+      "parent_binding": {
+        "threshold": 1,
+        "keyids": [
+          "fix-infra"
+        ]
+      },
+      "signature_coverage": [
+        {
+          "keyid": "fix-infra",
+          "authorized": true,
+          "signature_present": true,
+          "verifies": true,
+          "covers_version": 1,
+          "detail": "valid signature covers infra v1"
+        }
+      ],
+      "time_check": {
+        "clock": "2026-12-04T00:00:00Z",
+        "current_expires": "2026-12-12T00:00:00Z",
+        "proposed_expires": "2027-06-02T00:00:00Z",
+        "requested_span_days": 180.0,
+        "current_expired_at_clock": false,
+        "version_bump": 1,
+        "version_rollback": false,
+        "expiry_rollback": false,
+        "expiry_no_extension": false,
+        "proposed_expires_in_future": true
+      },
+      "approval": {
+        "oncall_max_span_days": 30.0,
+        "requested_span_days": 180.0,
+        "direct_oncall_allowed": false,
+        "approvals": [
+          {
+            "approver": "oncall",
+            "ticket": "ONCALL-20261204-INFRA-02",
+            "granted": true,
+            "note": "on-call recorded it but lacks span authority",
+            "authority_days": 30.0
+          }
+        ],
+        "granted_authority_days": 30.0,
+        "complete": false,
+        "missing_approvers": [
+          "maintainer"
+        ],
+        "required_approver": "maintainer"
+      },
+      "issues": [
+        {
+          "code": "PARENT_EXPIRY_BEFORE_CHILD",
+          "category": "object",
+          "severity": "warning",
+          "message": "Proposed expiry 2027-06-02T00:00:00Z for 'infra' is later than direct parent 'ops' current expiry 2027-01-01T00:00:00Z; consider renewing the parent role first",
+          "details": {
+            "role": "infra",
+            "parent": "ops",
+            "parent_expires": "2027-01-01T00:00:00Z",
+            "proposed_expires": "2027-06-02T00:00:00Z"
+          }
+        },
+        {
+          "code": "ONCALL_SPAN_EXCEEDED",
+          "category": "approval",
+          "severity": "info",
+          "message": "Requested span 180d exceeds the on-call direct-approval limit 30d (organization agreement); escalated approval is required",
+          "details": {
+            "role": "infra",
+            "requested_span_days": 180.0,
+            "oncall_max_span_days": 30.0
+          }
+        },
+        {
+          "code": "APPROVAL_MISSING",
+          "category": "approval",
+          "severity": "error",
+          "message": "Approval authority covers 30d but the request spans 180d; approval chain is incomplete",
+          "details": {
+            "role": "infra",
+            "requested_span_days": 180.0,
+            "granted_authority_days": 30.0,
+            "missing_approvers": [
+              "maintainer"
+            ],
+            "required_approver": "maintainer"
+          }
+        }
+      ],
+      "draft": {
+        "signed": false,
+        "signature_keyids": [],
+        "verified_by_parent": null
+      },
+      "draft_metadata": {
+        "signatures": [],
+        "signed": {
+          "_type": "targets",
+          "version": 2,
+          "spec_version": "1.0.31",
+          "expires": "2027-06-02T00:00:00Z",
+          "targets": {}
+        }
+      }
+    },
+    {
+      "role": "legacy",
+      "parent": "targets",
+      "delegation_chain": [
+        "root",
+        "targets",
+        "legacy"
+      ],
+      "verdict": "INVALID",
+      "clock": "2026-12-04T00:00:00Z",
+      "current": {
+        "version": 1,
+        "expires": "2026-12-08T00:00:00Z",
+        "signature_threshold_met": false
+      },
+      "proposed": {
+        "version": 2,
+        "expires": "2026-12-18T00:00:00Z",
+        "requested_span_days": 14.0,
+        "extension_days": 10.0
+      },
+      "parent_binding": {
+        "threshold": 1,
+        "keyids": [
+          "fix-legacy"
+        ]
+      },
+      "signature_coverage": [
+        {
+          "keyid": "fix-legacy",
+          "authorized": true,
+          "signature_present": true,
+          "verifies": false,
+          "covers_version": 1,
+          "detail": "invalid signature over legacy v1"
+        }
+      ],
+      "time_check": {
+        "clock": "2026-12-04T00:00:00Z",
+        "current_expires": "2026-12-08T00:00:00Z",
+        "proposed_expires": "2026-12-18T00:00:00Z",
+        "requested_span_days": 14.0,
+        "current_expired_at_clock": false,
+        "version_bump": 1,
+        "version_rollback": false,
+        "expiry_rollback": false,
+        "expiry_no_extension": false,
+        "proposed_expires_in_future": true
+      },
+      "approval": {
+        "oncall_max_span_days": 30.0,
+        "requested_span_days": 14.0,
+        "direct_oncall_allowed": true,
+        "approvals": [
+          {
+            "approver": "oncall",
+            "ticket": "ONCALL-20261204-LEGACY-03",
+            "granted": true,
+            "note": "",
+            "authority_days": 30.0
+          }
+        ],
+        "granted_authority_days": 30.0,
+        "complete": true,
+        "missing_approvers": [],
+        "required_approver": "oncall"
+      },
+      "issues": [
+        {
+          "code": "SIGNATURE_VERIFICATION_FAILED",
+          "category": "object",
+          "severity": "error",
+          "message": "Signature from authorized key 'fix-legacy' does not verify over legacy v1 signed bytes",
+          "details": {
+            "role": "legacy",
+            "version": 1,
+            "keyid": "fix-legacy",
+            "parent": "targets"
+          }
+        },
+        {
+          "code": "CURRENT_SIGNATURE_THRESHOLD_NOT_MET",
+          "category": "object",
+          "severity": "error",
+          "message": "legacy v1 has 0/1 valid authorized signatures",
+          "details": {
+            "role": "legacy",
+            "version": 1,
+            "valid_signatures": 0,
+            "threshold": 1
+          }
+        }
+      ],
+      "draft": {
+        "signed": false,
+        "signature_keyids": [],
+        "verified_by_parent": null
+      }
+    }
+  ]
+}

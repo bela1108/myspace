@@ -1,0 +1,1 @@
+{"signatures":[{"keyid":"fix-timestamp","sig":"f5c7852f00d375d9d921b950eafc1cdceadcb4b46121a0820da46b31ad593e9562f35788ef536bc1e7bb38e65f2de07abca20fc9c7d50d536ea57e0b0a254700"}],"signed":{"_type":"timestamp","expires":"2026-12-10T00:00:00Z","meta":{"snapshot.json":{"version":1}},"spec_version":"1.0.31","version":1}}

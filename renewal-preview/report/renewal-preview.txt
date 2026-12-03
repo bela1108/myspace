@@ -1,0 +1,19 @@
+TUF role renewal preview (offline rehearsal)
+clock: 2026-12-04T00:00:00Z  actor: oncall
+policy: oncall_max_span=30.0d authorities={'oncall': 30.0, 'maintainer': 365.0}
+
+[             READY] catalog (parent: ops, chain: root/targets/ops/catalog)
+    version 3 -> 4; expires 2026-12-14T00:00:00Z -> 2026-12-25T00:00:00Z (span 21.0d)
+    draft: signed=True verified=True signers=fix-catalog
+[  PENDING_APPROVAL] infra (parent: ops, chain: root/targets/ops/infra)
+    version 1 -> 2; expires 2026-12-12T00:00:00Z -> 2027-06-02T00:00:00Z (span 180.0d)
+    - WARNING object   PARENT_EXPIRY_BEFORE_CHILD: Proposed expiry 2027-06-02T00:00:00Z for 'infra' is later than direct parent 'ops' current expiry 2027-01-01T00:00:00Z; consider renewing the parent role first
+    - INFO    approval ONCALL_SPAN_EXCEEDED: Requested span 180d exceeds the on-call direct-approval limit 30d (organization agreement); escalated approval is required
+    - ERROR   approval APPROVAL_MISSING: Approval authority covers 30d but the request spans 180d; approval chain is incomplete
+    draft: signed=False verified=None signers=-
+[           INVALID] legacy (parent: targets, chain: root/targets/legacy)
+    version 1 -> 2; expires 2026-12-08T00:00:00Z -> 2026-12-18T00:00:00Z (span 14.0d)
+    - ERROR   object   SIGNATURE_VERIFICATION_FAILED: Signature from authorized key 'fix-legacy' does not verify over legacy v1 signed bytes
+    - ERROR   object   CURRENT_SIGNATURE_THRESHOLD_NOT_MET: legacy v1 has 0/1 valid authorized signatures
+
+summary: ready=1 pending_approval=1 invalid=1 total=3

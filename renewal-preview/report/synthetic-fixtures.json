@@ -1,0 +1,55 @@
+{
+  "description": "Deterministic synthetic Ed25519 fixtures for the offline renewal preview rehearsal",
+  "fixed_clock": "2026-12-04T00:00:00Z",
+  "seed_derivation": "Ed25519 seed = SHA-256(b'tuf-renewal-preview/fixture-v1/' + keyid) digest (first 32 bytes)",
+  "roles": {
+    "root": {
+      "keyid": "fix-root",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "8597920224a24508875b0bdf789d3f706cf558b8eba8417ac5bc57abed3ceb36"
+    },
+    "timestamp": {
+      "keyid": "fix-timestamp",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "b62f4e87768f7039d67647b2b15eecbb5f257214ff5353e3d3ef910f88558257"
+    },
+    "snapshot": {
+      "keyid": "fix-snapshot",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "34330acc9bfa5b6a7a9e429a709fbeb1b481da1ebd9c49165ece17dcef86aecc"
+    },
+    "targets": {
+      "keyid": "fix-targets",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "35d61eece346732ed0cefca640d732ac937ab5db48b5500f7ef86ee184daca79"
+    },
+    "ops": {
+      "keyid": "fix-ops",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "c1cd3414f1c04995aaa7cfc9349ca369e3cf63b847109b556bb9768a93f3d453"
+    },
+    "catalog": {
+      "keyid": "fix-catalog",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "f143910da675cb64940f77a33b9e1388e280eb85c7a2ea13645f2f397294aa25"
+    },
+    "infra": {
+      "keyid": "fix-infra",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "65835505d83d6452bb1a2d8ab90521a6ce643c42386b000a9d28201dc271395e"
+    },
+    "legacy": {
+      "keyid": "fix-legacy",
+      "keytype": "ed25519",
+      "scheme": "ed25519",
+      "public_hex": "8c027c19ebeac5cbafc15efc8d938166ca0be6680aaae79a827306fc783d1d23"
+    }
+  }
+}

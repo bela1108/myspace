@@ -1,0 +1,1 @@
+{"signatures":[{"keyid":"fix-snapshot","sig":"494ac6a1001e1310b5614b93424452989af7873ab0efc92f7e1cf534c6070ff2e90de3f5b0ddc4d8d98264d9e79b08dfb620ab04d3713e11927ebfdfdd76210c"}],"signed":{"_type":"snapshot","expires":"2026-12-10T00:00:00Z","meta":{"targets.json":{"version":1}},"spec_version":"1.0.31","version":1}}

@@ -116,6 +116,16 @@ ignore = [
     "T201",   # print is ok in conformance client
 ]
 
+# The renewal preview renders localized (Chinese) review narratives whose
+# full-width punctuation is intentional; RUF001/002/003 flag ambiguous
+# unicode characters in strings/comments and E501 counts CJK display width.
+"tuf/repository/renewal_preview.py" = [
+    "E501",
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
 [tool.ruff.lint.flake8-annotations]
 mypy-init-return = true
 
