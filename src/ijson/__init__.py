@@ -58,3 +58,39 @@ items_async = backend.items_async
 kvitems_async = backend.kvitems_async
 backend_name = backend.backend_name
 backend = backend.backend
+
+# Offline evidence / salvage path for truncated JSON arrays.  This path is
+# backed by the pure-Python reader and is independent of the active default
+# backend above; it never repairs or completes a truncated document.
+from ijson.evidence import (  # noqa: E402
+    TailReason,
+    EvidenceRecord,
+    TailMarker,
+    EvidenceReport,
+    EvidenceFrame,
+    EvidenceTail,
+    EvidenceFramer,
+    evidence_stream,
+    evidence_parse,
+    evidence_records,
+    evidence_stream_async,
+    evidence_frames,
+    salvage,
+    salvage_array,
+    salvage_records,
+    evidence_report,
+    read_evidence,
+    recover,
+    recover_array,
+    rescue,
+    rescue_array,
+    offline_evidence,
+    collect_evidence,
+    salvage_evidence,
+    evidence_recover,
+    recover_records,
+    evidence_path,
+    parse_evidence,
+    evidence_event_stream,
+    evidence_items,
+)

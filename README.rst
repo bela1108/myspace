@@ -153,6 +153,48 @@ using the ``basic_parse`` function:
                     if event == 'map_key' and value == 'name')
 
 
+Offline evidence for truncated arrays
+--------------------------------------
+
+When a writer disappears before closing a JSON array (for example a remote
+device loses power while appending case records), the bytes left on disk are
+an unclosed array.  The regular parser raises IncompleteJSONError and the
+already received records would be lost.  The offline evidence path instead
+salvages every record that already reached its own complete byte boundary,
+using the pure Python backend to parse each record as an independent input
+boundary, without repairing or completing the document:
+
+.. code-block:: python
+
+    import ijson
+
+    report = ijson.salvage(open('cases.evd', 'rb'), buf_size=4096)
+    for record in report.records:
+        print(record.order, record.value['id'], record.start, record.end)
+        print(record.checksum)
+    if report.tail is not None:
+        print(report.tail.reason, report.tail.start, report.tail.end)
+        print(report.tail.data)
+
+Each recovered record is an EvidenceRecord carrying the parsed value (the
+original order, record numbers and checksum fields are preserved untouched),
+the exact raw bytes of the element and its absolute byte span.  The terminal
+TailMarker isolates the unfinished record at its own byte boundary and carries
+a stable reason code, such as unterminated_string,
+incomplete_utf8_sequence, truncated_record, truncated_after_comma or
+unclosed_array.  All offsets and slices are byte accurate, including UTF-8
+multibyte sequences split across read chunks.  No closing bracket or brace is
+ever synthesized, so report.complete is False for interrupted input.
+
+The streaming entry point ijson.evidence_stream yields EvidenceRecord items
+in order and a final TailMarker only when the input is truncated, while
+ijson.evidence_records yields just the complete records.  The lower-level
+ijson.evidence_frames reader in the pure Python backend yields EvidenceFrame
+objects followed by the terminal EvidenceTail marker.  The canonical module
+is ijson.evidence; ijson.recovery is an alias module and ijson.salvage,
+ijson.recover and ijson.rescue are top-level report-style aliases.
+
+
 Command line
 ------------
 
