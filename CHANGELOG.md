@@ -2,6 +2,12 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add the enable_auditlog() context manager as the explicit nested counterpart of disable_auditlog(); it restores the enclosing disabled state on exit (also after exceptions) and relies on ContextVar isolation for parallel threads and asyncio tasks.
+- Fix nested set_actor()/set_extra_data() contexts overwriting the shared auditlog_value ContextVar and disconnecting the wrong LogEntry pre_save receiver; each context now resets its token and disconnects its own receiver, so the enclosing middleware/actor context is restored.
+- Add a re-entrancy depth guard to the automatic audit receivers so producing a LogEntry cannot trigger an unbounded recursive audit pipeline (e.g. when the LogEntry model is registered or log signals perform audited writes).
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

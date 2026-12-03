@@ -3,7 +3,7 @@ from functools import wraps
 from django.conf import settings
 
 from auditlog import get_logentry_model
-from auditlog.context import auditlog_disabled
+from auditlog.context import auditlog_disabled, auditlog_recursion_depth
 from auditlog.diff import model_instance_diff
 from auditlog.models import _get_manager_from_settings
 from auditlog.signals import post_log, pre_log
@@ -25,7 +25,21 @@ def check_disable(signal_handler):
         if not auditlog_disabled_value and not (
             kwargs.get("raw") and settings.AUDITLOG_DISABLE_ON_RAW_SAVE
         ):
-            signal_handler(*args, **kwargs)
+            if auditlog_recursion_depth.get() > 0:
+                # Re-entrant audit signal: producing a log entry triggered
+                # another audited save (e.g. the LogEntry model itself is
+                # registered, or a pre_log/post_log receiver writes audited
+                # models). Skip the nested pipeline so audit logging cannot
+                # recurse forever; the outermost audit operation completes
+                # and its ContextVar depth is always reset below.
+                return
+            depth_token = auditlog_recursion_depth.set(
+                auditlog_recursion_depth.get() + 1
+            )
+            try:
+                signal_handler(*args, **kwargs)
+            finally:
+                auditlog_recursion_depth.reset(depth_token)
 
     return wrapper
 

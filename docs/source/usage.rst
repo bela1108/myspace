@@ -543,6 +543,36 @@ corrupt data::
 .. versionadded:: 2.2.0
 
 
+Enable auditlog inside a disabled context
+*****************************************
+
+Internal archive or cleanup jobs sometimes run inside disable_auditlog(), but
+a compliance report generated afterwards triggers normal business operations
+that must be audited. Use enable_auditlog() to switch logging back on for just
+those operations. The innermost context wins: enable_auditlog() takes
+precedence over any enclosing disable_auditlog() block, and the previous state
+is restored on exit, including when the block leaves with an exception::
+
+    from auditlog.context import disable_auditlog, enable_auditlog
+
+    with disable_auditlog():
+        archive_old_data()  # internal archive, not logged
+
+        with enable_auditlog():
+            generate_compliance_report()  # normal, audited operations
+
+    # The default (enabled) state is restored after the outer block.
+
+The enable/disable switch is stored in a ContextVar. Nested blocks restore in
+LIFO order through ContextVar tokens, parallel threads (each thread starts
+with the default state) and asyncio tasks (each task copies the context at
+creation) are isolated from one another, and every block restores the
+enclosing state in a finally clause. The audit pipeline additionally carries a
+re-entrancy guard: a log write that triggers another audited save (for example
+when the LogEntry model itself is registered, or a pre_log/post_log receiver
+writes audited models) is contained instead of recursing forever.
+
+
 Object history
 --------------
 
@@ -675,4 +705,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-
