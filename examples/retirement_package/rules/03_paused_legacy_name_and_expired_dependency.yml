@@ -1,0 +1,22 @@
+title: Fictional Paused Correlation - Legacy Name And Expired Dependency
+id: 44444444-4444-4444-8444-444444444444
+name: corr_fictional_legacy_name_and_expired_dependency
+status: test
+date: 2026-12-03
+author: Fictional SOC Detection Engineering
+description: >
+  Paused acceptance rule. It still uses the former rule name instead of the
+  retained UUID and references an expired helper with no approved replacement.
+  The legacy backend also lacks the declared temporal correlation capability.
+correlation:
+  type: temporal
+  rules:
+    - soc_fictional_service_account_logon_v1
+    - 22222222-2222-4222-8222-222222222222
+  timespan: 10m
+  condition:
+    gte: 2
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1078
