@@ -14,6 +14,7 @@ import datetime
 # such as in Embedded Python. See https://github.com/psf/requests/issues/3578.
 import encodings.idna  # noqa: F401
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from enum import Enum
 from io import UnsupportedOperation
 from typing import (
     TYPE_CHECKING,
@@ -375,6 +376,23 @@ class Request(RequestHooksMixin):
         return p
 
 
+class BodyContract(str, Enum):
+    """Delivery contract for a :class:`PreparedRequest` body.
+
+    The contract records who is responsible for making the body
+    deliverable again after it has been consumed, advanced, or copied:
+    """
+
+    #: Inert content (bytes/str/None); every delivery is identical.
+    REPRODUCIBLE = "reproducible"
+    #: Consumable source (file-like object, generator, iterator); only the
+    #: first delivery sees the content unless it is frozen or rewound.
+    ONE_SHOT = "one-shot"
+    #: The caller keeps ownership of the body object; requests must not
+    #: snapshot it or rewind it, and delivers whatever it yields at send time.
+    CALLER_MANAGED = "caller-managed"
+
+
 class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
     """The fully mutable :class:`PreparedRequest <PreparedRequest>` object,
     containing the exact bytes that will be sent to the server.
@@ -403,6 +421,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
     body: _t.BodyType
     hooks: dict[str, list[_t.HookType]]
     _body_position: int | object | None
+    _body_contract: BodyContract | None
 
     def __init__(self) -> None:
         #: HTTP verb to send to the server.
@@ -420,6 +439,8 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         self.hooks = default_hooks()
         #: integer denoting starting position of a readable file-like body.
         self._body_position = None
+        #: explicit body delivery contract; inferred from the body when None.
+        self._body_contract = None
 
     def prepare(
         self,
@@ -462,7 +483,70 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         p.body = self.body
         p.hooks = self.hooks
         p._body_position = self._body_position
+        p._body_contract = self._body_contract
         return p
+
+    @property
+    def body_contract(self) -> BodyContract:
+        """The :class:BodyContract currently in effect for the body.
+
+        Unless a contract was explicitly recorded (by freeze_body() or
+        handoff_body()), it is inferred from the body itself: inert
+        content is REPRODUCIBLE, anything else is ONE_SHOT.
+        """
+        if self._body_contract is not None:
+            return self._body_contract
+        if self.body is None or isinstance(self.body, (bytes, str)):
+            return BodyContract.REPRODUCIBLE
+        return BodyContract.ONE_SHOT
+
+    def freeze_body(self) -> BodyContract:
+        """Snapshot a consumable body so repeated delivery is reproducible.
+
+        Reproducible bodies are returned unchanged. One-shot bodies are
+        read to exhaustion right now and replaced by the captured bytes;
+        Content-Length is fixed up and chunked Transfer-Encoding is
+        dropped, so existing transport adapters can send the frozen body
+        without knowing it was ever a stream. Caller-managed bodies are
+        left untouched.
+
+        :returns: the BodyContract in effect after the call.
+        """
+        contract = self.body_contract
+        if contract is not BodyContract.ONE_SHOT:
+            return contract
+
+        body = self.body
+        read = getattr(body, "read", None)
+        if read is not None:
+            captured = read()
+            chunks = [captured] if captured else []
+        else:
+            chunks = list(body)
+
+        frozen = b"".join(
+            chunk.encode("utf-8") if isinstance(chunk, str) else chunk
+            for chunk in chunks
+        )
+
+        self.body = frozen
+        self._body_position = None
+        self.headers["Content-Length"] = builtin_str(len(frozen))
+        self.headers.pop("Transfer-Encoding", None)
+        self._body_contract = BodyContract.REPRODUCIBLE
+        return self._body_contract
+
+    def handoff_body(self) -> BodyContract:
+        """Mark the body as caller-managed and return the contract.
+
+        The caller keeps ownership of the body object: requests will not
+        snapshot it in freeze_body() and will not try to rewind it across
+        redirects. Delivery yields whatever the object produces at send
+        time, even if other code has advanced its position.
+        """
+        self._body_contract = BodyContract.CALLER_MANAGED
+        self._body_position = None
+        return self._body_contract
 
     def prepare_method(self, method: str | None) -> None:
         """Prepares the given HTTP method."""
@@ -584,6 +668,8 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         # Nottin' on you.
         body = None
         content_type = None
+        # A new body invalidates any previously recorded delivery contract.
+        self._body_contract = None
 
         if not data and json is not None:
             # urllib3 requires a bytes-like body. Python 2's json.dumps
