@@ -483,6 +483,23 @@ be called on every request made to the session.  For example::
 A ``Session`` can have multiple hooks, which will be called in the order
 they are added.
 
+Stream-aware response hooks can accept a ``lifecycle`` keyword argument.
+Hooks which do not accept that argument continue to use the regular return
+value behavior described above. The lifecycle makes stream ownership explicit:
+
+* ``lifecycle.borrow()`` reads or inspects the current response without taking
+  ownership. Requests remains responsible for closing the stream on failure.
+* ``lifecycle.stream()`` calls the underlying raw stream's ``stream()`` method
+  and returns its iterator without changing ownership.
+* ``lifecycle.take_over()`` transfers responsibility for the current stream to
+  the hook. Requests will not close it if a later hook fails.
+* ``lifecycle.replace(response)`` closes the stream currently owned by
+  Requests and makes ``response`` the current response. Pass
+  ``take_ownership=True`` when the replacement stream is owned by the hook.
+* ``lifecycle.replace_failed(error, response=response)`` reports a failed
+  replacement. Requests closes the current stream it owns, plus the replacement
+  unless ``take_ownership=True`` is passed, then raises ``error``.
+
 .. _custom-auth:
 
 Custom Authentication
