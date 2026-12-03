@@ -25,3 +25,52 @@ try:
 except PackageNotFoundError:  # pragma: nocover
     # package is not installed
     pass
+
+
+from signedjson.sign import (
+    SignatureVerifyException,
+    VerificationMaterial,
+    VerifiedJSON,
+    VerifiedJson,
+    VerifiedJsonResult,
+    VerifiedJsonObject,
+    VerifiedMaterial,
+    VerifiedResult,
+    VerifiedSignedJson,
+    VerifiedView,
+    sign_json,
+    signature_ids,
+    verify_json,
+    verify_signed_json,
+    verify_signed_json_all,
+    verify_signed_json_many,
+    verify_signed_json_material,
+    verify_signed_json_multiple,
+    verify_signed_json_object,
+    verify_signed_json_verified,
+    verify_signed_json_with_material,
+)
+
+__all__ = [
+    "SignatureVerifyException",
+    "VerificationMaterial",
+    "VerifiedJSON",
+    "VerifiedJson",
+    "VerifiedJsonResult",
+    "VerifiedJsonObject",
+    "VerifiedMaterial",
+    "VerifiedResult",
+    "VerifiedSignedJson",
+    "VerifiedView",
+    "sign_json",
+    "signature_ids",
+    "verify_json",
+    "verify_signed_json",
+    "verify_signed_json_all",
+    "verify_signed_json_many",
+    "verify_signed_json_material",
+    "verify_signed_json_multiple",
+    "verify_signed_json_object",
+    "verify_signed_json_verified",
+    "verify_signed_json_with_material",
+]

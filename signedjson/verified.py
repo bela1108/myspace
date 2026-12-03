@@ -1,0 +1,66 @@
+# -*- coding: utf-8 -*-
+
+# Copyright 2026 The signedjson contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Verified material interface for signed JSON objects.
+
+This module is a convenience home for the verified-material API. The
+implementation lives in signedjson.sign so that existing imports of that
+module keep working.
+"""
+
+from signedjson.sign import (
+    SignatureVerifyException,
+    VerificationMaterial,
+    VerifiedJSON,
+    VerifiedJson,
+    VerifiedJsonResult,
+    VerifiedJsonObject,
+    VerifiedMaterial,
+    VerifiedResult,
+    VerifiedSignedJson,
+    VerifiedView,
+    verify_json,
+    verify_signed_json,
+    verify_signed_json_all,
+    verify_signed_json_many,
+    verify_signed_json_material,
+    verify_signed_json_multiple,
+    verify_signed_json_object,
+    verify_signed_json_verified,
+    verify_signed_json_with_material,
+)
+
+__all__ = [
+    "SignatureVerifyException",
+    "VerificationMaterial",
+    "VerifiedJSON",
+    "VerifiedJson",
+    "VerifiedJsonResult",
+    "VerifiedJsonObject",
+    "VerifiedMaterial",
+    "VerifiedResult",
+    "VerifiedSignedJson",
+    "VerifiedView",
+    "verify_signed_json",
+    "verify_json",
+    "verify_signed_json_all",
+    "verify_signed_json_many",
+    "verify_signed_json_material",
+    "verify_signed_json_multiple",
+    "verify_signed_json_object",
+    "verify_signed_json_verified",
+    "verify_signed_json_with_material",
+]

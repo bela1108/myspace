@@ -50,6 +50,29 @@ Using
     except SignatureVerifyException:
         print 'Signature is invalid'
 
+Verified material
+-----------------
+
+By default ``verify_signed_json`` keeps its original return value (``None``).
+Pass ``return_verified=True`` (or ``verified=True``) to receive a
+``VerifiedJson`` object instead. The object keeps the canonical verification
+input, the unsigned/annotatable data, and a hashable cache identity separate.
+
+.. code:: python
+
+    from signedjson.sign import verify_signed_json
+
+    material = verify_signed_json(
+        signed, "Alice", alice_key, return_verified=True
+    )
+    material = material.verify_signer("Bob", bob_key)
+    material.reverify()
+    cache[material.cache_key] = material
+
+    view_one = material.view
+    view_one["display_title"] = "presentation title"  # local copy only
+    view_two = material.view                            # still approved content
+
 Format
 ------
 
@@ -66,6 +89,5 @@ Format
             "<unprotected_name>": "<unprotected_value>",
         }
     }
-
 
 
