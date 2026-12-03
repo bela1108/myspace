@@ -471,8 +471,9 @@ class TestAfterCommit(BaseTransactionTestCase):
             except ValueError:
                 pass
             self.assertEqual(self.accum, [])
-        # No savepoint granularity: 3 runs though its savepoint rolled back.
-        self.assertEqual(self.accum, [1, 2, 3])
+        # The callback from the rolled-back savepoint is discarded, while
+        # the callback from the committed savepoint rolls up to the outer txn.
+        self.assertEqual(self.accum, [1, 2])
 
     def test_after_commit_reentrant(self):
         with db.atomic():
@@ -480,10 +481,108 @@ class TestAfterCommit(BaseTransactionTestCase):
             db.after_commit(lambda: db.after_commit(self.hook(2)))
         self.assertEqual(self.accum, [1, 2])
 
+    def test_after_commit_savepoint_explicit(self):
+        with db.atomic():
+            with db.atomic() as sp:
+                db.after_commit(self.hook('a'))
+                sp.commit()
+                db.after_commit(self.hook('b'))
+                sp.rollback()
+                db.after_commit(self.hook('c'))
+            self.assertEqual(self.accum, [])
+        # The first and third savepoint segments were released, the second
+        # was rolled back, and all released callbacks run at outer commit.
+        self.assertEqual(self.accum, ['a', 'c'])
+
+    def test_after_commit_savepoint_rolls_up(self):
+        with db.atomic():
+            try:
+                with db.atomic():
+                    with db.atomic():
+                        db.after_commit(self.hook('inner'))
+                    db.after_commit(self.hook('middle'))
+                    raise ValueError('rollback middle savepoint')
+            except ValueError:
+                pass
+            db.after_commit(self.hook('top'))
+            self.assertEqual(self.accum, [])
+        self.assertEqual(self.accum, ['top'])
+
     def test_after_commit_manual(self):
         with db.manual_commit():
             self.assertRaises(ValueError, db.after_commit, self.hook(1))
         self.assertEqual(self.accum, [])
+
+
+@requires_nested
+class TestAfterRollback(BaseTransactionTestCase):
+    def setUp(self):
+        super(TestAfterRollback, self).setUp()
+        self.accum = []
+
+    def hook(self, kind, val):
+        return lambda: self.accum.append((kind, val))
+
+    def test_after_rollback(self):
+        db.after_rollback(self.hook('rollback', 1))  # No transaction: no-op.
+        self.assertEqual(self.accum, [])
+
+        with db.atomic():
+            db.after_commit(self.hook('commit', 2))
+            db.after_rollback(self.hook('rollback', 2))
+            self.assertEqual(self.accum, [])
+        self.assertEqual(self.accum, [('commit', 2)])
+
+        with self.assertRaises(ValueError):
+            with db.atomic():
+                db.after_commit(self.hook('commit', 3))
+                db.after_rollback(self.hook('rollback', 3))
+                raise ValueError('nope')
+        self.assertEqual(self.accum, [('commit', 2),
+                                      ('rollback', 3)])
+
+    def test_after_rollback_explicit(self):
+        with db.atomic() as txn:
+            db.after_commit(self.hook('commit', 1))
+            db.after_rollback(self.hook('rollback', 1))
+            txn.rollback()
+            self.assertEqual(self.accum, [('rollback', 1)])
+
+            db.after_commit(self.hook('commit', 2))
+            db.after_rollback(self.hook('rollback', 2))
+            txn.commit()
+            self.assertEqual(self.accum, [('rollback', 1),
+                                          ('commit', 2)])
+
+    def test_after_rollback_nested(self):
+        with db.atomic():
+            with db.atomic():
+                db.after_commit(self.hook('commit', 1))
+                db.after_rollback(self.hook('rollback', 1))
+            self.assertEqual(self.accum, [])
+
+            try:
+                with db.atomic():
+                    db.after_commit(self.hook('commit', 2))
+                    db.after_rollback(self.hook('rollback', 2))
+                    raise ValueError('sp')
+            except ValueError:
+                pass
+            self.assertEqual(self.accum, [('rollback', 2)])
+        # The first savepoint committed into the outer transaction; its
+        # commit hook runs and its rollback hook is discarded.
+        self.assertEqual(self.accum, [('rollback', 2), ('commit', 1)])
+
+    def test_outer_rollback_rolls_up_savepoint_hooks(self):
+        with self.assertRaises(ValueError):
+            with db.atomic():
+                with db.atomic():
+                    db.after_commit(self.hook('commit', 1))
+                    db.after_rollback(self.hook('rollback', 1))
+                raise ValueError('outer')
+        # The savepoint committed, but the enclosing transaction did not, so
+        # only the rollback evidence is emitted.
+        self.assertEqual(self.accum, [('rollback', 1)])
 
 
 # ===========================================================================

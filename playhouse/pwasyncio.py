@@ -89,7 +89,7 @@ def await_(awaitable):
 
 class _State(object):
     __slots__ = ('conn', 'closed', 'transactions', 'ctx', 'commit_callbacks',
-                 '_task_id', '_task')
+                 'commit_scopes', '_task_id', '_task')
 
     def __init__(self):
         self._task_id = None
@@ -102,6 +102,7 @@ class _State(object):
         self.transactions = []
         self.ctx = []
         self.commit_callbacks = []
+        self.commit_scopes = []
 
 
 class _ConnectionState(object):
@@ -189,7 +190,14 @@ class _ConnectionState(object):
 
     @property
     def commit_callbacks(self):
-        return self._current().commit_callbacks
+        state = self._current()
+        if state.commit_scopes:
+            return state.commit_scopes[-1]._commit_callbacks
+        return state.commit_callbacks
+
+    @property
+    def commit_scopes(self):
+        return self._current().commit_scopes
 
     def reset(self):
         try:
@@ -242,6 +250,14 @@ class AsyncDatabaseMixin(object):
                              'instead: after_commit(lambda: asyncio.'
                              'get_running_loop().create_task(coro())).')
         return super(AsyncDatabaseMixin, self).after_commit(fn)
+
+    def after_rollback(self, fn):
+        if asyncio.iscoroutinefunction(fn):
+            raise ValueError('after_rollback() takes a plain callable, and a '
+                             'coroutine would never be awaited. Schedule it '
+                             'instead: after_rollback(lambda: asyncio.'
+                             'get_running_loop().create_task(coro())).')
+        return super(AsyncDatabaseMixin, self).after_rollback(fn)
 
     def execute_sql(self, sql, params=None):
         try:
@@ -1138,18 +1154,18 @@ class AsyncPgAtomic(_callable_context_manager):
     def __init__(self, db, *args, **kwargs):
         self.db = db
         self._begin_args = (args, kwargs)
+        self._commit_callbacks = []
+        self._rollback_callbacks = []
 
     def __enter__(self):
         await_(self._abegin())
         self.db._state.transactions.append(self)
+        self.db._push_commit_scope(self)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.db._state.transactions.pop()
-        outermost = not self.db._state.transactions
         if exc_type:
-            if outermost:
-                self.db._clear_commit_callbacks()
             self.rollback(False)
         else:
             try:
@@ -1157,21 +1173,19 @@ class AsyncPgAtomic(_callable_context_manager):
             except Exception:
                 # asyncpg marks the transaction FAILED when commit errors,
                 # making rollback raise too - don't mask the original.
-                if outermost:
-                    self.db._clear_commit_callbacks()
                 try:
                     self.rollback(False)
                 except Exception:
                     pass
                 raise
-            if outermost:
-                self.db._run_commit_callbacks()
 
     def commit(self, begin=True):
         await_(self.acommit(begin))
+        self.db._commit_scope(self, pop=not begin)
 
     def rollback(self, begin=True):
         await_(self.arollback(begin))
+        self.db._rollback_scope(self, pop=not begin)
 
     async def _abegin(self):
         a, k = self._begin_args

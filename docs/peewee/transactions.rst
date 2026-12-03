@@ -173,10 +173,35 @@ enqueueing work keyed on a new row's id.
        db.after_commit(lambda: process_order(order.id))
 
 Callbacks run in registration order after the outermost block commits.
-Savepoints get no special treatment, so a callback registered in a nested block
-whose savepoint rolls back still runs if the outer transaction commits. An
-exception from a callback propagates, and later callbacks do not run. Not
-available in manual-commit mode, where peewee does not control the commit.
+A callback registered inside a savepoint is held by that savepoint: if the
+savepoint is rolled back the callback is discarded, and if it is released the
+callback rolls up to the enclosing transaction. An exception from a callback
+propagates, and later callbacks do not run. Not available in manual-commit
+mode, where peewee does not control the commit.
+
+:meth:`Database.after_rollback` is the failure counterpart. It registers a
+callable to run when the current transaction (or savepoint) rolls back. If the
+savepoint is released, the hook rolls up with the transaction, so it still runs
+if an enclosing transaction later rolls back. With no active transaction the
+callable is ignored. This is useful for recording audit evidence that
+distinguishes an attempted operation from one that actually persisted:
+
+.. code-block:: python
+
+   with db.atomic():
+       try:
+           with db.atomic():
+               Order.create(...)
+               db.after_commit(lambda: audit('committed'))
+               db.after_rollback(lambda: audit('rolled-back'))
+               raise Abandoned()
+       except Abandoned:
+           pass
+
+Commit hooks run after the outer ``COMMIT``; rollback hooks run after the
+savepoint ``ROLLBACK`` (while an enclosing transaction is still active) or
+after the outermost ``ROLLBACK``. Evidence written by a rollback hook can
+therefore persist even though the failed row could not.
 
 With ``playhouse.pwasyncio`` callbacks run on the greenlet runner and may
 issue queries. A coroutine function is rejected, since it would never be

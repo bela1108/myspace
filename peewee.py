@@ -3703,6 +3703,7 @@ class _ConnectionState(object):
         self.ctx = []
         self.transactions = []
         self.commit_callbacks = []
+        self.commit_scopes = []
 
     def set_connection(self, conn):
         self.conn = conn
@@ -3710,6 +3711,7 @@ class _ConnectionState(object):
         self.ctx = []
         self.transactions = []
         self.commit_callbacks = []
+        self.commit_scopes = []
 
 
 class _ConnectionLocal(_ConnectionState, threading.local): pass
@@ -4048,6 +4050,7 @@ class Database(_callable_context_manager):
         except IndexError:
             return False
         txn.commit(begin=self.in_transaction())
+        self._pop_commit_scope(txn)
         return True
 
     def session_rollback(self):
@@ -4056,6 +4059,7 @@ class Database(_callable_context_manager):
         except IndexError:
             return False
         txn.rollback(begin=self.in_transaction())
+        self._pop_commit_scope(txn)
         return True
 
     def in_transaction(self):
@@ -4077,20 +4081,94 @@ class Database(_callable_context_manager):
     def after_commit(self, fn):
         if isinstance(self.top_transaction(), _manual):
             raise ValueError('after_commit() cannot be used with `manual`')
-        if self.transaction_depth() == 0:
+        scope = self._current_commit_scope()
+        if scope is None:
             fn()
         else:
-            self._state.commit_callbacks.append(fn)
+            scope._commit_callbacks.append(fn)
         return fn
 
-    def _run_commit_callbacks(self):
-        callbacks = self._state.commit_callbacks
-        if callbacks:
-            todo, callbacks[:] = list(callbacks), []
-            for fn in todo:
+    def after_rollback(self, fn):
+        if isinstance(self.top_transaction(), _manual):
+            raise ValueError('after_rollback() cannot be used with `manual`')
+        scope = self._current_commit_scope()
+        if scope is not None:
+            scope._rollback_callbacks.append(fn)
+        return fn
+
+    def _current_commit_scope(self):
+        if self._state.commit_scopes:
+            return self._state.commit_scopes[-1]
+
+    def _push_commit_scope(self, scope):
+        self._state.commit_scopes.append(scope)
+
+    def _pop_commit_scope(self, scope):
+        # Tolerate a scope that was already popped by a failed callback.
+        if self._state.commit_scopes and \
+                self._state.commit_scopes[-1] is scope:
+            self._state.commit_scopes.pop()
+
+    def _parent_commit_scope(self, scope, pop):
+        stack = self._state.commit_scopes
+        if pop:
+            self._pop_commit_scope(scope)
+            return stack[-1] if stack else None
+        if stack and stack[-1] is scope:
+            return stack[-2] if len(stack) > 1 else None
+        # The transaction object may be committed or rolled back after its
+        # context has exited. Its callbacks were already hoisted or cleared.
+        return None
+
+    def _commit_scope(self, scope, pop=False):
+        parent = self._parent_commit_scope(scope, pop)
+        callbacks = scope._commit_callbacks
+        rollbacks = scope._rollback_callbacks
+        scope._commit_callbacks = []
+        scope._rollback_callbacks = []
+        if parent is not None:
+            # The savepoint (or nested transaction) is durable only relative
+            # to its parent. Defer both sets until the parent decides.
+            parent._commit_callbacks.extend(callbacks)
+            parent._rollback_callbacks.extend(rollbacks)
+        else:
+            for fn in callbacks:
                 fn()
 
+    def _run_rollback_callbacks(self, scope):
+        callbacks = scope._rollback_callbacks
+        scope._commit_callbacks = []
+        scope._rollback_callbacks = []
+        for fn in callbacks:
+            fn()
+
+    def _rollback_scope(self, scope, pop=False, cascade=False):
+        self._parent_commit_scope(scope, pop)
+        self._run_rollback_callbacks(scope)
+        if cascade:
+            # A real nested transaction (as opposed to a savepoint) rolls
+            # back the whole transaction, so any pending outer callbacks must
+            # also be treated as failed.
+            for parent in self._state.commit_scopes:
+                if parent is not scope:
+                    self._run_rollback_callbacks(parent)
+
+    def _run_commit_callbacks(self):
+        scope = self._current_commit_scope()
+        if scope is not None:
+            self._commit_scope(scope)
+        else:
+            callbacks = self._state.commit_callbacks
+            if callbacks:
+                todo, callbacks[:] = list(callbacks), []
+                for fn in todo:
+                    fn()
+
     def _clear_commit_callbacks(self):
+        scope = self._current_commit_scope()
+        if scope is not None:
+            scope._commit_callbacks = []
+            scope._rollback_callbacks = []
         del self._state.commit_callbacks[:]
 
     def atomic(self, *args, **kwargs):
@@ -5310,6 +5388,8 @@ class _transaction(_callable_context_manager):
     def __init__(self, db, *args, **kwargs):
         self.db = db
         self._begin_args = (args, kwargs)
+        self._commit_callbacks = []
+        self._rollback_callbacks = []
 
     def _build_ctx(self):
         args, kwargs = self._begin_args
@@ -5321,13 +5401,13 @@ class _transaction(_callable_context_manager):
 
     def commit(self, begin=True):
         self.db.commit()
-        self.db._run_commit_callbacks()
+        self.db._commit_scope(self, pop=not begin)
         if begin:
             self._begin()
 
     def rollback(self, begin=True):
         self.db.rollback()
-        self.db._clear_commit_callbacks()
+        self.db._rollback_scope(self, pop=not begin, cascade=True)
         if begin:
             self._begin()
 
@@ -5335,6 +5415,7 @@ class _transaction(_callable_context_manager):
         if self.db.transaction_depth() == 0:
             self._begin()
         self.db.push_transaction(self)
+        self.db._push_commit_scope(self)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -5348,6 +5429,10 @@ class _transaction(_callable_context_manager):
             except Exception:
                 self.rollback(False)
                 raise
+        else:
+            # A session-managed nested transaction is still controlled by
+            # its parent. Move both outcomes up to the deciding scope.
+            self.db._commit_scope(self, pop=True)
 
 
 class _savepoint(_callable_context_manager):
@@ -5355,6 +5440,8 @@ class _savepoint(_callable_context_manager):
         self.db = db
         self.sid = sid or 's' + uuid.uuid4().hex
         self.quoted_sid = self.sid.join(self.db.quote)
+        self._commit_callbacks = []
+        self._rollback_callbacks = []
 
     def _build_ctx(self):
         return type(self)(self.db)  # Omit sid, each call gets its own.
@@ -5364,14 +5451,17 @@ class _savepoint(_callable_context_manager):
 
     def commit(self, begin=True):
         self.db.execute_sql('RELEASE SAVEPOINT %s;' % self.quoted_sid)
+        self.db._commit_scope(self, pop=not begin)
         if begin: self._begin()
 
     def rollback(self, begin=True):
         self.db.execute_sql('ROLLBACK TO SAVEPOINT %s;' % self.quoted_sid)
+        self.db._rollback_scope(self, pop=not begin)
         if begin: self._begin()
 
     def __enter__(self):
         self._begin()
+        self.db._push_commit_scope(self)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):

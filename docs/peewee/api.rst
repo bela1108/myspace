@@ -404,8 +404,17 @@ Database
       :param fn: A callable taking no arguments.
 
       Register ``fn`` to run after the current transaction commits. Discarded
-      on rollback, and run immediately when no transaction is active. See
-      :ref:`transactions` for details.
+      on rollback, and run immediately when no transaction or savepoint is
+      active. See :ref:`transactions` for details.
+
+   .. method:: after_rollback(fn)
+
+      :param fn: A callable taking no arguments.
+
+      Register ``fn`` to run if the current transaction or savepoint rolls
+      back. Released savepoints roll the hook up to the enclosing transaction.
+      Ignored when no transaction or savepoint is active. See
+      :ref:`transactions`.
 
    .. method:: manual_commit()
 

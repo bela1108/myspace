@@ -17,6 +17,15 @@ class B(BaseSignalModel):
 class SubB(B): pass
 
 
+class BulkItem(signals.Model):
+    name = TextField(default='')
+
+class AuditRecord(signals.Model):
+    event = TextField()
+    target = TextField()
+    status = TextField()
+
+
 class TestSignals(ModelTestCase):
     requires = [A, B, SubB]
 
@@ -27,6 +36,12 @@ class TestSignals(ModelTestCase):
         signals.pre_delete._flush()
         signals.post_delete._flush()
         signals.pre_init._flush()
+        signals.pre_bulk_insert._flush()
+        signals.post_bulk_insert._flush()
+        signals.pre_bulk_update._flush()
+        signals.post_bulk_update._flush()
+        signals.pre_bulk_delete._flush()
+        signals.post_bulk_delete._flush()
 
     def test_pre_save(self):
         state = []
@@ -204,6 +219,139 @@ class TestSignals(ModelTestCase):
 
         A.create(a='a6')
         self.assertEqual(state, [(1, 'a4'), (2, 'a4'), (2, 'a5')])
+
+
+class TestBulkSignals(ModelTestCase):
+    requires = [BulkItem, AuditRecord]
+
+    def tearDown(self):
+        super(TestBulkSignals, self).tearDown()
+        for signal in (signals.pre_bulk_insert, signals.post_bulk_insert,
+                       signals.pre_bulk_update, signals.post_bulk_update,
+                       signals.pre_bulk_delete, signals.post_bulk_delete,
+                       signals.post_save):
+            signal._flush()
+
+    def test_bulk_insert(self):
+        state = []
+
+        @signals.post_bulk_insert(sender=BulkItem)
+        def on_insert(sender, query, result):
+            state.append((sender, len(query._insert), result))
+
+        BulkItem.insert_many([{'name': 'a'}, {'name': 'b'}]).execute()
+        self.assertEqual(len(state), 1)
+        sender, nrows, result = state[0]
+        self.assertIs(sender, BulkItem)
+        self.assertEqual(nrows, 2)
+        self.assertEqual(BulkItem.select().count(), 2)
+
+    def test_bulk_update_and_delete(self):
+        BulkItem.insert_many([{'name': 'a'}, {'name': 'b'}]).execute()
+        state = []
+
+        @signals.post_bulk_update(sender=BulkItem)
+        def on_update(sender, query, result):
+            state.append(('update', result))
+
+        @signals.post_bulk_delete(sender=BulkItem)
+        def on_delete(sender, query, result):
+            state.append(('delete', result))
+
+        (BulkItem.update(name='z')
+         .where(BulkItem.name == 'a')
+         .execute())
+        BulkItem.delete().where(BulkItem.name == 'b').execute()
+        self.assertEqual(state, [('update', 1), ('delete', 1)])
+
+    def test_model_save_does_not_emit_bulk_signal(self):
+        state = []
+
+        @signals.post_bulk_insert(sender=BulkItem)
+        def on_bulk(sender, query, result):
+            state.append('bulk')
+
+        @signals.post_save(sender=BulkItem)
+        def on_save(sender, instance, created):
+            state.append(('save', instance.name))
+
+        BulkItem.create(name='a')
+        self.assertEqual(state, [('save', 'a')])
+
+    def test_deferred_bulk_until_commit(self):
+        state = []
+
+        @signals.post_bulk_insert(sender=BulkItem, after_commit=True)
+        def on_insert(sender, query, result):
+            state.append('committed')
+
+        with self.database.atomic():
+            BulkItem.insert_many([{'name': 'a'}, {'name': 'b'}]).execute()
+            self.assertEqual(state, [])
+        self.assertEqual(state, ['committed'])
+
+        state[:] = []
+        try:
+            with self.database.atomic():
+                BulkItem.insert_many([{'name': 'c'}]).execute()
+                raise ValueError('rollback')
+        except ValueError:
+            pass
+        self.assertEqual(state, [])
+        self.assertEqual(BulkItem.select().count(), 2)
+
+
+class TestTransactionalAudit(ModelTestCase):
+    requires = [BulkItem, AuditRecord]
+
+    def tearDown(self):
+        super(TestTransactionalAudit, self).tearDown()
+        for signal in (signals.post_save, signals.post_bulk_insert):
+            signal._flush()
+
+    def test_commit_and_savepoint_evidence(self):
+        def record(event, target, status):
+            AuditRecord.create(event=event, target=target, status=status)
+
+        @signals.post_save(sender=BulkItem, name='audit_save',
+                           after_commit=True,
+                           on_rollback=lambda sender, obj, created:
+                               record('save', obj.name, 'rolled_back'))
+        def audit_save(sender, obj, created):
+            record('save', obj.name, 'committed')
+
+        @signals.post_bulk_insert(sender=BulkItem, name='audit_bulk',
+                                  after_commit=True,
+                                  on_rollback=lambda sender, query, result:
+                                      record('bulk_insert', 'batch',
+                                             'rolled_back'))
+        def audit_bulk(sender, query, result):
+            record('bulk_insert', 'batch', 'committed')
+
+        with self.database.atomic():
+            BulkItem.create(name='normal')
+            BulkItem.insert_many([{'name': 'batch1'},
+                                  {'name': 'batch2'}]).execute()
+            try:
+                with self.database.atomic():
+                    BulkItem.create(name='discarded')
+                    raise ValueError('savepoint')
+            except ValueError:
+                pass
+            BulkItem.create(name='after')
+
+        names = [item.name for item in
+                 BulkItem.select().order_by(BulkItem.id)]
+        self.assertEqual(names, ['normal', 'batch1', 'batch2', 'after'])
+
+        records = [(audit.event, audit.target, audit.status)
+                   for audit in AuditRecord.select().order_by(AuditRecord.id)]
+        self.assertEqual(records, [
+            ('save', 'discarded', 'rolled_back'),
+            ('save', 'normal', 'committed'),
+            ('bulk_insert', 'batch', 'committed'),
+            ('save', 'after', 'committed'),
+        ])
 
 
 class NoPK(BaseSignalModel):

@@ -7,6 +7,15 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+* `Database.after_commit` callbacks are now savepoint-aware. A callback
+  registered inside a savepoint is discarded if the savepoint rolls back and
+  rolls up to the enclosing transaction when released.
+* Add `Database.after_rollback`, the failure counterpart to `after_commit`,
+  for recording audit evidence for operations that were rolled back.
+* Add bulk-write signals to `playhouse.signals`: `pre/post_bulk_insert`,
+  `pre/post_bulk_update` and `pre/post_bulk_delete`. Signal receivers can opt
+  into commit-time delivery with `after_commit=True` and supply an
+  `on_rollback` callable to record failed attempts separately.
 * Don't cache ``None`` on unselected FK join trees, see #3083.
 * Some fixes for edge-cases around non-unique aliases and unicode aliases,
   see #3081 and #3078.

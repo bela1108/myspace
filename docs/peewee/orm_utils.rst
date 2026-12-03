@@ -912,12 +912,26 @@ The following signals are provided:
 ``pre_init``
     Called when a model instance is initialized.
 
+Bulk writes have their own signals. They receive the model class, the query
+object, and (for the ``post_*`` variants) the result returned by ``execute()``:
+
+``pre_bulk_insert`` / ``post_bulk_insert``
+    Fired for :meth:`~Model.insert`, :meth:`~Model.insert_many`,
+    :meth:`~Model.insert_from`, and :meth:`~Model.bulk_create`.
+``pre_bulk_update`` / ``post_bulk_update``
+    Fired for :meth:`~Model.update` and :meth:`~Model.bulk_update`.
+``pre_bulk_delete`` / ``post_bulk_delete``
+    Fired for :meth:`~Model.delete`.
+
+``pre_insert``, ``post_insert``, ``pre_update`` and ``post_update`` are
+aliases for the insert and update bulk signals. Instance saves and deletes do
+not emit bulk signals: :meth:`~Model.save` and
+:meth:`~Model.delete_instance` continue to use ``pre_save``/``post_save`` and
+``pre_delete``/``post_delete``.
+
 .. warning::
-   Signals fire only through the high-level instance methods
-   (:meth:`~Model.save`, :meth:`~Model.delete_instance`). Bulk
-   operations via :meth:`~Model.insert`, :meth:`~Model.update`, and
-   :meth:`~Model.delete` do not trigger signals because no model instance
-   is involved.
+   Bulk signals observe the operation as a whole, not each row. Rows supplied
+   as dictionaries or query objects do not become model instances.
 
 Connecting handlers
 ^^^^^^^^^^^^^^^^^^^
@@ -932,6 +946,27 @@ which takes a callback function and two optional parameters for "sender" and
 and allows your callback to only receive signals from that one model class.
 The "name" parameter is used as a convenient alias in the event you wish to
 unregister your signal handler.
+
+Receivers may opt into commit-time delivery with ``after_commit=True`` (also
+spelled ``defer=True`` or ``transactional=True``). The receiver then runs
+through :meth:`Database.after_commit` instead of immediately after the write
+statement. Inside a savepoint this means a receiver whose savepoint rolls back
+is discarded; a released savepoint rolls it up to the enclosing transaction.
+Pass an ``on_rollback`` callable with the same signature to record failed
+evidence. It runs through :meth:`Database.after_rollback` and can write a
+distinct audit record after the failed savepoint or transaction rolls back.
+
+.. code-block:: python
+
+   def record_order_rollback(sender, order, created):
+       AuditLog.create(order=order, status='rolled_back')
+
+   @post_save(sender=Order, after_commit=True,
+              on_rollback=record_order_rollback)
+   def record_order_commit(sender, order, created):
+       AuditLog.create(order=order, status='committed')
+
+Without ``after_commit`` the existing immediate behavior is unchanged.
 
 Example:
 
@@ -966,6 +1001,12 @@ Signal callback signature:
 - ``post_save(sender, instance, created)``
 - ``pre_delete(sender, instance)``
 - ``post_delete(sender, instance)``
+- ``pre_bulk_insert(sender, query)``
+- ``post_bulk_insert(sender, query, result)``
+- ``pre_bulk_update(sender, query)``
+- ``post_bulk_update(sender, query, result)``
+- ``pre_bulk_delete(sender, query)``
+- ``post_bulk_delete(sender, query, result)``
 
 .. class:: Signal()
 
