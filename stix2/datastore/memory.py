@@ -105,6 +105,11 @@ class MemoryStore(DataStoreMixin):
         allow_custom (bool): whether to allow custom STIX content.
             Only applied when export/input functions called, i.e.
             load_from_file() and save_to_file(). Defaults to True.
+        filters (Filter OR list OR FilterSet): object filters attached to the
+            store's source.  They apply to every read. Default: None.
+        relationship_filters (Filter OR list OR FilterSet): explicit read
+            policy limiting which Relationship objects the source exposes.
+            These do not apply to endpoint objects. Default: None.
 
     Attributes:
         _data (dict): the in-memory dict that holds STIX objects
@@ -112,14 +117,21 @@ class MemoryStore(DataStoreMixin):
         sink (MemorySink): MemorySink
 
     """
-    def __init__(self, stix_data=None, allow_custom=True, version=None):
+    def __init__(
+        self, stix_data=None, allow_custom=True, version=None,
+        filters=None, relationship_filters=None,
+    ):
         self._data = {}
 
         if stix_data:
             _add(self, stix_data, allow_custom, version)
 
         super(MemoryStore, self).__init__(
-            source=MemorySource(stix_data=self._data, allow_custom=allow_custom, version=version, _store=True),
+            source=MemorySource(
+                stix_data=self._data, allow_custom=allow_custom,
+                version=version, _store=True, filters=filters,
+                relationship_filters=relationship_filters,
+            ),
             sink=MemorySink(stix_data=self._data, allow_custom=allow_custom, version=version, _store=True),
         )
 
@@ -240,15 +252,28 @@ class MemorySource(DataSource):
         version (str): If present, it forces the parser to use the version
             provided. Otherwise, the library will make the best effort based
             on checking the "spec_version" property.
+        filters (Filter OR list OR FilterSet): object filters applied to
+            every read from this source. Default: None.
+        relationship_filters (Filter OR list OR FilterSet): explicit read
+            policy limiting which Relationship objects this source exposes.
+            These are not applied to endpoint objects. Default: None.
 
     Attributes:
         _data (dict): the in-memory dict that holds STIX objects.
             If part of a MemoryStore, the dict is shared with a MemorySink
 
     """
-    def __init__(self, stix_data=None, allow_custom=True, version=None, _store=False):
+    def __init__(
+        self, stix_data=None, allow_custom=True, version=None, _store=False,
+        filters=None, relationship_filters=None,
+    ):
         super(MemorySource, self).__init__()
         self.allow_custom = allow_custom
+
+        # filters restrict every read (object visibility); the separate
+        # relationship policy restricts only relationship discovery.
+        self.filters.add(filters)
+        self.relationship_filters.add(relationship_filters)
 
         if _store:
             self._data = stix_data

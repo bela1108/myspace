@@ -507,13 +507,21 @@ class FileSystemStore(DataStoreMixin):
             them. Default: False.
         encoding (str): The encoding to use when reading a file from the
             filesystem.
+        filters (Filter OR list OR FilterSet): object filters attached to the
+            source.  They apply to every read. Default: None.
+        relationship_filters (Filter OR list OR FilterSet): explicit read
+            policy limiting which Relationship objects the source exposes.
+            These do not apply to endpoint objects. Default: None.
 
     Attributes:
         source (FileSystemSource): FileSystemSource
         sink (FileSystemSink): FileSystemSink
 
     """
-    def __init__(self, stix_dir, allow_custom=None, bundlify=False, encoding='utf-8'):
+    def __init__(
+        self, stix_dir, allow_custom=None, bundlify=False, encoding='utf-8',
+        filters=None, relationship_filters=None,
+    ):
         if allow_custom is None:
             allow_custom_source = True
             allow_custom_sink = False
@@ -521,7 +529,11 @@ class FileSystemStore(DataStoreMixin):
             allow_custom_sink = allow_custom_source = allow_custom
 
         super(FileSystemStore, self).__init__(
-            source=FileSystemSource(stix_dir=stix_dir, allow_custom=allow_custom_source, encoding=encoding),
+            source=FileSystemSource(
+                stix_dir=stix_dir, allow_custom=allow_custom_source,
+                encoding=encoding, filters=filters,
+                relationship_filters=relationship_filters,
+            ),
             sink=FileSystemSink(stix_dir=stix_dir, allow_custom=allow_custom_sink, bundlify=bundlify),
         )
 
@@ -648,13 +660,26 @@ class FileSystemSource(DataSource):
             added to the FileSystemSink. Default: True
         encoding (str): The encoding to use when reading a file from the
             filesystem.
+        filters (Filter OR list OR FilterSet): object filters applied to
+            every read from this source. Default: None.
+        relationship_filters (Filter OR list OR FilterSet): explicit read
+            policy limiting which Relationship objects this source exposes.
+            These are not applied to endpoint objects. Default: None.
 
     """
-    def __init__(self, stix_dir, allow_custom=True, encoding='utf-8'):
+    def __init__(
+        self, stix_dir, allow_custom=True, encoding='utf-8',
+        filters=None, relationship_filters=None,
+    ):
         super(FileSystemSource, self).__init__()
         self._stix_dir = os.path.abspath(stix_dir)
         self.allow_custom = allow_custom
         self.encoding = encoding
+
+        # filters restrict every read (object visibility); the separate
+        # relationship policy restricts only relationship discovery.
+        self.filters.add(filters)
+        self.relationship_filters.add(relationship_filters)
 
         if not os.path.exists(self._stix_dir):
             raise ValueError("directory path for STIX data does not exist: %s" % self._stix_dir)

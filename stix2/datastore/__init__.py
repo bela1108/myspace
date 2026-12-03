@@ -13,6 +13,7 @@ Python STIX2 DataStore API.
 """
 
 from abc import ABCMeta, abstractmethod
+from collections.abc import Iterable
 import uuid
 
 from stix2.datastore.filters import Filter, FilterSet
@@ -21,6 +22,69 @@ from stix2.utils import deduplicate
 
 def make_id():
     return str(uuid.uuid4())
+
+
+def _version_of(obj):
+    """Return the timestamp which orders different versions of an object."""
+    return obj.get("modified") or obj.get("created")
+
+
+def _latest_per_id(stix_objs):
+    """Reduce an iterable of STIX objects to their latest version per id.
+
+    Relationship/association APIs are concerned with the identity of an
+    object (its STIX id), not with every stored revision.  Returning only the
+    most recent revision per id keeps one association edge per id and avoids
+    duplicate hits when the store holds several versions.  A store which
+    holds only one version per id is unaffected.
+
+    Insertion order is preserved for deterministic results.
+
+    Args:
+        stix_objs (iterable): STIX objects, possibly with repeated ids.
+
+    Returns:
+        list: one object per id, the latest version seen.
+    """
+    latest = {}
+    for obj in stix_objs:
+        obj_id = obj.get("id")
+        if obj_id is None:
+            continue
+
+        previous = latest.get(obj_id)
+        if previous is None:
+            latest[obj_id] = obj
+            continue
+
+        version = _version_of(obj)
+        previous_version = _version_of(previous)
+        if version is not None and (
+            previous_version is None or version >= previous_version
+        ):
+            latest[obj_id] = obj
+
+    return list(latest.values())
+
+
+def _relationship_refs(value):
+    """Normalize a relationship endpoint reference to an iterable of ids.
+
+    STIX 2.x defines ``source_ref``/``target_ref`` as a single id, but some
+    producers emit a list (or omit the property entirely).  Treating both
+    uniformly lets the association APIs tolerate missing and multi-valued
+    endpoints instead of raising or silently dropping an edge.
+    """
+    if value is None:
+        return
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Iterable) and not isinstance(value, (bytes, bytearray)):
+        for item in value:
+            for ref in _relationship_refs(item):
+                yield ref
+    else:
+        yield value
 
 
 class DataSourceError(Exception):
@@ -158,6 +222,8 @@ class DataStoreMixin(object):
                 object is the source_ref. Default: False.
             target_only (bool): Only retrieve Relationships for which this
                 object is the target_ref. Default: False.
+            relationship_filters (list OR Filter OR FilterSet): Additional
+                eligibility filters for the Relationships discovered.
 
         Returns:
             list: The Relationship objects involving the given STIX object.
@@ -189,6 +255,9 @@ class DataStoreMixin(object):
                 object is the target_ref. Default: False.
             filters (list): list of additional filters the related objects must
                 match.
+            relationship_filters (list OR Filter OR FilterSet): Additional
+                eligibility filters for the Relationships traversed.  These
+                are not applied to the related objects.
 
         Returns:
             list: The STIX objects related to the given STIX object.
@@ -215,6 +284,46 @@ class DataStoreMixin(object):
         except AttributeError:
             msg = "%s has no data sink to put objects in"
             raise AttributeError(msg % self.__class__.__name__)
+
+    def add_filters(self, filters=None):
+        """Attach one or more filters to this store's data source.
+
+        These are ordinary object filters and apply to every read.
+
+        Args:
+            filters (Filter OR list OR FilterSet): filters to add.
+
+        """
+        try:
+            return self.source.filters.add(filters)
+        except AttributeError:
+            msg = "%s has no data source to add filters to"
+            raise AttributeError(msg % self.__class__.__name__)
+
+    def add_relationship_filters(self, relationship_filters=None):
+        """Attach one or more Relationship filters to this store's source.
+
+        Relationship filters form the explicit read policy for associations:
+        they restrict which Relationship objects are discovered by
+        relationships()/related_to() but are not applied to endpoint objects.
+
+        Args:
+            relationship_filters (Filter OR list OR FilterSet): filters to add.
+
+        """
+        try:
+            return self.source.relationship_filters.add(relationship_filters)
+        except AttributeError:
+            msg = "%s has no data source to add relationship filters to"
+            raise AttributeError(msg % self.__class__.__name__)
+
+    def add_filter(self, filters=None):
+        """Alias of add_filters."""
+        return self.add_filters(filters)
+
+    def add_relationship_filter(self, relationship_filters=None):
+        """Alias of add_relationship_filters."""
+        return self.add_relationship_filters(relationship_filters)
 
 
 class DataSink(metaclass=ABCMeta):
@@ -249,13 +358,22 @@ class DataSource(metaclass=ABCMeta):
 
     Attributes:
         id (str): A unique UUIDv4 to identify this DataSource.
-        filters (FilterSet): A collection of filters attached to this DataSource.
+        filters (FilterSet): A collection of object filters attached to this
+            DataSource.  These apply to every read, including the Relationship
+            objects discovered by ``relationships()`` and the endpoint objects
+            resolved by ``related_to()``.
+        relationship_filters (FilterSet): A collection of filters which only
+            apply to Relationship discovery.  Use this as the explicit
+            eligibility/read policy for associations, so that restricting
+            which relationships are visible does not also prevent the
+            endpoint objects from being resolved.
 
     """
     def __init__(self):
         super(DataSource, self).__init__()
         self.id = make_id()
         self.filters = FilterSet()
+        self.relationship_filters = FilterSet()
 
     @abstractmethod
     def get(self, stix_id):
@@ -324,10 +442,26 @@ class DataSource(metaclass=ABCMeta):
         else:
             return None
 
-    def relationships(self, obj, relationship_type=None, source_only=False, target_only=False):
+    def relationships(
+        self, obj, relationship_type=None, source_only=False,
+        target_only=False, relationship_filters=None,
+        _composite_filters=None,
+    ):
         """Retrieve Relationships involving the given STIX object.
 
         Only one of `source_only` and `target_only` may be `True`.
+
+        Relationship discovery is governed by an explicit two-part policy:
+
+        * `relationship_filters` attached to this DataSource (and the
+          optional `relationship_filters` argument) decide which
+          Relationships are visible.  They are *not* applied to endpoint
+          objects resolved by ``related_to()``.
+        * the DataSource's ordinary `filters` still apply, just as they do
+          to every query, so object-level visibility is preserved.
+
+        If a Relationship has several stored versions, only the most recent
+        version is returned.
 
         Args:
             obj (STIX object OR dict OR str): The STIX object (or its ID) whose
@@ -338,13 +472,19 @@ class DataSource(metaclass=ABCMeta):
                 object is the source_ref. Default: False.
             target_only (bool): Only retrieve Relationships for which this
                 object is the target_ref. Default: False.
+            relationship_filters (list OR Filter OR FilterSet): Additional
+                eligibility filters for this call only.  These are combined
+                (AND'd) with the DataSource's ``relationship_filters``.  They
+                must match the Relationship object itself.  Default: None.
+            _composite_filters (FilterSet): object filters inherited from a
+                parent CompositeDataSource, not user supplied.
 
         Returns:
             list: The Relationship objects involving the given STIX object.
 
         """
         results = []
-        filters = [Filter('type', '=', 'relationship')]
+        base_filters = [Filter('type', '=', 'relationship')]
 
         try:
             obj_id = obj['id']
@@ -355,23 +495,49 @@ class DataSource(metaclass=ABCMeta):
             obj_id = obj
 
         if relationship_type:
-            filters.append(Filter('relationship_type', '=', relationship_type))
+            base_filters.append(Filter('relationship_type', '=', relationship_type))
 
         if source_only and target_only:
             raise ValueError("Search either source only or target only, but not both")
 
+        # Combine the persistent relationship policy with any per-call policy.
+        policy_filters = FilterSet()
+        policy_filters.add(self.relationship_filters)
+        policy_filters.add(relationship_filters)
+        base_filters.extend(policy_filters)
+
+        def _query(filters):
+            if _composite_filters:
+                return self.query(filters, _composite_filters=_composite_filters)
+            return self.query(filters)
+
         if not target_only:
-            results.extend(self.query(filters + [Filter('source_ref', '=', obj_id)]))
+            results.extend(_query(base_filters + [Filter('source_ref', '=', obj_id)]))
         if not source_only:
-            results.extend(self.query(filters + [Filter('target_ref', '=', obj_id)]))
+            results.extend(_query(base_filters + [Filter('target_ref', '=', obj_id)]))
 
-        return results
+        # A self-referencing edge can be found by both queries above, and a
+        # versioned Relationship may be stored multiple times.  Collapse to
+        # one latest revision per relationship id.
+        return _latest_per_id(results)
 
-    def related_to(self, obj, relationship_type=None, source_only=False, target_only=False, filters=None):
+    def related_to(
+        self, obj, relationship_type=None, source_only=False,
+        target_only=False, filters=None, relationship_filters=None,
+        _composite_filters=None,
+    ):
         """Retrieve STIX Objects that have a Relationship involving the given
         STIX object.
 
         Only one of `source_only` and `target_only` may be `True`.
+
+        Endpoint resolution deliberately ignores the relationship read policy:
+        once a Relationship is allowed, the objects it points at are looked
+        up with the ordinary object filters only.  Consequently, an endpoint
+        which is not in the store yet simply yields no result, and if it is
+        added later the next call resolves it.  If an endpoint id has several
+        stored versions, only the latest version is returned.  Duplicate
+        references produced by multiple Relationships are collapsed.
 
         Args:
             obj (STIX object OR dict OR str): The STIX object (or its ID) whose
@@ -383,15 +549,25 @@ class DataSource(metaclass=ABCMeta):
                 object is the source_ref. Default: False.
             target_only (bool): Only examine Relationships for which this
                 object is the target_ref. Default: False.
-            filters (list): list of additional filters the related objects must
-                match.
+            filters (list): list of object filters the related objects must
+                match.  These are combined with the DataSource's ordinary
+                ``filters``.
+            relationship_filters (list OR Filter OR FilterSet): Additional
+                eligibility filters for the Relationships traversed on this
+                call.  These are *not* applied to the endpoint objects.
+            _composite_filters (FilterSet): object filters inherited from a
+                parent CompositeDataSource, not user supplied.
 
         Returns:
             list: The STIX objects related to the given STIX object.
 
         """
         results = []
-        rels = self.relationships(obj, relationship_type, source_only, target_only)
+        rels = self.relationships(
+            obj, relationship_type, source_only, target_only,
+            relationship_filters=relationship_filters,
+            _composite_filters=_composite_filters,
+        )
 
         try:
             obj_id = obj['id']
@@ -399,19 +575,30 @@ class DataSource(metaclass=ABCMeta):
             # Assume `obj` is an ID string
             obj_id = obj
 
-        # Get all unique ids from the relationships except that of the object
-        ids = set()
+        # Get all unique endpoint ids from the relationships except that of
+        # the object itself.  A dict preserves encounter order, which makes
+        # the result deterministic while still de-duplicating ids.
+        ids = {}
         for r in rels:
-            ids.update((r.source_ref, r.target_ref))
-        ids.discard(obj_id)
+            for prop in ('source_ref', 'target_ref'):
+                for ref in _relationship_refs(r.get(prop)):
+                    if ref != obj_id:
+                        ids[ref] = None
 
-        # Assemble filters
-        filter_list = FilterSet(filters)
+        # Assemble object filters.  The relationship policy stays out of this
+        # query on purpose, so allowed edges can still resolve their endpoints.
+        filter_list = list(FilterSet(filters))
 
-        for i in ids:
-            results.extend(self.query([f for f in filter_list] + [Filter('id', '=', i)]))
+        for ref_id in ids:
+            query = filter_list + [Filter('id', '=', ref_id)]
+            if _composite_filters:
+                results.extend(
+                    self.query(query, _composite_filters=_composite_filters),
+                )
+            else:
+                results.extend(self.query(query))
 
-        return results
+        return _latest_per_id(results)
 
 
 class CompositeDataSource(DataSource):
@@ -577,13 +764,21 @@ class CompositeDataSource(DataSource):
 
         return all_data
 
-    def relationships(self, *args, **kwargs):
+    def relationships(
+        self, obj, relationship_type=None, source_only=False,
+        target_only=False, relationship_filters=None,
+        _composite_filters=None,
+    ):
         """Retrieve Relationships involving the given STIX object.
 
         Only one of `source_only` and `target_only` may be `True`.
 
         Federated relationships retrieve method - iterates through all
         DataSources defined in "data_sources".
+
+        The CompositeDataSource's own `relationship_filters` (together with
+        any per-call `relationship_filters`) are passed to every attached
+        DataSource and combined with the policy each already carries.
 
         Args:
             obj (STIX object OR dict OR str): The STIX object (or its ID) whose
@@ -594,6 +789,11 @@ class CompositeDataSource(DataSource):
                 object is the source_ref. Default: False.
             target_only (bool): Only retrieve Relationships for which this
                 object is the target_ref. Default: False.
+            relationship_filters (list OR Filter OR FilterSet): Additional
+                eligibility filters, applied on top of the composite's
+                attached relationship policy.
+            _composite_filters (FilterSet): object filters inherited from a
+                parent CompositeDataSource, not user supplied.
 
         Returns:
             list: The Relationship objects involving the given STIX object.
@@ -602,18 +802,35 @@ class CompositeDataSource(DataSource):
         if not self.has_data_sources():
             raise AttributeError("CompositeDataSource has no data sources")
 
+        all_filters = FilterSet()
+        all_filters.add(self.filters)
+        if _composite_filters:
+            all_filters.add(_composite_filters)
+
+        all_relationship_filters = FilterSet()
+        all_relationship_filters.add(self.relationship_filters)
+        all_relationship_filters.add(relationship_filters)
+
         results = []
         for ds in self.data_sources:
-            results.extend(ds.relationships(*args, **kwargs))
+            results.extend(
+                ds.relationships(
+                    obj, relationship_type, source_only, target_only,
+                    relationship_filters=all_relationship_filters,
+                    _composite_filters=all_filters,
+                ),
+            )
 
-        # remove exact duplicates (where duplicates are STIX 2.0
-        # objects with the same 'id' and 'modified' values)
-        if len(results) > 0:
-            results = deduplicate(results)
+        # Keep one latest revision per relationship id.  Individual data
+        # sources already do this, but different sources may yield different
+        # revisions of the same edge.
+        return _latest_per_id(results)
 
-        return results
-
-    def related_to(self, *args, **kwargs):
+    def related_to(
+        self, obj, relationship_type=None, source_only=False,
+        target_only=False, filters=None, relationship_filters=None,
+        _composite_filters=None,
+    ):
         """Retrieve STIX Objects that have a Relationship involving the given
         STIX object.
 
@@ -632,8 +849,12 @@ class CompositeDataSource(DataSource):
                 object is the source_ref. Default: False.
             target_only (bool): Only examine Relationships for which this
                 object is the target_ref. Default: False.
-            filters (list): list of additional filters the related objects must
+            filters (list): list of object filters the related objects must
                 match.
+            relationship_filters (list OR Filter OR FilterSet): Additional
+                eligibility filters for the Relationships traversed.
+            _composite_filters (FilterSet): object filters inherited from a
+                parent CompositeDataSource, not user supplied.
 
         Returns:
             list: The STIX objects related to the given STIX object.
@@ -642,16 +863,27 @@ class CompositeDataSource(DataSource):
         if not self.has_data_sources():
             raise AttributeError("CompositeDataSource has no data sources")
 
+        all_filters = FilterSet()
+        all_filters.add(self.filters)
+        if _composite_filters:
+            all_filters.add(_composite_filters)
+
+        all_relationship_filters = FilterSet()
+        all_relationship_filters.add(self.relationship_filters)
+        all_relationship_filters.add(relationship_filters)
+
         results = []
         for ds in self.data_sources:
-            results.extend(ds.related_to(*args, **kwargs))
+            results.extend(
+                ds.related_to(
+                    obj, relationship_type, source_only, target_only,
+                    filters=filters,
+                    relationship_filters=all_relationship_filters,
+                    _composite_filters=all_filters,
+                ),
+            )
 
-        # remove exact duplicates (where duplicates are STIX 2.0
-        # objects with the same 'id' and 'modified' values)
-        if len(results) > 0:
-            results = deduplicate(results)
-
-        return results
+        return _latest_per_id(results)
 
     def add_data_source(self, data_source):
         """Attach a DataSource to CompositeDataSource instance
