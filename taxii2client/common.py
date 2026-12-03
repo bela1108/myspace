@@ -1,6 +1,9 @@
 from collections.abc import Mapping
+from contextlib import contextmanager
 import datetime
 import logging
+import threading
+import weakref
 
 import pytz
 import requests
@@ -10,7 +13,8 @@ import six
 
 from . import DEFAULT_USER_AGENT, MEDIA_TYPE_TAXII_V20, MEDIA_TYPE_TAXII_V21
 from .exceptions import (
-    InvalidArgumentsError, InvalidJSONError, TAXIIServiceException
+    InvalidArgumentsError, InvalidJSONError, SessionClosedError,
+    SessionExpiredError, TAXIIServiceException
 )
 
 # Module-level logger
@@ -152,7 +156,8 @@ class _TAXIIEndpoint(object):
 
     """
     def __init__(self, url, conn=None, user=None, password=None, verify=True,
-                 proxies=None, version="2.0", auth=None, cert=None):
+                 proxies=None, version="2.0", auth=None, cert=None,
+                 session=None):
         """Create a TAXII endpoint.
 
         Args:
@@ -166,6 +171,8 @@ class _TAXIIEndpoint(object):
             cert (str or tuple): SSL client certificate default, if String,
                 path to ssl client cert file (.pem). If Tuple, (‘cert’, ‘key’)
                 pair. (optional)
+            session: HTTP session object to use instead of creating a new
+                ``requests.Session`` (optional)
 
         """
         if (conn and ((user or password) or auth)) or ((user or password) and auth):
@@ -174,7 +181,13 @@ class _TAXIIEndpoint(object):
         elif conn:
             self._conn = conn
         else:
-            self._conn = _HTTPConnection(user, password, verify, proxies, version=version, auth=auth, cert=cert)
+            self._conn = _HTTPConnection(user, password, verify, proxies,
+                                         version=version, auth=auth, cert=cert,
+                                         session=session)
+
+        self._children = weakref.WeakSet()
+        if hasattr(self._conn, "_register_endpoint"):
+            self._conn._register_endpoint(self)
 
         # Add trailing slash to TAXII endpoint if missing
         # https://github.com/oasis-open/cti-taxii-client/issues/50
@@ -185,6 +198,86 @@ class _TAXIIEndpoint(object):
 
     def close(self):
         self._conn.close()
+
+    def _register_child(self, child):
+        self._children.add(child)
+
+    def _iter_endpoints(self):
+        seen = set()
+        pending = [self]
+
+        while pending:
+            endpoint = pending.pop()
+            endpoint_id = id(endpoint)
+            if endpoint_id in seen:
+                continue
+
+            seen.add(endpoint_id)
+            yield endpoint
+
+            candidates = list(endpoint._children)
+            connection = getattr(endpoint, "_conn", None)
+            connection_endpoints = getattr(connection, "_endpoints", None)
+            if connection_endpoints is not None:
+                candidates.extend(list(connection_endpoints))
+
+            for child in candidates:
+                if id(child) not in seen:
+                    pending.append(child)
+
+    def replace_session(self, new_conn, close_old=True):
+        """Replace the session used by this endpoint and its related handles.
+
+        Endpoints reachable through nested handles, or through the old
+        connection's endpoint registry, are switched to ``new_conn``.  Old
+        connections are retired before this method returns, which prevents any
+        later request from silently using the new credentials.
+
+        Args:
+            new_conn (_HTTPConnection): connection containing the approved
+                replacement credentials.
+            close_old (bool): close old connections after retiring them.  When
+                False, the returned connections remain open but retired, and
+                the caller is responsible for closing them after any retained
+                in-flight requests complete.  When True (the default), closure
+                waits for requests already in progress to finish.
+
+        Returns:
+            tuple: old connections that were retired.
+        """
+        if not hasattr(new_conn, "_ensure_available"):
+            raise InvalidArgumentsError(
+                "new_conn must be an _HTTPConnection instance."
+            )
+
+        new_conn._ensure_available()
+        endpoints = list(self._iter_endpoints())
+        old_connections = []
+        for endpoint in endpoints:
+            old_conn = endpoint._conn
+            if old_conn not in old_connections:
+                old_connections.append(old_conn)
+
+        for old_conn in old_connections:
+            if old_conn is new_conn:
+                raise InvalidArgumentsError(
+                    "Cannot replace a session with itself."
+                )
+            if getattr(old_conn, "version", None) != new_conn.version:
+                raise InvalidArgumentsError(
+                    "Cannot replace a TAXII {} session with a TAXII {} "
+                    "session.".format(old_conn.version, new_conn.version)
+                )
+
+        for endpoint in endpoints:
+            endpoint._conn = new_conn
+            new_conn._register_endpoint(endpoint)
+
+        for old_conn in old_connections:
+            if hasattr(old_conn, "retire"):
+                old_conn.retire(close=close_old)
+
+        return tuple(old_connections)
 
     def __enter__(self):
         return self
@@ -241,7 +334,7 @@ class _HTTPConnection(object):
 
     def __init__(self, user=None, password=None, verify=True, proxies=None,
                  user_agent=DEFAULT_USER_AGENT, version="2.0", auth=None,
-                 cert=None):
+                 cert=None, session=None):
         """Create a connection session.
 
         Args:
@@ -257,8 +350,10 @@ class _HTTPConnection(object):
             cert (str or tuple): SSL client certificate default, if String,
                 path to ssl client cert file (.pem). If Tuple, (‘cert’, ‘key’)
                 pair. (optional)
+            session: HTTP session object to use instead of creating a new
+                ``requests.Session`` (optional)
         """
-        self.session = requests.Session()
+        self.session = session if session is not None else requests.Session()
         self.session.verify = verify
         # enforce that we always have a connection-default user agent.
         self.user_agent = user_agent or DEFAULT_USER_AGENT
@@ -273,6 +368,70 @@ class _HTTPConnection(object):
         self.version = version
         if cert:
             self.session.cert = cert
+
+        self._endpoints = weakref.WeakSet()
+        self._state_lock = threading.RLock()
+        self._state_condition = threading.Condition(self._state_lock)
+        self._in_flight_requests = 0
+        self._retired = False
+        self._closed = False
+
+    @property
+    def closed(self):
+        with self._state_lock:
+            return self._closed
+
+    @property
+    def retired(self):
+        with self._state_lock:
+            return self._retired
+
+    def _register_endpoint(self, endpoint):
+        with self._state_lock:
+            self._ensure_available()
+            self._endpoints.add(endpoint)
+
+    def _ensure_available(self):
+        if self._closed:
+            raise SessionClosedError(
+                "Cannot use a closed TAXII session."
+            )
+        if self._retired:
+            raise SessionExpiredError(
+                "Cannot use a retired TAXII session. Create or attach an "
+                "approved replacement session explicitly."
+            )
+
+    def _begin_request(self):
+        with self._state_condition:
+            self._ensure_available()
+            self._in_flight_requests += 1
+
+    def _finish_request(self):
+        with self._state_condition:
+            self._in_flight_requests -= 1
+            self._state_condition.notify_all()
+
+    @contextmanager
+    def _request_context(self):
+        self._begin_request()
+        try:
+            yield
+        finally:
+            self._finish_request()
+
+    def retire(self, close=True):
+        """Retire this session and optionally wait for in-flight requests."""
+        with self._state_condition:
+            if self._closed:
+                return
+
+            self._retired = True
+            if close:
+                while self._in_flight_requests:
+                    self._state_condition.wait()
+                self._closed = True
+                self.session.close()
 
     def valid_content_type(self, content_type, accept):
         """Check that the server is returning a valid Content-Type
@@ -311,42 +470,43 @@ class _HTTPConnection(object):
 
         """
 
-        merged_headers = self._merge_headers(headers)
+        with self._request_context():
+            merged_headers = self._merge_headers(headers)
 
-        if self.version == "2.0":
-            media_type = MEDIA_TYPE_TAXII_V20
-        else:
-            media_type = MEDIA_TYPE_TAXII_V21
+            if self.version == "2.0":
+                media_type = MEDIA_TYPE_TAXII_V20
+            else:
+                media_type = MEDIA_TYPE_TAXII_V21
 
-        if "Accept" not in merged_headers:
-            merged_headers["Accept"] = media_type
-        accept = merged_headers["Accept"]
+            if "Accept" not in merged_headers:
+                merged_headers["Accept"] = media_type
+            accept = merged_headers["Accept"]
 
-        resp = self.session.get(url, headers=merged_headers, params=params)
+            resp = self.session.get(url, headers=merged_headers, params=params)
 
-        try:
-            resp.raise_for_status()
-        except requests.exceptions.HTTPError as e:
-            if resp.status_code == 406:
-                # Provide more details about this error since its usually an import problem.
-                # Import the correct version of the TAXII Client.
-                logging.error(
-                    "Server Response: 406 Client Error "
-                    "If you are trying to contact a TAXII 2.0 Server use 'from taxii2client.v20 import X'. "
+            try:
+                resp.raise_for_status()
+            except requests.exceptions.HTTPError as e:
+                if resp.status_code == 406:
+                    # Provide more details about this error since its usually an import problem.
+                    # Import the correct version of the TAXII Client.
+                    logging.error(
+                        "Server Response: 406 Client Error "
+                        "If you are trying to contact a TAXII 2.0 Server use 'from taxii2client.v20 import X'. "
+                        "If you are trying to contact a TAXII 2.1 Server use 'from taxii2client.v21 import X'"
+                    )
+                raise e
+
+            content_type = resp.headers["Content-Type"]
+            if not self.valid_content_type(content_type=content_type, accept=accept):
+                msg = (
+                    "Unexpected Response. Got Content-Type: '{}' for Accept: '{}'\n"
+                    "If you are trying to contact a TAXII 2.0 Server use 'from taxii2client.v20 import X'\n"
                     "If you are trying to contact a TAXII 2.1 Server use 'from taxii2client.v21 import X'"
                 )
-            raise e
+                raise TAXIIServiceException(msg.format(content_type, accept))
 
-        content_type = resp.headers["Content-Type"]
-        if not self.valid_content_type(content_type=content_type, accept=accept):
-            msg = (
-                "Unexpected Response. Got Content-Type: '{}' for Accept: '{}'\n"
-                "If you are trying to contact a TAXII 2.0 Server use 'from taxii2client.v20 import X'\n"
-                "If you are trying to contact a TAXII 2.1 Server use 'from taxii2client.v21 import X'"
-            )
-            raise TAXIIServiceException(msg.format(content_type, accept))
-
-        return TaxiiResponse(resp)
+            return TaxiiResponse(resp)
 
     def post(self, url, headers=None, params=None, **kwargs):
         """Send a JSON POST request with the given request headers, additional
@@ -375,19 +535,21 @@ class _HTTPConnection(object):
             if kwarg not in ("json", "data"):
                 raise InvalidArgumentsError("Invalid kwarg: " + kwarg)
 
-        resp = self.session.post(url, headers=headers, params=params, **kwargs)
-        resp.raise_for_status()
-        return _to_json(resp)
+        with self._request_context():
+            resp = self.session.post(url, headers=headers, params=params, **kwargs)
+            resp.raise_for_status()
+            return _to_json(resp)
 
     def delete(self, url, headers=None, params=None, **kwargs):
         """Perform HTTP DELETE"""
         # TODO: May need more work...
-        resp = self.session.delete(url, headers=headers, params=params, **kwargs)
-        resp.raise_for_status()
+        with self._request_context():
+            resp = self.session.delete(url, headers=headers, params=params, **kwargs)
+            resp.raise_for_status()
 
     def close(self):
-        """Closes connections.  This object is no longer usable."""
-        self.session.close()
+        """Close after waiting for requests already using this session."""
+        self.retire(close=True)
 
     def _merge_headers(self, call_specific_headers):
         """

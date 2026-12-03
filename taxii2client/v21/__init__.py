@@ -464,6 +464,7 @@ class Collection(_TAXIIEndpoint):
         )
 
         status = Status(url=status_url, conn=self._conn, status_info=status_json)
+        self._register_child(status)
 
         if not wait_for_completion or status.status == "complete":
             return status
@@ -617,13 +618,16 @@ class ApiRoot(_TAXIIEndpoint):
             collection = Collection(collection_url, conn=self._conn,
                                     collection_info=item)
             self._collections.append(collection)
+            self._register_child(collection)
 
         self._loaded_collections = True
 
     def get_status(self, status_id, accept=MEDIA_TYPE_TAXII_V21):
         status_url = self.url + "status/" + status_id + "/"
         response = self._conn.get(status_url, headers={"Accept": accept})
-        return Status(status_url, conn=self._conn, status_info=response)
+        status = Status(status_url, conn=self._conn, status_info=response)
+        self._register_child(status)
+        return status
 
 
 class Server(_TAXIIEndpoint):
@@ -732,8 +736,10 @@ class Server(_TAXIIEndpoint):
                     proxies=self._proxies,
                     auth=self._auth,
                     cert=self._cert)
-            for url in roots
+        for url in roots
         ]
+        for api_root in self._api_roots:
+            self._register_child(api_root)
         # If 'default' is one of the existing API Roots, reuse that object
         # rather than creating a duplicate. The TAXII 2.1 spec says that the
         # `default` API Root MUST be an item in `api_roots`.

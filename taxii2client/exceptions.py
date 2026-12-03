@@ -25,3 +25,18 @@ class ValidationError(TAXIIServiceException):
 class InvalidJSONError(TAXIIServiceException):
     """A server endpoint gave us invalid JSON"""
     pass
+
+
+class TAXIISessionError(TAXIIServiceException):
+    """Base class for errors involving a TAXII client session."""
+    pass
+
+
+class SessionExpiredError(TAXIISessionError):
+    """A request was attempted with a session that has been retired."""
+    pass
+
+
+class SessionClosedError(TAXIISessionError):
+    """A request was attempted with a session that has been closed."""
+    pass

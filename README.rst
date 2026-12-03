@@ -141,6 +141,36 @@ In addition to the object-specific properties and methods, all classes have a
 ``refresh()`` method that reloads the URL corresponding to that resource, to
 ensure properties have the most up-to-date values.
 
+Replacing a session after credential rotation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Credential rotation is always explicit.  A handle never silently borrows a
+newly created connection or its credentials.  When the credentials used by an
+``ApiRoot``, ``Collection``, ``Status``, or ``Server`` must be rotated, create
+an approved replacement ``_HTTPConnection`` and call ``replace_session()``:
+
+.. code-block:: python
+
+    from taxii2client.common import _HTTPConnection
+
+    new_connection = _HTTPConnection(auth=replacement_auth, version="2.1")
+    old_connections = api_root.replace_session(new_connection)
+
+The replacement applies to handles reachable from the object on which it is
+called, including nested collections and status handles.  Data already
+returned and retained by the application remains readable because it is cached
+Python data, not a live request.
+
+The default ``close_old=True`` retires each old connection, waits for requests
+already in progress to finish, and then closes it.  New requests on a retired
+connection raise ``SessionExpiredError``; requests on a closed connection
+raise ``SessionClosedError``.  Pass ``close_old=False`` to retain an old
+connection for a controlled handoff.  The returned tuple identifies those
+connections, and the caller is then responsible for closing them after any
+retained in-flight work completes.  In-flight requests continue using the
+credentials that were approved when they started and are never reassigned to
+the replacement credentials.
+
 Governance
 ----------
 
