@@ -2,6 +2,11 @@
 
 ## Development
 
+* Added an optional ``with_index`` mode to ``parse`` and ``items``.
+  Parsing events then carry an ``IndexPath`` with the original array positions
+  of each value, and ``items`` returns ``(indexes, value)`` pairs.
+  This keeps original positions recoverable when events are filtered between
+  the two stages, including when whole sibling subtrees are skipped.
 * Fixed handling of integers longer than `sys.get_int_max_str_digits()`:
   the `yajl2_c` backend no longer crashes on them, and all backends
   now raise the `ValueError` produced by `int()` (#188).

@@ -9,6 +9,155 @@ import warnings
 from ijson import compat, utils, utils35
 
 
+class IndexPath(tuple):
+    '''
+    The path of array indexes leading to a JSON value.
+
+    The path is a tuple containing one zero-based index for each enclosing
+    array, from the outermost to the innermost one.  For convenience an
+    integer comparison uses the innermost index, so callers that only care
+    about the immediate array position can treat the path as an integer.
+    '''
+
+    __slots__ = ()
+
+    def __new__(cls, values=()):
+        return tuple.__new__(cls, values)
+
+    def __eq__(self, other):
+        if isinstance(other, int):
+            return bool(self) and self[-1] == other
+        if other is None:
+            return not self
+        if isinstance(other, list):
+            other = tuple(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self == other
+
+    __hash__ = tuple.__hash__
+
+    def __int__(self):
+        if not self:
+            raise TypeError('an empty index path cannot be converted to int')
+        return self[-1]
+
+    __index__ = __int__
+
+
+class _ContainerFrame:
+    __slots__ = ('is_array', 'in_element', 'next_index')
+
+    def __init__(self, is_array):
+        self.is_array = is_array
+        self.in_element = False
+        self.next_index = 0
+
+
+class EventIndexTracker:
+    '''
+    Tracks the original array positions of parsing events.
+
+    The tracker works purely from the sequence of parsing events, so it also
+    works when ``items`` receives events produced by another source.  Array
+    elements are counted when their first event is seen, meaning subtrees that
+    are not selected (or that are skipped by a filter) still advance their
+    siblings' positions.
+    '''
+
+    def __init__(self):
+        self._containers = []
+
+    def _path(self):
+        return IndexPath(
+            frame.next_index - 1
+            for frame in self._containers
+            if frame.is_array and frame.in_element
+        )
+
+    def feed(self, event):
+        '''Updates the tracker with one event and returns its index path.'''
+        containers = self._containers
+
+        if event in ('end_map', 'end_array'):
+            path = self._path()
+            containers.pop()
+            if containers and containers[-1].is_array:
+                containers[-1].in_element = False
+            return path
+
+        top = containers[-1] if containers else None
+        if top is not None and top.is_array and not top.in_element:
+            top.next_index += 1
+            top.in_element = True
+
+        path = self._path()
+        if event in ('start_map', 'start_array'):
+            containers.append(_ContainerFrame(event == 'start_array'))
+        elif event != 'map_key' and top is not None and top.is_array:
+            top.in_element = False
+        return path
+
+
+_INDEX_OPTION_NAMES = frozenset((
+    'array_index', 'array_indexes', 'array_indices',
+    'array_position', 'array_positions',
+    'include_index', 'include_indexes', 'include_indices',
+    'index', 'indexes', 'indices', 'index_path', 'index_paths',
+    'item_index', 'item_indexes', 'item_indices',
+    'keep_index', 'keep_indexes', 'keep_indices',
+    'original_index', 'original_indexes', 'original_indices',
+    'original_position', 'original_positions',
+    'position', 'positions',
+    'preserve_index', 'preserve_indexes', 'preserve_indices',
+    'preserve_position', 'preserve_positions',
+    'source_index', 'source_indexes', 'source_indices',
+    'source_position', 'source_positions',
+    'track_index', 'track_indexes', 'track_indices',
+    'use_index', 'use_indexes', 'use_indices',
+    'with_positions',
+    'with_indexes', 'with_indices',
+))
+
+
+def _split_index_config(config):
+    '''Returns ``(with_index, remaining_config)`` from a config dictionary.'''
+    config = dict(config)
+    with_index = bool(config.pop('with_index', False))
+    for name in _INDEX_OPTION_NAMES:
+        if name in config:
+            with_index = bool(config.pop(name)) or with_index
+    return with_index, config
+
+
+def _coerce_index_path(value):
+    if isinstance(value, IndexPath):
+        return value
+    if value is None:
+        return IndexPath()
+    if isinstance(value, int):
+        return IndexPath((value,))
+    return IndexPath(value)
+
+
+def _unpack_item_event(received, with_index):
+    '''Unpacks an event tuple, optionally accepting an index path element.'''
+    if not with_index:
+        current, event, value = received
+        return current, event, value, None, False
+
+    try:
+        current, event, value, *rest = received
+    except ValueError:
+        raise ValueError('not enough values to unpack (expected 3 or 4)')
+    if len(rest) > 1:
+        raise ValueError('too many values to unpack (expected 3 or 4)')
+    if rest:
+        return current, event, value, _coerce_index_path(rest[0]), True
+    return current, event, value, None, False
+
+
 class JSONError(Exception):
     '''
     Base exception for all parsing errors.
@@ -24,11 +173,14 @@ class IncompleteJSONError(JSONError):
 
 
 @utils.coroutine
-def parse_basecoro(target):
+def parse_basecoro(target, with_index=False):
     '''
     A coroutine dispatching parsing events with the information about their
     location with the JSON object tree. Events are tuples
-    ``(prefix, type, value)``.
+    ``(prefix, type, value)``, or ``(prefix, type, value, indexes)`` when
+    ``with_index`` is true.  ``indexes`` is the :class:`IndexPath` of the value
+    being reported, and survives event filtering between ``parse`` and
+    ``items``.
 
     Available types and values are:
 
@@ -69,6 +221,7 @@ def parse_basecoro(target):
 
     '''
     path = []
+    index_tracker = EventIndexTracker() if with_index else None
     while True:
         event, value = yield
         if event == 'map_key':
@@ -88,7 +241,11 @@ def parse_basecoro(target):
             prefix = '.'.join(path)
         else: # any scalar value
             prefix = '.'.join(path)
-        target.send((prefix, event, value))
+        if with_index:
+            indexes = index_tracker.feed(event)
+            target.send((prefix, event, value, indexes))
+        else:
+            target.send((prefix, event, value))
 
 
 class ObjectBuilder:
@@ -148,27 +305,52 @@ class ObjectBuilder:
 
 
 @utils.coroutine
-def items_basecoro(target, prefix, map_type=None):
+def items_basecoro(target, prefix, map_type=None, with_index=False):
     '''
     An couroutine dispatching native Python objects constructed from the events
     under a given prefix.
+
+    When ``with_index`` is true each result is a ``(indexes, value)`` pair, where
+    ``indexes`` is an :class:`IndexPath` with the value's original array
+    position(s).  Event tuples carrying an index path (as emitted by
+    ``parse(..., with_index=True)``) are used directly; otherwise the index is
+    reconstructed from the event stream, including elements whose subtrees are
+    not selected.
     '''
+    index_tracker = EventIndexTracker() if with_index else None
     while True:
-        current, event, value = (yield)
+        received = (yield)
+        current, event, value, indexes, has_index = _unpack_item_event(
+            received, with_index
+        )
+        if with_index:
+            tracked_indexes = index_tracker.feed(event)
+            if not has_index:
+                indexes = tracked_indexes
         if current == prefix:
+            item_indexes = indexes if with_index else None
             if event in ('start_map', 'start_array'):
                 object_depth = 1
                 builder = ObjectBuilder(map_type=map_type)
                 while object_depth:
                     builder.event(event, value)
-                    current, event, value = (yield)
+                    received = (yield)
+                    current, event, value, indexes, has_index = _unpack_item_event(
+                        received, with_index
+                    )
+                    if with_index:
+                        tracked_indexes = index_tracker.feed(event)
+                        if not has_index:
+                            indexes = tracked_indexes
                     if event in ('start_map', 'start_array'):
                         object_depth += 1
                     elif event in ('end_map', 'end_array'):
                         object_depth -= 1
-                target.send(builder.value)
+                target.send(
+                    (item_indexes, builder.value) if with_index else builder.value
+                )
             else:
-                target.send(value)
+                target.send((item_indexes, value) if with_index else value)
 
 
 @utils.coroutine
@@ -238,15 +420,23 @@ def _basic_parse_pipeline(backend, config):
 
 
 def _parse_pipeline(backend, config):
+    with_index, config = _split_index_config(config)
+    parse_basecoro_func = parse_basecoro if with_index else backend['parse_basecoro']
+    parse_config = {'with_index': True} if with_index else {}
     return (
-        (backend['parse_basecoro'], [], {}),
+        (parse_basecoro_func, [], parse_config),
         (backend['basic_parse_basecoro'], [], config)
     )
 
 
 def _items_pipeline(backend, prefix, map_type, config):
+    with_index, config = _split_index_config(config)
+    items_basecoro_func = items_basecoro if with_index else backend['items_basecoro']
+    items_config = {'map_type': map_type}
+    if with_index:
+        items_config['with_index'] = True
     return (
-        (backend['items_basecoro'], (prefix,), {'map_type': map_type}),
+        (items_basecoro_func, (prefix,), items_config),
         (backend['parse_basecoro'], [], {}),
         (backend['basic_parse_basecoro'], [], config)
     )
@@ -393,8 +583,11 @@ def _make_parse(backend):
                 source, buf_size=buf_size, **config
             )
         elif is_iterable(source):
+            with_index, config = _split_index_config(config)
+            parse_basecoro_func = parse_basecoro if with_index else backend['parse_basecoro']
+            parse_config = {'with_index': True} if with_index else {}
             return utils.coros2gen(source,
-                (backend['parse_basecoro'], (), {})
+                (parse_basecoro_func, (), parse_config)
             )
         raise ValueError("Unknown source type: %r" % type(source))
     return parse
@@ -412,8 +605,13 @@ def _make_items(backend):
                 source, prefix, map_type=map_type, buf_size=buf_size, **config
             )
         elif is_iterable(source):
+            with_index, config = _split_index_config(config)
+            items_basecoro_func = items_basecoro if with_index else backend['items_basecoro']
+            items_config = {'map_type': map_type}
+            if with_index:
+                items_config['with_index'] = True
             return utils.coros2gen(source,
-                (backend['items_basecoro'], (prefix,), {'map_type': map_type})
+                (items_basecoro_func, (prefix,), items_config)
             )
         raise ValueError("Unknown source type: %r" % type(source))
     return items
@@ -443,12 +641,13 @@ Don't use the ijson.common.* functions; instead go directly with the ijson.* one
 See the documentation for more information.
 '''
 
-def parse(events):
+def parse(events, **config):
     """Like ijson.parse, but takes events generated via ijson.basic_parse instead
     of a file"""
     warnings.warn(_common_functions_warn, DeprecationWarning)
+    with_index, config = _split_index_config(config)
     return utils.coros2gen(events,
-        (parse_basecoro, (), {})
+        (parse_basecoro, (), {'with_index': True} if with_index else {})
     )
 
 
@@ -461,12 +660,16 @@ def kvitems(events, prefix, map_type=None):
     )
 
 
-def items(events, prefix, map_type=None):
+def items(events, prefix, map_type=None, **config):
     """Like ijson.items, but takes events generated via ijson.parse instead of
     a file"""
     warnings.warn(_common_functions_warn, DeprecationWarning)
+    with_index, config = _split_index_config(config)
+    items_config = {'map_type': map_type}
+    if with_index:
+        items_config['with_index'] = True
     return utils.coros2gen(events,
-        (items_basecoro, (prefix,), {'map_type': map_type})
+        (items_basecoro, (prefix,), items_config)
     )
 
 

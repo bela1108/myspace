@@ -415,6 +415,14 @@ to give users more fine-grained control over certain operations:
   have an optional ``map_type`` argument (defaults to ``dict``)
   used to construct objects from the JSON stream.
   This should be a dict-like type supporting item assignment.
+- The ``items`` (and ``parse``) functions, and all their variants,
+  accept a ``with_index`` option (defaults to ``False``).
+  When enabled, ``parse`` events carry an extra ``ijson.IndexPath`` value
+  and ``items`` returns ``(indexes, value)`` pairs.
+  The indexes are the original zero-based positions of the value
+  in its enclosing array(s), from outermost to innermost,
+  and are preserved even if events are filtered between
+  ``parse`` and ``items``.
 
 
 Events
@@ -423,6 +431,8 @@ Events
 When using the lower-level ``ijson.parse`` function,
 three-element tuples are generated
 containing a prefix, an event name, and a value.
+If ``with_index=True`` is used,
+a fourth element is added containing the ``ijson.IndexPath`` of the event.
 Events will be one of the following:
 
 - ``start_map`` and ``end_map`` indicate
