@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from .extensions import Extension
+    from .metering import MeteringLedger
 
 
 class ConnectionState(Enum):
@@ -75,6 +76,7 @@ class Connection:
         connection_type: ConnectionType,
         extensions: list[Extension] | None = None,
         trailing_data: bytes = b"",
+        meter: MeteringLedger | None = None,
     ) -> None:
         """
         Constructor
@@ -85,10 +87,14 @@ class Connection:
         :param list extensions: The proposed extensions.
         :param bytes trailing_data: Data that has been received, but not yet
             processed.
+        :param wsproto.metering.MeteringLedger meter: Optional ledger to
+            receive inbound disclosure evidence. Metering is disabled when
+            this is ``None``.
         """
         self.client = connection_type is ConnectionType.CLIENT
         self._events: deque[Event] = deque()
-        self._proto = FrameProtocol(self.client, extensions or [])
+        self.meter = meter
+        self._proto = FrameProtocol(self.client, extensions or [], meter)
         self._state = ConnectionState.OPEN
         self.receive_data(trailing_data)
 
@@ -141,6 +147,8 @@ class Connection:
             # underlying transport connection is lost), _The WebSocket
             # Connection Close Code_ is considered to be 1006."
             self._events.append(CloseConnection(code=CloseReason.ABNORMAL_CLOSURE))
+            if self.meter is not None:
+                self.meter._close(CloseReason.ABNORMAL_CLOSURE)
             self._state = ConnectionState.CLOSED
             return
 
@@ -166,7 +174,9 @@ class Connection:
         :returns: generator of :class:`Event <wsproto.events.Event>` subclasses
         """
         while self._events:
-            yield self._events.popleft()
+            event = self._events.popleft()
+            self._record_event(event)
+            yield event
 
         try:
             for frame in self._proto.received_frames():
@@ -174,13 +184,13 @@ class Connection:
                     assert frame.frame_finished
                     assert frame.message_finished
                     assert isinstance(frame.payload, (bytes, bytearray))
-                    yield Ping(payload=frame.payload)
+                    event: Event = Ping(payload=frame.payload)
 
                 elif frame.opcode is Opcode.PONG:
                     assert frame.frame_finished
                     assert frame.message_finished
                     assert isinstance(frame.payload, (bytes, bytearray))
-                    yield Pong(payload=frame.payload)
+                    event = Pong(payload=frame.payload)
 
                 elif frame.opcode is Opcode.CLOSE:
                     assert isinstance(frame.payload, tuple)
@@ -189,11 +199,11 @@ class Connection:
                         self._state = ConnectionState.CLOSED
                     else:
                         self._state = ConnectionState.REMOTE_CLOSING
-                    yield CloseConnection(code=code, reason=reason)
+                    event = CloseConnection(code=code, reason=reason)
 
                 elif frame.opcode is Opcode.TEXT:
                     assert isinstance(frame.payload, str)
-                    yield TextMessage(
+                    event = TextMessage(
                         data=frame.payload,
                         frame_finished=frame.frame_finished,
                         message_finished=frame.message_finished,
@@ -201,13 +211,22 @@ class Connection:
 
                 elif frame.opcode is Opcode.BINARY:
                     assert isinstance(frame.payload, (bytes, bytearray))
-                    yield BytesMessage(
+                    event = BytesMessage(
                         data=frame.payload,
                         frame_finished=frame.frame_finished,
                         message_finished=frame.message_finished,
                     )
 
                 else:
-                    pass  # pragma: no cover
+                    continue  # pragma: no cover
+
+                self._record_event(event)
+                yield event
         except ParseFailed as exc:
-            yield CloseConnection(code=exc.code, reason=str(exc))
+            event = CloseConnection(code=exc.code, reason=str(exc))
+            self._record_event(event)
+            yield event
+
+    def _record_event(self, event: Event) -> None:
+        if self.meter is not None:
+            self.meter._record_event(event)

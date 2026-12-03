@@ -35,6 +35,33 @@ not when the bytes are first passed to ``receive_data()``.
 .. autoclass:: wsproto.connection.ConnectionState
    :members:
 
+Metering
+--------
+
+Metering is optional and disabled by default. Pass a
+:class:`~wsproto.metering.MeteringLedger` when constructing a
+:class:`~wsproto.connection.Connection` or :class:`~wsproto.WSConnection` to
+collect inbound disclosure evidence. Each data message gets its own row so
+consecutive messages are settled independently.
+
+.. autoclass:: wsproto.metering.MeteringLedger
+   :members:
+
+.. autoclass:: wsproto.metering.LedgerState
+   :members:
+
+.. autoclass:: wsproto.metering.MessageEntry
+   :members:
+
+.. autoclass:: wsproto.metering.FrameEntry
+   :members:
+
+.. autoclass:: wsproto.metering.EventEntry
+   :members:
+
+.. autoclass:: wsproto.metering.DisclosureTotals
+   :members:
+
 Handshake
 ---------
 

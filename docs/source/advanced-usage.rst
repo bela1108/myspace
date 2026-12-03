@@ -122,3 +122,53 @@ any data received on the stream should be passed to the ``connection``
 via the ``receive_bytes`` method and bytes returned from the
 ``connection.send`` method should be wrapped in a HTTP/2 data frame
 and sent.
+
+Disclosure metering
+--------------------
+
+If you need to account for how much inbound binary content was disclosed, pass
+a :class:`~wsproto.metering.MeteringLedger` when opening the connection. The
+ledger deliberately separates three quantities:
+
+``frame_bytes``
+    Payload length declared by the received frame headers. With
+    ``permessage-deflate`` this is the compressed size.
+
+``extension_bytes``
+    Bytes emitted by the extension chain, before the message decoder. With no
+    extension enabled this equals the payload bytes actually received.
+
+``event_bytes``
+    Bytes delivered to the application through ``BytesMessage`` events.
+
+Each data message gets its own :class:`~wsproto.metering.MessageEntry`, and
+``frame_bytes`` / ``extension_bytes`` / ``event_bytes`` are also available as
+aggregate binary totals. The ledger is not attached unless requested, so
+normal connections do no metering work.
+
+.. code-block:: python
+
+    from wsproto.connection import CLIENT, SERVER, Connection
+    from wsproto.events import BytesMessage
+    from wsproto.metering import MeteringLedger
+
+    document = b"archive-desk collaboration document"
+    ledger = MeteringLedger()
+    client = Connection(CLIENT)
+    server = Connection(SERVER, meter=ledger)
+    server.receive_data(client.send(BytesMessage(data=document)))
+    for event in server.events():
+        pass
+
+    print(ledger.frame_bytes)       # bytes carried in the frame(s)
+    print(ledger.extension_bytes)   # bytes after extension processing
+    print(ledger.event_bytes)       # bytes observed by the application
+
+With a negotiated ``permessage-deflate`` extension the ``frame_bytes`` column
+reports the compressed payload while ``extension_bytes`` and ``event_bytes``
+still report the uncompressed document.
+
+If the transport or peer closes while a frame or message is still open, the
+open row is finalized and ``ledger.state`` becomes
+:attr:`~wsproto.metering.LedgerState.INCOMPLETE`, with ``received_bytes``
+showing how much had actually arrived before the close.

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from .extensions import Extension  # pragma: no cover
+    from .metering import MeteringLedger  # pragma: no cover
 
 
 _XOR_TABLE = [bytes(a ^ b for a in range(256)) for b in range(256)]
@@ -332,10 +333,14 @@ class MessageDecoder:
 
 class FrameDecoder:
     def __init__(
-        self, client: bool, extensions: list[Extension] | None = None,
+        self,
+        client: bool,
+        extensions: list[Extension] | None = None,
+        meter: MeteringLedger | None = None,
     ) -> None:
         self.client = client
         self.extensions = extensions or []
+        self.meter = meter
 
         self.buffer = Buffer()
 
@@ -347,6 +352,18 @@ class FrameDecoder:
 
     def receive_bytes(self, data: bytes) -> None:
         self.buffer.feed(data)
+
+    def _meter_open_frame(
+        self, opcode: Opcode, fin: bool, payload_length: int,
+    ) -> None:
+        if self.meter is not None:
+            self.meter._open_frame_entry(opcode, fin, payload_length)
+
+    def _meter_frame_chunk(
+        self, received: int, extension_bytes: int, finished: bool,
+    ) -> None:
+        if self.meter is not None:
+            self.meter._record_frame_chunk(received, extension_bytes, finished)
 
     def process_buffer(self) -> Frame | None:
         if not self.header and not self.parse_header():
@@ -369,6 +386,7 @@ class FrameDecoder:
         finished = self.payload_consumed == self.header.payload_len
 
         payload = self.masker.process(payload)
+        received = len(payload)
 
         for extension in self.extensions:
             payload_ = extension.frame_inbound_payload_data(self, bytes(payload))
@@ -387,6 +405,8 @@ class FrameDecoder:
                 if result is not None:
                     final += result
             payload += final
+
+        self._meter_frame_chunk(received, len(payload), finished)
 
         frame = Frame(self.effective_opcode, bytes(payload), finished, self.header.fin)
 
@@ -449,6 +469,7 @@ class FrameDecoder:
         self.buffer.commit()
         self.header = Header(fin, rsv, opcode, payload_len, None)
         self.effective_opcode = self.header.opcode
+        self._meter_open_frame(self.effective_opcode, fin, payload_len)
         if self.header.opcode.iscontrol():
             self.payload_required = payload_len
         else:
@@ -509,12 +530,17 @@ class FrameDecoder:
 
 
 class FrameProtocol:
-    def __init__(self, client: bool, extensions: list[Extension]) -> None:
+    def __init__(
+        self,
+        client: bool,
+        extensions: list[Extension],
+        meter: MeteringLedger | None = None,
+    ) -> None:
         self.client = client
         self.extensions = [ext for ext in extensions if ext.enabled()]
 
         # Global state
-        self._frame_decoder = FrameDecoder(self.client, self.extensions)
+        self._frame_decoder = FrameDecoder(self.client, self.extensions, meter)
         self._message_decoder = MessageDecoder()
         self._parse_more = self._parse_more_gen()
 

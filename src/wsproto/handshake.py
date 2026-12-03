@@ -29,6 +29,7 @@ from .utilities import (
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Sequence
 
+    from .metering import MeteringLedger
     from .typing import Headers
 
 # RFC6455, Section 4.2.1/6 - Reading the Client's Opening Handshake
@@ -41,8 +42,13 @@ WEBSOCKET_UPGRADE = b"websocket"
 class H11Handshake:
     """A Handshake implementation for HTTP/1.1 connections."""
 
-    def __init__(self, connection_type: ConnectionType) -> None:
+    def __init__(
+        self,
+        connection_type: ConnectionType,
+        meter: MeteringLedger | None = None,
+    ) -> None:
         self.client = connection_type is ConnectionType.CLIENT
+        self._meter = meter
         self._state = ConnectionState.CONNECTING
 
         if self.client:
@@ -305,6 +311,7 @@ class H11Handshake:
         self._connection = Connection(
             ConnectionType.CLIENT if self.client else ConnectionType.SERVER,
             event.extensions,
+            meter=self._meter,
         )
         self._state = ConnectionState.OPEN
         return self._h11_connection.send(response) or b""
@@ -448,6 +455,7 @@ class H11Handshake:
             ConnectionType.CLIENT if self.client else ConnectionType.SERVER,
             extensions,
             self._h11_connection.trailing_data[0],
+            meter=self._meter,
         )
         self._state = ConnectionState.OPEN
         return AcceptConnection(

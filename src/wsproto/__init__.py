@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .connection import Connection, ConnectionState, ConnectionType
 from .handshake import H11Handshake
+from .metering import LedgerState, MeteringLedger
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -25,15 +26,22 @@ class WSConnection:
     Represents the local end of a WebSocket connection to a remote peer.
     """
 
-    def __init__(self, connection_type: ConnectionType) -> None:
+    def __init__(
+        self,
+        connection_type: ConnectionType,
+        meter: MeteringLedger | None = None,
+    ) -> None:
         """
         Constructor
 
         :param wsproto.connection.ConnectionType connection_type: Controls
             whether the library behaves as a client or as a server.
+        :param wsproto.metering.MeteringLedger meter: Optional ledger to
+            receive inbound disclosure evidence after the handshake.
         """
         self.client = connection_type is ConnectionType.CLIENT
-        self.handshake = H11Handshake(connection_type)
+        self.meter = meter
+        self.handshake = H11Handshake(connection_type, meter=meter)
         self.connection: Connection | None = None
 
     @property
@@ -97,4 +105,4 @@ class WSConnection:
             yield from self.connection.events()
 
 
-__all__ = ("ConnectionType", "WSConnection")
+__all__ = ("ConnectionType", "LedgerState", "MeteringLedger", "WSConnection")

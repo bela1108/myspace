@@ -6,6 +6,10 @@ Release History
 
 - Require ``event_hint`` when constructing ``RemoteProtocolError``.
   This is an API-breaking change.
+- Add optional inbound disclosure metering.  A ``MeteringLedger`` passed to
+  ``Connection`` or ``WSConnection`` records frame payload length, bytes after
+  extension processing, and bytes observed by the application for each binary
+  message, settling messages and incomplete closes independently.
 
 1.3.2 (2025-11-20)
 ------------------
