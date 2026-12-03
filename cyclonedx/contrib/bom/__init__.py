@@ -16,3 +16,19 @@
 # Copyright (c) OWASP Foundation. All Rights Reserved.
 
 """Bom related functionality"""
+
+from .evidence import (
+    ArchiveEvidenceComparator,
+    ArchiveEvidenceComparison,
+    ArchiveEvidenceDifference,
+    ArchiveEvidenceDisposition,
+    ArchiveEvidenceField,
+)
+
+__all__ = [
+    'ArchiveEvidenceComparator',
+    'ArchiveEvidenceComparison',
+    'ArchiveEvidenceDifference',
+    'ArchiveEvidenceDisposition',
+    'ArchiveEvidenceField',
+]
