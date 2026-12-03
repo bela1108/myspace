@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import re
 
 from urllib.parse import quote
@@ -8,6 +9,40 @@ from bleach import html5lib_shim
 
 #: List of default callbacks
 DEFAULT_CALLBACKS = [linkify_callbacks.nofollow]
+
+#: Keep the attributes from before the failing callback and continue processing.
+CALLBACK_ERROR_KEEP = "keep"
+
+#: Drop the link, but leave its text in the output.
+CALLBACK_ERROR_DROP = "drop"
+
+#: Re-raise the callback exception to prevent the output from being published.
+CALLBACK_ERROR_BLOCK = "block"
+
+CALLBACK_ERROR_STRATEGIES = frozenset(
+    {
+        CALLBACK_ERROR_KEEP,
+        CALLBACK_ERROR_DROP,
+        CALLBACK_ERROR_BLOCK,
+    }
+)
+
+
+@dataclass(frozen=True)
+class CallbackErrorContext:
+    """Diagnostic information for a failed linkify callback."""
+
+    callback: object
+    exception: Exception
+    attrs: dict
+    is_new: bool
+    callback_index: int
+
+
+def _validate_callback_error_strategy(strategy):
+    if strategy not in CALLBACK_ERROR_STRATEGIES:
+        valid = ", ".join(sorted(CALLBACK_ERROR_STRATEGIES))
+        raise ValueError(f"on_callback_error must be one of: {valid}")
 
 
 TLDS = """ac ad ae aero af ag ai al am an ao aq ar arpa as asia at au aw ax az
@@ -110,6 +145,7 @@ class Linker:
         url_re=URL_RE,
         email_re=EMAIL_RE,
         recognized_tags=html5lib_shim.HTML_TAGS,
+        on_callback_error=CALLBACK_ERROR_BLOCK,
     ):
         """Creates a Linker instance
 
@@ -130,6 +166,11 @@ class Linker:
         :arg set recognized_tags: the set of tags that linkify knows about;
             everything else gets escaped
 
+        :arg on_callback_error: one of ``CALLBACK_ERROR_KEEP``,
+            ``CALLBACK_ERROR_DROP`` or ``CALLBACK_ERROR_BLOCK``, or a callable
+            taking a :class:`CallbackErrorContext` and returning one of those
+            values
+
         :returns: linkified text as unicode
 
         """
@@ -138,6 +179,10 @@ class Linker:
         self.parse_email = parse_email
         self.url_re = url_re
         self.email_re = email_re
+        self.on_callback_error = on_callback_error
+
+        if not callable(self.on_callback_error):
+            _validate_callback_error_strategy(self.on_callback_error)
 
         # Create a parser/tokenizer that allows all HTML tags and escapes
         # anything not in that list.
@@ -184,6 +229,7 @@ class Linker:
             parse_email=self.parse_email,
             url_re=self.url_re,
             email_re=self.email_re,
+            on_callback_error=self.on_callback_error,
         )
         return self.serializer.render(filtered)
 
@@ -210,6 +256,7 @@ class LinkifyFilter(html5lib_shim.Filter):
         parse_email=False,
         url_re=URL_RE,
         email_re=EMAIL_RE,
+        on_callback_error=CALLBACK_ERROR_BLOCK,
     ):
         """Creates a LinkifyFilter instance
 
@@ -228,6 +275,11 @@ class LinkifyFilter(html5lib_shim.Filter):
 
         :arg email_re: email matching regex
 
+        :arg on_callback_error: one of ``CALLBACK_ERROR_KEEP``,
+            ``CALLBACK_ERROR_DROP`` or ``CALLBACK_ERROR_BLOCK``, or a callable
+            taking a :class:`CallbackErrorContext` and returning one of those
+            values
+
         """
         super().__init__(source)
 
@@ -237,6 +289,10 @@ class LinkifyFilter(html5lib_shim.Filter):
 
         self.url_re = url_re
         self.email_re = email_re
+        self.on_callback_error = on_callback_error
+
+        if not callable(self.on_callback_error):
+            _validate_callback_error_strategy(self.on_callback_error)
 
     def apply_callbacks(self, attrs, is_new):
         """Given an attrs dict and an is_new bool, runs through callbacks
@@ -252,8 +308,31 @@ class LinkifyFilter(html5lib_shim.Filter):
         :returns: adjusted attrs dict or ``None``
 
         """
-        for cb in self.callbacks:
-            attrs = cb(attrs, is_new)
+        for callback_index, callback in enumerate(self.callbacks):
+            previous_attrs = attrs.copy()
+            try:
+                attrs = callback(attrs, is_new)
+            except Exception as exception:
+                diagnostic_attrs = previous_attrs.copy()
+                context = CallbackErrorContext(
+                    callback=callback,
+                    exception=exception,
+                    attrs=diagnostic_attrs,
+                    is_new=is_new,
+                    callback_index=callback_index,
+                )
+                strategy = self.on_callback_error
+                if callable(strategy):
+                    strategy = strategy(context)
+                _validate_callback_error_strategy(strategy)
+
+                if strategy == CALLBACK_ERROR_KEEP:
+                    attrs = previous_attrs
+                    continue
+                if strategy == CALLBACK_ERROR_DROP:
+                    return None
+                raise exception
+
             if attrs is None:
                 return None
         return attrs

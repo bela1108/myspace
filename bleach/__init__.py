@@ -1,4 +1,5 @@
 from bleach.linkifier import (
+    CALLBACK_ERROR_BLOCK,
     DEFAULT_CALLBACKS,
     Linker,
 )
@@ -82,7 +83,13 @@ def clean(
     return cleaner.clean(text)
 
 
-def linkify(text, callbacks=DEFAULT_CALLBACKS, skip_tags=None, parse_email=False):
+def linkify(
+    text,
+    callbacks=DEFAULT_CALLBACKS,
+    skip_tags=None,
+    parse_email=False,
+    on_callback_error=CALLBACK_ERROR_BLOCK,
+):
     """Convert URL-like strings in an HTML fragment to links
 
     This function converts strings that look like URLs, domain names and email
@@ -118,8 +125,16 @@ def linkify(text, callbacks=DEFAULT_CALLBACKS, skip_tags=None, parse_email=False
 
     :arg bool parse_email: whether or not to linkify email addresses
 
+    :arg on_callback_error: callback failure strategy; see
+        :class:`bleach.linkifier.Linker`
+
     :returns: linkified text as unicode
 
     """
-    linker = Linker(callbacks=callbacks, skip_tags=skip_tags, parse_email=parse_email)
+    linker = Linker(
+        callbacks=callbacks,
+        skip_tags=skip_tags,
+        parse_email=parse_email,
+        on_callback_error=on_callback_error,
+    )
     return linker.linkify(text)

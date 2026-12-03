@@ -4,7 +4,13 @@ import pytest
 from urllib.parse import quote_plus
 
 from bleach import linkify, DEFAULT_CALLBACKS as DC
-from bleach.linkifier import Linker, LinkifyFilter
+from bleach.linkifier import (
+    CALLBACK_ERROR_BLOCK,
+    CALLBACK_ERROR_DROP,
+    CALLBACK_ERROR_KEEP,
+    Linker,
+    LinkifyFilter,
+)
 from bleach.sanitizer import Cleaner
 
 
@@ -218,6 +224,114 @@ def test_stop_email():
     text = "do not link james@example.com"
 
     assert linkify(text, parse_email=True, callbacks=[no_email]) == text
+
+
+def test_callback_error_strategies():
+    text = "http://keep.com http://drop.com http://block.com"
+    routes = {}
+    diagnostics = []
+
+    def rewrite(attrs, new=False):
+        href = attrs[(None, "href")]
+        attrs[(None, "href")] = routes[href]
+        return attrs
+
+    def choose_strategy(context):
+        diagnostics.append(context)
+        href = context.attrs[(None, "href")]
+        return {
+            "http://keep.com": CALLBACK_ERROR_KEEP,
+            "http://drop.com": CALLBACK_ERROR_DROP,
+            "http://block.com": CALLBACK_ERROR_BLOCK,
+        }[href]
+
+    linker = Linker(callbacks=[DC[0], rewrite], on_callback_error=choose_strategy)
+
+    with pytest.raises(KeyError):
+        linker.linkify(text)
+
+    assert len(diagnostics) == 3
+    assert [diagnostic.callback for diagnostic in diagnostics] == [rewrite] * 3
+    assert [diagnostic.callback_index for diagnostic in diagnostics] == [1, 1, 1]
+    assert all(diagnostic.is_new for diagnostic in diagnostics)
+    assert all(isinstance(diagnostic.exception, KeyError) for diagnostic in diagnostics)
+    assert [diagnostic.attrs[(None, "href")] for diagnostic in diagnostics] == [
+        "http://keep.com",
+        "http://drop.com",
+        "http://block.com",
+    ]
+
+    keep_linker = Linker(
+        callbacks=[DC[0], rewrite], on_callback_error=CALLBACK_ERROR_KEEP
+    )
+    assert keep_linker.linkify(text) == (
+        '<a href="http://keep.com" rel="nofollow">http://keep.com</a> '
+        '<a href="http://drop.com" rel="nofollow">http://drop.com</a> '
+        '<a href="http://block.com" rel="nofollow">http://block.com</a>'
+    )
+
+    drop_linker = Linker(
+        callbacks=[DC[0], rewrite], on_callback_error=CALLBACK_ERROR_DROP
+    )
+    assert drop_linker.linkify(text) == text
+
+
+def test_callback_error_keep_rolls_back_partial_callback_changes():
+    observed_attrs = []
+
+    def partial_rewrite(attrs, new=False):
+        attrs[(None, "data-partial")] = "rewritten"
+        raise KeyError(attrs[(None, "href")])
+
+    def observe(attrs, new=False):
+        observed_attrs.append(attrs.copy())
+        attrs[(None, "data-observed")] = "yes"
+        return attrs
+
+    linker = Linker(
+        callbacks=[partial_rewrite, observe],
+        on_callback_error=CALLBACK_ERROR_KEEP,
+    )
+
+    assert linker.linkify("http://example.com") == (
+        '<a href="http://example.com" data-observed="yes">http://example.com</a>'
+    )
+    assert observed_attrs == [
+        {(None, "href"): "http://example.com", "_text": "http://example.com"}
+    ]
+
+
+def test_linkify_accepts_callback_error_strategy():
+    def rewrite(attrs, new=False):
+        raise KeyError(attrs[(None, "href")])
+
+    assert (
+        linkify(
+            "http://example.com",
+            callbacks=[rewrite],
+            on_callback_error=CALLBACK_ERROR_KEEP,
+        )
+        == '<a href="http://example.com">http://example.com</a>'
+    )
+
+
+def test_callback_error_strategy_validation():
+    with pytest.raises(ValueError):
+        Linker(callbacks=[], on_callback_error="invalid")
+
+    def invalid_strategy(context):
+        return "invalid"
+
+    linker = Linker(
+        callbacks=[failing_callback],
+        on_callback_error=invalid_strategy,
+    )
+    with pytest.raises(ValueError):
+        linker.linkify("http://example.com")
+
+
+def failing_callback(attrs, new=False):
+    raise KeyError(attrs[(None, "href")])
 
 
 @pytest.mark.parametrize(

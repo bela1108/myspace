@@ -69,6 +69,49 @@ The new dict of attributes will be passed to the next callback in the list.
 If any callback returns ``None``, new links will not be created and existing
 links will be removed leaving the innerText left in its place.
 
+Handling callback exceptions
+----------------------------
+
+If a callback raises an exception, linkify can either keep the link, drop only
+that link, or stop and prevent publication. The default is
+``CALLBACK_ERROR_BLOCK``, which re-raises the exception.
+
+* ``CALLBACK_ERROR_KEEP`` restores the attributes from immediately before the
+  failing callback and continues with the remaining callbacks.
+* ``CALLBACK_ERROR_DROP`` behaves as though the callback returned ``None``; the
+  link is removed while its text remains in the document.
+* ``CALLBACK_ERROR_BLOCK`` re-raises the exception so callers can reject the
+  entire message.
+
+A callable can select a strategy for each link. It receives a
+``CallbackErrorContext`` containing the failing callback, its index, the raised
+exception, whether the link is new, and a diagnostic copy of the attributes at
+the point of failure. The attributes restored for later callbacks and the
+serializer are a separate snapshot, so diagnostic inspection cannot partially
+rewrite a link.
+
+.. doctest::
+
+   >>> from bleach.linkifier import (
+   ...     CALLBACK_ERROR_DROP,
+   ...     CALLBACK_ERROR_KEEP,
+   ...     Linker,
+   ... )
+   >>> internal_links = {"http://example.com": "http://bouncer.example"}
+   >>> def rewrite(attrs, new=False):
+   ...     href = attrs[(None, "href")]
+   ...     attrs[(None, "href")] = internal_links[href]
+   ...     return attrs
+   ...
+   >>> def handle_error(context):
+   ...     if context.is_new:
+   ...         return CALLBACK_ERROR_DROP
+   ...     return CALLBACK_ERROR_KEEP
+   ...
+   >>> linker = Linker(callbacks=[rewrite], on_callback_error=handle_error)
+   >>> linker.linkify("http://unknown.com http://example.com")
+   'http://unknown.com <a href="http://bouncer.example">http://example.com</a>'
+
 The default callback adds ``rel="nofollow"``. See ``bleach.callbacks`` for some
 included callback functions.
 
@@ -76,6 +119,18 @@ This defaults to ``bleach.linkifier.DEFAULT_CALLBACKS``.
 
 
 .. autodata:: bleach.linkifier.DEFAULT_CALLBACKS
+
+
+.. autodata:: bleach.linkifier.CALLBACK_ERROR_KEEP
+
+
+.. autodata:: bleach.linkifier.CALLBACK_ERROR_DROP
+
+
+.. autodata:: bleach.linkifier.CALLBACK_ERROR_BLOCK
+
+
+.. autoclass:: bleach.linkifier.CallbackErrorContext
 
 
 .. versionchanged:: 2.0
