@@ -105,6 +105,51 @@ not exactly equal) methods are considered duplicates. The ``HEAD`` and
 equality, as they are typically added automatically.
 
 
+Route Contracts
+===============
+
+:meth:`Map.contract` returns a deterministic, comparable description of the
+registered routes. It is useful for generating route inventories or comparing
+two deployments without relying on hand-written method lists. Each route
+includes its host or subdomain, alias information, and the effective method
+surface. Methods record their origin, so ``HEAD`` added for ``GET`` and the
+automatic ``OPTIONS`` method are distinguishable from methods that were passed
+to the rule explicitly. Redirects derived from defaults, aliases, and strict
+slashes are attached to the route that triggers them.
+
+.. code-block:: python
+
+    url_map = Map([
+        Rule('/users/', defaults={'page': 1}, endpoint='users', methods=['GET']),
+        Rule('/users/page/<int:page>', endpoint='users', methods=['GET']),
+    ])
+    contract = url_map.contract()
+
+    page = next(route for route in contract if route.rule.startswith('/users/page'))
+    page.methods
+    # frozenset({'GET', 'HEAD', 'OPTIONS'})
+    page.explicit_methods
+    # frozenset({'GET'})
+    page.derived_methods
+    # frozenset({'HEAD', 'OPTIONS'})
+    [redirect.kind for redirect in page.redirects]
+    # ['default']
+
+Rules are sorted by their semantic identity rather than the order they were
+added. Equivalent maps therefore produce equal contracts even when registrations
+are reordered without changing routing behavior. ``Map.diff`` and
+``RoutingContract.diff`` compare two maps or contracts. Changes are keyed by
+host and subdomain, so a method change on one host is not attributed to another
+host that happens to share the same endpoint.
+
+.. code-block:: python
+
+    diff = old_map.diff(new_map)
+
+    for change in diff:
+        print(change.host, change.rule, sorted(change.added_methods))
+
+
 Rule Priority
 =============
 

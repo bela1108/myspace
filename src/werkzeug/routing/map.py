@@ -32,6 +32,8 @@ from .rules import _simple_rule_re
 from .rules import Rule
 
 if t.TYPE_CHECKING:
+    from .contract import ContractDiff
+    from .contract import RoutingContract
     from .rules import RuleFactory
 
 
@@ -453,6 +455,117 @@ class Map:
             for rules in self._rules_by_endpoint.values():
                 rules.sort(key=lambda x: x.build_compare_key())
             self._remap = False
+
+    def contract(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Create a deterministic, comparable description of the map.
+
+        Each route includes its host or subdomain, alias information, effective
+        methods, and where each method came from. Methods that the framework
+        adds, such as ``HEAD`` for ``GET`` and automatic ``OPTIONS``, are
+        distinguished from methods that were registered explicitly. Redirects
+        derived from defaults, aliases, and strict slashes are included too.
+
+        Rules are sorted by their semantic identity, so equivalent maps produce
+        equal contracts even if their registrations were added in a different
+        order.
+
+        :param automatic_options: Include ``OPTIONS`` as a framework-derived
+            method for rules that do not register it explicitly.
+
+        .. versionadded:: 3.2
+        """
+        from .contract import RoutingContract
+
+        return RoutingContract.from_map(self, automatic_options=automatic_options)
+
+    def to_contract(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def get_contract(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def routing_contract(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def route_contract(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def export_contract(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def snapshot(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def describe_routes(self, *, automatic_options: bool = True) -> list[str]:
+        """Return one rendered line for each route in the contract.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options).describe()
+
+    def inspect_routes(self, *, automatic_options: bool = True) -> RoutingContract:
+        """Alias for :meth:`contract`.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options)
+
+    def contract_dict(self, *, automatic_options: bool = True) -> dict[str, t.Any]:
+        """Return the contract as plain dictionaries.
+
+        .. versionadded:: 3.2
+        """
+        return self.contract(automatic_options=automatic_options).as_dict()
+
+    def diff(
+        self, other: Map | RoutingContract, *, automatic_options: bool = True
+    ) -> ContractDiff:
+        """Compare this map's contract with another map or contract.
+
+        Differences are keyed by host and subdomain, so a method change on one
+        host is not reported against another host that shares the same
+        endpoint.
+
+        .. versionadded:: 3.2
+        """
+        from .contract import RoutingContract
+
+        return RoutingContract.from_map(self, automatic_options=automatic_options).diff(
+            other
+        )
+
+    def compare(
+        self, other: Map | RoutingContract, *, automatic_options: bool = True
+    ) -> ContractDiff:
+        """Alias for :meth:`diff`.
+
+        .. versionadded:: 3.2
+        """
+        return self.diff(other, automatic_options=automatic_options)
 
     def __repr__(self) -> str:
         rules = self.iter_rules()

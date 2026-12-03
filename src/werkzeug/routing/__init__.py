@@ -106,6 +106,18 @@ routing tried to match a ``POST`` request) a ``MethodNotAllowed``
 exception is raised.
 """
 
+from .contract import compare_routing_maps as compare_routing_maps
+from .contract import ContractDiff as ContractDiff
+from .contract import ContractRoute as ContractRoute
+from .contract import map_contract as map_contract
+from .contract import MapContract as MapContract
+from .contract import RedirectContract as RedirectContract
+from .contract import RouteChange as RouteChange
+from .contract import RouteContract as RouteContract
+from .contract import RouteEntry as RouteEntry
+from .contract import routing_contract as routing_contract
+from .contract import RoutingContract as RoutingContract
+from .contract import RoutingContractMap as RoutingContractMap
 from .converters import AnyConverter as AnyConverter
 from .converters import BaseConverter as BaseConverter
 from .converters import FloatConverter as FloatConverter

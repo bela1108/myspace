@@ -221,6 +221,10 @@ Version 3.2.0
     :pr:`3101`
 -   Raise a ``DuplicateRuleError`` when attempting to add a rule to a map with
     an equal rule. :issue:`3037`
+-   ``Map.contract`` returns a deterministic, comparable description of the
+    routes, including host or subdomain, alias information, derived ``HEAD``,
+    ``OPTIONS``, and default redirects, and whether each method was registered
+    explicitly. ``Map.diff`` reports changes by host.
 -   Add ``Request.sec_fetch_site``, ``sec_fetch_mode``, ``sec_fetch_user``, and
     ``sec_fetch_dest`` header properties. :pr:`3082`
 -   ``Response.apply_conditions`` sets the ``Accept-Ranges`` header even if it

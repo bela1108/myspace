@@ -7,7 +7,6 @@ import typing as t
 import uuid
 
 import pytest
-
 from werkzeug import routing as r
 from werkzeug.datastructures import MultiDict
 from werkzeug.exceptions import MethodNotAllowed
@@ -1917,3 +1916,137 @@ def test_bind_untrusted_host() -> None:
 
     with pytest.raises(SecurityError):
         r.Map().bind_to_request(req)
+
+
+def test_contract_method_provenance_and_redirects() -> None:
+    map_ = r.Map(
+        [
+            r.Rule("/", endpoint="index", methods=["GET"]),
+            r.Rule("/index.html", endpoint="index", alias=True),
+            r.Rule(
+                "/users/",
+                endpoint="users",
+                defaults={"page": 1},
+                methods=["GET"],
+            ),
+            r.Rule("/users/page/<int:page>", endpoint="users", methods=["GET"]),
+        ]
+    )
+    contract = map_.contract()
+
+    assert isinstance(contract, r.RoutingContract)
+    index = next(route for route in contract if route.rule == "/")
+    assert index.endpoint == "index"
+    assert index.methods == {"GET", "HEAD", "OPTIONS"}
+    assert index.explicit_methods == {"GET"}
+    assert index.derived_methods == {"HEAD", "OPTIONS"}
+    assert index.method_origins == {
+        "GET": "explicit",
+        "HEAD": "GET",
+        "OPTIONS": "automatic_options",
+    }
+    assert index.registration == "explicit"
+
+    alias = next(route for route in contract if route.rule == "/index.html")
+    assert alias.alias is True
+    assert alias.alias_of == "/"
+    assert any(
+        redirect.kind == "alias" and redirect.target == "/"
+        for redirect in alias.redirects
+    )
+
+    branch = next(route for route in contract if route.rule == "/users/")
+    assert any(
+        redirect.kind == "strict_slashes"
+        and redirect.source == "/users"
+        and redirect.target == "/users/"
+        for redirect in branch.redirects
+    )
+
+    page = next(route for route in contract if route.rule == "/users/page/<int:page>")
+    default_redirect = next(
+        redirect for redirect in page.redirects if redirect.kind == "default"
+    )
+    assert default_redirect.target == "/users/"
+    assert dict(default_redirect.condition) == {"page": 1}
+
+    without_options = map_.contract(automatic_options=False)
+    index = next(route for route in without_options if route.rule == "/")
+    assert index.methods == {"GET", "HEAD"}
+    assert index.derived_methods == {"HEAD"}
+
+
+def test_contract_registration_order_is_equivalent() -> None:
+    def build(order: tuple[str, ...]) -> r.Map:
+        rules = {
+            "a": r.Rule(
+                "/shared",
+                endpoint="shared",
+                subdomain="a",
+                methods=["GET"],
+            ),
+            "b": r.Rule(
+                "/shared",
+                endpoint="shared",
+                subdomain="b",
+                methods=["POST"],
+            ),
+        }
+        return r.Map([rules[name] for name in order])
+
+    first = build(("a", "b"))
+    second = build(("b", "a"))
+    assert first.contract() == second.contract()
+    assert first.contract().as_dict() == second.contract().as_dict()
+    assert first.diff(second) == r.ContractDiff(changes=())
+
+
+def test_contract_diff_attributes_methods_to_host() -> None:
+    def build(a_methods: list[str]) -> r.Map:
+        return r.Map(
+            [
+                r.Rule(
+                    "/shared",
+                    endpoint="shared",
+                    host="a.example",
+                    methods=a_methods,
+                ),
+                r.Rule(
+                    "/shared",
+                    endpoint="shared",
+                    host="b.example",
+                    methods=["GET"],
+                ),
+            ],
+            host_matching=True,
+        )
+
+    before = build(["GET"])
+    after = build(["GET", "POST"])
+    diff = before.diff(after)
+
+    assert len(diff) == 1
+    change = diff.changes[0]
+    assert change.host == "a.example"
+    assert change.subdomain is None
+    assert change.endpoint == "shared"
+    assert change.added_methods == {"POST"}
+    assert change.removed_methods == set()
+    assert change.added_explicit_methods == {"POST"}
+    assert change.changes["methods"]["before"] == {
+        "GET",
+        "HEAD",
+        "OPTIONS",
+    }
+    assert change.changes["methods"]["after"] == {
+        "GET",
+        "HEAD",
+        "OPTIONS",
+        "POST",
+    }
+    assert diff.added_methods == {"POST"}
+    assert diff.removed_methods == set()
+    assert "POST" in diff
+    assert not any(item.host == "b.example" for item in diff)
+    assert "b.example" not in str(diff)
+    assert "a.example" in str(diff)

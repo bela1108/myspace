@@ -282,7 +282,7 @@ class RuleTemplateFactory(RuleFactory):
                 new_endpoint = rule.endpoint
                 if isinstance(new_endpoint, str):
                     new_endpoint = Template(new_endpoint).substitute(self.context)
-                yield Rule(
+                new_rule = Rule(
                     Template(rule.rule).substitute(self.context),
                     new_defaults,
                     subdomain,
@@ -291,6 +291,8 @@ class RuleTemplateFactory(RuleFactory):
                     new_endpoint,
                     rule.strict_slashes,
                 )
+                new_rule._derived_auto_methods = rule._derived_auto_methods
+                yield new_rule
 
 
 _ASTT = t.TypeVar("_ASTT", bound=ast.AST)
@@ -487,6 +489,8 @@ class Rule(RuleFactory):
         self.alias = alias
         self.websocket = websocket
 
+        derived_auto_methods: set[str] = set()
+
         if methods is not None:
             if isinstance(methods, str):
                 raise TypeError("'methods' should be a list of strings.")
@@ -495,6 +499,7 @@ class Rule(RuleFactory):
 
             if "HEAD" not in methods and "GET" in methods:
                 methods.add("HEAD")
+                derived_auto_methods.add("HEAD")
 
             if websocket and methods - {"GET", "HEAD", "OPTIONS"}:
                 raise ValueError(
@@ -502,6 +507,7 @@ class Rule(RuleFactory):
                 )
 
         self.methods = methods
+        self._derived_auto_methods = frozenset(derived_auto_methods)
         self.endpoint: t.Any = endpoint
         self.redirect_to = redirect_to
 
@@ -522,7 +528,26 @@ class Rule(RuleFactory):
         map.  See ``get_empty_kwargs`` to override what keyword arguments are
         provided to the new copy.
         """
-        return type(self)(self.rule, **self.get_empty_kwargs())
+        rule = type(self)(self.rule, **self.get_empty_kwargs())
+        rule._derived_auto_methods = self._derived_auto_methods
+        return rule
+
+    @property
+    def explicit_methods(self) -> frozenset[str] | None:
+        """The methods that were passed when the rule was created, before
+        ``HEAD`` was added for ``GET`` rules.
+
+        This is ``None`` if no methods were given, which means any method
+        matches. It is used by :meth:`Map.contract` to distinguish methods
+        that were registered explicitly from methods derived by the routing
+        framework.
+
+        .. versionadded:: 3.2
+        """
+        if self.methods is None:
+            return None
+
+        return frozenset(self.methods) - self._derived_auto_methods
 
     def get_empty_kwargs(self) -> t.Mapping[str, t.Any]:
         """
