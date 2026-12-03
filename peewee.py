@@ -95,6 +95,7 @@ __all__ = [
     'DatabaseProxy',
     'DataError',
     'DateField',
+    'DecodeError',
     'DateTimeField',
     'DecimalField',
     'Default',
@@ -2142,6 +2143,7 @@ class BaseQuery(Node):
         self._cursor_wrapper = None
         self._row_type = None
         self._constructor = None
+        self._decode_isolation = False
         super(BaseQuery, self).__init__(**kwargs)
 
     def bind(self, database=None):
@@ -2170,17 +2172,22 @@ class BaseQuery(Node):
         self._row_type = ROW.CONSTRUCTOR if constructor else None
         self._constructor = constructor
 
+    @Node.copy
+    def decode_isolation(self, enabled=True):
+        self._decode_isolation = enabled
+
     def _get_cursor_wrapper(self, cursor):
         row_type = self._row_type or self.default_row_type
 
         if row_type == ROW.DICT:
-            return DictCursorWrapper(cursor)
+            return DictCursorWrapper(cursor, self._decode_isolation)
         elif row_type == ROW.TUPLE:
-            return CursorWrapper(cursor)
+            return CursorWrapper(cursor, self._decode_isolation)
         elif row_type == ROW.NAMED_TUPLE:
-            return NamedTupleCursorWrapper(cursor)
+            return NamedTupleCursorWrapper(cursor, self._decode_isolation)
         elif row_type == ROW.CONSTRUCTOR:
-            return ObjectCursorWrapper(cursor, self._constructor)
+            return ObjectCursorWrapper(
+                cursor, self._constructor, self._decode_isolation)
         else:
             raise ValueError('Unrecognized row type: "%s".' % row_type)
 
@@ -5389,13 +5396,14 @@ class _savepoint(_callable_context_manager):
 
 
 class CursorWrapper(object):
-    def __init__(self, cursor):
+    def __init__(self, cursor, decode_isolation=False):
         self.cursor = cursor
         self.count = 0
         self.index = 0
         self.initialized = False
         self.populated = False
         self.row_cache = []
+        self.decode_isolation = decode_isolation
 
     def __iter__(self):
         if self.populated:
@@ -5441,6 +5449,14 @@ class CursorWrapper(object):
 
     def process_row(self, row):
         return row
+
+    def decode_value(self, value, converter, index, column):
+        try:
+            return converter(value)
+        except Exception as exc:
+            if not self.decode_isolation:
+                raise
+            return DecodeError(index, column, exc)
 
     def iterator(self):
         while True:
@@ -5512,8 +5528,8 @@ class NamedTupleCursorWrapper(CursorWrapper):
 class ObjectCursorWrapper(DictCursorWrapper):
     valid_identifiers = True
 
-    def __init__(self, cursor, constructor):
-        super(ObjectCursorWrapper, self).__init__(cursor)
+    def __init__(self, cursor, constructor, decode_isolation=False):
+        super(ObjectCursorWrapper, self).__init__(cursor, decode_isolation)
         self.constructor = constructor
 
     def process_row(self, row):
@@ -5541,6 +5557,26 @@ class ResultIterator(object):
         return obj
 
     __next__ = next
+
+
+class DecodeError(object):
+    __slots__ = ('index', 'column', 'error_type')
+
+    def __init__(self, index, column, exc):
+        self.index = index
+        self.column = column
+        self.error_type = type(exc).__name__
+
+    def __repr__(self):
+        return ('<DecodeError: column %r at index %d: %s>' %
+                (self.column, self.index, self.error_type))
+
+    def __eq__(self, other):
+        if not isinstance(other, DecodeError):
+            return NotImplemented
+        return (self.index == other.index and
+                self.column == other.column and
+                self.error_type == other.error_type)
 
 # FIELDS
 
@@ -8360,20 +8396,28 @@ class _ModelQueryHelper(object):
         if row_type == ROW.MODEL:
             return self._get_model_cursor_wrapper(cursor)
         elif row_type == ROW.DICT:
-            return ModelDictCursorWrapper(cursor, self.model, self._returning)
+            return ModelDictCursorWrapper(
+                cursor, self.model, self._returning,
+                self._decode_isolation)
         elif row_type == ROW.TUPLE:
-            return ModelTupleCursorWrapper(cursor, self.model, self._returning)
+            return ModelTupleCursorWrapper(
+                cursor, self.model, self._returning,
+                self._decode_isolation)
         elif row_type == ROW.NAMED_TUPLE:
             return ModelNamedTupleCursorWrapper(cursor, self.model,
-                                                self._returning)
+                                                self._returning,
+                                                self._decode_isolation)
         elif row_type == ROW.CONSTRUCTOR:
             return ModelObjectCursorWrapper(cursor, self.model,
-                                            self._returning, self._constructor)
+                                            self._returning,
+                                            self._constructor,
+                                            self._decode_isolation)
         else:
             raise ValueError('Unrecognized row type: "%s".' % row_type)
 
     def _get_model_cursor_wrapper(self, cursor):
-        return ModelObjectCursorWrapper(cursor, self.model, [], self.model)
+        return ModelObjectCursorWrapper(
+            cursor, self.model, [], self.model, self._decode_isolation)
 
 
 class ModelRaw(_ModelQueryHelper, RawQuery):
@@ -8725,10 +8769,12 @@ class ModelSelect(BaseModelSelect, Select):
 
     def _get_model_cursor_wrapper(self, cursor):
         if len(self._from_list) == 1 and not self._joins:
-            return ModelObjectCursorWrapper(cursor, self.model,
-                                            self._returning, self.model)
-        return ModelCursorWrapper(cursor, self.model, self._returning,
-                                  self._from_list, self._joins)
+            return ModelObjectCursorWrapper(
+                cursor, self.model, self._returning, self.model,
+                self._decode_isolation)
+        return ModelCursorWrapper(
+            cursor, self.model, self._returning, self._from_list,
+            self._joins, self._decode_isolation)
 
     def ensure_join(self, lm, rm, on=None, **join_kwargs):
         join_ctx = self._join_ctx
@@ -9069,8 +9115,9 @@ def _resolve_model_columns(cursor, model, select):
 
 
 class BaseModelCursorWrapper(DictCursorWrapper):
-    def __init__(self, cursor, model, columns):
-        super(BaseModelCursorWrapper, self).__init__(cursor)
+    def __init__(self, cursor, model, columns, decode_isolation=False):
+        super(BaseModelCursorWrapper, self).__init__(
+            cursor, decode_isolation=decode_isolation)
         self.model = model
         self.select = columns or []
 
@@ -9099,7 +9146,8 @@ class ModelDictCursorWrapper(BaseModelCursorWrapper):
         for i in self.no_convert:
             result[columns[i]] = row[i]
         for i in self.convert:
-            result[columns[i]] = self.converters[i](row[i])
+            result[columns[i]] = self.decode_value(
+                row[i], self.converters[i], i, self.columns[i])
         return result
 
 
@@ -9109,7 +9157,8 @@ class ModelTupleCursorWrapper(BaseModelCursorWrapper):
     def process_row(self, row):
         converters = self.converters
         return self.constructor([
-            (converters[i](row[i]) if converters[i] is not None else row[i])
+            (self.decode_value(row[i], converters[i], i, self.columns[i])
+             if converters[i] is not None else row[i])
             for i in range(self.ncols)])
 
 
@@ -9124,10 +9173,12 @@ class ModelNamedTupleCursorWrapper(ModelTupleCursorWrapper):
 class ModelObjectCursorWrapper(ModelDictCursorWrapper):
     valid_identifiers = True
 
-    def __init__(self, cursor, model, select, constructor):
+    def __init__(self, cursor, model, select, constructor,
+                 decode_isolation=False):
         self.constructor = constructor
         self.is_model = is_model(constructor)
-        super(ModelObjectCursorWrapper, self).__init__(cursor, model, select)
+        super(ModelObjectCursorWrapper, self).__init__(
+            cursor, model, select, decode_isolation=decode_isolation)
 
     def process_row(self, row):
         result = super(ModelObjectCursorWrapper, self).process_row(row)
@@ -9141,8 +9192,10 @@ class ModelObjectCursorWrapper(ModelDictCursorWrapper):
 
 
 class ModelCursorWrapper(BaseModelCursorWrapper):
-    def __init__(self, cursor, model, select, from_list, joins):
-        super(ModelCursorWrapper, self).__init__(cursor, model, select)
+    def __init__(self, cursor, model, select, from_list, joins,
+                 decode_isolation=False):
+        super(ModelCursorWrapper, self).__init__(
+            cursor, model, select, decode_isolation=decode_isolation)
         self.from_list = from_list
         self.joins = joins
 
@@ -9276,7 +9329,7 @@ class ModelCursorWrapper(BaseModelCursorWrapper):
             if value is not None:
                 set_keys.add(key)
             if converter is not None:
-                value = converter(value)
+                value = self.decode_value(value, converter, idx, column)
 
             if isinstance(instance, dict):
                 instance[column] = value

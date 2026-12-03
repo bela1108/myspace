@@ -386,6 +386,138 @@ class TestRowTypes(ModelTestCase):
         self.assertIsNone(query.first())
 
 
+class DecodeIsolationField(Field):
+    field_type = 'TEXT'
+
+    def python_value(self, value):
+        if value is None:
+            return None
+        if value == 'bad':
+            raise ValueError('cannot decode value')
+        return 'decoded:%s' % value
+
+
+class DecodeIsolationParent(TestModel):
+    label = CharField()
+    value = DecodeIsolationField(null=True)
+
+
+class DecodeIsolationChild(TestModel):
+    parent = ForeignKeyField(DecodeIsolationParent, backref='children')
+    value = DecodeIsolationField()
+
+
+class DecodeIsolationObject(object):
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
+
+
+class TestDecodeIsolation(ModelTestCase):
+    database = get_in_memory_db()
+    requires = [DecodeIsolationParent, DecodeIsolationChild]
+
+    def setUp(self):
+        super(TestDecodeIsolation, self).setUp()
+        self.null_parent = DecodeIsolationParent.create(label='null',
+                                                        value=None)
+        self.bad_parent = DecodeIsolationParent.create(label='bad',
+                                                       value='bad')
+        self.good_parent = DecodeIsolationParent.create(label='good',
+                                                        value='good')
+        DecodeIsolationChild.create(parent=self.null_parent, value='good')
+        DecodeIsolationChild.create(parent=self.bad_parent, value='good')
+        DecodeIsolationChild.create(parent=self.good_parent, value='good')
+
+    def assert_decode_error(self, error, index, column):
+        self.assertIsInstance(error, DecodeError)
+        self.assertEqual(error.index, index)
+        self.assertEqual(error.column, column)
+        self.assertEqual(error.error_type, 'ValueError')
+        self.assertNotIn('bad', repr(error))
+
+    def test_tuple_dict_namedtuple_and_alias(self):
+        query = (
+            DecodeIsolationParent
+            .select(
+                DecodeIsolationParent.id,
+                DecodeIsolationParent.value.alias('aliased_value'))
+            .order_by(DecodeIsolationParent.id)
+            .decode_isolation())
+
+        rows = list(query.tuples())
+        self.assertEqual(rows[0], (self.null_parent.id, None))
+        self.assertEqual(rows[1][0], self.bad_parent.id)
+        self.assert_decode_error(rows[1][1], 1, 'aliased_value')
+        self.assertEqual(rows[2],
+                         (self.good_parent.id, 'decoded:good'))
+
+        rows = list(query.dicts())
+        self.assertIsNone(rows[0]['aliased_value'])
+        self.assert_decode_error(rows[1]['aliased_value'], 1,
+                                 'aliased_value')
+        self.assertEqual(rows[2]['aliased_value'], 'decoded:good')
+
+        rows = list(query.namedtuples())
+        self.assertIsNone(rows[0].aliased_value)
+        self.assert_decode_error(rows[1].aliased_value, 1,
+                                 'aliased_value')
+        self.assertEqual(rows[2].aliased_value, 'decoded:good')
+
+    def test_model_and_custom_object(self):
+        query = (
+            DecodeIsolationParent
+            .select()
+            .order_by(DecodeIsolationParent.id)
+            .decode_isolation())
+
+        rows = list(query)
+        self.assertEqual(rows[0].id, self.null_parent.id)
+        self.assertIsNone(rows[0].value)
+        self.assertEqual(rows[1].id, self.bad_parent.id)
+        self.assert_decode_error(rows[1].value, 2, 'value')
+        self.assertEqual(rows[2].id, self.good_parent.id)
+        self.assertEqual(rows[2].value, 'decoded:good')
+
+        rows = list(query.objects(DecodeIsolationObject))
+        self.assertIsNone(rows[0].value)
+        self.assert_decode_error(rows[1].value, 2, 'value')
+        self.assertEqual(rows[2].value, 'decoded:good')
+
+    def test_join_keeps_approved_index(self):
+        query = (
+            DecodeIsolationParent
+            .select(DecodeIsolationParent, DecodeIsolationChild)
+            .join(DecodeIsolationChild)
+            .order_by(DecodeIsolationParent.id)
+            .decode_isolation())
+
+        rows = list(query)
+        self.assertEqual(rows[0].id, self.null_parent.id)
+        self.assertIsNone(rows[0].value)
+        self.assertEqual(rows[0].children[0].value, 'decoded:good')
+        self.assertEqual(rows[1].id, self.bad_parent.id)
+        self.assert_decode_error(rows[1].value, 2, 'value')
+        self.assertEqual(rows[1].children[0].value, 'decoded:good')
+        self.assertEqual(rows[2].id, self.good_parent.id)
+        self.assertEqual(rows[2].value, 'decoded:good')
+
+        rows = list(query.dicts())
+        self.assertEqual(rows[1]['id'], self.bad_parent.id)
+        self.assert_decode_error(rows[1]['value'], 2, 'value')
+
+    def test_model_without_isolation_raises_original_error(self):
+        query = (
+            DecodeIsolationParent
+            .select()
+            .order_by(DecodeIsolationParent.id))
+
+        with self.assertRaises(ValueError):
+            list(query)
+
+        with self.assertRaises(ValueError):
+            list(query.dicts())
+
+
 class Reg(TestModel):
     key = TextField()
     ts = DateTimeField()
@@ -672,4 +804,3 @@ class TestDedupeColumns(BaseTestCase):
         result = cw.dedupe_columns(
             ['name', 'value', 'name'], valid_identifiers=False)
         self.assertEqual(result, ['name', 'value', 'name_2'])
-

@@ -2954,6 +2954,14 @@ Model
    Exception wrappers for DB-API errors raised by the driver. Allows users to
    catch the Peewee exception wrappers rather than the driver-specific types.
 
+.. class:: DecodeError
+
+   Column-level diagnostic returned by queries with decode isolation enabled.
+
+   .. data:: index
+             column
+             error_type
+
 
 .. _fields-api:
 
@@ -5718,6 +5726,16 @@ Queries
           arbitrary object.
 
       Return rows as arbitrary objects using the given constructor.
+
+   .. method:: decode_isolation(enabled=True)
+
+      :param bool enabled: Isolate field conversion failures by result slot.
+
+      When enabled, a conversion failure is returned as a
+      :class:`DecodeError` instead of aborting iteration. The diagnostic
+      contains only the column name, cursor index and exception type, never
+      the original database value. Other columns in the same row remain
+      available.
 
    .. method:: sql()
 
