@@ -172,6 +172,9 @@ All template engines supported by :mod:`bottle` implement the :class:`BaseTempla
 .. autoclass:: BaseTemplate
    :members:
 
+.. autoclass:: TemplateRoot
+   :members:
+
 .. autofunction:: view
 
 .. autofunction:: template
@@ -228,4 +231,3 @@ Misc utilities
 .. autofunction:: load
 
 .. autofunction:: load_app
-   

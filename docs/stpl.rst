@@ -168,6 +168,42 @@ Each template is preloaded with a bunch of functions that help with the most com
     </html>
 
 
+.. currentmodule:: bottle
+
+Private and Shared Template Roots
+=================================
+
+Template lookup paths may be described by :class:`TemplateRoot` objects. This is
+useful for an editing backend that previews per-site templates while still
+sharing common layouts::
+
+    from bottle import SimpleTemplate, TemplateRoot
+
+    preview = TemplateRoot('/srv/previews/site-a', private=True,
+                           authorized=lambda path: site_a_is_authorized())
+    shared = TemplateRoot('/srv/templates')
+    tpl = SimpleTemplate(name='page', lookup=[preview, shared])
+
+Only *private* roots require authorization. *Shared* roots are never hidden by
+site preview authorization. Search order is preserved, so an authorized private
+template shadows a shared template with the same name. If a private root loses
+authorization, searching continues with the remaining roots and may fall back to
+the shared template. :class:`TemplateError` is raised if no authorized root has
+the requested template.
+
+Each :meth:`SimpleTemplate.render` call captures the current authorization as an
+immutable snapshot. ``include`` and ``rebase`` calls started by that render use
+the same snapshot, even if authorization is revoked while it runs. A render that
+starts after revocation captures the new state, refuses to reuse compiled
+objects from the previous authorization period and resolves templates again.
+
+The authorizer may be a boolean, an argument-less callable, or a callable that
+receives the root path. Authorization only controls template lookup; it does not
+sandbox the Python code contained in a template.
+
+
+.. currentmodule:: stpl
+
 Accessing undefined variables in a template raises :exc:`NameError` and
 stops rendering immediately. This is standard python behavior and nothing new,
 but vanilla python lacks an easy way to check the availability of a variable.

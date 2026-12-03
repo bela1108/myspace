@@ -3953,6 +3953,97 @@ class TemplateError(BottleException):
     pass
 
 
+class TemplateRoot(object):
+    """Describe one template lookup directory and its access scope.
+
+    A *private* root is a site-specific preview directory. It is only
+    searched while its ``authorized`` policy allows access. A *shared* root
+    (the default) contains platform-wide templates and is always available.
+
+    ``authorized`` may be a boolean, a callable without arguments, or a
+    callable that receives the root path (and optionally this object). It is
+    evaluated for every new render, never for an already running one.
+    """
+
+    def __init__(self, path, private=False, authorized=None, scope=None):
+        if scope is not None:
+            private = scope == 'private'
+        self.path = os.path.abspath(os.fspath(path))
+        self.private = bool(private)
+        self.authorized = authorized
+
+    @property
+    def scope(self):
+        return 'private' if self.private else 'shared'
+
+    def is_authorized(self):
+        if not self.private:
+            return True
+        auth = self.authorized
+        if auth is None:
+            return True
+        if not callable(auth):
+            return bool(auth)
+        # Keep the callback API convenient: lambdas may ignore the argument,
+        # accept the path, or accept the full TemplateRoot object.
+        try:
+            parameters = inspect.signature(auth).parameters.values()
+            params = [p for p in parameters
+                      if p.kind in (p.POSITIONAL_ONLY,
+                                    p.POSITIONAL_OR_KEYWORD)]
+            varargs = any(p.kind == p.VAR_POSITIONAL
+                          for p in parameters)
+        except (TypeError, ValueError):
+            params, varargs = [None], False
+        if varargs or len(params) >= 2:
+            return bool(auth(_AuthorizerPath(self), self))
+        if len(params) == 1:
+            return bool(auth(_AuthorizerPath(self)))
+        return bool(auth())
+
+    def __repr__(self):
+        return 'TemplateRoot(%r, private=%r)' % (self.path, self.private)
+
+    def __eq__(self, other):
+        if isinstance(other, TemplateRoot):
+            return (self.path, self.private) == (other.path, other.private)
+        return NotImplemented
+
+    def __hash__(self):
+        return hash((self.path, self.private))
+
+
+class _AuthorizerPath(str):
+    """String path that also exposes the TemplateRoot for authorization callbacks."""
+
+    def __new__(cls, root):
+        path = str.__new__(cls, root.path)
+        path.root = root
+        path.path = root.path
+        path.private = root.private
+        path.scope = root.scope
+        return path
+
+
+class _TemplateAuthorization(object):
+    """An immutable authorization decision set captured at render start."""
+
+    __slots__ = ('token', '_roots', '_decisions')
+
+    def __init__(self, roots):
+        roots = tuple(roots)
+        self._roots = tuple((root.path, root.private) for root in roots)
+        self._decisions = tuple(root.is_authorized() for root in roots)
+        self.token = tuple((root, allowed)
+                           for root, allowed in zip(self._roots, self._decisions))
+
+    def allows(self, index, root):
+        identity = (root.path, root.private)
+        if index < len(self._roots) and self._roots[index] == identity:
+            return self._decisions[index]
+        return root.is_authorized()
+
+
 class BaseTemplate:
     """ Base class and minimal API for template adapters """
     extensions = ['tpl', 'html', 'thtml', 'stpl']
@@ -3970,38 +4061,101 @@ class BaseTemplate:
         self.source and/or self.filename are set. Both are strings.
         The lookup, encoding and settings parameters are stored as instance
         variables.
-        The lookup parameter stores a list containing directory paths.
+        The lookup parameter stores a list of directory paths or
+        :class:`TemplateRoot` descriptors. The latter carry the private/shared
+        scope and authorization policy of a template preview directory.
         The encoding parameter should be used to decode byte strings or files.
         The settings parameter contains a dict for engine-specific settings.
         """
+        self._auth = settings.pop('_auth', None)
         self.name = name
         self.source = source.read() if hasattr(source, 'read') else source
         self.filename = source.filename if hasattr(source, 'filename') else None
-        self.lookup = [os.path.abspath(x) for x in lookup] if lookup else []
+        self.roots = self._normalize_lookup(lookup) if lookup else []
+        self.lookup = [root.path for root in self.roots]
         self.encoding = encoding
         self.settings = self.settings.copy()  # Copy from class variable
         self.settings.update(settings)  # Apply
         if not self.source and self.name:
-            self.filename = self.search(self.name, self.lookup)
+            self.filename = self.search(self.name, self.roots, auth=self._auth)
             if not self.filename:
                 raise TemplateError('Template %s not found.' % repr(name))
         if not self.source and not self.filename:
             raise TemplateError('No template specified.')
         self.prepare(**self.settings)
 
+    @staticmethod
+    def _coerce_root(entry):
+        """Normalize a lookup entry to a :class:`TemplateRoot` descriptor."""
+        if isinstance(entry, TemplateRoot):
+            return entry
+        if isinstance(entry, dict):
+            scope = entry.get('scope')
+            return TemplateRoot(entry['path'],
+                                private=entry.get('private', scope == 'private'),
+                                authorized=entry.get('authorized'))
+        if isinstance(entry, (tuple, list)):
+            if not entry:
+                raise TemplateError('Empty template lookup entry.')
+            path, meta = entry[0], entry[1] if len(entry) > 1 else 'shared'
+            authorized = entry[2] if len(entry) > 2 else None
+            if isinstance(meta, dict):
+                return TemplateRoot(path, private=meta.get('private',
+                                    meta.get('scope') == 'private'),
+                                    authorized=meta.get('authorized', authorized))
+            if isinstance(meta, str) and meta in ('private', 'shared'):
+                return TemplateRoot(path, private=meta == 'private',
+                                    authorized=authorized)
+            if isinstance(meta, bool):
+                return TemplateRoot(path, private=meta, authorized=authorized)
+            if callable(meta):
+                return TemplateRoot(path, private=True, authorized=meta)
+            raise TemplateError('Unsupported template lookup entry: %r' % (entry,))
+        return TemplateRoot(entry)
+
     @classmethod
-    def search(cls, name, lookup=None):
+    def _normalize_lookup(cls, lookup):
+        if lookup is None:
+            return []
+        if isinstance(lookup, (str, os.PathLike, TemplateRoot)) or \
+                (isinstance(lookup, dict) and 'path' in lookup):
+            lookup = [lookup]
+        elif isinstance(lookup, tuple) and len(lookup) > 1 and \
+                (isinstance(lookup[1], (dict, bool)) or
+                 callable(lookup[1]) or
+                 (isinstance(lookup[1], str) and lookup[1] in ('private', 'shared'))):
+            lookup = [lookup]
+        return [cls._coerce_root(entry) for entry in lookup]
+
+    @classmethod
+    def authorization_snapshot(cls, lookup):
+        """Capture current private-root authorization as an immutable snapshot."""
+        return _TemplateAuthorization(cls._normalize_lookup(lookup))
+
+    @classmethod
+    def lookup_key(cls, lookup):
+        """Return a hashable cache key for the current lookup authorization."""
+        return cls.authorization_snapshot(lookup).token
+
+    @classmethod
+    def search(cls, name, lookup=None, auth=None):
         """ Search name in all directories specified in lookup.
         First without, then with common extensions. Return first hit. """
-        if not lookup:
+        roots = cls._normalize_lookup(lookup)
+        if not roots:
             raise depr(0, 12, "Empty template lookup path.", "Configure a template lookup path.")
 
         if os.path.isabs(name):
             raise depr(0, 12, "Use of absolute path for template name.",
                        "Refer to templates with names or paths relative to the lookup path.")
 
-        for spath in lookup:
-            spath = os.path.abspath(spath) + os.sep
+        for index, root in enumerate(roots):
+            if auth is not None:
+                if not auth.allows(index, root):
+                    continue
+            elif not root.is_authorized():
+                continue
+            spath = root.path + os.sep
             fname = os.path.abspath(os.path.join(spath, name))
             if not fname.startswith(spath): continue
             if os.path.isfile(fname): return fname
@@ -4113,6 +4267,9 @@ class SimpleTemplate(BaseTemplate):
                 noescape=False,
                 syntax=None, **ka):
         self.cache = {}
+        self._compiled = {}
+        self._compiled_lock = threading.RLock()
+        self._compiled_token = None
         enc = self.encoding
         self._str = lambda x: touni(x, enc)
         self._escape = lambda x: escape_func(touni(x, enc))
@@ -4120,16 +4277,19 @@ class SimpleTemplate(BaseTemplate):
         if noescape:
             self._str, self._escape = self._escape, self._str
 
-    @cached_property
-    def co(self):
-        return compile(self.code, self.filename or '<string>', 'exec')
+    def _snapshot(self):
+        return self.authorization_snapshot(self.roots)
 
-    @cached_property
-    def code(self):
-        source = self.source
-        if not source:
-            with open(self.filename, 'rb') as f:
-                source = f.read()
+    def _source_for(self, auth):
+        if self.source:
+            return self.source, self.filename
+        filename = self.search(self.name, self.roots, auth=auth)
+        if not filename:
+            raise TemplateError('Template %s not found.' % repr(self.name))
+        with open(filename, 'rb') as f:
+            return f.read(), filename
+
+    def _translate(self, source, filename):
         try:
             source, encoding = touni(source), 'utf8'
         except UnicodeError:
@@ -4139,17 +4299,67 @@ class SimpleTemplate(BaseTemplate):
         self.encoding = parser.encoding
         return code
 
+    def _code_for(self, auth):
+        """Return (filename, code object) compiled for this authorization snapshot."""
+        source, filename = self._source_for(auth)
+        if filename and not self.source:
+            self.filename = filename
+        cache_key = filename or '<string>'
+        with self._compiled_lock:
+            code = self._compiled.get(cache_key)
+        if code is None:
+            translated = self._translate(source, filename)
+            code = compile(translated, filename or '<string>', 'exec')
+            with self._compiled_lock:
+                code = self._compiled.setdefault(cache_key, code)
+        return filename, code
+
+    def _refresh_cache(self, auth):
+        """Drop compiled objects that belong to an older authorization period.
+
+        Running renders keep the objects they already captured. Only subsequent
+        renders observe the new authorization state.
+        """
+        token = auth.token
+        if token == self._compiled_token:
+            return
+        with self._compiled_lock:
+            self._compiled.clear()
+            self.cache = dict((key, value) for key, value in self.cache.items()
+                              if isinstance(key, tuple) and len(key) > 1
+                              and key[1] == token)
+            self.__dict__.pop('co', None)
+            self.__dict__.pop('code', None)
+            self._compiled_token = token
+
+    @cached_property
+    def co(self):
+        source, filename = self._source_for(self._snapshot())
+        return compile(self._translate(source, filename),
+                       filename or '<string>', 'exec')
+
+    @cached_property
+    def code(self):
+        source, filename = self._source_for(self._snapshot())
+        return self._translate(source, filename)
+
     def _rebase(self, _env, _name=None, **kwargs):
         _env['_rebase'] = (_name, kwargs)
 
     def _include(self, _env, _name=None, **kwargs):
         env = _env.copy()
         env.update(kwargs)
-        if _name not in self.cache:
-            self.cache[_name] = self.__class__(name=_name, lookup=self.lookup, syntax=self.syntax)
-        return self.cache[_name].execute(env['_stdout'], env)
+        auth = _env.get('_stpl_auth') or self._snapshot()
+        cache_key = (_name, auth.token, self.syntax)
+        if cache_key not in self.cache:
+            self.cache[cache_key] = self.__class__(name=_name, lookup=self.roots,
+                                                   syntax=self.syntax, _auth=auth)
+        return self.cache[cache_key].execute(env['_stdout'], env, _auth=auth)
 
-    def execute(self, _stdout, kwargs):
+    def execute(self, _stdout, kwargs, _auth=None, _code=None):
+        auth = _auth or kwargs.get('_stpl_auth') or self._snapshot()
+        if _code is None:
+            _filename, _code = self._code_for(auth)
         env = self.defaults.copy()
         env.update(kwargs)
         env.update({
@@ -4162,9 +4372,10 @@ class SimpleTemplate(BaseTemplate):
             '_escape': self._escape,
             'get': env.get,
             'setdefault': env.setdefault,
-            'defined': env.__contains__
+            'defined': env.__contains__,
+            '_stpl_auth': auth
         })
-        exec(self.co, env)
+        exec(_code, env)
         if env.get('_rebase'):
             subtpl, rargs = env.pop('_rebase')
             rargs['base'] = ''.join(_stdout)  # copy stdout
@@ -4179,7 +4390,10 @@ class SimpleTemplate(BaseTemplate):
         for dictarg in args:
             env.update(dictarg)
         env.update(kwargs)
-        self.execute(stdout, env)
+        auth = self._snapshot()
+        self._refresh_cache(auth)
+        _filename, code = self._code_for(auth)
+        self.execute(stdout, env, _auth=auth, _code=code)
         return ''.join(stdout)
 
 
@@ -4382,19 +4596,35 @@ def template(*args, **kwargs):
         kwargs.update(dictarg)
     adapter = kwargs.pop('template_adapter', SimpleTemplate)
     lookup = kwargs.pop('template_lookup', TEMPLATE_PATH)
-    tplid = (id(lookup), tpl)
-    if tplid not in TEMPLATES or DEBUG:
-        settings = kwargs.pop('template_settings', {})
-        if isinstance(tpl, adapter):
-            TEMPLATES[tplid] = tpl
-            if settings: TEMPLATES[tplid].prepare(**settings)
-        elif "\n" in tpl or "{" in tpl or "%" in tpl or '$' in tpl:
-            TEMPLATES[tplid] = adapter(source=tpl, lookup=lookup, **settings)
-        else:
-            TEMPLATES[tplid] = adapter(name=tpl, lookup=lookup, **settings)
-    if not TEMPLATES[tplid]:
+    snapshot = None
+    if isinstance(adapter, type) and issubclass(adapter, BaseTemplate):
+        snapshot = adapter.authorization_snapshot(lookup)
+        auth_key = snapshot.token
+    else:
+        auth_key = None
+    tplid = (id(lookup), tpl, auth_key)
+    with _TEMPLATE_CACHE_LOCK:
+        if tplid not in TEMPLATES or DEBUG:
+            settings = kwargs.pop('template_settings', {})
+            auth_kw = {'_auth': snapshot} if snapshot is not None else {}
+            # Authorization changes must not leave stale compiled templates behind.
+            for old_key in list(TEMPLATES):
+                if isinstance(old_key, tuple) and len(old_key) >= 2 and \
+                        old_key[:2] == tplid[:2] and old_key != tplid:
+                    del TEMPLATES[old_key]
+            if isinstance(tpl, adapter):
+                TEMPLATES[tplid] = tpl
+                if settings: TEMPLATES[tplid].prepare(**settings)
+            elif "\n" in tpl or "{" in tpl or "%" in tpl or '$' in tpl:
+                TEMPLATES[tplid] = adapter(source=tpl, lookup=lookup,
+                                           **dict(settings, **auth_kw))
+            else:
+                TEMPLATES[tplid] = adapter(name=tpl, lookup=lookup,
+                                           **dict(settings, **auth_kw))
+        template_object = TEMPLATES[tplid]
+    if not template_object:
         abort(500, 'Template (%s) not found' % tpl)
-    return TEMPLATES[tplid].render(kwargs)
+    return template_object.render(kwargs)
 
 
 mako_template = functools.partial(template, template_adapter=MakoTemplate)
@@ -4442,6 +4672,7 @@ jinja2_view = functools.partial(view, template_adapter=Jinja2Template)
 
 TEMPLATE_PATH = ['./', './views/']
 TEMPLATES = {}
+_TEMPLATE_CACHE_LOCK = threading.RLock()
 DEBUG = False
 NORUN = False  # If set, run() does nothing. Used by load_app()
 

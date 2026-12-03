@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 from __future__ import with_statement
 import unittest
-from bottle import SimpleTemplate, TemplateError, view, template, touni, tob, html_quote
-import re, os
+from bottle import (SimpleTemplate, TemplateError, TemplateRoot, view,
+                    template, touni, tob, html_quote)
+import re, os, tempfile
 import traceback
 from .tools import chdir
 
@@ -236,6 +237,113 @@ class TestSimpleTemplate(unittest.TestCase):
             SyntaxError. '''
         tpl = "% m = 'x' if True else 'y'\n{{m}}"
         self.assertRenders(tpl, 'x')
+
+
+class TestSimpleTemplateAuthorization(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.site_a = os.path.join(self.tmp.name, 'site_a')
+        self.site_b = os.path.join(self.tmp.name, 'site_b')
+        self.shared = os.path.join(self.tmp.name, 'shared')
+        for path in (self.site_a, self.site_b, self.shared):
+            os.makedirs(path)
+
+        for path, tag in ((self.site_a, 'A'), (self.site_b, 'B')):
+            self.write(path, 'page.tpl', "%%rebase('base', site='%s')\nPAGE-%s\n%%include('part')\nEND-%s\n" % (tag.lower(), tag, tag))
+            self.write(path, 'part.tpl', 'PART-%s\n' % tag)
+        self.write(self.shared, 'page.tpl', "%rebase('base', site='shared')\nPAGE-SHARED\n%include('part')\nEND-SHARED\n")
+        self.write(self.shared, 'part.tpl', 'PART-SHARED\n')
+        self.write(self.shared, 'base.tpl', "BASE-{{site}}\n{{!base}}BASE-END\n%include('shared_part')\n")
+        self.write(self.shared, 'shared_part.tpl', 'SHARED-PART\n')
+
+        self.granted = {'a': True, 'b': False}
+        self.root_a = TemplateRoot(self.site_a, private=True,
+                                   authorized=lambda path: self.granted['a'])
+        self.root_b = TemplateRoot(self.site_b, private=True,
+                                   authorized=lambda path: self.granted['b'])
+        self.root_shared = TemplateRoot(self.shared)
+        self.lookup = [self.root_a, self.root_b, self.root_shared]
+
+    def write(self, directory, name, content):
+        with open(os.path.join(directory, name), 'w') as fp:
+            fp.write(content)
+
+    def valid_render(self, output, tag):
+        self.assertIn('PAGE-%s' % tag, output)
+        self.assertIn('PART-%s' % tag, output)
+        self.assertIn('BASE-%s' % tag.lower(), output)
+        self.assertIn('BASE-END', output)
+        self.assertIn('SHARED-PART', output)
+        for other in ('A', 'B', 'SHARED'):
+            if other != tag:
+                self.assertNotIn('PAGE-%s' % other, output)
+                self.assertNotIn('PART-%s' % other, output)
+
+    def test_private_and_shared_switch(self):
+        """Same-named templates in two private dirs switch with authorization."""
+        tpl = SimpleTemplate(name='page', lookup=self.lookup)
+
+        self.valid_render(tpl.render(), 'A')
+
+        self.granted.update(a=False, b=True)
+        self.valid_render(tpl.render(), 'B')
+
+        self.granted.update(a=False, b=False)
+        self.valid_render(tpl.render(), 'SHARED')
+
+        self.granted.update(a=True, b=False)
+        self.valid_render(tpl.render(), 'A')
+
+    def test_template_helper_uses_authorization_in_cache_key(self):
+        self.assertIn('PAGE-A', template('page', template_lookup=self.lookup))
+        self.granted.update(a=False, b=True)
+        output_b = template('page', template_lookup=self.lookup)
+        self.assertIn('PAGE-B', output_b)
+        self.assertNotIn('PAGE-A', output_b)
+        self.granted.update(a=False, b=False)
+        output_shared = template('page', template_lookup=self.lookup)
+        self.assertIn('PAGE-SHARED', output_shared)
+        self.assertNotIn('PAGE-A', output_shared)
+        self.assertNotIn('PAGE-B', output_shared)
+
+    def test_running_render_keeps_start_authorization(self):
+        self.write(self.site_a, 'locked.tpl',
+                   "%rebase('base', site='locked')\nPAGE-A-LOCKED\n%revoke()\n%include('part')\nEND-LOCKED\n")
+        tpl = SimpleTemplate(name='locked', lookup=self.lookup)
+
+        def revoke():
+            self.granted.update(a=False, b=False)
+
+        output = tpl.render(revoke=revoke)
+        self.assertIn('PAGE-A-LOCKED', output)
+        self.assertIn('PART-A', output)
+        self.assertNotIn('PART-SHARED', output)
+
+        # A later render must not fall back to the compiled private template.
+        self.assertRaises(TemplateError, tpl.render, revoke=revoke)
+
+    def test_old_compiled_objects_are_not_reused_after_revocation(self):
+        tpl = SimpleTemplate(name='page', lookup=self.lookup)
+        self.valid_render(tpl.render(), 'A')
+        self.assertIn('PAGE-A', template('page', template_lookup=self.lookup))
+
+        # Revoke and switch to the shared fallback, then change the private
+        # source while nobody is allowed to use it.
+        self.granted.update(a=False, b=False)
+        self.valid_render(tpl.render(), 'SHARED')
+        self.assertIn('PAGE-SHARED', template('page', template_lookup=self.lookup))
+        self.write(self.site_a, 'page.tpl',
+                   "%rebase('base', site='a')\nPAGE-A-NEW\n%include('part')\nEND-A-NEW\n")
+
+        self.granted.update(a=True, b=False)
+        output = tpl.render()
+        self.assertIn('PAGE-A-NEW', output)
+        self.assertNotIn('PAGE-A\n', output)
+
+        # The template() helper cache must follow the same rule.
+        helper_output = template('page', template_lookup=self.lookup)
+        self.assertIn('PAGE-A-NEW', helper_output)
 
 
 class TestSTPLDir(unittest.TestCase):
