@@ -32,6 +32,14 @@ taxii2client.exceptions module
    :undoc-members:
    :show-inheritance:
 
+taxii2client.publish module
+***************************
+
+.. automodule:: taxii2client.publish
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 taxii2client.version module
 ***************************
 
