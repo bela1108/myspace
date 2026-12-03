@@ -247,6 +247,181 @@ class TestMetadata:
         assert field.metadata == {"description": "foo", "widget": "select"}
 
 
+class TestDefaultGuards:
+    def test_load_and_dump_guards_authorize_missing_values_separately(self):
+        class CountingDefault:
+            def __init__(self, label):
+                self.label = label
+                self.calls = 0
+
+            def __call__(self):
+                self.calls += 1
+                return self.label
+
+        load_default = CountingDefault("loaded")
+        dump_default = CountingDefault("dumped")
+        guard_calls = []
+
+        class GuardedSchema(Schema):
+            loaded = fields.Int(
+                load_default=load_default,
+                load_default_guard=lambda field: guard_calls.append(field.name) or True,
+            )
+            dumped = fields.Int(
+                dump_default=dump_default,
+                dump_default_guard=lambda field: False,
+            )
+
+        schema = GuardedSchema()
+
+        assert schema.load({}) == {"loaded": "loaded"}
+        assert load_default.calls == 1
+        assert guard_calls == ["loaded"]
+        with pytest.raises(ValidationError) as excinfo:
+            schema.dump({})
+        assert excinfo.value.messages == [
+            "Default callable is not authorized for this field."
+        ]
+        assert dump_default.calls == 0
+
+    def test_missing_explicit_none_and_partial_have_distinct_states(self):
+        default_calls = 0
+        validator_calls = 0
+
+        def default():
+            nonlocal default_calls
+            default_calls += 1
+            return 7
+
+        def validator(value):
+            nonlocal validator_calls
+            validator_calls += 1
+            return True
+
+        class StateSchema(Schema):
+            value = fields.Int(
+                allow_none=True,
+                load_default=default,
+                load_default_guard=lambda field: False,
+                validate=validator,
+            )
+
+        schema = StateSchema()
+        with pytest.raises(ValidationError) as excinfo:
+            schema.load({})
+        assert excinfo.value.messages == {
+            "value": ["Default callable is not authorized for this field."]
+        }
+        assert default_calls == 0
+        assert validator_calls == 0
+
+        assert schema.load({"value": None}) == {"value": None}
+        assert default_calls == 0
+        assert validator_calls == 0
+
+        assert schema.load({}, partial=True) == {}
+        assert default_calls == 0
+        assert validator_calls == 0
+
+        assert type(schema)(partial=True).load({}) == {}
+        assert schema.load({}, partial=("value",)) == {}
+        assert default_calls == 0
+        assert validator_calls == 0
+
+    def test_guards_apply_to_nested_list_fields_by_field_path(self):
+        nested_default_calls = 0
+        nested_guard_calls = []
+
+        def nested_default():
+            nonlocal nested_default_calls
+            nested_default_calls += 1
+            return "nested default"
+
+        class ChildSchema(Schema):
+            value = fields.Str(
+                load_default=nested_default,
+                load_default_guard=lambda field: (
+                    nested_guard_calls.append(field.get_field_path())
+                    or field.get_field_path() == "items.value"
+                ),
+            )
+
+        class ParentSchema(Schema):
+            items = fields.List(fields.Nested(ChildSchema))
+
+        schema = ParentSchema()
+        result = schema.load({"items": [{}, {"value": "given"}]})
+
+        assert result == {"items": [{"value": "nested default"}, {"value": "given"}]}
+        assert nested_default_calls == 1
+        assert nested_guard_calls == ["items.value"]
+
+    def test_guards_apply_to_direct_nested_fields_by_field_path(self):
+        guard_calls = []
+
+        class ChildSchema(Schema):
+            value = fields.Str(
+                load_default=lambda: "nested default",
+                load_default_guard=lambda field: (
+                    guard_calls.append(field.get_field_path()) or True
+                ),
+            )
+
+        class ParentSchema(Schema):
+            child = fields.Nested(ChildSchema)
+
+        result = ParentSchema().load({"child": {}})
+
+        assert result == {"child": {"value": "nested default"}}
+        assert guard_calls == ["child.value"]
+
+    def test_unauthorized_nested_default_keeps_error_path(self):
+        default_calls = 0
+
+        def nested_default():
+            nonlocal default_calls
+            default_calls += 1
+            return "nested default"
+
+        class ChildSchema(Schema):
+            value = fields.Str(
+                load_default=nested_default,
+                load_default_guard=lambda field: False,
+            )
+
+        class ParentSchema(Schema):
+            child = fields.Nested(ChildSchema)
+
+        with pytest.raises(ValidationError) as excinfo:
+            ParentSchema().load({"child": {}})
+
+        assert excinfo.value.messages == {
+            "child": {"value": ["Default callable is not authorized for this field."]}
+        }
+        assert default_calls == 0
+
+    def test_guard_must_be_callable(self):
+        with pytest.raises(
+            ValueError, match="The 'load_default_guard' parameter must be a callable."
+        ):
+            fields.Raw(load_default=lambda: 1, load_default_guard="not callable")
+
+    def test_guard_validation_error_is_used_as_field_error(self):
+        def reject(field):
+            raise ValidationError("Custom authorization error.")
+
+        class GuardedSchema(Schema):
+            value = fields.Int(
+                load_default=lambda: 1,
+                load_default_guard=reject,
+            )
+
+        with pytest.raises(ValidationError) as excinfo:
+            GuardedSchema().load({})
+
+        assert excinfo.value.messages == {"value": ["Custom authorization error."]}
+
+
 class TestErrorMessages:
     class MyField(fields.Field):
         default_error_messages = {"custom": "Custom error message."}

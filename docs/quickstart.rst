@@ -413,6 +413,23 @@ Likewise, `dump_default` specifies the default serialization value.
     UserSchema().dump({})
     # {'birthdate': '2017-09-29T00:00:00+00:00'}
 
+Callable defaults can be guarded so they are only invoked when the field is
+authorized. Guards run for missing values only; an explicit ``None`` follows
+the field's ``allow_none`` behavior, and partial loading skips the field before
+its default callable or guard is invoked.
+
+.. code-block:: python
+
+    def allow_load_default(field):
+        return field.name == "id"
+
+
+    class ProtectedUserSchema(Schema):
+        id = fields.UUID(
+            load_default=uuid.uuid1,
+            load_default_guard=allow_load_default,
+        )
+
 .. _unknown:
 
 Handling unknown fields

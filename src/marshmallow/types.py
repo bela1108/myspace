@@ -11,6 +11,9 @@ import typing
 
 T = typing.TypeVar("T")
 
+if typing.TYPE_CHECKING:
+    from marshmallow.fields import Field
+
 #: A type that can be either a sequence of strings or a set of strings
 StrSequenceOrSet: typing.TypeAlias = typing.Sequence[str] | typing.AbstractSet[str]
 
@@ -30,6 +33,8 @@ UnknownOption: typing.TypeAlias = typing.Literal["exclude", "include", "raise"]
 PreLoadCallable = typing.Callable[[typing.Any], typing.Any]
 #: Type for field-level post-load functions
 PostLoadCallable = typing.Callable[[T], T]
+#: Type for field default authorization functions
+DefaultGuard: typing.TypeAlias = typing.Callable[["Field"], bool]
 
 
 class SchemaValidator(typing.Protocol):

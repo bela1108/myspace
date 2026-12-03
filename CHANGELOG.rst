@@ -6,6 +6,8 @@ Changelog
 
 Features:
 
+- Add ``load_default_guard`` and ``dump_default_guard`` to
+  `Field <marshmallow.fields.Field>` for authorizing callable defaults.
 - Simplify `get_value` to match actual usage (:pr:`3024`).
 
 Bug fixes:

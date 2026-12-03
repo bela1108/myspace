@@ -91,6 +91,8 @@ _ProcessorT = typing.TypeVar(
 class _BaseFieldKwargs(typing.TypedDict, total=False):
     load_default: typing.Any
     dump_default: typing.Any
+    load_default_guard: types.DefaultGuard | None
+    dump_default_guard: types.DefaultGuard | None
     data_key: str | None
     attribute: str | None
     validate: types.Validator | typing.Iterable[types.Validator] | None
@@ -127,6 +129,12 @@ class Field(typing.Generic[_InternalT]):
         serialized output if the input value is missing. May be a value or a callable.
     :param load_default: Default deserialization value for the field if the field is not
         found in the input data. May be a value or a callable.
+    :param load_default_guard: Optional callable used to authorize a callable
+        ``load_default`` when the field is missing from input data. Receives the field
+        and returns whether the default callable may be invoked.
+    :param dump_default_guard: Optional callable used to authorize a callable
+        ``dump_default`` when the field is missing from the object. Receives the field
+        and returns whether the default callable may be invoked.
     :param data_key: The name of the dict key in the external representation, i.e.
         the input of `load` and the output of `dump`.
         If `None`, the key will match the name of the field.
@@ -187,6 +195,7 @@ class Field(typing.Generic[_InternalT]):
         "required": "Missing data for required field.",
         "null": "Field may not be null.",
         "validator_failed": "Invalid value.",
+        "default_forbidden": "Default callable is not authorized for this field.",
     }
 
     def __init__(
@@ -194,6 +203,8 @@ class Field(typing.Generic[_InternalT]):
         *,
         load_default: typing.Any = missing_,
         dump_default: typing.Any = missing_,
+        load_default_guard: types.DefaultGuard | None = None,
+        dump_default_guard: types.DefaultGuard | None = None,
         data_key: str | None = None,
         attribute: str | None = None,
         validate: types.Validator | typing.Iterable[types.Validator] | None = None,
@@ -212,6 +223,12 @@ class Field(typing.Generic[_InternalT]):
     ) -> None:
         self.dump_default = dump_default
         self.load_default = load_default
+        self.load_default_guard = self._normalize_default_guard(
+            load_default_guard, param="load_default_guard"
+        )
+        self.dump_default_guard = self._normalize_default_guard(
+            dump_default_guard, param="dump_default_guard"
+        )
 
         self.attribute = attribute
         self.data_key = data_key
@@ -311,6 +328,43 @@ class Field(typing.Generic[_InternalT]):
         if value is None and not self.allow_none:
             raise self.make_error("null")
 
+    @staticmethod
+    def _normalize_default_guard(
+        guard: types.DefaultGuard | None, *, param: str
+    ) -> types.DefaultGuard | None:
+        if guard is not None and not callable(guard):
+            raise ValueError(f"The '{param}' parameter must be a callable.")
+        return guard
+
+    def _resolve_default(
+        self, default: typing.Any, guard: types.DefaultGuard | None
+    ) -> typing.Any:
+        if not callable(default):
+            return default
+        if guard is not None and not guard(self):
+            raise self.make_error("default_forbidden")
+        return default()
+
+    def get_field_path(self) -> str:
+        """Return the dotted path of this field from its root schema."""
+        names = []
+        current: Field | Schema | None = self
+        pending_owner: Nested | None = None
+        while current is not None:
+            owner = getattr(current, "_nested_owner", None)
+            if owner is not None:
+                parent_name = getattr(owner.parent, "name", None)
+                if owner.parent is not None and owner.name == parent_name:
+                    pending_owner = owner
+                current = owner
+                continue
+            if isinstance(current, Field) and current.name is not None:
+                if pending_owner is None or current is not pending_owner:
+                    names.append(current.name)
+                pending_owner = None
+            current = getattr(current, "parent", None)
+        return ".".join(reversed(names))
+
     def serialize(
         self,
         attr: str,
@@ -331,8 +385,9 @@ class Field(typing.Generic[_InternalT]):
         if self._CHECK_ATTRIBUTE:
             value = self.get_value(obj, attr, accessor=accessor)
             if value is missing_:
-                default = self.dump_default
-                value = default() if callable(default) else default
+                value = self._resolve_default(
+                    self.dump_default, self.dump_default_guard
+                )
             if value is missing_:
                 return value
         else:
@@ -379,8 +434,7 @@ class Field(typing.Generic[_InternalT]):
         # deserialized value
         self._validate_missing(value)
         if value is missing_:
-            _miss = self.load_default
-            return _miss() if callable(_miss) else _miss
+            return self._resolve_default(self.load_default, self.load_default_guard)
 
         # Apply pre_load functions
         for func in self.pre_load:
@@ -626,8 +680,16 @@ class Nested(Field):
         schema = self.schema
         if nested_obj is None:
             return None
+        previous_owner = getattr(schema, "_nested_owner", None)
+        schema._nested_owner = self
         many = schema.many or self.many
-        return schema.dump(nested_obj, many=many)
+        try:
+            return schema.dump(nested_obj, many=many)
+        finally:
+            if previous_owner is None:
+                del schema._nested_owner
+            else:
+                schema._nested_owner = previous_owner
 
     def _test_collection(self, value: typing.Any) -> None:
         many = self.schema.many or self.many
@@ -640,7 +702,16 @@ class Nested(Field):
         partial: bool | types.StrSequenceOrSet | None = None,  # noqa: FBT001
     ):
         try:
-            valid_data = self.schema.load(value, unknown=self.unknown, partial=partial)
+            schema = self.schema
+            previous_owner = getattr(schema, "_nested_owner", None)
+            schema._nested_owner = self
+            try:
+                valid_data = schema.load(value, unknown=self.unknown, partial=partial)
+            finally:
+                if previous_owner is None:
+                    del schema._nested_owner
+                else:
+                    schema._nested_owner = previous_owner
         except ValidationError as error:
             raise ValidationError(
                 error.messages, valid_data=error.valid_data
