@@ -1187,6 +1187,164 @@ def verify_all_item_rules(items, links):
         verify_item_rules(item.name, "products", item.expected_products, links)
 
 
+def _get_match_rule_artifacts(
+    rule_data, artifacts_queue, source_artifacts, links
+):
+    """Return source and destination artifacts actually matched by a rule."""
+    matched = set()
+
+    dest_link = links.get(rule_data["dest_name"])
+    if not dest_link:
+        return matched
+
+    dest_artifacts = getattr(dest_link, rule_data["dest_type"])
+
+    if rule_data["source_prefix"]:
+        normalized_source_prefix = os.path.join(
+            rule_data["source_prefix"], ""
+        ).replace("\\", "/")
+
+        filtered_source_paths = [
+            artifact_path[len(normalized_source_prefix) :]
+            for artifact_path in artifacts_queue
+            if artifact_path.startswith(normalized_source_prefix)
+        ]
+    else:
+        filtered_source_paths = artifacts_queue
+
+    filtered_source_paths = fnmatch.filter(
+        filtered_source_paths, rule_data["pattern"]
+    )
+
+    for path in filtered_source_paths:
+        if rule_data["source_prefix"]:
+            full_source_path = os.path.join(
+                rule_data["source_prefix"], path
+            ).replace("\\", "/")
+        else:
+            full_source_path = path
+
+        if rule_data["dest_prefix"]:
+            full_dest_path = os.path.join(
+                rule_data["dest_prefix"], path
+            ).replace("\\", "/")
+        else:
+            full_dest_path = path
+
+        source_artifact = source_artifacts[full_source_path]
+        try:
+            dest_artifact = dest_artifacts[full_dest_path]
+        except KeyError:
+            continue
+
+        if source_artifact == dest_artifact:
+            matched.add(
+                (
+                    full_source_path,
+                    rule_data["dest_name"],
+                    rule_data["dest_type"],
+                    full_dest_path,
+                )
+            )
+
+    return matched
+
+
+def collect_item_rule_matches(source_name, source_type, rules, links):
+    """Collect MATCH rule evidence while preserving normal rule queueing."""
+    if source_type not in {"materials", "products"}:
+        raise securesystemslib.exceptions.FormatError(
+            "Argument 'source_type' of function 'collect_item_rule_matches' has"
+            f" to be one of 'materials' or 'products'. Got: '{source_type}'"
+        )
+
+    materials_dict = links[source_name].materials
+    products_dict = links[source_name].products
+    materials_paths = set(materials_dict.keys())
+    products_paths = set(products_dict.keys())
+    artifacts = getattr(links[source_name], source_type)
+    artifacts_queue = set(artifacts.keys())
+    matches = []
+
+    for rule in rules:
+        rule_data = in_toto.rulelib.unpack_rule(rule)
+        rule_type = rule_data["rule_type"]
+        pattern = rule_data["pattern"]
+        consumed = set()
+        actual_matches = set()
+
+        if rule_type == "match":
+            actual_matches = _get_match_rule_artifacts(
+                rule_data, artifacts_queue, artifacts, links
+            )
+            consumed = {match[0] for match in actual_matches}
+            for (
+                source_path,
+                dest_name,
+                dest_type,
+                dest_path,
+            ) in sorted(actual_matches):
+                matches.append(
+                    {
+                        "rule": rule,
+                        "source_item": source_name,
+                        "source_type": source_type,
+                        "source_path": source_path,
+                        "source_hashes": artifacts[source_path],
+                        "destination_item": dest_name,
+                        "destination_type": dest_type,
+                        "destination_path": dest_path,
+                        "destination_hashes": getattr(
+                            links[dest_name], dest_type
+                        )[dest_path],
+                    }
+                )
+
+        elif rule_type == "create":
+            consumed = verify_create_rule(
+                pattern, artifacts_queue, materials_paths, products_paths
+            )
+        elif rule_type == "delete":
+            consumed = verify_delete_rule(
+                pattern, artifacts_queue, materials_paths, products_paths
+            )
+        elif rule_type == "modify":
+            consumed = verify_modify_rule(
+                pattern, artifacts_queue, materials_dict, products_dict
+            )
+        elif rule_type == "allow":
+            consumed = verify_allow_rule(pattern, artifacts_queue)
+        elif rule_type == "disallow":
+            verify_disallow_rule(pattern, artifacts_queue)
+        elif rule_type == "require":
+            verify_require_rule(pattern, artifacts_queue)
+        else:  # pragma: no cover
+            raise securesystemslib.exceptions.FormatError(
+                f"Invalid rule type '{rule_type}'."
+            )
+
+        artifacts_queue -= consumed
+
+    return matches
+
+
+def collect_rule_matches(items, links):
+    """Collect actual MATCH rule evidence for all supplied items."""
+    matches = []
+    for item in items:
+        matches.extend(
+            collect_item_rule_matches(
+                item.name, "materials", item.expected_materials, links
+            )
+        )
+        matches.extend(
+            collect_item_rule_matches(
+                item.name, "products", item.expected_products, links
+            )
+        )
+    return matches
+
+
 def verify_threshold_constraints(layout, chain_link_dict):
     """
     <Purpose>
@@ -1323,8 +1481,12 @@ def reduce_chain_links(chain_link_dict):
     return reduced_chain_link_dict
 
 
-def verify_sublayouts(
-    layout, steps_metadata, superlayout_link_dir_path, inspect_timeout
+def verify_sublayouts(  # noqa: PLR0917
+    layout,
+    steps_metadata,
+    superlayout_link_dir_path,
+    inspect_timeout,
+    run_inspections=True,
 ):
     """
     <Purpose>
@@ -1413,6 +1575,7 @@ def verify_sublayouts(
                     link_dir_path=sublayout_link_dir_path,
                     step_name=step_name,
                     inspect_timeout=inspect_timeout,
+                    run_inspections=run_inspections,
                 )
 
                 # Replace the layout object with the link object returned
@@ -1489,6 +1652,7 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     step_name="",
     persist_inspection_links=True,
     inspect_timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+    run_inspections=True,
 ):
     """Performs complete in-toto supply chain verification for a final product.
 
@@ -1546,6 +1710,9 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
       inspect_timeout (optional): An integer value that defaults to
           in_toto.settings.LINK_CMD_EXEC_TIMEOUT in seconds which ends up timing
           out the run command subprocess if it runs over.
+
+      run_inspections (optional): A boolean that controls whether inspection
+          commands are executed and inspection rules are verified.
 
     Raises:
       securesystemslib.exceptions.FormatError: Passed parameters are malformed.
@@ -1605,7 +1772,11 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
 
     LOG.info("Verifying sublayouts...")
     chain_link_dict = verify_sublayouts(
-        layout, steps_metadata, link_dir_path, inspect_timeout
+        layout,
+        steps_metadata,
+        link_dir_path,
+        inspect_timeout,
+        run_inspections,
     )
 
     LOG.info("Verifying alignment of reported commands...")
@@ -1621,17 +1792,19 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     LOG.info("Verifying Step rules...")
     verify_all_item_rules(layout.steps, reduced_chain_link_dict)
 
-    LOG.info("Executing Inspection commands...")
-    inspection_link_dict = run_all_inspections(
-        layout, persist_inspection_links, inspect_timeout
-    )
+    if run_inspections:
+        LOG.info("Executing Inspection commands...")
+        inspection_link_dict = run_all_inspections(
+            layout, persist_inspection_links, inspect_timeout
+        )
 
-    LOG.info("Verifying Inspection rules...")
-    # Artifact rules for inspections can reference links that correspond to
-    # Steps or Inspections, hence the concatenation of both collections of links
-    combined_links = reduced_chain_link_dict.copy()
-    combined_links.update(inspection_link_dict)
-    verify_all_item_rules(layout.inspect, combined_links)
+        LOG.info("Verifying Inspection rules...")
+        # Artifact rules for inspections can reference links that correspond to
+        # Steps or Inspections, hence the concatenation of both collections of
+        # links
+        combined_links = reduced_chain_link_dict.copy()
+        combined_links.update(inspection_link_dict)
+        verify_all_item_rules(layout.inspect, combined_links)
 
     # We made it this far without exception that means, verification passed
     LOG.info("The software product passed all verification.")
@@ -1640,3 +1813,232 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     # This is mostly relevant if the currently verified supply chain is embedded
     # in another supply chain
     return get_summary_link(layout, reduced_chain_link_dict, step_name)
+
+
+def in_toto_offline_verify(  # noqa: PLR0913, PLR0917
+    metadata,
+    layout_key_dict,
+    link_dir_path=".",
+    substitution_parameters=None,
+    step_name="",
+    inspect_timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+):
+    """Verify signatures, links and step rules without running inspections."""
+    return in_toto_verify(
+        metadata,
+        layout_key_dict,
+        link_dir_path=link_dir_path,
+        substitution_parameters=substitution_parameters,
+        step_name=step_name,
+        inspect_timeout=inspect_timeout,
+        run_inspections=False,
+    )
+
+
+def _get_verification_main_keyids(layout):
+    main_keyids_for_keyids = {}
+    for main_keyid, main_key in layout.keys.items():
+        main_keyids_for_keyids[main_keyid] = main_keyid
+        for subkey_id in main_key.get("subkeys", {}):
+            main_keyids_for_keyids[subkey_id] = main_keyid
+    return main_keyids_for_keyids
+
+
+def _collect_sublayout_retention_links(
+    metadata, link_dir_path, step_name, keyid
+):
+    layout = metadata.get_payload()
+    sub_link_dir = os.path.join(
+        link_dir_path,
+        in_toto.models.layout.SUBLAYOUT_LINK_DIR_FORMAT.format(
+            name=step_name, keyid=keyid
+        ),
+    )
+    sub_metadata = load_links_for_layout(layout, sub_link_dir)
+    sub_main_keyids = _get_verification_main_keyids(layout)
+    sub_records = []
+
+    for sub_step in layout.steps:
+        for sub_keyid, sub_link_metadata in sub_metadata.get(
+            sub_step.name, {}
+        ).items():
+            payload = sub_link_metadata.get_payload()
+            record = {
+                "path": os.path.join(
+                    sub_link_dir,
+                    in_toto.models.link.FILENAME_FORMAT.format(
+                        step_name=sub_step.name, keyid=sub_keyid
+                    ),
+                ),
+                "step": sub_step.name,
+                "keyid": sub_keyid,
+                "main_keyid": sub_main_keyids.get(sub_keyid, sub_keyid),
+                "is_sublayout": payload.type_ == "layout",
+                "selection_reason": (
+                    "selected: required to redo verified sublayout"
+                    f" '{step_name}'"
+                ),
+            }
+            sub_records.append(record)
+            if payload.type_ == "layout":
+                sub_records.extend(
+                    _collect_sublayout_retention_links(
+                        sub_link_metadata,
+                        sub_link_dir,
+                        sub_step.name,
+                        sub_keyid,
+                    )
+                )
+
+    return sub_records
+
+
+def _build_retention_links(layout, verified_steps_metadata, link_dir_path):
+    main_keyids = _get_verification_main_keyids(layout)
+    retention_links = []
+
+    for step in layout.steps:
+        selected_main_keyids = set()
+        selected = []
+        alternatives = []
+
+        for keyid, metadata in verified_steps_metadata.get(
+            step.name, {}
+        ).items():
+            record = {
+                "path": os.path.join(
+                    link_dir_path,
+                    in_toto.models.link.FILENAME_FORMAT.format(
+                        step_name=step.name, keyid=keyid
+                    ),
+                ),
+                "step": step.name,
+                "keyid": keyid,
+                "main_keyid": main_keyids.get(keyid, keyid),
+                "is_sublayout": metadata.get_payload().type_ == "layout",
+            }
+            if (
+                record["main_keyid"] not in selected_main_keyids
+                and len(selected_main_keyids) < step.threshold
+            ):
+                selected_main_keyids.add(record["main_keyid"])
+                selected.append(record)
+            else:
+                alternatives.append(record)
+
+        for record in selected:
+            if step.threshold > 1:
+                reason = (
+                    "selected: validly signed by a distinct authorized"
+                    f" functionary and required by threshold {step.threshold}"
+                )
+            else:
+                reason = (
+                    "selected: first validly signed link from an authorized"
+                    " functionary that satisfies threshold 1"
+                )
+            record["selection_reason"] = reason
+
+        for record in alternatives:
+            record["selection_reason"] = (
+                "alternative: validly signed but not needed to satisfy the"
+                " step threshold"
+            )
+
+        retention_links.extend(selected)
+        retention_links.extend(alternatives)
+
+        for record in selected + alternatives:
+            metadata = verified_steps_metadata[step.name][record["keyid"]]
+            if metadata.get_payload().type_ != "layout":
+                continue
+
+            sub_records = _collect_sublayout_retention_links(
+                metadata,
+                link_dir_path,
+                step.name,
+                record["keyid"],
+            )
+            for sub_record in sub_records:
+                if not any(
+                    existing["path"] == sub_record["path"]
+                    for existing in retention_links
+                ):
+                    retention_links.append(sub_record)
+
+    return retention_links
+
+
+def get_retention_preview(  # noqa: PLR0913, PLR0917
+    metadata,
+    layout_key_dict,
+    link_dir_path=".",
+    substitution_parameters=None,
+    inspect_timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+):
+    """Return a read-only minimal evidence set for offline step verification.
+
+    The function performs the offline verification phases and derives which
+    signed link files must be retained. It also records actual MATCH-rule
+    evidence, including equal source and destination hashes, and excludes
+    inspection execution entirely.
+    """
+    verify_metadata_signatures(metadata, layout_key_dict)
+    layout = metadata.get_payload()
+    verify_layout_expiration(layout)
+
+    if substitution_parameters is not None:
+        substitute_parameters(layout, substitution_parameters)
+
+    loaded_steps_metadata = load_links_for_layout(layout, link_dir_path)
+    verified_steps_metadata = verify_link_signature_thresholds(
+        layout, loaded_steps_metadata
+    )
+    chain_link_dict = verify_sublayouts(
+        layout,
+        verified_steps_metadata,
+        link_dir_path,
+        inspect_timeout,
+        run_inspections=False,
+    )
+    verify_all_steps_command_alignment(layout, chain_link_dict)
+    verify_threshold_constraints(layout, chain_link_dict)
+    reduced_chain_link_dict = reduce_chain_links(chain_link_dict)
+    verify_all_item_rules(layout.steps, reduced_chain_link_dict)
+    matches = collect_rule_matches(layout.steps, reduced_chain_link_dict)
+    retention_links = _build_retention_links(
+        layout, verified_steps_metadata, link_dir_path
+    )
+
+    return {
+        "inspections_executed": False,
+        "layout": {
+            "keyids": list(layout_key_dict),
+        },
+        "functionary_keys": [
+            {"keyid": keyid} for keyid in sorted(layout.keys)
+        ],
+        "links": retention_links,
+        "retained_link_paths": [
+            record["path"]
+            for record in retention_links
+            if "selected:" in record["selection_reason"]
+        ],
+        "matches": matches,
+        "artifact_summaries": [
+            {
+                "item": match["source_item"],
+                "artifact_type": match["source_type"],
+                "path": match["source_path"],
+                "hashes": match["source_hashes"],
+                "matched_from": {
+                    "item": match["destination_item"],
+                    "artifact_type": match["destination_type"],
+                    "path": match["destination_path"],
+                    "hashes": match["destination_hashes"],
+                },
+                "rule": " ".join(match["rule"]),
+            }
+            for match in matches
+        ],
+    }

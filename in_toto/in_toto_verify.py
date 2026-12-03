@@ -25,6 +25,7 @@
 """
 
 import argparse
+import json
 import logging
 import sys
 
@@ -186,6 +187,17 @@ for which the public part can be found in the GPG keyring at '~/.gnupg'.
         ),
     )
 
+    parser.add_argument(
+        "--retention-preview",
+        dest="retention_preview",
+        action="store_true",
+        help=(
+            "print the minimum signed link and artifact hash evidence needed"
+            " to redo offline step verification. This mode is read-only and"
+            " does not execute layout inspections."
+        ),
+    )
+
     verbosity_args = parser.add_mutually_exclusive_group(required=False)
     verbosity_args.add_argument(*VERBOSE_ARGS, **VERBOSE_KWARGS)
     verbosity_args.add_argument(*QUIET_ARGS, **QUIET_KWARGS)
@@ -233,12 +245,21 @@ def main():
                 key = load_public_key_from_file(path)
                 layout_key_dict[key["keyid"]] = key
 
-        verifylib.in_toto_verify(
-            layout,
-            layout_key_dict,
-            args.link_dir,
-            inspect_timeout=args.inspect_timeout,
-        )
+        if args.retention_preview:
+            preview = verifylib.get_retention_preview(
+                layout,
+                layout_key_dict,
+                args.link_dir,
+                inspect_timeout=args.inspect_timeout,
+            )
+            print(json.dumps(preview, indent=2, sort_keys=True))
+        else:
+            verifylib.in_toto_verify(
+                layout,
+                layout_key_dict,
+                args.link_dir,
+                inspect_timeout=args.inspect_timeout,
+            )
 
     except Exception as e:  # noqa: BLE001
         LOG.error("(in-toto-verify) %s: %s", type(e).__name__, e)

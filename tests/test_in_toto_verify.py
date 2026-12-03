@@ -19,10 +19,14 @@
 
 """
 
+import json
 import os
 import shutil
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from securesystemslib._gpg.constants import have_gpg
 
@@ -248,6 +252,63 @@ class TestInTotoVerifySubjectPublicKeyInfoKeysAndUseDSSE(
             "--verification-keys",
         ] + self.public_key_paths
         self.assert_cli_sys_exit(args, 0)
+
+
+class TestInTotoVerifyRetentionPreview(CliTestCase, TmpDirMixin):
+    """CLI retention preview is read-only and skips inspection execution."""
+
+    cli_main_func = staticmethod(in_toto_verify_main)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.set_up_test_dir()
+        shutil.copy(DEMO_FILES / "package.2f89b927.link", ".")
+        shutil.copy(DEMO_FILES / "write-code.776a00e2.link", ".")
+
+        layout = Metadata.load(str(DEMO_FILES / "demo.layout.template"))
+        signer = load_crypto_signer_from_pkcs8_file(
+            PEMS / "rsa_private_unencrypted.pem"
+        )
+        layout.create_signature(signer)
+        layout.dump("preview.layout")
+        cls.public_key_path = str(PEMS / "rsa_public.pem")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tear_down_test_dir()
+
+    def test_retention_preview_skips_inspections_and_prints_json(self):
+        output = StringIO()
+        args = [
+            "--layout",
+            "preview.layout",
+            "--verification-keys",
+            self.public_key_path,
+            "--retention-preview",
+        ]
+
+        with (
+            patch("sys.argv", ["in-toto-verify"] + args),
+            patch(
+                "in_toto.verifylib.run_all_inspections",
+                side_effect=AssertionError("inspections must not run"),
+            ),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as exit_context,
+        ):
+            in_toto_verify_main()
+
+        self.assertEqual(exit_context.exception.code, 0)
+        preview = json.loads(output.getvalue())
+        self.assertFalse(preview["inspections_executed"])
+        self.assertEqual(
+            preview["retained_link_paths"],
+            [
+                "./write-code.776a00e2.link",
+                "./package.2f89b927.link",
+            ],
+        )
+        self.assertTrue(preview["matches"])
 
 
 if __name__ == "__main__":
