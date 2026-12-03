@@ -1,0 +1,162 @@
+{
+  "evidence_summary": {
+    "published_only": 1,
+    "recreatable": 1
+  },
+  "record_count": 2,
+  "render_summary": {
+    "render_changed": 1,
+    "render_unknown": 1
+  },
+  "results": [
+    {
+      "announcement_url": "https://announce.example.com/old/2024-03",
+      "complete_conclusion": true,
+      "config": {
+        "attributes": {
+          "a": [
+            "href",
+            "title"
+          ],
+          "abbr": [
+            "title"
+          ],
+          "acronym": [
+            "title"
+          ]
+        },
+        "protocols": [
+          "http",
+          "https",
+          "mailto"
+        ],
+        "strip": true,
+        "strip_comments": true,
+        "tags": [
+          "a",
+          "abbr",
+          "acronym",
+          "b",
+          "blockquote",
+          "code",
+          "em",
+          "i",
+          "li",
+          "ol",
+          "strong",
+          "ul"
+        ]
+      },
+      "evidence_state": "recreatable",
+      "published_canonical_sha256": "8a686708875b3b6be65236a30fe29b64ee9aba7486dd3ca23ab90f7c1d498d59",
+      "published_links": [
+        "https://announce.example.com/old/2024-03"
+      ],
+      "published_render_view_sha256": "01f99616a39f5b9c161b5ff48ee505eb99cb167a12db83aa02cd2f37c799b3aa",
+      "published_structure": {
+        "attribute_counts": {
+          "href": 1,
+          "title": 1
+        },
+        "comment_count": 1,
+        "tag_counts": {
+          "a": 2
+        }
+      },
+      "published_visible_text": "2024 年 3 月维护公告：系统将于周三凌晨升级。\n\n详情见 旧版说明；旧入口。\n滚动提示：请提前保存草稿\n联系：admin@example.com",
+      "recleaned_canonical_sha256": "d2c3ec7197e860104795740fbbed07aedfadc48beeadbd0572689ab33e6c4eee",
+      "recleaned_matches_published_bytes": false,
+      "recleaned_matches_published_render": true,
+      "recleaned_render_view_sha256": "01f99616a39f5b9c161b5ff48ee505eb99cb167a12db83aa02cd2f37c799b3aa",
+      "record_id": "ann-2024-03-complete",
+      "render_classification": "render_changed",
+      "sanitization_changes": {
+        "after_structure": {
+          "attribute_counts": {
+            "href": 1,
+            "title": 1
+          },
+          "comment_count": 0,
+          "tag_counts": {
+            "a": 2
+          }
+        },
+        "attribute_render_effects": {
+          "functional_render_change": 1,
+          "render_neutral": 2,
+          "visual_render_change": 1
+        },
+        "before_structure": {
+          "attribute_counts": {
+            "data-internal": 1,
+            "data-trace": 1,
+            "href": 2,
+            "style": 1,
+            "title": 1
+          },
+          "comment_count": 1,
+          "tag_counts": {
+            "a": 2,
+            "marquee": 1,
+            "p": 2,
+            "span": 1
+          }
+        },
+        "removed_attribute_counts": {
+          "data-internal": 1,
+          "data-trace": 1,
+          "href": 1,
+          "style": 1
+        },
+        "removed_attribute_names": [
+          "data-internal",
+          "data-trace",
+          "href",
+          "style"
+        ],
+        "removed_comment_count": 1,
+        "removed_tag_counts": {
+          "marquee": 1,
+          "p": 2,
+          "span": 1
+        },
+        "removed_tag_names": [
+          "marquee",
+          "p",
+          "span"
+        ],
+        "structural_render_change": true
+      },
+      "source_sha256": "864aba7678d8376bae89f6ffdcd0e0f1c359c2d05b274c2e4cbde39c9b752312"
+    },
+    {
+      "announcement_url": "https://announce.example.com/old/2024-03/archive-copy",
+      "complete_conclusion": false,
+      "evidence_state": "published_only",
+      "limitation": "原文不可得；只能复查仍公布的副本，无法重做历史清洗。",
+      "published_canonical_sha256": "da1f400419f9753cb3a880d85eea94342346e472d3daae95702a3db45ca0e956",
+      "published_links": [
+        "https://announce.example.com/old/2024-03"
+      ],
+      "published_render_view_sha256": "01f99616a39f5b9c161b5ff48ee505eb99cb167a12db83aa02cd2f37c799b3aa",
+      "published_structure": {
+        "attribute_counts": {
+          "href": 1,
+          "title": 1
+        },
+        "comment_count": 1,
+        "tag_counts": {
+          "a": 2
+        }
+      },
+      "published_visible_text": "2024 年 3 月维护公告：系统将于周三凌晨升级。\n\n详情见 旧版说明；旧入口。\n滚动提示：请提前保存草稿\n联系：admin@example.com",
+      "record_id": "ann-2024-03-source-collapsed",
+      "render_classification": "render_unknown"
+    }
+  ],
+  "tool": {
+    "name": "bleach",
+    "serializer": "bleach.html5lib_shim.BleachHTMLSerializer",
+    "version": "6.4.0"
+  }
+}

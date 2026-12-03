@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "description": "Offline audit inputs. Source-only strings in record A are sensitive and must never be quoted in reports. Record B intentionally has no source_html to simulate a collapsed original.",
+  "records": [
+    {
+      "record_id": "ann-2024-03-complete",
+      "announcement_url": "https://announce.example.com/old/2024-03",
+      "source_html": "<!-- 内部回滚口令 ROLLBACK-KEY-9F8E；请勿重新公开 -->\n<p data-internal=\"INTERNAL-TOKEN-7771\">2024 年 3 月维护公告：系统将于周三凌晨升级。</p>\n<p>详情见 <a href=\"https://announce.example.com/old/2024-03\" title=\"旧公告\">旧版说明</a>；<a href=\"javascript:alert(1)\">旧入口</a>。</p>\n<marquee>滚动提示：请提前保存草稿</marquee>\n<span style=\"color:red\" data-trace=\"TRACE-5523\">联系：admin@example.com</span>",
+      "published_html": "<!-- 2024-03 发布快照 -->\n2024 年 3 月维护公告：系统将于周三凌晨升级。\n\n详情见 <a href='https://announce.example.com/old/2024-03' title='旧公告'>旧版说明</a>；<a>旧入口</a>。\n滚动提示：请提前保存草稿\n联系：admin@example.com",
+      "cleaning_config": {
+        "tags": ["a", "abbr", "acronym", "b", "blockquote", "code", "em", "i", "li", "ol", "strong", "ul"],
+        "attributes": {
+          "a": ["href", "title"],
+          "abbr": ["title"],
+          "acronym": ["title"]
+        },
+        "protocols": ["http", "https", "mailto"],
+        "strip": true,
+        "strip_comments": true
+      }
+    },
+    {
+      "record_id": "ann-2024-03-source-collapsed",
+      "announcement_url": "https://announce.example.com/old/2024-03/archive-copy",
+      "source_html": null,
+      "published_html": "<!-- 2024-03 归档快照 -->\n2024 年 3 月维护公告：系统将于周三凌晨升级。\n\n详情见 <a href=\"https://announce.example.com/old/2024-03\" title=\"旧公告\">旧版说明</a>；<a>旧入口</a>。\n滚动提示：请提前保存草稿\n联系：admin@example.com",
+      "cleaning_config": {
+        "tags": ["a", "abbr", "acronym", "b", "blockquote", "code", "em", "i", "li", "ol", "strong", "ul"],
+        "attributes": {
+          "a": ["href", "title"],
+          "abbr": ["title"],
+          "acronym": ["title"]
+        },
+        "protocols": ["http", "https", "mailto"],
+        "strip": true,
+        "strip_comments": true
+      },
+      "note": "The original was intentionally removed during retention cleanup; only the published snapshot remains available."
+    }
+  ]
+}
