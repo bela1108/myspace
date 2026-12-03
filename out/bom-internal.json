@@ -1,0 +1,96 @@
+{
+  "components": [
+    {
+      "bom-ref": "pkg:pypi/libalpha@1.2.3",
+      "name": "libalpha",
+      "purl": "pkg:pypi/libalpha@1.2.3",
+      "type": "library",
+      "version": "1.2.3"
+    },
+    {
+      "bom-ref": "pkg:npm/libbeta@4.5.6",
+      "name": "libbeta",
+      "purl": "pkg:npm/libbeta@4.5.6",
+      "type": "library",
+      "version": "4.5.6"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/libbeta@4.5.6"
+    },
+    {
+      "ref": "pkg:pypi/libalpha@1.2.3"
+    }
+  ],
+  "metadata": {
+    "timestamp": "2026-12-03T19:42:32.939697+00:00"
+  },
+  "serialNumber": "urn:uuid:2c113dd0-0ce6-4376-9308-4e009d8d5eca",
+  "version": 1,
+  "vulnerabilities": [
+    {
+      "affects": [
+        {
+          "ref": "pkg:npm/libbeta@4.5.6",
+          "versions": [
+            {
+              "status": "affected",
+              "version": "4.5.6"
+            }
+          ]
+        },
+        {
+          "ref": "pkg:pypi/libalpha@1.2.3",
+          "versions": [
+            {
+              "status": "affected",
+              "version": "1.2.3"
+            }
+          ]
+        }
+      ],
+      "analysis": {
+        "detail": "libalpha does not ship the vulnerable parser.",
+        "firstIssued": "2026-11-02T09:00:00+00:00",
+        "justification": "code_not_present",
+        "lastUpdated": "2026-11-03T09:00:00+00:00",
+        "response": [
+          "will_not_fix"
+        ],
+        "state": "not_affected"
+      },
+      "bom-ref": "vuln-CVE-2026-0001",
+      "cwes": [
+        79
+      ],
+      "description": "Demo vulnerability affecting two components.",
+      "id": "CVE-2026-0001",
+      "properties": [
+        {
+          "name": "internal:opinions:hidden",
+          "value": "issuer=InternalSecurity; sha256=27168c79b465e5b3e88751032b1804eb9201215bd873117ed08ed97c7ce16ff5"
+        },
+        {
+          "name": "internal:opinions:hidden:count",
+          "value": "1"
+        },
+        {
+          "name": "internal:opinions:supplementary",
+          "value": "{\"analysis\": {\"detail\": \"Assessment still running; product scope not yet confirmed.\", \"first_issued\": null, \"justification\": null, \"last_updated\": null, \"responses\": [], \"state\": \"in_triage\"}, \"issuer\": \"VendorZ\", \"products\": null, \"roles\": [\"internal\"], \"targets\": null}"
+        },
+        {
+          "name": "internal:opinions:supplementary",
+          "value": "{\"analysis\": {\"detail\": \"libbeta renders attacker-controlled markup; patch planned.\", \"first_issued\": \"2026-11-02T12:00:00+00:00\", \"justification\": null, \"last_updated\": \"2026-11-04T08:30:00+00:00\", \"responses\": [\"update\"], \"state\": \"exploitable\"}, \"issuer\": \"VendorY\", \"products\": [\"product-a\"], \"roles\": [\"internal\", \"partner\"], \"targets\": [\"pkg:npm/libbeta@4.5.6\"]}"
+        }
+      ],
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-0001"
+      }
+    }
+  ],
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6"
+}
