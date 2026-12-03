@@ -9,6 +9,7 @@ Contents
 
    clean
    linkify
+   provenance
    goals
    dev
    changes

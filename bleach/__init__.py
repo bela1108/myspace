@@ -8,6 +8,21 @@ from bleach.sanitizer import (
     ALLOWED_TAGS,
     Cleaner,
 )
+from bleach.provenance import (
+    ApprovedNotification,
+    CallbackGroup,
+    ConfigurationChanged,
+    CredentialError,
+    Notification,
+    NotificationAuthorizationError,
+    NotificationBackend,
+    NotificationConsumer,
+    NotificationPipeline,
+    ReleaseCredential,
+    ScopeMismatch,
+    TemplateFragment,
+    TenantMismatch,
+)
 
 
 # yyyymmdd
@@ -16,7 +31,23 @@ __releasedate__ = "20260605"
 __version__ = "6.4.0"
 
 
-__all__ = ["clean", "linkify"]
+__all__ = [
+    "ApprovedNotification",
+    "CallbackGroup",
+    "ConfigurationChanged",
+    "CredentialError",
+    "Notification",
+    "NotificationAuthorizationError",
+    "NotificationBackend",
+    "NotificationConsumer",
+    "NotificationPipeline",
+    "ReleaseCredential",
+    "ScopeMismatch",
+    "TemplateFragment",
+    "TenantMismatch",
+    "clean",
+    "linkify",
+]
 
 
 def clean(
