@@ -3,8 +3,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 import copy
+import datetime
 import logging
 import warnings
+from importlib import metadata as importlib_metadata
 
 from bandit.core import constants
 from bandit.core import context as b_context
@@ -12,6 +14,11 @@ from bandit.core import utils
 
 warnings.formatwarning = utils.warnings_formatter
 LOG = logging.getLogger(__name__)
+
+try:
+    BANDIT_RULE_VERSION = importlib_metadata.version("bandit")
+except importlib_metadata.PackageNotFoundError:
+    BANDIT_RULE_VERSION = "unknown"
 
 
 class BanditTester:
@@ -72,6 +79,30 @@ class BanditTester:
                     result.end_col_offset = temp_context.get(
                         "end_col_offset", 0
                     )
+                    if result.module_qualname is None:
+                        result.module_qualname = temp_context.get(
+                            "module_qualname"
+                        )
+                    if result.scope_qualname is None:
+                        result.scope_qualname = temp_context.get(
+                            "enclosing_qualname"
+                        )
+                    if result.operation_qualname is None:
+                        result.operation_qualname = (
+                            temp_context.get("audit_call_entry")
+                            or temp_context.get("defined_entry")
+                            or temp_context.get("qualname")
+                        )
+                    if result.rule_version is None:
+                        result.rule_version = getattr(
+                            test,
+                            "_rule_version",
+                            BANDIT_RULE_VERSION,
+                        )
+                    if result.observed_at is None:
+                        result.observed_at = datetime.datetime.now(
+                            datetime.timezone.utc
+                        ).isoformat()
                     result.test = name
                     if result.test_id == "":
                         result.test_id = test._test_id

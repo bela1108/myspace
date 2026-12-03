@@ -88,6 +88,11 @@ class Issue:
         test_id="",
         col_offset=-1,
         end_col_offset=0,
+        module_qualname=None,
+        scope_qualname=None,
+        operation_qualname=None,
+        rule_version=None,
+        observed_at=None,
     ):
         self.severity = severity
         self.cwe = Cwe(cwe)
@@ -104,6 +109,11 @@ class Issue:
         self.col_offset = col_offset
         self.end_col_offset = end_col_offset
         self.linerange = []
+        self.module_qualname = module_qualname
+        self.scope_qualname = scope_qualname
+        self.operation_qualname = operation_qualname
+        self.rule_version = rule_version
+        self.observed_at = observed_at
 
     def __str__(self):
         return (

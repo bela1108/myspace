@@ -43,6 +43,8 @@ class BanditNodeVisitor:
             )
             self.namespace = ""
         LOG.debug("Module qualified name: %s", self.namespace)
+        self.module_qualname = self.namespace
+        self.module_defined_names = set()
         self.metrics = metrics
 
     def visit_ClassDef(self, node):
@@ -92,8 +94,25 @@ class BanditNodeVisitor:
 
         self.context["qualname"] = qualname
         self.context["name"] = name
+        self.context["audit_call_entry"] = self._resolve_audit_call_entry(
+            qualname
+        )
 
         self.update_scores(self.tester.run_tests(self.context, "Call"))
+
+    def _resolve_audit_call_entry(self, qualname):
+        """Resolve local module symbols for audit grouping metadata.
+
+        The plugin-visible qualified name keeps Bandit's historical import
+        alias behavior.  Audit grouping uses this separate value so a call to
+        a module-local copied helper is not mistaken for the same entry as a
+        helper imported from another module.
+        """
+        if "." in qualname or not self.module_qualname:
+            return qualname
+        if qualname in self.module_defined_names:
+            return f"{self.module_qualname}.{qualname}"
+        return qualname
 
     def visit_Import(self, node):
         """Visitor for AST Import nodes
@@ -207,6 +226,8 @@ class BanditNodeVisitor:
         self.context["linerange"] = b_utils.linerange(node)
         self.context["filename"] = self.fname
         self.context["file_data"] = self.fdata
+        self.context["module_qualname"] = self.module_qualname
+        self.context["enclosing_qualname"] = self.namespace
 
         LOG.debug(
             "entering: %s %s [%s]", hex(id(node)), type(node), self.depth
@@ -283,6 +304,14 @@ class BanditNodeVisitor:
         :return score: the aggregated score for the current file
         """
         f_ast = ast.parse(data)
+        self.module_defined_names = {
+            node.name
+            for node in f_ast.body
+            if isinstance(
+                node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+            )
+        }
         self.generic_visit(f_ast)
         # Run tests that do not require access to the AST,
         # but only to the whole file source:

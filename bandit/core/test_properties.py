@@ -64,6 +64,16 @@ def test_id(id_val):
     return _has_id
 
 
+def rule_version(version):
+    """Set the audit rule version reported for a test function."""
+
+    def _set_version(func):
+        func._rule_version = str(version)
+        return func
+
+    return _set_version
+
+
 def accepts_baseline(*args):
     """Decorator to indicate formatter accepts baseline results
 
