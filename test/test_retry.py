@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+from dataclasses import FrozenInstanceError
 from test import DUMMY_POOL
 from unittest import mock
 
@@ -15,7 +16,7 @@ from urllib3.exceptions import (
     SSLError,
 )
 from urllib3.response import HTTPResponse
-from urllib3.util.retry import RequestHistory, Retry
+from urllib3.util.retry import AttemptRecord, RequestHistory, Retry
 
 
 class TestRetry:
@@ -381,6 +382,85 @@ class TestRetry:
             RequestHistory("GET", "/test3", None, 500, None),
         )
         assert retry.history == test_history3
+
+    def test_attempt_records_connection_and_read_failures(self) -> None:
+        records: list[AttemptRecord] = []
+        retry = Retry(
+            total=2,
+            connect=1,
+            read=1,
+            allowed_methods=["POST"],
+            retry_callback=records.append,
+        )
+
+        connection_error = ConnectTimeoutError("conntimeout")
+        retry = retry.increment(
+            "POST",
+            "https://user:password@example.com/upload",
+            error=connection_error,
+            body_present=True,
+        )
+        assert records[-1].attempt == 1
+        assert records[-1].failure_stage == "connect"
+        assert records[-1].body_delivered is False
+        assert records[-1].url == "https://example.com/upload"
+
+        read_error = ReadTimeoutError(DUMMY_POOL, "/upload", "read timed out")
+        retry = retry.increment(
+            "POST",
+            "/upload",
+            error=read_error,
+            body_present=True,
+        )
+        assert records[-1].attempt == 2
+        assert records[-1].failure_stage == "read"
+        assert records[-1].body_delivered is True
+        assert retry.attempts == tuple(records)
+
+    def test_attempt_record_is_immutable_and_public(self) -> None:
+        record = AttemptRecord(
+            attempt=1,
+            method="POST",
+            url="https://example.com/upload",
+            outcome="success",
+            body_present=True,
+            body_delivered=True,
+        )
+
+        with pytest.raises(FrozenInstanceError):
+            record.body_delivered = False  # type: ignore[misc]
+        assert not hasattr(record, "body")
+        assert not hasattr(record, "headers")
+
+    def test_status_retry_records_delay(self) -> None:
+        records: list[AttemptRecord] = []
+        response = HTTPResponse(status=503, headers={"Retry-After": "7"})
+        retry = Retry(
+            total=2,
+            status=1,
+            retry_callback=records.append,
+        ).increment("POST", "/upload", response=response, body_present=True)
+
+        assert records[-1].failure_stage == "status"
+        assert records[-1].status == 503
+        assert records[-1].retry_reason == "status"
+        assert records[-1].retry_delay == 7
+        assert records[-1].delay_reason == "retry-after"
+        assert records[-1].body_delivered is True
+        assert retry.attempts == tuple(records)
+
+    def test_exhausted_attempt_has_one_terminal_record(self) -> None:
+        records: list[AttemptRecord] = []
+        retry = Retry(total=1, retry_callback=records.append)
+        retry = retry.increment(error=ConnectTimeoutError("conntimeout"))
+
+        with pytest.raises(MaxRetryError) as exc_info:
+            retry.increment(error=ConnectTimeoutError("conntimeout"))
+
+        assert len(records) == 2
+        assert records[-1].outcome == "exhausted"
+        assert records[-1].policy_exhausted is True
+        assert exc_info.value._retry.attempts == tuple(records)  # type: ignore[attr-defined]
 
     def test_retry_method_not_allowed(self) -> None:
         error = ReadTimeoutError(DUMMY_POOL, "/", "read timed out")

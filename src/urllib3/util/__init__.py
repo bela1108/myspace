@@ -4,7 +4,7 @@ from __future__ import annotations
 from .connection import is_connection_dropped
 from .request import SKIP_HEADER, SKIPPABLE_HEADERS, make_headers
 from .response import is_fp_closed
-from .retry import Retry
+from .retry import AttemptRecord, Retry
 from .ssl_ import (
     ALPN_PROTOCOLS,
     IS_PYOPENSSL,
@@ -23,6 +23,7 @@ __all__ = (
     "IS_PYOPENSSL",
     "SSLContext",
     "ALPN_PROTOCOLS",
+    "AttemptRecord",
     "Retry",
     "Timeout",
     "Url",

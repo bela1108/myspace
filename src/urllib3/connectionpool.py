@@ -713,6 +713,20 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         if not isinstance(retries, Retry):
             retries = Retry.from_int(retries, redirect=redirect, default=self.retries)
 
+        retry_callback = None
+        for callback_name in (
+            "retry_callback",
+            "attempt_callback",
+            "on_attempt",
+            "on_retry",
+            "callback",
+        ):
+            retry_callback = response_kw.pop(callback_name, retry_callback)
+        if retry_callback is not None:
+            retries = retries.new(retry_callback=retry_callback)
+
+        defer_success_record = bool(response_kw.pop("_defer_success_record", False))
+
         if release_conn is None:
             release_conn = preload_content
 
@@ -755,6 +769,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         # Rewind body position, if needed. Record current position
         # for future rewinds in the event of a redirect/retry.
         body_pos = set_file_position(body, body_pos)
+        attempt_body_present = body is not None
 
         timeout_obj = self._get_timeout(timeout)
         try:
@@ -797,10 +812,15 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # Everything went great!
             clean_exit = True
 
-        except EmptyPoolError:
+        except (EmptyPoolError, ClosedPoolError, FullPoolError) as e:
             # Didn't get a connection from the pool, no need to clean up
             clean_exit = True
             release_this_conn = False
+            retries = retries._record_pool_failure(
+                method, url, e, body_present=attempt_body_present
+            )
+            e._retry = retries  # type: ignore[attr-defined]
+            e.retries = retries  # type: ignore[attr-defined]
             raise
 
         except (
@@ -834,7 +854,12 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 new_e = ProtocolError("Connection aborted.", new_e)
 
             retries = retries.increment(
-                method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+                method,
+                url,
+                error=new_e,
+                _pool=self,
+                _stacktrace=sys.exc_info()[2],
+                body_present=attempt_body_present,
             )
             retries.sleep()
 
@@ -887,6 +912,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                _defer_success_record=defer_success_record,
                 **response_kw,
             )
 
@@ -918,11 +944,20 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 headers = new_headers
 
             try:
-                retries = retries.increment(method, url, response=response, _pool=self)
+                retries = retries.increment(
+                    method,
+                    url,
+                    response=response,
+                    _pool=self,
+                    body_present=attempt_body_present,
+                )
             except MaxRetryError:
                 if retries.raise_on_redirect:
                     response.drain_conn()
                     raise
+                response.retries = retries = getattr(
+                    sys.exc_info()[1], "_retry", retries
+                )
                 return response
 
             response.drain_conn()
@@ -943,6 +978,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                _defer_success_record=defer_success_record,
                 **response_kw,
             )
 
@@ -950,11 +986,20 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         has_retry_after = bool(response.headers.get("Retry-After"))
         if retries.is_retry(method, response.status, has_retry_after):
             try:
-                retries = retries.increment(method, url, response=response, _pool=self)
+                retries = retries.increment(
+                    method,
+                    url,
+                    response=response,
+                    _pool=self,
+                    body_present=attempt_body_present,
+                )
             except MaxRetryError:
                 if retries.raise_on_status:
                     response.drain_conn()
                     raise
+                response.retries = retries = getattr(
+                    sys.exc_info()[1], "_retry", retries
+                )
                 return response
 
             response.drain_conn()
@@ -975,8 +1020,18 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                _defer_success_record=defer_success_record,
                 **response_kw,
             )
+
+        if not defer_success_record:
+            retries = retries._record_success(
+                method,
+                url,
+                response,
+                body_present=attempt_body_present,
+            )
+            response.retries = retries
 
         return response
 

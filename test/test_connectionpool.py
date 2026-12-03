@@ -24,6 +24,7 @@ from urllib3.connectionpool import (
 )
 from urllib3.exceptions import (
     ClosedPoolError,
+    ConnectTimeoutError,
     EmptyPoolError,
     FullPoolError,
     HostChangedError,
@@ -429,6 +430,85 @@ class TestConnectionPool:
             "Max retries exceeded with url: Test. "
             "(Caused by %r)" % err
         )
+
+    @pytest.mark.parametrize(
+        "error,stage,body_delivered",
+        [
+            (ConnectTimeoutError("connect failed"), "connect", False),
+            (
+                ReadTimeoutError(
+                    HTTPConnectionPool(host="localhost"),
+                    "/upload",
+                    "read timed out",
+                ),
+                "read",
+                True,
+            ),
+        ],
+    )
+    def test_attempt_report_survives_a_successful_retry(
+        self, error: Exception, stage: str, body_delivered: bool
+    ) -> None:
+        records = []
+        response = HTTPResponse(status=200, body=b"ok")
+
+        with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+            with patch.object(pool, "_make_request", side_effect=[error, response]):
+                result = pool.urlopen(
+                    "POST",
+                    "/upload",
+                    body=b"payload",
+                    headers={"Authorization": "Bearer top-secret"},
+                    retries=Retry(
+                        total=2,
+                        connect=1,
+                        read=1,
+                        allowed_methods=["POST"],
+                    ),
+                    retry_callback=records.append,
+                )
+
+        assert len(records) == 2
+        assert records[0].failure_stage == stage
+        assert records[0].body_delivered is body_delivered
+        assert records[1].outcome == "success"
+        assert records[1].body_delivered is True
+        assert result.retries.attempts == tuple(records)
+        assert all("payload" not in repr(record) for record in records)
+        assert all("top-secret" not in repr(record) for record in records)
+
+    def test_attempt_report_records_server_requested_delay(self) -> None:
+        records = []
+        responses = [
+            HTTPResponse(status=503, headers={"Retry-After": "5"}, body=b"wait"),
+            HTTPResponse(status=200, body=b"ok"),
+        ]
+
+        with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+            with (
+                patch.object(pool, "_make_request", side_effect=responses),
+                patch("time.sleep") as sleep_mock,
+            ):
+                result = pool.urlopen(
+                    "POST",
+                    "/upload",
+                    body=b"payload",
+                    retries=Retry(
+                        total=2,
+                        status=1,
+                        allowed_methods=["POST"],
+                    ),
+                    retry_callback=records.append,
+                )
+
+        assert records[0].failure_stage == "status"
+        assert records[0].status == 503
+        assert records[0].retry_delay == 5
+        assert records[0].delay_reason == "retry-after"
+        assert records[0].body_delivered is True
+        assert records[1].outcome == "success"
+        assert result.retries.attempts == tuple(records)
+        sleep_mock.assert_called_once_with(5)
 
     def test_pool_size(self) -> None:
         POOL_SIZE = 1

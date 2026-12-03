@@ -460,6 +460,7 @@ class PoolManager(RequestMethods):
 
         kw["assert_same_host"] = False
         kw["redirect"] = False
+        kw["_defer_success_record"] = True
 
         if "headers" not in kw:
             kw["headers"] = self.headers
@@ -473,6 +474,18 @@ class PoolManager(RequestMethods):
 
         redirect_location = redirect and response.get_redirect_location()
         if not redirect_location:
+            retries = response.retries
+            if isinstance(retries, Retry) and not (
+                retries.attempts
+                and retries.attempts[-1].attempt == len(retries.history)
+                and retries.attempts[-1].outcome in ("exhausted", "failed")
+            ):
+                response.retries = retries._record_success(
+                    method,
+                    url,
+                    response,
+                    body_present=kw.get("body") is not None,
+                )
             return response
 
         # Support relative URLs for redirecting.

@@ -9,8 +9,10 @@ import time
 import typing
 import warnings
 from collections.abc import Collection
+from dataclasses import dataclass, fields
 from itertools import takewhile
 from types import TracebackType
+from urllib.parse import urlsplit, urlunsplit
 
 from ..exceptions import (
     ConnectTimeoutError,
@@ -20,6 +22,7 @@ from ..exceptions import (
     ProxyError,
     ReadTimeoutError,
     ResponseError,
+    SSLError,
 )
 from .util import reraise
 
@@ -39,6 +42,172 @@ class RequestHistory(typing.NamedTuple):
     error: Exception | None
     status: int | None
     redirect_location: str | None
+
+
+def _public_url(url: str | None) -> str | None:
+    """Remove userinfo from a URL before exposing it in an attempt record."""
+    if url is None:
+        return None
+
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return url
+
+    if parsed.username is None and parsed.password is None and "@" not in parsed.netloc:
+        return url
+
+    return urlunsplit(parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1]))
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptRecord:
+    """An immutable, sanitized record of one HTTP delivery attempt.
+
+    Records intentionally contain no request body and no request headers. The
+    ``body_present`` and ``body_delivered`` fields only describe whether a body
+    existed and whether it was sent before the attempt ended.
+    """
+
+    attempt: int
+    method: str | None
+    url: str | None
+    outcome: str
+    failure_stage: str | None = None
+    status: int | None = None
+    error_type: str | None = None
+    retry_reason: str | None = None
+    retry_delay: float = 0.0
+    delay_reason: str | None = None
+    body_present: bool = False
+    body_delivered: bool = False
+    retryable: bool = False
+    policy_exhausted: bool = False
+    remaining_total: int | None = None
+    remaining_connect: int | None = None
+    remaining_read: int | None = None
+    remaining_redirect: int | None = None
+    remaining_status: int | None = None
+    remaining_other: int | None = None
+
+    @property
+    def attempt_number(self) -> int:
+        return self.attempt
+
+    @property
+    def stage(self) -> str | None:
+        return self.failure_stage
+
+    @property
+    def failure_kind(self) -> str | None:
+        return self.failure_stage
+
+    @property
+    def failed_phase(self) -> str | None:
+        return self.failure_stage
+
+    @property
+    def error_kind(self) -> str | None:
+        return self.failure_stage
+
+    @property
+    def exception_type(self) -> str | None:
+        return self.error_type
+
+    @property
+    def status_code(self) -> int | None:
+        return self.status
+
+    @property
+    def reason(self) -> str | None:
+        return self.failure_stage or self.retry_reason
+
+    @property
+    def retry_cause(self) -> str | None:
+        return self.retry_reason
+
+    @property
+    def delay(self) -> float:
+        return self.retry_delay
+
+    @property
+    def retry_after(self) -> float:
+        return self.retry_delay
+
+    @property
+    def waited(self) -> float:
+        return self.retry_delay
+
+    @property
+    def wait_seconds(self) -> float:
+        return self.retry_delay
+
+    @property
+    def delay_source(self) -> str | None:
+        return self.delay_reason
+
+    @property
+    def body_sent(self) -> bool:
+        return self.body_delivered
+
+    @property
+    def delivered_body(self) -> bool:
+        return self.body_delivered
+
+    @property
+    def request_body_delivered(self) -> bool:
+        return self.body_delivered
+
+    @property
+    def exhausted(self) -> bool:
+        return self.policy_exhausted
+
+    @property
+    def retry_budget_exhausted(self) -> bool:
+        return self.policy_exhausted
+
+    @property
+    def phase(self) -> str | None:
+        return self.failure_stage
+
+    @property
+    def terminal(self) -> bool:
+        return True
+
+    @property
+    def will_retry(self) -> bool:
+        return self.outcome == "retry"
+
+    @property
+    def retried(self) -> bool:
+        return self.outcome == "retry"
+
+    @property
+    def succeeded(self) -> bool:
+        return self.outcome == "success"
+
+    @property
+    def failed(self) -> bool:
+        return self.outcome in ("failed", "exhausted")
+
+    @property
+    def remaining(self) -> dict[str, int | None]:
+        return {
+            field.name.removeprefix("remaining_"): getattr(self, field.name)
+            for field in fields(self)
+            if field.name.startswith("remaining_")
+        }
+
+    @property
+    def attempts_remaining(self) -> dict[str, int | None]:
+        return self.remaining
+
+
+AttemptCallback = typing.Callable[[AttemptRecord], None]
+
+# Compatibility aliases for callers that use a shorter name for the record.
+RetryAttempt = AttemptRecord
+Attempt = AttemptRecord
 
 
 class Retry:
@@ -183,6 +352,12 @@ class Retry:
         each call to :meth:`~Retry.increment`. The list is in the order
         the requests occurred. Each list item is of class :class:`RequestHistory`.
 
+    :param tuple attempts: Immutable :class:`AttemptRecord` entries from
+        previous attempts. Each completed attempt has at most one entry.
+
+    :param retry_callback: An optional callable invoked once for every completed
+        attempt with a sanitized :class:`AttemptRecord`.
+
     :param bool respect_retry_after_header:
         Whether to respect Retry-After header on status codes defined as
         :attr:`Retry.RETRY_AFTER_STATUS_CODES` or not.
@@ -243,6 +418,12 @@ class Retry:
         ] = DEFAULT_REMOVE_HEADERS_ON_REDIRECT,
         backoff_jitter: float = 0.0,
         retry_after_max: int = DEFAULT_RETRY_AFTER_MAX,
+        attempts: tuple[AttemptRecord, ...] | None = None,
+        retry_callback: AttemptCallback | None = None,
+        attempt_callback: AttemptCallback | None = None,
+        on_attempt: AttemptCallback | None = None,
+        on_retry: AttemptCallback | None = None,
+        callback: AttemptCallback | None = None,
     ) -> None:
         self.total = total
         self.connect = connect
@@ -272,6 +453,10 @@ class Retry:
         self.raise_on_redirect = raise_on_redirect
         self.raise_on_status = raise_on_status
         self.history = history or ()
+        self.attempts = attempts or ()
+        self.retry_callback = (
+            retry_callback or attempt_callback or on_attempt or on_retry or callback
+        )
         self.respect_retry_after_header = respect_retry_after_header
         self.remove_headers_on_redirect = frozenset(
             h.lower() for h in remove_headers_on_redirect
@@ -297,10 +482,20 @@ class Retry:
             remove_headers_on_redirect=self.remove_headers_on_redirect,
             respect_retry_after_header=self.respect_retry_after_header,
             backoff_jitter=self.backoff_jitter,
+            attempts=self.attempts,
+            retry_callback=self.retry_callback,
         )
 
         params.update(kw)
         return type(self)(**params)  # type: ignore[arg-type]
+
+    @property
+    def attempt_history(self) -> tuple[AttemptRecord, ...]:
+        return self.attempts
+
+    @property
+    def on_attempt(self) -> AttemptCallback | None:
+        return self.retry_callback
 
     @classmethod
     def from_int(
@@ -391,6 +586,22 @@ class Retry:
             return
         time.sleep(backoff)
 
+    def get_retry_delay(
+        self, response: BaseHTTPResponse | None = None, *, allow_backoff: bool = True
+    ) -> tuple[float, str | None]:
+        """Return the delay ``sleep()`` will use and a short reason for it."""
+        if self.respect_retry_after_header and response:
+            retry_after = self.get_retry_after(response)
+            if retry_after:
+                return retry_after, "retry-after"
+
+        if allow_backoff:
+            backoff = self.get_backoff_time()
+            if backoff > 0:
+                return backoff, "backoff"
+
+        return 0.0, None
+
     def sleep(self, response: BaseHTTPResponse | None = None) -> None:
         """Sleep between retry attempts.
 
@@ -398,14 +609,106 @@ class Retry:
         and sleep the duration of the time requested. If that is not present, it
         will use an exponential backoff. By default, the backoff factor is 0 and
         this method will return immediately.
+
         """
+        delay, _ = self.get_retry_delay(response)
+        if delay > 0:
+            time.sleep(delay)
 
-        if self.respect_retry_after_header and response:
-            slept = self.sleep_for_retry(response)
-            if slept:
-                return
+    def _notify_attempt(self, record: AttemptRecord) -> None:
+        if self.retry_callback is not None:
+            try:
+                self.retry_callback(record)
+            except Exception:
+                # Observability callbacks must not change delivery semantics.
+                log.exception("Exception raised in Retry attempt callback")
 
-        self._sleep_backoff()
+    def _new_attempt_record(
+        self,
+        *,
+        method: str | None,
+        url: str | None,
+        outcome: str,
+        failure_stage: str | None = None,
+        status: int | None = None,
+        error: Exception | None = None,
+        retry_reason: str | None = None,
+        retry_delay: float = 0.0,
+        delay_reason: str | None = None,
+        body_present: bool = False,
+        body_delivered: bool = False,
+        retryable: bool = False,
+        policy_exhausted: bool = False,
+        remaining_retry: Retry | None = None,
+    ) -> AttemptRecord:
+        policy = remaining_retry or self
+        return AttemptRecord(
+            attempt=max(len(self.history), len(self.attempts)) + 1,
+            method=method,
+            url=_public_url(url),
+            outcome=outcome,
+            failure_stage=failure_stage,
+            status=status,
+            error_type=type(error).__name__ if error is not None else None,
+            retry_reason=retry_reason,
+            retry_delay=retry_delay,
+            delay_reason=delay_reason,
+            body_present=body_present,
+            body_delivered=body_delivered,
+            retryable=retryable,
+            policy_exhausted=policy_exhausted,
+            remaining_total=policy.total,
+            remaining_connect=policy.connect,
+            remaining_read=policy.read,
+            remaining_redirect=policy.redirect,
+            remaining_status=policy.status,
+            remaining_other=policy.other,
+        )
+
+    def _record_success(
+        self,
+        method: str | None,
+        url: str | None,
+        response: BaseHTTPResponse,
+        *,
+        body_present: bool,
+    ) -> Self:
+        """Record a response that will be returned to the caller."""
+        record = self._new_attempt_record(
+            method=method,
+            url=url,
+            outcome="success",
+            status=response.status,
+            body_present=body_present,
+            body_delivered=body_present,
+            policy_exhausted=self.is_exhausted(),
+        )
+        new_retry = self.new(attempts=self.attempts + (record,))
+        new_retry._notify_attempt(record)
+        return new_retry
+
+    def _record_pool_failure(
+        self,
+        method: str | None,
+        url: str | None,
+        error: Exception,
+        *,
+        body_present: bool,
+    ) -> Self:
+        record = self._new_attempt_record(
+            method=method,
+            url=url,
+            outcome="failed",
+            failure_stage="pool",
+            error=error,
+            retry_reason="pool_unavailable",
+            body_present=body_present,
+            retryable=False,
+            policy_exhausted=False,
+        )
+        new_retry = self.new(attempts=self.attempts + (record,))
+        new_retry._notify_attempt(record)
+        return new_retry
 
     def _is_connection_error(self, err: Exception) -> bool:
         """Errors when we're fairly sure that the server did not receive the
@@ -478,6 +781,7 @@ class Retry:
         error: Exception | None = None,
         _pool: ConnectionPool | None = None,
         _stacktrace: TracebackType | None = None,
+        body_present: bool = False,
     ) -> Self:
         """Return a new Retry object with incremented retry counters.
 
@@ -489,10 +793,6 @@ class Retry:
 
         :return: A new ``Retry`` object.
         """
-        if self.total is False and error:
-            # Disabled, indicate to re-raise the error.
-            raise reraise(type(error), error, _stacktrace)
-
         total = self.total
         if total is not None:
             total -= 1
@@ -505,18 +805,50 @@ class Retry:
         cause = "unknown"
         status = None
         redirect_location = None
+        failure_stage: str | None = None
+        retry_reason: str | None = None
+        immediate_error: Exception | None = None
+        retryable = False
+        quota_blocked = False
+        is_connection_error = error is not None and self._is_connection_error(error)
+        is_read_error = error is not None and self._is_read_error(error)
 
-        if error and self._is_connection_error(error):
+        if error:
+            if is_connection_error or isinstance(error, (ProxyError, SSLError)):
+                failure_stage = "connect"
+                retry_reason = "connection_error"
+            elif is_read_error:
+                failure_stage = "read"
+                retry_reason = "read_error"
+            else:
+                failure_stage = "other"
+                retry_reason = "other_error"
+
+        if self.total is False and error:
+            # Disabled, indicate to re-raise the error.
+            immediate_error = error
+            retry_reason = "retries_disabled"
+            quota_blocked = True
+
+        elif error and is_connection_error:
             # Connect retry?
             if connect is False:
-                raise reraise(type(error), error, _stacktrace)
+                immediate_error = error
+                retry_reason = "connect_retries_disabled"
+                quota_blocked = True
             elif connect is not None:
                 connect -= 1
 
-        elif error and self._is_read_error(error):
+        elif error and is_read_error:
             # Read retry?
             if read is False or method is None or not self._is_method_retryable(method):
-                raise reraise(type(error), error, _stacktrace)
+                immediate_error = error
+                quota_blocked = read is False
+                retry_reason = (
+                    "read_retries_disabled"
+                    if quota_blocked
+                    else "read_retry_not_allowed"
+                )
             elif read is not None:
                 read -= 1
 
@@ -524,12 +856,15 @@ class Retry:
             # Other retry?
             if other is not None:
                 other -= 1
+            retry_reason = "other_error"
 
         elif response and response.get_redirect_location():
             # Redirect retry?
             if redirect is not None:
                 redirect -= 1
             cause = "too many redirects"
+            failure_stage = "redirect"
+            retry_reason = "redirect"
             response_redirect_location = response.get_redirect_location()
             if response_redirect_location:
                 redirect_location = response_redirect_location
@@ -544,12 +879,14 @@ class Retry:
                     status_count -= 1
                 cause = ResponseError.SPECIFIC_ERROR.format(status_code=response.status)
                 status = response.status
+                failure_stage = "status"
+                retry_reason = "status"
 
         history = self.history + (
             RequestHistory(method, url, error, status, redirect_location),
         )
 
-        new_retry = self.new(
+        candidate_retry = self.new(
             total=total,
             connect=connect,
             read=read,
@@ -559,9 +896,53 @@ class Retry:
             history=history,
         )
 
+        policy_exhausted = candidate_retry.is_exhausted() or quota_blocked
+        retry_delay = 0.0
+        delay_reason = None
+        if immediate_error is None and not policy_exhausted:
+            retry_delay, delay_reason = candidate_retry.get_retry_delay(
+                response, allow_backoff=failure_stage != "redirect"
+            )
+
+        if immediate_error is not None:
+            outcome = "failed"
+            retryable = False
+        elif policy_exhausted:
+            outcome = "exhausted"
+            retryable = False
+        else:
+            outcome = "retry"
+            retryable = True
+
+        record = self._new_attempt_record(
+            method=method,
+            url=url,
+            outcome=outcome,
+            failure_stage=failure_stage,
+            status=status,
+            error=error,
+            retry_reason=retry_reason,
+            retry_delay=retry_delay,
+            delay_reason=delay_reason,
+            body_present=body_present,
+            body_delivered=body_present and failure_stage not in ("connect", "other"),
+            retryable=retryable,
+            policy_exhausted=policy_exhausted,
+            remaining_retry=candidate_retry,
+        )
+        new_retry = candidate_retry.new(attempts=self.attempts + (record,))
+        new_retry._notify_attempt(record)
+
+        if immediate_error is not None:
+            immediate_error._retry = new_retry  # type: ignore[attr-defined]
+            raise reraise(type(immediate_error), immediate_error, _stacktrace)
+
         if new_retry.is_exhausted():
             reason = error or ResponseError(cause)
-            raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]
+            retry_error = MaxRetryError(_pool, url, reason)  # type: ignore[arg-type]
+            retry_error._retry = new_retry  # type: ignore[attr-defined]
+            retry_error.retries = new_retry  # type: ignore[attr-defined]
+            raise retry_error from reason
 
         log.debug("Incremented Retry for (url='%s'): %r", url, new_retry)
 

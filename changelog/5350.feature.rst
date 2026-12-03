@@ -1,0 +1,4 @@
+Added optional retry callbacks and immutable ``AttemptRecord`` histories that
+distinguish connection, read, status, redirect, and pool failures. Records expose
+request-body delivery and retry delays without including bodies or request
+headers.

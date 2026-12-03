@@ -676,6 +676,49 @@ most transient errors resolve immediately. For example, a ``backoff_factor`` of
 Adding ``backoff_jitter`` introduces random variance to avoid the "thundering
 herd" problem where many clients retry in lockstep against a server.
 
+Auditing Retry Attempts
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Pass ``retry_callback`` to :class:`~urllib3.util.Retry` to receive one immutable
+:class:`~urllib3.util.retry.AttemptRecord` for every completed attempt. The same
+records are available from the returned response as ``response.retries.attempts``,
+including attempts that failed before a later attempt succeeded.
+
+.. code-block:: python
+
+    import urllib3
+
+    attempts = []
+    retries = urllib3.Retry(
+        total=2,
+        status_forcelist=[503],
+        retry_callback=attempts.append,
+    )
+    resp = urllib3.request(
+        "POST",
+        "https://api.example.com/deliver",
+        body=b"payload",
+        retries=retries,
+    )
+
+    for attempt in resp.retries.attempts:
+        print(
+            attempt.attempt,
+            attempt.outcome,
+            attempt.failure_stage,
+            attempt.body_delivered,
+            attempt.retry_reason,
+            attempt.retry_delay,
+            attempt.policy_exhausted,
+        )
+
+``failure_stage`` distinguishes ``"connect"``, ``"read"``, ``"status"``,
+``"redirect"``, ``"other"``, and ``"pool"`` failures. ``retry_delay`` records
+the wait before the next attempt, while ``delay_reason`` identifies whether it
+came from ``Retry-After`` or exponential backoff. Records include only a
+sanitized URL and boolean body-delivery information; request bodies, request
+headers, and complete authentication headers are never recorded.
+
 Errors & Exceptions
 -------------------
 
