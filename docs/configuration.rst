@@ -321,6 +321,91 @@ The policy can be changed on a per-view (or even per-request) basis. See
 the :ref:`decorator documentation <decorator-chapter>` for more details.
 
 
+Multiple middleware entries and base policies
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A deployment can expose more than one CSP entry point. The default
+:class:`csp.middleware.CSPMiddleware` is the ordinary entry: it builds the
+policy from ``CONTENT_SECURITY_POLICY`` (and
+``CONTENT_SECURITY_POLICY_REPORT_ONLY``) exactly as described above and honors
+the per-response markers set by the :doc:`decorators <decorators>`.
+
+For a public, read-only surface, use
+:class:`csp.middleware.CSPReadOnlyMiddleware` (also available as
+``CSPReadonlyMiddleware``). It is a ``CSPMiddleware`` subclass that inherits
+the ordinary entry's configured base policy and applies a bounded,
+append-only tightening on top of it:
+
+.. code-block:: python
+
+    MIDDLEWARE = [
+        "csp.middleware.CSPReadOnlyMiddleware",
+        # ...your other middleware...
+    ]
+
+The built-in read-only tightening adds ``object-src 'none'``,
+``base-uri 'self'``, ``form-action 'self'`` and
+``frame-ancestors 'self'`` while keeping every source allowed by the inherited
+base. Tightening is deliberately limited: it only accepts directives in
+``csp.policies.TIGHTENABLE_DIRECTIVES`` and only appends source expressions or
+enables boolean directives, so a derived entry can never remove inherited
+sources or loosen the base it inherits.
+
+Base policy inheritance
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+The selectable base policies live in :mod:`csp.policies`. A
+:class:`~csp.policies.PolicyBase` is a named directive mapping with an explicit
+inheritance chain:
+
+* :meth:`~csp.policies.PolicyBase.from_directives` creates a standalone base.
+* :meth:`~csp.policies.PolicyBase.inherit` derives a child whose
+  ``directives`` replace inherited keys and whose ``updates`` append to them.
+* :meth:`~csp.policies.PolicyBase.tighten` derives a restricted child using the
+  bounded validation described above.
+
+The module ships ``STANDARD_POLICY`` (``default-src 'self'``),
+``READ_ONLY_POLICY`` (the standard base plus the read-only guards) and a
+``BASE_POLICIES`` registry (``"standard"``, ``"read-only"``/``"readonly"``).
+Assign a policy to a middleware subclass to select a fixed base instead of
+deriving one from settings:
+
+.. code-block:: python
+
+    from csp.middleware import CSPReadOnlyMiddleware
+    from csp.policies import READ_ONLY_POLICY
+
+
+    class PublicReadOnlyCSPMiddleware(CSPReadOnlyMiddleware):
+        base_policy = READ_ONLY_POLICY
+
+Derivation never mutates a parent policy, and the middleware stores no
+request-scoped state on the instance: the nonce lives on the request and the
+per-response markers live on the response object. A single middleware instance
+reused across requests (as Django does for the lifetime of a process, and as
+one ``Client`` does across several calls) therefore cannot leak temporary
+markers between requests.
+
+Response outcomes
+^^^^^^^^^^^^^^^^^
+
+Both entries stamp the selected policy on the final response that reaches the
+outermost CSP middleware, including:
+
+* normal ``200`` responses;
+* newly created error responses produced by inner error handling that replaces
+  the original ``Response`` (the replacement has no per-response markers, so the
+  entry's base policy is applied);
+* redirects (``301``/``302`` and the other redirect status codes);
+* ``304 Not Modified`` responses.
+
+The pre-existing debug behavior is unchanged: with ``DEBUG=True``, ``500`` and
+``404`` responses from the Django debug views are exempt from the header. The
+header is also still skipped when it is already set, when the response is
+exempted with ``@csp_exempt``, or when the request path matches
+``EXCLUDE_URL_PREFIXES``.
+
+
 .. _Content-Security-Policy: https://www.w3.org/TR/CSP/
 .. _Content-Security-Policy-L3: https://w3c.github.io/webappsec-csp/
 .. _spec: Content-Security-Policy_

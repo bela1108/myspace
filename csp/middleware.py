@@ -14,7 +14,13 @@ from django.utils.functional import SimpleLazyObject, empty
 
 from csp.constants import HEADER, HEADER_REPORT_ONLY
 from csp.exceptions import CSPNonceError
-from csp.utils import DIRECTIVES_T, build_policy
+from csp.policies import (
+    READ_ONLY_TIGHTENING,
+    STANDARD_POLICY,
+    TIGHTENABLE_DIRECTIVES,
+    PolicyBase,
+)
+from csp.utils import DIRECTIVES_T, build_policy, default_config
 
 if TYPE_CHECKING:
     from django.http import HttpRequest, HttpResponseBase
@@ -51,6 +57,12 @@ class CSPMiddleware(MiddlewareMixin):
     Can be customised by subclassing and extending the get_policy_parts method.
     """
 
+    #: Optional base policy selected by this middleware entry. When ``None``
+    #: (the default), the policy is built from the Django settings exactly as
+    #: in django-csp 4.0. Subclasses may assign a :class:`~csp.policies.PolicyBase`
+    #: or override :meth:`get_base_policy` to derive a policy per request.
+    base_policy: PolicyBase | None = None
+
     def _make_nonce(self, request: HttpRequest) -> str:
         # Ensure that any subsequent calls to request.csp_nonce return the same value
         stored_nonce = getattr(request, "_csp_nonce", None)
@@ -79,29 +91,8 @@ class CSPMiddleware(MiddlewareMixin):
         if response.status_code in exempted_debug_codes and settings.DEBUG:
             return response
 
-        policy_parts = self.get_policy_parts(request=request, response=response)
-        csp = build_policy(**asdict(policy_parts))
-        if csp:
-            # Only set header if not already set and not an excluded prefix and not exempted.
-            is_not_exempt = getattr(response, "_csp_exempt", False) is False
-            no_header = HEADER not in response
-            policy = getattr(settings, "CONTENT_SECURITY_POLICY", None) or {}
-            prefixes = policy.get("EXCLUDE_URL_PREFIXES", None) or ()
-            is_not_excluded = not request.path_info.startswith(tuple(prefixes))
-            if no_header and is_not_exempt and is_not_excluded:
-                response[HEADER] = csp
-
-        policy_parts_ro = self.get_policy_parts(request=request, response=response, report_only=True)
-        csp_ro = build_policy(**asdict(policy_parts_ro), report_only=True)
-        if csp_ro:
-            # Only set header if not already set and not an excluded prefix and not exempted.
-            is_not_exempt = getattr(response, "_csp_exempt_ro", False) is False
-            no_header = HEADER_REPORT_ONLY not in response
-            policy = getattr(settings, "CONTENT_SECURITY_POLICY_REPORT_ONLY", None) or {}
-            prefixes = policy.get("EXCLUDE_URL_PREFIXES", None) or ()
-            is_not_excluded = not request.path_info.startswith(tuple(prefixes))
-            if no_header and is_not_exempt and is_not_excluded:
-                response[HEADER_REPORT_ONLY] = csp_ro
+        self._apply_policy_header(request, response, report_only=False)
+        self._apply_policy_header(request, response, report_only=True)
 
         # Once we've written the header, accessing the `request.csp_nonce` will no longer trigger
         # the nonce to be added to the header. Instead we throw an error here to catch this since
@@ -110,6 +101,51 @@ class CSPMiddleware(MiddlewareMixin):
             setattr(request, "csp_nonce", CheckableLazyObject(self._csp_nonce_post_response))
 
         return response
+
+    def _apply_policy_header(
+        self,
+        request: HttpRequest,
+        response: HttpResponseBase,
+        *,
+        report_only: bool,
+    ) -> None:
+        """Build and set one CSP header (enforced or report-only).
+
+        All markers are read from the request and the current response object;
+        no request-scoped state is stored on the middleware instance, so a
+        middleware reused across requests cannot leak temporary markers.
+        """
+        policy_parts = self.get_policy_parts(request=request, response=response, report_only=report_only)
+
+        # An entry may select a programmatic base policy. When the response does
+        # not carry its own config layer, the entry's base feeds the builder
+        # instead of the settings fallback inside ``build_policy``.
+        if policy_parts.config is None:
+            base_config = self.get_base_config(request=request, response=response, report_only=report_only)
+            if base_config is not None:
+                policy_parts.config = default_config(base_config)
+
+        csp = build_policy(**asdict(policy_parts), report_only=report_only)
+        if not csp:
+            return
+
+        if report_only:
+            header = HEADER_REPORT_ONLY
+            exempt_attr = "_csp_exempt_ro"
+            policy_setting_name = "CONTENT_SECURITY_POLICY_REPORT_ONLY"
+        else:
+            header = HEADER
+            exempt_attr = "_csp_exempt"
+            policy_setting_name = "CONTENT_SECURITY_POLICY"
+
+        # Only set header if not already set and not an excluded prefix and not exempted.
+        is_not_exempt = getattr(response, exempt_attr, False) is False
+        no_header = header not in response
+        policy = getattr(settings, policy_setting_name, None) or {}
+        prefixes = policy.get("EXCLUDE_URL_PREFIXES", None) or ()
+        is_not_excluded = not request.path_info.startswith(tuple(prefixes))
+        if no_header and is_not_exempt and is_not_excluded:
+            response[header] = csp
 
     def build_policy(self, request: HttpRequest, response: HttpResponseBase) -> str:
         warnings.warn("deprecated in favor of get_policy_parts", DeprecationWarning)
@@ -139,3 +175,83 @@ class CSPMiddleware(MiddlewareMixin):
         nonce = getattr(request, "_csp_nonce", None)
 
         return PolicyParts(config, update, replace, nonce)
+
+    def get_base_policy(
+        self,
+        request: HttpRequest,
+        response: HttpResponseBase,
+        report_only: bool = False,
+    ) -> PolicyBase | None:
+        """Return the base policy selected by this entry, or ``None`` for settings."""
+        return self.base_policy
+
+    def get_base_config(
+        self,
+        request: HttpRequest,
+        response: HttpResponseBase,
+        report_only: bool = False,
+    ) -> DIRECTIVES_T | None:
+        """Return the base directive mapping contributed by this entry."""
+        policy = self.get_base_policy(request=request, response=response, report_only=report_only)
+        if policy is None:
+            return None
+        return policy.resolved_directives()
+
+
+class CSPReadOnlyMiddleware(CSPMiddleware):
+    """CSP entry for the public, read-only surface.
+
+    The read-only entry inherits the normal entry's configured base policy
+    (the ``CONTENT_SECURITY_POLICY`` directives, or the report-only settings
+    for the report-only pass) and applies
+    :data:`csp.policies.READ_ONLY_TIGHTENING`, a bounded append-only tightening.
+    Sources already allowed by the inherited base are retained; the pass only
+    adds same-origin document/navigation guards and blocks plugins.
+
+    Assign a :class:`~csp.policies.PolicyBase` (for example
+    :data:`csp.policies.READ_ONLY_POLICY`) to ``base_policy`` to select a fixed
+    policy instead of deriving the tightened base from the Django settings.
+    """
+
+    #: Bounded restrictions layered on top of the inherited settings base.
+    tightening: DIRECTIVES_T = dict(READ_ONLY_TIGHTENING)
+
+    #: Directives the tightening pass is allowed to modify.
+    tightening_allowed: frozenset[str] = TIGHTENABLE_DIRECTIVES
+
+    def get_base_policy(
+        self,
+        request: HttpRequest,
+        response: HttpResponseBase,
+        report_only: bool = False,
+    ) -> PolicyBase | None:
+        if self.base_policy is not None:
+            return self.base_policy
+
+        if report_only:
+            setting_name = "CONTENT_SECURITY_POLICY_REPORT_ONLY"
+            policy_setting = getattr(settings, setting_name, None)
+            # The report-only pass stays settings-driven: do not synthesize a
+            # report-only policy when no report-only configuration exists.
+            if not policy_setting:
+                return None
+        else:
+            setting_name = "CONTENT_SECURITY_POLICY"
+            policy_setting = getattr(settings, setting_name, None)
+
+        configured_directives: DIRECTIVES_T = {}
+        if isinstance(policy_setting, dict):
+            raw_directives = policy_setting.get("DIRECTIVES")
+            if isinstance(raw_directives, dict):
+                configured_directives = raw_directives
+
+        inherited = STANDARD_POLICY.inherit(f"{setting_name}:inherited", directives=configured_directives)
+        return inherited.tighten(
+            self.tightening,
+            allowed=self.tightening_allowed,
+            name="public-read-only",
+        )
+
+
+#: Alias using the common Django "readonly" naming.
+CSPReadonlyMiddleware = CSPReadOnlyMiddleware
