@@ -1,0 +1,17 @@
+{
+  "case_id": "case_03_materials_incomplete",
+  "title": "声明材料不全（MAT-003 未送达）",
+  "copies": [
+    "stage_1_archive.json",
+    "stage_2_review.json"
+  ],
+  "entity": "evidence-issuer",
+  "trust": {
+    "key_meta": "../../keys/key_meta.json"
+  },
+  "materials_dir": "materials",
+  "redact_patterns": [
+    "(?i)(sealed|secret|hidden|private|token|password|credential)"
+  ],
+  "expected_verdict": "VERDICT_DECLARED_MATERIALS_INCOMPLETE"
+}

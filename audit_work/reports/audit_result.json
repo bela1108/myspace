@@ -1,0 +1,655 @@
+{
+  "task_id": "ds20261203-myspace-py130-066",
+  "generated_at": "2026-12-04T03:06:30+08:00",
+  "offline": true,
+  "tool": "investigation_audit",
+  "trust": {
+    "entity": "evidence-issuer",
+    "key_id": "ed25519:temp-test-066",
+    "public_fingerprint_sha256": "e22d79af22e790c126c7b322008430cfcf1a88831911e34636f71be82f3bb747",
+    "key_note": "临时测试密钥（ephemeral test key），由 fixtures 每次重建时随机生成；仅用于本次离线一致性演示，不得用于任何真实材料。",
+    "key_meta_path": "audit_work/keys/key_meta.json"
+  },
+  "case_count": 3,
+  "cases": [
+    {
+      "case_id": "case_01_consistent_pair",
+      "title": "两份相同证明（载体/unsigned 差异）",
+      "entity": "evidence-issuer",
+      "generated_at": "2026-12-04T03:06:30+08:00",
+      "copies": [
+        {
+          "file_name": "stage_1_archive.json",
+          "path": "audit_work/cases/case_01_consistent_pair/stage_1_archive.json",
+          "byte_length": 1660,
+          "sha256": "8656d9fb1a7bb0b2106d88488b63604afb24a160bff58de9794cfe5fcadfcdeb",
+          "sha256_short": "8656d9fb1a7b",
+          "trailing_newline": true,
+          "indent": "2",
+          "uses_unicode_escapes": false,
+          "contains_raw_utf8": true,
+          "root_key_order": [
+            "proof_type",
+            "schema_version",
+            "task_id",
+            "case_ref",
+            "case_id",
+            "title",
+            "issued_by",
+            "issued_at",
+            "approval",
+            "materials",
+            "sealed",
+            "signatures",
+            "unsigned"
+          ],
+          "total_json_objects": 8,
+          "objects_with_custom_key_order": 6
+        },
+        {
+          "file_name": "stage_2_review.json",
+          "path": "audit_work/cases/case_01_consistent_pair/stage_2_review.json",
+          "byte_length": 2242,
+          "sha256": "a8174a4f3a295bc330e2c57addbaaf39e3613bb9ca76615862dd717cee715313",
+          "sha256_short": "a8174a4f3a29",
+          "trailing_newline": true,
+          "indent": "4",
+          "uses_unicode_escapes": true,
+          "contains_raw_utf8": false,
+          "root_key_order": [
+            "approval",
+            "case_id",
+            "case_ref",
+            "issued_at",
+            "issued_by",
+            "materials",
+            "proof_type",
+            "schema_version",
+            "sealed",
+            "signatures",
+            "task_id",
+            "title",
+            "unsigned"
+          ],
+          "total_json_objects": 8,
+          "objects_with_custom_key_order": 0
+        }
+      ],
+      "carrier": {
+        "classification": "CARRIER_UNSIGNED_FIELDS_DIFFER",
+        "raw_bytes_equal": false,
+        "findings": [
+          "载体属性差异：缩进 2 -> 4",
+          "载体属性差异：根对象属性顺序不同",
+          "载体属性差异：非 ASCII 编码方式不同（原始 UTF-8 与 \\uXXXX 转义）",
+          "载体属性差异：键序被重排的对象数 6 -> 0",
+          "载体属性差异：字节长度 1660 -> 2242",
+          "解析后仅 \"unsigned\" 未保护字段存在 7 处差异；该字段不参与签名规范对象"
+        ]
+      },
+      "canonical": {
+        "classification": "CANONICAL_OBJECT_IDENTICAL",
+        "sha256_a": "d0675c8de795a69cfd0aba5463142b0b49714200ba909a20552ee401cdc46b83",
+        "sha256_b": "d0675c8de795a69cfd0aba5463142b0b49714200ba909a20552ee401cdc46b83",
+        "sha256_short_a": "d0675c8de795a69c",
+        "sha256_short_b": "d0675c8de795a69c",
+        "equal": true,
+        "protected_diff_count": 0,
+        "protected_diffs": [],
+        "unsigned_diff_count": 7,
+        "unsigned_diffs": [
+          {
+            "path": "/unsigned/carrier_note",
+            "op": "removed",
+            "before": "按导出工具默认 2 空格缩进、原始 UTF-8 写出",
+            "after": null,
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/copied_at",
+            "op": "changed",
+            "before": "2026-12-04T09:40:00+08:00",
+            "after": "2026-12-04T10:05:00+08:00",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/extra_carrier_tag",
+            "op": "added",
+            "before": null,
+            "after": "re-transcribed",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/operator",
+            "op": "changed",
+            "before": "archive-bot",
+            "after": "review-clerk",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/stage",
+            "op": "changed",
+            "before": "preservation_stage_1",
+            "after": "preservation_stage_2",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/stage_name",
+            "op": "changed",
+            "before": "环节一·原始归档导出",
+            "after": "环节二·调查复核抄录",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/transcription_note",
+            "op": "added",
+            "before": null,
+            "after": "复核工具按 4 空格缩进、键名字典序与 ASCII 转义重排",
+            "hidden": false
+          }
+        ]
+      },
+      "signature": {
+        "classification": "SIGNATURE_VALID_FOR_BOTH_COPIES",
+        "key_id": "ed25519:temp-test-066",
+        "signature_key_ids_a": [
+          "ed25519:temp-test-066"
+        ],
+        "signature_key_ids_b": [
+          "ed25519:temp-test-066"
+        ],
+        "signature_block_identical": true,
+        "signature_fingerprints_a": {
+          "ed25519:temp-test-066": "ba1127c4d2f4b3e5"
+        },
+        "signature_fingerprints_b": {
+          "ed25519:temp-test-066": "ba1127c4d2f4b3e5"
+        },
+        "verification_copy_a": {
+          "valid": true,
+          "key_id": "ed25519:temp-test-066",
+          "error": null
+        },
+        "verification_copy_b": {
+          "valid": true,
+          "key_id": "ed25519:temp-test-066",
+          "error": null
+        }
+      },
+      "materials": {
+        "classification": "DECLARED_MATERIALS_COMPLETE",
+        "complete": true,
+        "declared_count": 2,
+        "bundle_dir": "audit_work/cases/case_01_consistent_pair/materials",
+        "items": [
+          {
+            "material_id": "MAT-001",
+            "path": "MAT-001_handover_list.txt",
+            "declared_sha256_short": "106df5cbec53",
+            "declared_bytes": 331,
+            "status": "present_match",
+            "actual_sha256_short": "106df5cbec53",
+            "actual_bytes": 331
+          },
+          {
+            "material_id": "MAT-002",
+            "path": "MAT-002_copy_checksums.txt",
+            "declared_sha256_short": "970fbd73de8a",
+            "declared_bytes": 362,
+            "status": "present_match",
+            "actual_sha256_short": "970fbd73de8a",
+            "actual_bytes": 362
+          }
+        ],
+        "missing_or_invalid": [],
+        "unreferenced_files": []
+      },
+      "redacted_fields": {
+        "copy_a": [
+          {
+            "path": "/sealed",
+            "value_type": "dict",
+            "sha256": "940dbb3fbd8ebd91fbc621178a2a3c71659fa3fe5d01a41970d2c606e0357e60",
+            "sha256_short": "940dbb3fbd8e",
+            "report_policy": "path_and_digest_only"
+          }
+        ],
+        "copy_b": [
+          {
+            "path": "/sealed",
+            "value_type": "dict",
+            "sha256": "940dbb3fbd8ebd91fbc621178a2a3c71659fa3fe5d01a41970d2c606e0357e60",
+            "sha256_short": "940dbb3fbd8e",
+            "report_policy": "path_and_digest_only"
+          }
+        ]
+      },
+      "verdict": {
+        "code": "VERDICT_SAME_PROOF_CONSISTENT",
+        "signature_reuse": "allowed_for_both_carriers",
+        "conclusion_zh": "两份文件是同一份签名证明的不同保存载体：差异仅为缩进、属性顺序、编码与未受保护的 unsigned 字段；签名覆盖的规范对象摘要一致，两份副本均验签通过，声明材料齐全。一致性成立，签名可在两份副本上沿用。",
+        "action_zh": "可按同一证明归档；建议同时留存两份原始文件及其 SHA-256 作为载体链记录。"
+      },
+      "expected_verdict": "VERDICT_SAME_PROOF_CONSISTENT",
+      "expectation_met": true
+    },
+    {
+      "case_id": "case_02_approval_changed",
+      "title": "批准字段篡改对照（签名不可沿用）",
+      "entity": "evidence-issuer",
+      "generated_at": "2026-12-04T03:06:30+08:00",
+      "copies": [
+        {
+          "file_name": "genuine_approval.json",
+          "path": "audit_work/cases/case_02_approval_changed/genuine_approval.json",
+          "byte_length": 1655,
+          "sha256": "f9ca9d6dd280f05af90102a4044f24a2df66e68fd82200383085b49144fecbe7",
+          "sha256_short": "f9ca9d6dd280",
+          "trailing_newline": true,
+          "indent": "2",
+          "uses_unicode_escapes": false,
+          "contains_raw_utf8": true,
+          "root_key_order": [
+            "proof_type",
+            "schema_version",
+            "task_id",
+            "case_ref",
+            "case_id",
+            "title",
+            "issued_by",
+            "issued_at",
+            "approval",
+            "materials",
+            "sealed",
+            "signatures",
+            "unsigned"
+          ],
+          "total_json_objects": 8,
+          "objects_with_custom_key_order": 6
+        },
+        {
+          "file_name": "approval_modified.json",
+          "path": "audit_work/cases/case_02_approval_changed/approval_modified.json",
+          "byte_length": 1655,
+          "sha256": "806b018cafe4c9ef7c03d7e0f687373e5773f7e4caa976cd9d7a09a10c93104c",
+          "sha256_short": "806b018cafe4",
+          "trailing_newline": true,
+          "indent": "2",
+          "uses_unicode_escapes": false,
+          "contains_raw_utf8": true,
+          "root_key_order": [
+            "proof_type",
+            "schema_version",
+            "task_id",
+            "case_ref",
+            "case_id",
+            "title",
+            "issued_by",
+            "issued_at",
+            "approval",
+            "materials",
+            "sealed",
+            "signatures",
+            "unsigned"
+          ],
+          "total_json_objects": 8,
+          "objects_with_custom_key_order": 6
+        }
+      ],
+      "carrier": {
+        "classification": "CARRIER_PROTECTED_CONTENT_DIFFERS",
+        "raw_bytes_equal": false,
+        "findings": [
+          "解析后的受保护内容存在 1 处差异（超出纯载体范围）"
+        ]
+      },
+      "canonical": {
+        "classification": "CANONICAL_OBJECT_DIFFERS",
+        "sha256_a": "38b043a3541a8efcd113b122b0ce8893744520d6742eb2550552ec5a3cf06bf0",
+        "sha256_b": "4ce8de9580b2a3a9087e0fa4512546be086ccbf2ff21c023eca257ff83b3aa8d",
+        "sha256_short_a": "38b043a3541a8efc",
+        "sha256_short_b": "4ce8de9580b2a3a9",
+        "equal": false,
+        "protected_diff_count": 1,
+        "protected_diffs": [
+          {
+            "path": "/approval/status",
+            "op": "changed",
+            "before": "approved",
+            "after": "rejected",
+            "hidden": false
+          }
+        ],
+        "unsigned_diff_count": 0,
+        "unsigned_diffs": []
+      },
+      "signature": {
+        "classification": "SIGNATURE_VALID_FOR_BASE_COPY_ONLY",
+        "key_id": "ed25519:temp-test-066",
+        "signature_key_ids_a": [
+          "ed25519:temp-test-066"
+        ],
+        "signature_key_ids_b": [
+          "ed25519:temp-test-066"
+        ],
+        "signature_block_identical": true,
+        "signature_fingerprints_a": {
+          "ed25519:temp-test-066": "e81231739adbc05c"
+        },
+        "signature_fingerprints_b": {
+          "ed25519:temp-test-066": "e81231739adbc05c"
+        },
+        "verification_copy_a": {
+          "valid": true,
+          "key_id": "ed25519:temp-test-066",
+          "error": null
+        },
+        "verification_copy_b": {
+          "valid": false,
+          "key_id": "ed25519:temp-test-066",
+          "error": "Unable to verify signature for evidence-issuer: <class 'nacl.exceptions.BadSignatureError'> Signature was forged or corrupt"
+        }
+      },
+      "materials": {
+        "classification": "DECLARED_MATERIALS_COMPLETE",
+        "complete": true,
+        "declared_count": 2,
+        "bundle_dir": "audit_work/cases/case_02_approval_changed/materials",
+        "items": [
+          {
+            "material_id": "MAT-001",
+            "path": "MAT-001_handover_list.txt",
+            "declared_sha256_short": "106df5cbec53",
+            "declared_bytes": 331,
+            "status": "present_match",
+            "actual_sha256_short": "106df5cbec53",
+            "actual_bytes": 331
+          },
+          {
+            "material_id": "MAT-002",
+            "path": "MAT-002_copy_checksums.txt",
+            "declared_sha256_short": "970fbd73de8a",
+            "declared_bytes": 362,
+            "status": "present_match",
+            "actual_sha256_short": "970fbd73de8a",
+            "actual_bytes": 362
+          }
+        ],
+        "missing_or_invalid": [],
+        "unreferenced_files": []
+      },
+      "redacted_fields": {
+        "copy_a": [
+          {
+            "path": "/sealed",
+            "value_type": "dict",
+            "sha256": "940dbb3fbd8ebd91fbc621178a2a3c71659fa3fe5d01a41970d2c606e0357e60",
+            "sha256_short": "940dbb3fbd8e",
+            "report_policy": "path_and_digest_only"
+          }
+        ],
+        "copy_b": [
+          {
+            "path": "/sealed",
+            "value_type": "dict",
+            "sha256": "940dbb3fbd8ebd91fbc621178a2a3c71659fa3fe5d01a41970d2c606e0357e60",
+            "sha256_short": "940dbb3fbd8e",
+            "report_policy": "path_and_digest_only"
+          }
+        ]
+      },
+      "verdict": {
+        "code": "VERDICT_CANONICAL_DIVERGENCE_SIGNATURE_NOT_REUSABLE",
+        "signature_reuse": "forbidden",
+        "conclusion_zh": "两份副本的签名适用规范对象不同：受签名覆盖的字段已发生变化，第二份材料沿用第一份的签名后验签失败。结论：不能沿用签名；原签名只对改动前的规范对象有效，改动后的材料必须由签发方重新签名。",
+        "action_zh": "不得把原 signatures 块迁移到改后材料；应将改后材料退回签发方，由持有对应私钥的实体对新规范对象重新签名，并重新走离线核验。"
+      },
+      "expected_verdict": "VERDICT_CANONICAL_DIVERGENCE_SIGNATURE_NOT_REUSABLE",
+      "expectation_met": true
+    },
+    {
+      "case_id": "case_03_materials_incomplete",
+      "title": "声明材料不全（MAT-003 未送达）",
+      "entity": "evidence-issuer",
+      "generated_at": "2026-12-04T03:06:30+08:00",
+      "copies": [
+        {
+          "file_name": "stage_1_archive.json",
+          "path": "audit_work/cases/case_03_materials_incomplete/stage_1_archive.json",
+          "byte_length": 1888,
+          "sha256": "055ec25d27198e7af00631c2d0f85da8d44bed1a730b0f48574d5932a9791efe",
+          "sha256_short": "055ec25d2719",
+          "trailing_newline": true,
+          "indent": "2",
+          "uses_unicode_escapes": false,
+          "contains_raw_utf8": true,
+          "root_key_order": [
+            "proof_type",
+            "schema_version",
+            "task_id",
+            "case_ref",
+            "case_id",
+            "title",
+            "issued_by",
+            "issued_at",
+            "approval",
+            "materials",
+            "sealed",
+            "signatures",
+            "unsigned"
+          ],
+          "total_json_objects": 9,
+          "objects_with_custom_key_order": 7
+        },
+        {
+          "file_name": "stage_2_review.json",
+          "path": "audit_work/cases/case_03_materials_incomplete/stage_2_review.json",
+          "byte_length": 2511,
+          "sha256": "59774593aa1da6981a4609e18f7d28a9973f3b4b75b002e4af14c9da8d989dc6",
+          "sha256_short": "59774593aa1d",
+          "trailing_newline": true,
+          "indent": "4",
+          "uses_unicode_escapes": true,
+          "contains_raw_utf8": false,
+          "root_key_order": [
+            "approval",
+            "case_id",
+            "case_ref",
+            "issued_at",
+            "issued_by",
+            "materials",
+            "proof_type",
+            "schema_version",
+            "sealed",
+            "signatures",
+            "task_id",
+            "title",
+            "unsigned"
+          ],
+          "total_json_objects": 9,
+          "objects_with_custom_key_order": 0
+        }
+      ],
+      "carrier": {
+        "classification": "CARRIER_UNSIGNED_FIELDS_DIFFER",
+        "raw_bytes_equal": false,
+        "findings": [
+          "载体属性差异：缩进 2 -> 4",
+          "载体属性差异：根对象属性顺序不同",
+          "载体属性差异：非 ASCII 编码方式不同（原始 UTF-8 与 \\uXXXX 转义）",
+          "载体属性差异：键序被重排的对象数 7 -> 0",
+          "载体属性差异：字节长度 1888 -> 2511",
+          "解析后仅 \"unsigned\" 未保护字段存在 7 处差异；该字段不参与签名规范对象"
+        ]
+      },
+      "canonical": {
+        "classification": "CANONICAL_OBJECT_IDENTICAL",
+        "sha256_a": "e746b910aa3d5d8455f3216008f19d6dc3b8efcc8dd03a8220ef445baf419c9e",
+        "sha256_b": "e746b910aa3d5d8455f3216008f19d6dc3b8efcc8dd03a8220ef445baf419c9e",
+        "sha256_short_a": "e746b910aa3d5d84",
+        "sha256_short_b": "e746b910aa3d5d84",
+        "equal": true,
+        "protected_diff_count": 0,
+        "protected_diffs": [],
+        "unsigned_diff_count": 7,
+        "unsigned_diffs": [
+          {
+            "path": "/unsigned/carrier_note",
+            "op": "removed",
+            "before": "按导出工具默认 2 空格缩进、原始 UTF-8 写出",
+            "after": null,
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/copied_at",
+            "op": "changed",
+            "before": "2026-12-04T09:40:00+08:00",
+            "after": "2026-12-04T10:05:00+08:00",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/extra_carrier_tag",
+            "op": "added",
+            "before": null,
+            "after": "re-transcribed",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/operator",
+            "op": "changed",
+            "before": "archive-bot",
+            "after": "review-clerk",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/stage",
+            "op": "changed",
+            "before": "preservation_stage_1",
+            "after": "preservation_stage_2",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/stage_name",
+            "op": "changed",
+            "before": "环节一·原始归档导出",
+            "after": "环节二·调查复核抄录",
+            "hidden": false
+          },
+          {
+            "path": "/unsigned/transcription_note",
+            "op": "added",
+            "before": null,
+            "after": "复核工具按 4 空格缩进、键名字典序与 ASCII 转义重排",
+            "hidden": false
+          }
+        ]
+      },
+      "signature": {
+        "classification": "SIGNATURE_VALID_FOR_BOTH_COPIES",
+        "key_id": "ed25519:temp-test-066",
+        "signature_key_ids_a": [
+          "ed25519:temp-test-066"
+        ],
+        "signature_key_ids_b": [
+          "ed25519:temp-test-066"
+        ],
+        "signature_block_identical": true,
+        "signature_fingerprints_a": {
+          "ed25519:temp-test-066": "762eea4730dfabda"
+        },
+        "signature_fingerprints_b": {
+          "ed25519:temp-test-066": "762eea4730dfabda"
+        },
+        "verification_copy_a": {
+          "valid": true,
+          "key_id": "ed25519:temp-test-066",
+          "error": null
+        },
+        "verification_copy_b": {
+          "valid": true,
+          "key_id": "ed25519:temp-test-066",
+          "error": null
+        }
+      },
+      "materials": {
+        "classification": "DECLARED_MATERIALS_INCOMPLETE",
+        "complete": false,
+        "declared_count": 3,
+        "bundle_dir": "audit_work/cases/case_03_materials_incomplete/materials",
+        "items": [
+          {
+            "material_id": "MAT-001",
+            "path": "MAT-001_handover_list.txt",
+            "declared_sha256_short": "106df5cbec53",
+            "declared_bytes": 331,
+            "status": "present_match",
+            "actual_sha256_short": "106df5cbec53",
+            "actual_bytes": 331
+          },
+          {
+            "material_id": "MAT-002",
+            "path": "MAT-002_copy_checksums.txt",
+            "declared_sha256_short": "970fbd73de8a",
+            "declared_bytes": 362,
+            "status": "present_match",
+            "actual_sha256_short": "970fbd73de8a",
+            "actual_bytes": 362
+          },
+          {
+            "material_id": "MAT-003",
+            "path": "MAT-003_approval_trace.txt",
+            "declared_sha256_short": "5745799cca0c",
+            "declared_bytes": 253,
+            "status": "missing",
+            "actual_sha256_short": null,
+            "actual_bytes": null
+          }
+        ],
+        "missing_or_invalid": [
+          {
+            "material_id": "MAT-003",
+            "path": "MAT-003_approval_trace.txt",
+            "status": "missing"
+          }
+        ],
+        "unreferenced_files": []
+      },
+      "redacted_fields": {
+        "copy_a": [
+          {
+            "path": "/sealed",
+            "value_type": "dict",
+            "sha256": "940dbb3fbd8ebd91fbc621178a2a3c71659fa3fe5d01a41970d2c606e0357e60",
+            "sha256_short": "940dbb3fbd8e",
+            "report_policy": "path_and_digest_only"
+          }
+        ],
+        "copy_b": [
+          {
+            "path": "/sealed",
+            "value_type": "dict",
+            "sha256": "940dbb3fbd8ebd91fbc621178a2a3c71659fa3fe5d01a41970d2c606e0357e60",
+            "sha256_short": "940dbb3fbd8e",
+            "report_policy": "path_and_digest_only"
+          }
+        ]
+      },
+      "verdict": {
+        "code": "VERDICT_DECLARED_MATERIALS_INCOMPLETE",
+        "signature_reuse": "allowed_for_both_carriers",
+        "conclusion_zh": "两份副本仅存在外部载体与 unsigned 差异，规范对象一致且双副本验签通过；但签名声明的材料未全部到位：MAT-003(MAT-003_approval_trace.txt)。结论：证明签名本身有效、两副本同源，惟声明材料不全，材料链暂不完整。",
+        "action_zh": "按声明清单向保存环节补送缺失材料并核对 SHA-256；补齐前不得视为完整证据包。"
+      },
+      "expected_verdict": "VERDICT_DECLARED_MATERIALS_INCOMPLETE",
+      "expectation_met": true
+    }
+  ],
+  "summary": {
+    "VERDICT_SAME_PROOF_CONSISTENT": 1,
+    "VERDICT_CANONICAL_DIVERGENCE_SIGNATURE_NOT_REUSABLE": 1,
+    "VERDICT_DIFFERENT_OBJECTS_EACH_SIGNED": 0,
+    "VERDICT_DECLARED_MATERIALS_INCOMPLETE": 1,
+    "VERDICT_SIGNATURE_INVALID": 0,
+    "VERDICT_INCONCLUSIVE": 0
+  }
+}

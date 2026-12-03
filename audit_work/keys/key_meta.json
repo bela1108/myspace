@@ -1,0 +1,11 @@
+{
+  "task_id": "ds20261203-myspace-py130-066",
+  "entity": "evidence-issuer",
+  "alg": "ed25519",
+  "version": "temp-test-066",
+  "key_id": "ed25519:temp-test-066",
+  "verify_key_b64": "FWLdeu2ikBn5pwHGL2OiRkCTODcA8BfwYpdYegXfLwA",
+  "signing_key_b64": "8b4uE0mkYxpUKO4eFxY4JBHpkEzRjct2gP71Hw2IK4E",
+  "public_fingerprint_sha256": "e22d79af22e790c126c7b322008430cfcf1a88831911e34636f71be82f3bb747",
+  "key_note": "临时测试密钥（ephemeral test key），由 fixtures 每次重建时随机生成；仅用于本次离线一致性演示，不得用于任何真实材料。"
+}

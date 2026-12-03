@@ -1,0 +1,48 @@
+{
+  "proof_type": "approval_attestation",
+  "schema_version": "1.0",
+  "task_id": "ds20261203-myspace-py130-066",
+  "case_ref": "CASE-20261204-066",
+  "case_id": "case_02_approval_changed",
+  "title": "仅批准字段被改的材料（原签名被沿用）",
+  "issued_by": "调查组签发端（离线演示）",
+  "issued_at": "2026-12-04T09:00:00+08:00",
+  "approval": {
+    "status": "rejected",
+    "approver_id": "INV-LEAD-013",
+    "approved_at": "2026-12-04T09:15:00+08:00",
+    "decision_summary": "同意材料归档并提交离线一致性校对"
+  },
+  "materials": [
+    {
+      "material_id": "MAT-001",
+      "title": "保存环节交接清单",
+      "path": "MAT-001_handover_list.txt",
+      "sha256": "106df5cbec533cff897f686fc853c69c751fcd0180a5228f836d390d8a6a6ad8",
+      "bytes": 331
+    },
+    {
+      "material_id": "MAT-002",
+      "title": "副本校验记录",
+      "path": "MAT-002_copy_checksums.txt",
+      "sha256": "970fbd73de8a2f77a3c975e2f10b2a27bb27276ec172605bd5dbdbced70d999f",
+      "bytes": 362
+    }
+  ],
+  "sealed": {
+    "notice": "隐藏/敏感字段：报告仅记录路径与摘要，不复述原值",
+    "internal_sealed_value": "SEALED-TEMP-TEST-9f3a2c7e4b"
+  },
+  "signatures": {
+    "evidence-issuer": {
+      "ed25519:temp-test-066": "S3LF8KrhguGV2irCPLTb249IR9Ubxw8Rhe7CQbd9p1/HANN7wHD2G8ZWvQaKlF6Fi1bFjKPvQw2rOCS7+Dy3Dw"
+    }
+  },
+  "unsigned": {
+    "stage": "preservation_stage_1",
+    "stage_name": "环节一·原始归档导出",
+    "copied_at": "2026-12-04T09:40:00+08:00",
+    "operator": "archive-bot",
+    "carrier_note": "按导出工具默认 2 空格缩进、原始 UTF-8 写出"
+  }
+}

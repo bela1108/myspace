@@ -1,0 +1,56 @@
+{
+    "approval": {
+        "approved_at": "2026-12-04T09:15:00+08:00",
+        "approver_id": "INV-LEAD-013",
+        "decision_summary": "\u540c\u610f\u6750\u6599\u5f52\u6863\u5e76\u63d0\u4ea4\u79bb\u7ebf\u4e00\u81f4\u6027\u6821\u5bf9",
+        "status": "approved"
+    },
+    "case_id": "case_03_materials_incomplete",
+    "case_ref": "CASE-20261204-066",
+    "issued_at": "2026-12-04T09:00:00+08:00",
+    "issued_by": "\u8c03\u67e5\u7ec4\u7b7e\u53d1\u7aef\uff08\u79bb\u7ebf\u6f14\u793a\uff09",
+    "materials": [
+        {
+            "bytes": 331,
+            "material_id": "MAT-001",
+            "path": "MAT-001_handover_list.txt",
+            "sha256": "106df5cbec533cff897f686fc853c69c751fcd0180a5228f836d390d8a6a6ad8",
+            "title": "\u4fdd\u5b58\u73af\u8282\u4ea4\u63a5\u6e05\u5355"
+        },
+        {
+            "bytes": 362,
+            "material_id": "MAT-002",
+            "path": "MAT-002_copy_checksums.txt",
+            "sha256": "970fbd73de8a2f77a3c975e2f10b2a27bb27276ec172605bd5dbdbced70d999f",
+            "title": "\u526f\u672c\u6821\u9a8c\u8bb0\u5f55"
+        },
+        {
+            "bytes": 253,
+            "material_id": "MAT-003",
+            "path": "MAT-003_approval_trace.txt",
+            "sha256": "5745799cca0c0c3f0c95adf5785fbc9f50e9c76f818be85a650bd634db9fd4ed",
+            "title": "\u6279\u51c6\u6d41\u8f6c\u8bb0\u5f55"
+        }
+    ],
+    "proof_type": "approval_attestation",
+    "schema_version": "1.0",
+    "sealed": {
+        "internal_sealed_value": "SEALED-TEMP-TEST-9f3a2c7e4b",
+        "notice": "\u9690\u85cf/\u654f\u611f\u5b57\u6bb5\uff1a\u62a5\u544a\u4ec5\u8bb0\u5f55\u8def\u5f84\u4e0e\u6458\u8981\uff0c\u4e0d\u590d\u8ff0\u539f\u503c"
+    },
+    "signatures": {
+        "evidence-issuer": {
+            "ed25519:temp-test-066": "DnRgvuD5HaexMPlS7m5tZI8Cm3gGP0RuRMShWINFm3xRTEpFifGPfJ0iMoml57q2i8VNoyWOfoaxR2Kwz9GEDQ"
+        }
+    },
+    "task_id": "ds20261203-myspace-py130-066",
+    "title": "\u58f0\u660e\u6750\u6599\u4e0d\u5168\uff1a\u4e24\u526f\u672c\u540c\u6e90\u4f46 MAT-003 \u7f3a\u5931",
+    "unsigned": {
+        "copied_at": "2026-12-04T10:05:00+08:00",
+        "extra_carrier_tag": "re-transcribed",
+        "operator": "review-clerk",
+        "stage": "preservation_stage_2",
+        "stage_name": "\u73af\u8282\u4e8c\u00b7\u8c03\u67e5\u590d\u6838\u6284\u5f55",
+        "transcription_note": "\u590d\u6838\u5de5\u5177\u6309 4 \u7a7a\u683c\u7f29\u8fdb\u3001\u952e\u540d\u5b57\u5178\u5e8f\u4e0e ASCII \u8f6c\u4e49\u91cd\u6392"
+    }
+}

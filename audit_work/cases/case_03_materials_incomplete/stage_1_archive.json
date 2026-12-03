@@ -1,0 +1,55 @@
+{
+  "proof_type": "approval_attestation",
+  "schema_version": "1.0",
+  "task_id": "ds20261203-myspace-py130-066",
+  "case_ref": "CASE-20261204-066",
+  "case_id": "case_03_materials_incomplete",
+  "title": "声明材料不全：两副本同源但 MAT-003 缺失",
+  "issued_by": "调查组签发端（离线演示）",
+  "issued_at": "2026-12-04T09:00:00+08:00",
+  "approval": {
+    "status": "approved",
+    "approver_id": "INV-LEAD-013",
+    "approved_at": "2026-12-04T09:15:00+08:00",
+    "decision_summary": "同意材料归档并提交离线一致性校对"
+  },
+  "materials": [
+    {
+      "material_id": "MAT-001",
+      "title": "保存环节交接清单",
+      "path": "MAT-001_handover_list.txt",
+      "sha256": "106df5cbec533cff897f686fc853c69c751fcd0180a5228f836d390d8a6a6ad8",
+      "bytes": 331
+    },
+    {
+      "material_id": "MAT-002",
+      "title": "副本校验记录",
+      "path": "MAT-002_copy_checksums.txt",
+      "sha256": "970fbd73de8a2f77a3c975e2f10b2a27bb27276ec172605bd5dbdbced70d999f",
+      "bytes": 362
+    },
+    {
+      "material_id": "MAT-003",
+      "title": "批准流转记录",
+      "path": "MAT-003_approval_trace.txt",
+      "sha256": "5745799cca0c0c3f0c95adf5785fbc9f50e9c76f818be85a650bd634db9fd4ed",
+      "bytes": 253
+    }
+  ],
+  "sealed": {
+    "notice": "隐藏/敏感字段：报告仅记录路径与摘要，不复述原值",
+    "internal_sealed_value": "SEALED-TEMP-TEST-9f3a2c7e4b"
+  },
+  "signatures": {
+    "evidence-issuer": {
+      "ed25519:temp-test-066": "DnRgvuD5HaexMPlS7m5tZI8Cm3gGP0RuRMShWINFm3xRTEpFifGPfJ0iMoml57q2i8VNoyWOfoaxR2Kwz9GEDQ"
+    }
+  },
+  "unsigned": {
+    "stage": "preservation_stage_1",
+    "stage_name": "环节一·原始归档导出",
+    "copied_at": "2026-12-04T09:40:00+08:00",
+    "operator": "archive-bot",
+    "carrier_note": "按导出工具默认 2 空格缩进、原始 UTF-8 写出"
+  }
+}

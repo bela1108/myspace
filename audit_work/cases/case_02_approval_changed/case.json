@@ -1,0 +1,17 @@
+{
+  "case_id": "case_02_approval_changed",
+  "title": "批准字段篡改对照（签名不可沿用）",
+  "copies": [
+    "genuine_approval.json",
+    "approval_modified.json"
+  ],
+  "entity": "evidence-issuer",
+  "trust": {
+    "key_meta": "../../keys/key_meta.json"
+  },
+  "materials_dir": "materials",
+  "redact_patterns": [
+    "(?i)(sealed|secret|hidden|private|token|password|credential)"
+  ],
+  "expected_verdict": "VERDICT_CANONICAL_DIVERGENCE_SIGNATURE_NOT_REUSABLE"
+}
