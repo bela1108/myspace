@@ -69,3 +69,53 @@ Format
 
 
 
+
+Field-category claim authorization (optional)
+--------------------------------------------
+
+The signing format and the sign_json / verify_signed_json API are unchanged.
+The optional signedjson.claims layer adds claim-based authorization for
+checklists whose items declare a field category (for example packaging or
+license) and a scope (for example a product line).
+
+Every conclusion first verifies the existing Ed25519 signatures with
+verify_signed_json, then applies a compliance AuthorizationRegistry of Grant
+records and scoped Revocation records through a frozen AuthorizationView.  The
+same signed JSON document can therefore be evaluated against the
+publication-time policy snapshot (the release proof) and against a later
+snapshot that contains a scoped revocation (current re-review).  Multi-role
+signatures, composite fields declaring several categories and unknown business
+categories all produce explicit per-category statuses.
+
+Example::
+
+    from signedjson.claims import (
+        AuthorizationRegistry, KeyRing, evaluate_claims,
+        MODE_PUBLICATION_PROOF, MODE_CURRENT_REVIEW,
+    )
+    from signedjson.key import get_verify_key
+
+    key_ring = KeyRing().register("supplier-a", get_verify_key(signing_key_a))
+    registry = AuthorizationRegistry(known_categories=["packaging", "license"])
+    registry.add_grant("supplier-a", "packaging", {"product_line": "alpha"})
+
+    publication = evaluate_claims(
+        signed_json, key_ring, registry.snapshot(),
+        mode=MODE_PUBLICATION_PROOF,
+    )
+
+    registry.revoke(
+        "supplier-a", "packaging", {"product_line": "alpha"},
+        revocation_id="REV-1",
+    )
+    current = evaluate_claims(
+        signed_json, key_ring, registry.snapshot(),
+        mode=MODE_CURRENT_REVIEW,
+    )
+    print(current.category_conclusions)
+
+A runnable end-to-end proof with two checklist categories and two test keys is
+in delivery/delivery_checklist.py (see delivery/README.md for the walkthrough
+and the expected localized-revocation table).  Run it with::
+
+    .venv/bin/python delivery/delivery_checklist.py

@@ -1,0 +1,93 @@
+{
+  "checklist_id": "DELIVERY-CHECKLIST-20261203-099",
+  "title": "合规交付清单：包装字段与许可证字段确认",
+  "program": "compliance-field-category-claims/v1",
+  "issued_at": "2026-12-03T09:00:00+08:00",
+  "delivery_batch": "ds20261202-myspace-py130-099",
+  "items": [
+    {
+      "item_id": "PKG-ALPHA-001",
+      "field": "outer_packaging",
+      "field_label": "包装字段：alpha 产品线外包装",
+      "category": "packaging",
+      "product_line": "line-alpha",
+      "value": {
+        "material": "corrugated-board",
+        "layers": 5,
+        "sealing": "pressure-sensitive-tape",
+        "moisture_barrier": true
+      }
+    },
+    {
+      "item_id": "PKG-BETA-001",
+      "field": "inner_packaging",
+      "field_label": "包装字段：beta 产品线内包装",
+      "category": "packaging",
+      "product_line": "line-beta",
+      "value": {
+        "bag_material": "pe",
+        "food_contact": true,
+        "seal_strength_n": 42
+      }
+    },
+    {
+      "item_id": "LIC-ALPHA-001",
+      "field": "license_certificate",
+      "field_label": "许可证字段：alpha 产品线资质",
+      "category": "license",
+      "product_line": "line-alpha",
+      "value": {
+        "license_no": "LIC-ED-ALPHA-2026-0001",
+        "issuer": "合规许可证主体（测试密钥 B）",
+        "valid_from": "2026-01-01",
+        "valid_until": "2027-12-31"
+      }
+    },
+    {
+      "item_id": "LIC-BETA-001",
+      "field": "license_certificate",
+      "field_label": "许可证字段：beta 产品线资质",
+      "category": "license",
+      "product_line": "line-beta",
+      "value": {
+        "license_no": "LIC-ED-BETA-2026-0002",
+        "issuer": "合规许可证主体（测试密钥 B）",
+        "valid_from": "2026-01-01",
+        "valid_until": "2027-12-31"
+      }
+    },
+    {
+      "item_id": "COMBO-ALPHA-001",
+      "field": "packaging_license_combo",
+      "field_label": "组合字段：包装 + 许可证（alpha 产品线）",
+      "categories": [
+        "packaging",
+        "license"
+      ],
+      "product_line": "line-alpha",
+      "value": {
+        "packaging_summary": "外包装与内包装均由供应商甲确认",
+        "license_ref": "LIC-ED-ALPHA-2026-0001"
+      }
+    },
+    {
+      "item_id": "BIZ-UNKNOWN-001",
+      "field": "carbon_footprint_metric",
+      "field_label": "未知业务字段：碳足迹计量（未纳入字段类别目录）",
+      "category": "carbon_footprint",
+      "product_line": "line-alpha",
+      "value": {
+        "kg_co2e_per_unit": 1.234,
+        "method": "test-method"
+      }
+    }
+  ],
+  "signatures": {
+    "supplier-packaging": {
+      "ed25519:supplier-a": "S33KU37ggIkovV3oWcRDTqJmF60/EBLg9w4cPgeuAyxCgayNo6wjii0zyZMm03GqQLUQRnHScYvnQMHk6EokCQ"
+    },
+    "license-authority": {
+      "ed25519:license-b": "xsl+69/5oYov5YGPi61VZBIvxT2iGq8YVjUFcQVe2nQw/+kBaja+yuYPzHMs4LddZrxzjXgR+CUOJ3T8N5lsAg"
+    }
+  }
+}

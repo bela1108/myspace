@@ -1,0 +1,25 @@
+{
+  "warning": "Deterministic TEST-ONLY Ed25519 keys for the delivery proof. They are public test fixtures and must never be used in production.",
+  "algorithm": "ed25519",
+  "note": "Seeds are fixed constants so the proof is reproducible.",
+  "keys": [
+    {
+      "entity": "supplier-packaging",
+      "role": "packaging_field_supplier",
+      "key_id": "ed25519:supplier-a",
+      "version": "supplier-a",
+      "seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "signing_key_base64": "ERERERERERERERERERERERERERERERERERERERERERE",
+      "verify_key_base64": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+    },
+    {
+      "entity": "license-authority",
+      "role": "license_field_authority",
+      "key_id": "ed25519:license-b",
+      "version": "license-b",
+      "seed_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+      "signing_key_base64": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI",
+      "verify_key_base64": "oJql9HpnWYAv+VX43C0qFKXJnSO+l/hkEn/5ODRVpPA"
+    }
+  ]
+}

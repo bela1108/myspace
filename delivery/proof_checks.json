@@ -1,0 +1,105 @@
+{
+  "proof": "scoped revocation locality with two categories and two test keys",
+  "checklist_id": "DELIVERY-CHECKLIST-20261203-099",
+  "revocation_id": "REV-A-PKG-ALPHA-20261203",
+  "all_passed": true,
+  "total": 19,
+  "passed": 19,
+  "checks": [
+    {
+      "name": "PUB-01 发布时两把测试密钥的签名均通过 signedjson 原验证",
+      "passed": true,
+      "detail": "{'present': 2, 'valid': 2, 'invalid': 0, 'unverifiable': 0}"
+    },
+    {
+      "name": "PUB-02 发布时 packaging/line-alpha 由供应商甲 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "PUB-03 发布时 packaging/line-beta 由供应商甲 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "PUB-04 发布时 license/line-alpha 由主体乙 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "PUB-05 发布时 license/line-beta 由主体乙 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "PUB-06 发布时组合字段 COMBO-ALPHA（包装+许可证）完整 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "PUB-07 发布时未知业务字段 carbon_footprint 有明确 unknown_category 结论",
+      "passed": true,
+      "detail": "unknown_category"
+    },
+    {
+      "name": "CUR-01 撤销后同一份签名 JSON 的两份签名仍可验证（发布证明保留）",
+      "passed": true,
+      "detail": "{'present': 2, 'valid': 2, 'invalid': 0, 'unverifiable': 0}"
+    },
+    {
+      "name": "CUR-02 撤销范围命中：packaging/line-alpha 对供应商甲为 revoked",
+      "passed": true,
+      "detail": "revoked ['Signature is valid, but revocation REV-A-PKG-ALPHA-20261203 covers supplier-packaging/packaging @ product_line=line-alpha.']"
+    },
+    {
+      "name": "CUR-03 局部生效：同一供应商 packaging/line-beta 仍 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "CUR-04 另一主体 license/line-alpha 不受撤销影响仍 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "CUR-05 另一主体 license/line-beta 不受撤销影响仍 accepted",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "CUR-06 组合字段 COMBO-ALPHA 明确为 partial（包装 revoked + 许可证 accepted）",
+      "passed": true,
+      "detail": "field=revoked packaging=revoked license=accepted"
+    },
+    {
+      "name": "CUR-07 alpha 独立包装清单项结论为 revoked",
+      "passed": true,
+      "detail": "revoked"
+    },
+    {
+      "name": "CUR-08 当前复核中未知业务字段仍为明确 unknown_category",
+      "passed": true,
+      "detail": "unknown_category"
+    },
+    {
+      "name": "CUR-09 发布时快照结论保持 accepted，未被后续撤销改写",
+      "passed": true,
+      "detail": "accepted"
+    },
+    {
+      "name": "DISK-01 交付清单签名文件可重载且含两类主体签名",
+      "passed": true,
+      "detail": "entities=['license-authority', 'supplier-packaging']"
+    },
+    {
+      "name": "DISK-02 磁盘产物走 signedjson 原验证：supplier-packaging",
+      "passed": true,
+      "detail": "ed25519:supplier-a"
+    },
+    {
+      "name": "DISK-02 磁盘产物走 signedjson 原验证：license-authority",
+      "passed": true,
+      "detail": "ed25519:license-b"
+    }
+  ]
+}

@@ -1,0 +1,536 @@
+{
+  "description": "Current re-review after revoking only supplier A packaging for line-alpha.",
+  "mode": "current_review",
+  "policy_snapshot": {
+    "known_categories": [
+      "license",
+      "packaging"
+    ],
+    "grants": [
+      {
+        "entity": "supplier-packaging",
+        "category": "packaging",
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "grant_id": "GRANT-A-PKG-ALPHA",
+        "granted_at": "2026-12-03T09:00:00+08:00",
+        "reason": "合规组准许供应商甲确认 alpha 产品线包装字段"
+      },
+      {
+        "entity": "supplier-packaging",
+        "category": "packaging",
+        "scope": {
+          "product_line": "line-beta"
+        },
+        "grant_id": "GRANT-A-PKG-BETA",
+        "granted_at": "2026-12-03T09:00:00+08:00",
+        "reason": "合规组准许供应商甲确认 beta 产品线包装字段"
+      },
+      {
+        "entity": "license-authority",
+        "category": "license",
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "grant_id": "GRANT-B-LIC-ALPHA",
+        "granted_at": "2026-12-03T09:00:00+08:00",
+        "reason": "另一主体乙具备 alpha 产品线许可证字段确认资格"
+      },
+      {
+        "entity": "license-authority",
+        "category": "license",
+        "scope": {
+          "product_line": "line-beta"
+        },
+        "grant_id": "GRANT-B-LIC-BETA",
+        "granted_at": "2026-12-03T09:00:00+08:00",
+        "reason": "另一主体乙具备 beta 产品线许可证字段确认资格"
+      }
+    ],
+    "revocations": [
+      {
+        "entity": "supplier-packaging",
+        "category": "packaging",
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "revocation_id": "REV-A-PKG-ALPHA-20261203",
+        "revoked_at": "2026-12-03T15:30:00+08:00",
+        "reason": "仅撤销供应商甲 alpha 指定产品线的包装字段确认资格"
+      }
+    ]
+  },
+  "report": {
+    "mode": "current_review",
+    "document_id": "DELIVERY-CHECKLIST-20261203-099",
+    "issued_at": "2026-12-03T09:00:00+08:00",
+    "evaluated_at": "2026-12-03T16:00:00+08:00",
+    "proof_intact": true,
+    "signature_summary": {
+      "present": 2,
+      "valid": 2,
+      "invalid": 0,
+      "unverifiable": 0
+    },
+    "accepted": false,
+    "review_required": true,
+    "review_flags": [
+      "revoked_scope:packaging:product_line=line-alpha:supplier-packaging",
+      "revoked_scope:packaging:product_line=line-alpha:supplier-packaging",
+      "unknown_category:BIZ-UNKNOWN-001:carbon_footprint"
+    ],
+    "counts": {
+      "fields": 6,
+      "accepted_fields": 3,
+      "partial_fields": 1,
+      "revoked": 2,
+      "accepted": 3,
+      "unknown_category": 1
+    },
+    "signature_results": [
+      {
+        "entity": "license-authority",
+        "key_id": "ed25519:license-b",
+        "valid": true,
+        "verifiable": true,
+        "status": "accepted",
+        "error": null
+      },
+      {
+        "entity": "supplier-packaging",
+        "key_id": "ed25519:supplier-a",
+        "valid": true,
+        "verifiable": true,
+        "status": "accepted",
+        "error": null
+      }
+    ],
+    "fields": [
+      {
+        "item_id": "PKG-ALPHA-001",
+        "field": "outer_packaging",
+        "categories": [
+          "packaging"
+        ],
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "scope_label": "product_line=line-alpha",
+        "status": "revoked",
+        "accepted": false,
+        "partial": false,
+        "category_results": [
+          {
+            "category": "packaging",
+            "scope": {
+              "product_line": "line-alpha"
+            },
+            "scope_label": "product_line=line-alpha",
+            "status": "revoked",
+            "accepted": false,
+            "signer": "supplier-packaging",
+            "key_id": "ed25519:supplier-a",
+            "reason": "Signature is valid, but revocation REV-A-PKG-ALPHA-20261203 covers supplier-packaging/packaging @ product_line=line-alpha.",
+            "roles": [
+              {
+                "entity": "license-authority",
+                "key_id": "ed25519:license-b",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "not_granted",
+                "accepted": false,
+                "reason": "Signature is valid, but no active grant covers license-authority/packaging @ product_line=line-alpha.",
+                "grant_id": null,
+                "revocation_id": null
+              },
+              {
+                "entity": "supplier-packaging",
+                "key_id": "ed25519:supplier-a",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "revoked",
+                "accepted": false,
+                "reason": "Signature is valid, but revocation REV-A-PKG-ALPHA-20261203 covers supplier-packaging/packaging @ product_line=line-alpha.",
+                "grant_id": null,
+                "revocation_id": "REV-A-PKG-ALPHA-20261203"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "item_id": "PKG-BETA-001",
+        "field": "inner_packaging",
+        "categories": [
+          "packaging"
+        ],
+        "scope": {
+          "product_line": "line-beta"
+        },
+        "scope_label": "product_line=line-beta",
+        "status": "accepted",
+        "accepted": true,
+        "partial": false,
+        "category_results": [
+          {
+            "category": "packaging",
+            "scope": {
+              "product_line": "line-beta"
+            },
+            "scope_label": "product_line=line-beta",
+            "status": "accepted",
+            "accepted": true,
+            "signer": "supplier-packaging",
+            "key_id": "ed25519:supplier-a",
+            "reason": "Original signedjson verification passed for supplier-packaging ed25519:supplier-a; grant GRANT-A-PKG-BETA authorizes supplier-packaging/packaging @ product_line=line-beta.",
+            "roles": [
+              {
+                "entity": "license-authority",
+                "key_id": "ed25519:license-b",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "not_granted",
+                "accepted": false,
+                "reason": "Signature is valid, but no active grant covers license-authority/packaging @ product_line=line-beta.",
+                "grant_id": null,
+                "revocation_id": null
+              },
+              {
+                "entity": "supplier-packaging",
+                "key_id": "ed25519:supplier-a",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "granted",
+                "accepted": true,
+                "reason": "Original signedjson verification passed for supplier-packaging ed25519:supplier-a; grant GRANT-A-PKG-BETA authorizes supplier-packaging/packaging @ product_line=line-beta.",
+                "grant_id": "GRANT-A-PKG-BETA",
+                "revocation_id": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "item_id": "LIC-ALPHA-001",
+        "field": "license_certificate",
+        "categories": [
+          "license"
+        ],
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "scope_label": "product_line=line-alpha",
+        "status": "accepted",
+        "accepted": true,
+        "partial": false,
+        "category_results": [
+          {
+            "category": "license",
+            "scope": {
+              "product_line": "line-alpha"
+            },
+            "scope_label": "product_line=line-alpha",
+            "status": "accepted",
+            "accepted": true,
+            "signer": "license-authority",
+            "key_id": "ed25519:license-b",
+            "reason": "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-ALPHA authorizes license-authority/license @ product_line=line-alpha.",
+            "roles": [
+              {
+                "entity": "license-authority",
+                "key_id": "ed25519:license-b",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "granted",
+                "accepted": true,
+                "reason": "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-ALPHA authorizes license-authority/license @ product_line=line-alpha.",
+                "grant_id": "GRANT-B-LIC-ALPHA",
+                "revocation_id": null
+              },
+              {
+                "entity": "supplier-packaging",
+                "key_id": "ed25519:supplier-a",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "not_granted",
+                "accepted": false,
+                "reason": "Signature is valid, but no active grant covers supplier-packaging/license @ product_line=line-alpha.",
+                "grant_id": null,
+                "revocation_id": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "item_id": "LIC-BETA-001",
+        "field": "license_certificate",
+        "categories": [
+          "license"
+        ],
+        "scope": {
+          "product_line": "line-beta"
+        },
+        "scope_label": "product_line=line-beta",
+        "status": "accepted",
+        "accepted": true,
+        "partial": false,
+        "category_results": [
+          {
+            "category": "license",
+            "scope": {
+              "product_line": "line-beta"
+            },
+            "scope_label": "product_line=line-beta",
+            "status": "accepted",
+            "accepted": true,
+            "signer": "license-authority",
+            "key_id": "ed25519:license-b",
+            "reason": "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-BETA authorizes license-authority/license @ product_line=line-beta.",
+            "roles": [
+              {
+                "entity": "license-authority",
+                "key_id": "ed25519:license-b",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "granted",
+                "accepted": true,
+                "reason": "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-BETA authorizes license-authority/license @ product_line=line-beta.",
+                "grant_id": "GRANT-B-LIC-BETA",
+                "revocation_id": null
+              },
+              {
+                "entity": "supplier-packaging",
+                "key_id": "ed25519:supplier-a",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "not_granted",
+                "accepted": false,
+                "reason": "Signature is valid, but no active grant covers supplier-packaging/license @ product_line=line-beta.",
+                "grant_id": null,
+                "revocation_id": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "item_id": "COMBO-ALPHA-001",
+        "field": "packaging_license_combo",
+        "categories": [
+          "packaging",
+          "license"
+        ],
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "scope_label": "product_line=line-alpha",
+        "status": "revoked",
+        "accepted": false,
+        "partial": true,
+        "category_results": [
+          {
+            "category": "packaging",
+            "scope": {
+              "product_line": "line-alpha"
+            },
+            "scope_label": "product_line=line-alpha",
+            "status": "revoked",
+            "accepted": false,
+            "signer": "supplier-packaging",
+            "key_id": "ed25519:supplier-a",
+            "reason": "Signature is valid, but revocation REV-A-PKG-ALPHA-20261203 covers supplier-packaging/packaging @ product_line=line-alpha.",
+            "roles": [
+              {
+                "entity": "license-authority",
+                "key_id": "ed25519:license-b",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "not_granted",
+                "accepted": false,
+                "reason": "Signature is valid, but no active grant covers license-authority/packaging @ product_line=line-alpha.",
+                "grant_id": null,
+                "revocation_id": null
+              },
+              {
+                "entity": "supplier-packaging",
+                "key_id": "ed25519:supplier-a",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "revoked",
+                "accepted": false,
+                "reason": "Signature is valid, but revocation REV-A-PKG-ALPHA-20261203 covers supplier-packaging/packaging @ product_line=line-alpha.",
+                "grant_id": null,
+                "revocation_id": "REV-A-PKG-ALPHA-20261203"
+              }
+            ]
+          },
+          {
+            "category": "license",
+            "scope": {
+              "product_line": "line-alpha"
+            },
+            "scope_label": "product_line=line-alpha",
+            "status": "accepted",
+            "accepted": true,
+            "signer": "license-authority",
+            "key_id": "ed25519:license-b",
+            "reason": "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-ALPHA authorizes license-authority/license @ product_line=line-alpha.",
+            "roles": [
+              {
+                "entity": "license-authority",
+                "key_id": "ed25519:license-b",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "granted",
+                "accepted": true,
+                "reason": "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-ALPHA authorizes license-authority/license @ product_line=line-alpha.",
+                "grant_id": "GRANT-B-LIC-ALPHA",
+                "revocation_id": null
+              },
+              {
+                "entity": "supplier-packaging",
+                "key_id": "ed25519:supplier-a",
+                "signature_status": "accepted",
+                "signature_valid": true,
+                "authorization_status": "not_granted",
+                "accepted": false,
+                "reason": "Signature is valid, but no active grant covers supplier-packaging/license @ product_line=line-alpha.",
+                "grant_id": null,
+                "revocation_id": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "item_id": "BIZ-UNKNOWN-001",
+        "field": "carbon_footprint_metric",
+        "categories": [
+          "carbon_footprint"
+        ],
+        "scope": {
+          "product_line": "line-alpha"
+        },
+        "scope_label": "product_line=line-alpha",
+        "status": "unknown_category",
+        "accepted": false,
+        "partial": false,
+        "category_results": [
+          {
+            "category": "carbon_footprint",
+            "scope": {
+              "product_line": "line-alpha"
+            },
+            "scope_label": "product_line=line-alpha",
+            "status": "unknown_category",
+            "accepted": false,
+            "signer": null,
+            "key_id": null,
+            "reason": "Business category 'carbon_footprint' is not in the registered field-category catalog; it gets an explicit unknown-category result and is not accepted automatically.",
+            "roles": []
+          }
+        ]
+      }
+    ],
+    "category_conclusions": {
+      "packaging": {
+        "product_line=line-alpha": {
+          "category": "packaging",
+          "scope": {
+            "product_line": "line-alpha"
+          },
+          "scope_label": "product_line=line-alpha",
+          "status": "revoked",
+          "accepted": false,
+          "item_ids": [
+            "COMBO-ALPHA-001",
+            "PKG-ALPHA-001"
+          ],
+          "signers": [
+            "supplier-packaging"
+          ],
+          "reasons": [
+            "Signature is valid, but revocation REV-A-PKG-ALPHA-20261203 covers supplier-packaging/packaging @ product_line=line-alpha."
+          ]
+        },
+        "product_line=line-beta": {
+          "category": "packaging",
+          "scope": {
+            "product_line": "line-beta"
+          },
+          "scope_label": "product_line=line-beta",
+          "status": "accepted",
+          "accepted": true,
+          "item_ids": [
+            "PKG-BETA-001"
+          ],
+          "signers": [
+            "supplier-packaging"
+          ],
+          "reasons": [
+            "Original signedjson verification passed for supplier-packaging ed25519:supplier-a; grant GRANT-A-PKG-BETA authorizes supplier-packaging/packaging @ product_line=line-beta."
+          ]
+        }
+      },
+      "license": {
+        "product_line=line-alpha": {
+          "category": "license",
+          "scope": {
+            "product_line": "line-alpha"
+          },
+          "scope_label": "product_line=line-alpha",
+          "status": "accepted",
+          "accepted": true,
+          "item_ids": [
+            "COMBO-ALPHA-001",
+            "LIC-ALPHA-001"
+          ],
+          "signers": [
+            "license-authority"
+          ],
+          "reasons": [
+            "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-ALPHA authorizes license-authority/license @ product_line=line-alpha."
+          ]
+        },
+        "product_line=line-beta": {
+          "category": "license",
+          "scope": {
+            "product_line": "line-beta"
+          },
+          "scope_label": "product_line=line-beta",
+          "status": "accepted",
+          "accepted": true,
+          "item_ids": [
+            "LIC-BETA-001"
+          ],
+          "signers": [
+            "license-authority"
+          ],
+          "reasons": [
+            "Original signedjson verification passed for license-authority ed25519:license-b; grant GRANT-B-LIC-BETA authorizes license-authority/license @ product_line=line-beta."
+          ]
+        }
+      },
+      "carbon_footprint": {
+        "product_line=line-alpha": {
+          "category": "carbon_footprint",
+          "scope": {
+            "product_line": "line-alpha"
+          },
+          "scope_label": "product_line=line-alpha",
+          "status": "unknown_category",
+          "accepted": false,
+          "item_ids": [
+            "BIZ-UNKNOWN-001"
+          ],
+          "signers": [],
+          "reasons": [
+            "Business category 'carbon_footprint' is not in the registered field-category catalog; it gets an explicit unknown-category result and is not accepted automatically."
+          ]
+        }
+      }
+    }
+  }
+}
