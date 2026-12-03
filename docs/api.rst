@@ -92,6 +92,15 @@ details.
     :exclude-members: __weakref__
     :member-order: bysource
 
+tinydb.restricted
+-----------------
+
+.. automodule:: tinydb.restricted
+    :members:
+    :special-members:
+    :exclude-members: __dict__, __weakref__
+    :member-order: bysource
+
 ``tinydb.operations``
 ---------------------
 

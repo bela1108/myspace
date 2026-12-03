@@ -216,6 +216,50 @@ queries:
 Recap
 .....
 
+Restricted predicates for plugins
+.................................
+
+When a query predicate is supplied by a plugin, the host application may want
+to grant it read access to only a few approved fields and keep an audit trail.
+Use Table.search_restricted (or the standalone
+tinydb.restricted.restricted_query entry point) instead of passing the
+predicate to the regular Table.search method:
+
+.. code-block:: python
+
+    from tinydb.restricted import AccessLog
+
+    log = AccessLog()
+    result = table.search_restricted(
+        lambda doc: (
+            doc['status'] == 'active'
+            and doc['profile']['level'] >= 5
+            and doc['tags'][0] == 'python'
+        ),
+        allowed_fields=['status', 'profile.level', 'tags'],
+        access_log=log,
+    )
+
+    result.doc_ids   # ids selected by the predicate, e.g. [1, 3]
+    log.paths()      # ordered paths actually read, e.g.
+                     # ['status', 'profile', 'profile.level',
+                     #  'tags', 'tags[0]']
+
+The allow list accepts dotted paths such as profile.city and tags[0], or
+path tuples such as ('profile', 'city').  Reads outside the grant raise
+RestrictedAccessError and are recorded as denied events; accesses made before
+a predicate raises stay in the log together with an error event.  Because
+Python short-circuits and/or expressions, the ordered read log shows exactly
+which branches were evaluated -- skipped fields simply do not appear.
+
+The predicate receives recursive copies of the documents, so ordinary
+mutation syntax (doc['x'] = ..., del doc['x'], doc['tags'].append(...)) only
+modifies the copy and never reaches the storage file.  The regular Query and
+search API and its query cache are unchanged; the restricted entry never uses
+the cache.  Pass on_error='raise' to propagate the first predicate error
+instead of recording it per document (the default on_error='record' captures
+the error, logs it and continues with the remaining documents).
+
 Let's review the query operations we've learned:
 
 +-------------------------------------+---------------------------------------------------------------------+

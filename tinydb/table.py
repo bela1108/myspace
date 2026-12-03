@@ -5,6 +5,7 @@ data in TinyDB.
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from typing import (
+    Literal,
     NoReturn,
     Optional,
     Union,
@@ -13,6 +14,12 @@ from typing import (
 )
 
 from .queries import QueryLike
+from .restricted import (
+    AccessLog,
+    FieldPath,
+    RestrictedQueryResult,
+    restricted_query,
+)
 from .storages import Storage
 from .utils import LRUCache
 
@@ -295,6 +302,56 @@ class Table:
             self._query_cache[cond] = docs[:]
 
         return docs
+
+    def search_restricted(
+        self,
+        predicate: Callable[[Mapping], bool],
+        allowed_fields: Optional[Iterable[FieldPath]] = None,
+        *,
+        on_error: Literal['record', 'raise'] = 'record',
+        access_log: Optional[AccessLog] = None,
+        audit_log: Optional[AccessLog] = None,
+    ) -> RestrictedQueryResult:
+        """
+        Run a plugin-provided Python predicate with field-level read
+        approval and an access audit trail.
+
+        This is the restricted counterpart of Table.search for predicates
+        supplied by plugins.  The predicate receives a recording,
+        allowlist-checked copy of each document: reads of nested fields and
+        list items are logged with their full path, reads outside
+        allowed_fields raise RestrictedAccessError (and are logged as
+        denied events), and mutations only affect the isolated copy so the
+        stored data and storage file are never modified.
+
+        The regular search and Query APIs are unchanged and this method
+        never uses the query cache.
+
+        :param predicate: Plugin callable (document) -> bool.
+        :param allowed_fields: Approved field paths as dotted strings
+            (profile.city, tags[0]) or path tuples.  None enables
+            audit-only mode where all reads are recorded but none blocked.
+        :param on_error: 'record' (default) captures predicate exceptions
+            per document, records an error event and continues; 'raise'
+            re-raises the first exception after logging.
+        :param access_log: Optional shared AccessLog to append events to.
+        :param audit_log: Alias for access_log.
+        :returns: A RestrictedQueryResult with matches, ids and the log.
+        """
+        return restricted_query(
+            self,
+            predicate,
+            allowed_fields,
+            on_error=on_error,
+            access_log=access_log,
+            audit_log=audit_log,
+        )
+
+    #: Descriptive alias for search_restricted.
+    restricted_search = search_restricted
+
+    #: Alias matching the standalone restricted_query entry point name.
+    restricted_query = search_restricted
 
     @overload
     def get(self) -> NoReturn: ...
