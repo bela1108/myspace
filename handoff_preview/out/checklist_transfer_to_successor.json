@@ -1,0 +1,654 @@
+{
+  "checklist_id": "transfer_to_successor",
+  "as_of": "2026-12-04",
+  "responsible_team": "team-successor-placeholder",
+  "count": 8,
+  "items": [
+    {
+      "item_id": "ITEM-01",
+      "key": "Secret Keyword\u001fsrc/placeholder_shared_service.py\u001f518e85a62d04a9f7480fb4965ea845af104632cd",
+      "secret_type": "Secret Keyword",
+      "filename": "src/placeholder_shared_service.py",
+      "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd",
+      "line_numbers": [
+        11,
+        12
+      ],
+      "sources": [
+        {
+          "key": "Secret Keyword\u001fsrc/placeholder_shared_service.py\u001f518e85a62d04a9f7480fb4965ea845af104632cd",
+          "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+          "packet_file": "baseline_packet_a_reviewer_on_leave.json",
+          "submitted_by": "reviewer_on_leave_placeholder",
+          "submitted_at": "2026-11-21T19:30:00+08:00",
+          "packet_entry_version": 2,
+          "line_number": 11,
+          "is_verified": false,
+          "raw_index": 0
+        },
+        {
+          "key": "Secret Keyword\u001fsrc/placeholder_shared_service.py\u001f518e85a62d04a9f7480fb4965ea845af104632cd",
+          "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+          "packet_file": "baseline_packet_b_post_merge.json",
+          "submitted_by": "reviewer_merge_placeholder",
+          "submitted_at": "2026-12-02T16:20:00+08:00",
+          "packet_entry_version": 3,
+          "line_number": 12,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [
+        {
+          "item_id": "ITEM-01",
+          "annotation_id": "ANN-PLACEHOLDER-01-B",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-DOC-EXAMPLE",
+          "reason_text": "占位事由（合并后重提）：合并导致行号由 11 移至 12，身份哈希不变，结论仍为文档示例误报。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-02T16:10:00+08:00",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+        },
+        {
+          "item_id": "ITEM-01",
+          "annotation_id": "ANN-PLACEHOLDER-01-A",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-DOC-EXAMPLE",
+          "reason_text": "占位事由：该行是文档示例中的假关键字，休假审阅人已核对为误报（占位描述，不含真实信息）。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-18T10:05:00+08:00",
+          "annotation_version": 2,
+          "entry_version": 2,
+          "source_packet": "PKT-PLACEHOLDER-A-LEAVE"
+        }
+      ],
+      "approvals": [],
+      "effective_annotation": {
+        "item_id": "ITEM-01",
+        "annotation_id": "ANN-PLACEHOLDER-01-B",
+        "disposition": "confirmed_false_positive",
+        "reason_code": "PLACEHOLDER-RSN-DOC-EXAMPLE",
+        "reason_text": "占位事由（合并后重提）：合并导致行号由 11 移至 12，身份哈希不变，结论仍为文档示例误报。",
+        "annotator": "reviewer_merge_placeholder",
+        "annotated_at": "2026-12-02T16:10:00+08:00",
+        "annotation_version": 3,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+      },
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "manual_annotation",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [
+        "duplicate_merged",
+        "cross_packet_duplicate",
+        "line_drift"
+      ],
+      "actions": [
+        "接手人签收人工处置结论「人工确认误报」（事由码 PLACEHOLDER-RSN-DOC-EXAMPLE，标注 ANN-PLACEHOLDER-01-B），按占位事由完成复核后归档。",
+        "重复提交间行号漂移（11、12）；已按 detect-secrets 身份键（类型+文件+哈希）合并，复核以哈希为准。",
+        "已合并 2 份基线包中的重复提交，两张清单均不重复计数。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [
+        "confirmed_false_positive"
+      ],
+      "line_drift": true,
+      "stale_version": false,
+      "duplicate_group": true,
+      "cross_packet_duplicate": true,
+      "collapsed_raw_duplicates": 0
+    },
+    {
+      "item_id": "ITEM-02",
+      "key": "JSON Web Token\u001fsrc/placeholder_payments.py\u001f3a272c99d781393a37f38e3827a5e69115c4ecf9",
+      "secret_type": "JSON Web Token",
+      "filename": "src/placeholder_payments.py",
+      "hashed_secret": "3a272c99d781393a37f38e3827a5e69115c4ecf9",
+      "line_numbers": [
+        22
+      ],
+      "sources": [
+        {
+          "key": "JSON Web Token\u001fsrc/placeholder_payments.py\u001f3a272c99d781393a37f38e3827a5e69115c4ecf9",
+          "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+          "packet_file": "baseline_packet_a_reviewer_on_leave.json",
+          "submitted_by": "reviewer_on_leave_placeholder",
+          "submitted_at": "2026-11-21T19:30:00+08:00",
+          "packet_entry_version": 2,
+          "line_number": 22,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [
+        {
+          "item_id": "ITEM-02",
+          "annotation_id": "ANN-PLACEHOLDER-02-A",
+          "disposition": "placeholder_test_fixture",
+          "reason_code": "PLACEHOLDER-RSN-TEST-FIXTURE",
+          "reason_text": "占位事由：令牌来自占位测试夹具，签名密钥为占位值，非真实凭据。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-17T14:20:00+08:00",
+          "annotation_version": 1,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-A-LEAVE"
+        }
+      ],
+      "approvals": [],
+      "effective_annotation": {
+        "item_id": "ITEM-02",
+        "annotation_id": "ANN-PLACEHOLDER-02-A",
+        "disposition": "placeholder_test_fixture",
+        "reason_code": "PLACEHOLDER-RSN-TEST-FIXTURE",
+        "reason_text": "占位事由：令牌来自占位测试夹具，签名密钥为占位值，非真实凭据。",
+        "annotator": "reviewer_on_leave_placeholder",
+        "annotated_at": "2026-11-17T14:20:00+08:00",
+        "annotation_version": 1,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-A-LEAVE"
+      },
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "manual_annotation",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [],
+      "actions": [
+        "接手人签收人工处置结论「占位测试夹具」（事由码 PLACEHOLDER-RSN-TEST-FIXTURE，标注 ANN-PLACEHOLDER-02-A），按占位事由完成复核后归档。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [
+        "placeholder_test_fixture"
+      ],
+      "line_drift": false,
+      "stale_version": false,
+      "duplicate_group": false,
+      "cross_packet_duplicate": false,
+      "collapsed_raw_duplicates": 0
+    },
+    {
+      "item_id": "ITEM-03",
+      "key": "Secret Keyword\u001ftests/placeholder_test_fixtures.py\u001f03316d109d70f065bb53a5404885c6abb1f80342",
+      "secret_type": "Secret Keyword",
+      "filename": "tests/placeholder_test_fixtures.py",
+      "hashed_secret": "03316d109d70f065bb53a5404885c6abb1f80342",
+      "line_numbers": [
+        40
+      ],
+      "sources": [
+        {
+          "key": "Secret Keyword\u001ftests/placeholder_test_fixtures.py\u001f03316d109d70f065bb53a5404885c6abb1f80342",
+          "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+          "packet_file": "baseline_packet_b_post_merge.json",
+          "submitted_by": "reviewer_merge_placeholder",
+          "submitted_at": "2026-12-02T16:20:00+08:00",
+          "packet_entry_version": 3,
+          "line_number": 40,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [
+        {
+          "item_id": "ITEM-03",
+          "annotation_id": "ANN-PLACEHOLDER-03-B",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-UNIT-FIXTURE",
+          "reason_text": "占位事由：单元测试中的占位关键字，已加入测试夹具与白名单（占位描述）。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-01T10:15:00+08:00",
+          "annotation_version": 1,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+        }
+      ],
+      "approvals": [],
+      "effective_annotation": {
+        "item_id": "ITEM-03",
+        "annotation_id": "ANN-PLACEHOLDER-03-B",
+        "disposition": "confirmed_false_positive",
+        "reason_code": "PLACEHOLDER-RSN-UNIT-FIXTURE",
+        "reason_text": "占位事由：单元测试中的占位关键字，已加入测试夹具与白名单（占位描述）。",
+        "annotator": "reviewer_merge_placeholder",
+        "annotated_at": "2026-12-01T10:15:00+08:00",
+        "annotation_version": 1,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+      },
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "manual_annotation",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [],
+      "actions": [
+        "接手人签收人工处置结论「人工确认误报」（事由码 PLACEHOLDER-RSN-UNIT-FIXTURE，标注 ANN-PLACEHOLDER-03-B），按占位事由完成复核后归档。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [
+        "confirmed_false_positive"
+      ],
+      "line_drift": false,
+      "stale_version": false,
+      "duplicate_group": false,
+      "cross_packet_duplicate": false,
+      "collapsed_raw_duplicates": 0
+    },
+    {
+      "item_id": "ITEM-04",
+      "key": "Private Key\u001fsrc/placeholder_shared_lib.py\u001f9367537061eccc6037fdf33f3e74427b26a4472d",
+      "secret_type": "Private Key",
+      "filename": "src/placeholder_shared_lib.py",
+      "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d",
+      "line_numbers": [
+        7
+      ],
+      "sources": [
+        {
+          "key": "Private Key\u001fsrc/placeholder_shared_lib.py\u001f9367537061eccc6037fdf33f3e74427b26a4472d",
+          "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+          "packet_file": "baseline_packet_a_reviewer_on_leave.json",
+          "submitted_by": "reviewer_on_leave_placeholder",
+          "submitted_at": "2026-11-21T19:30:00+08:00",
+          "packet_entry_version": 2,
+          "line_number": 7,
+          "is_verified": false,
+          "raw_index": 0
+        },
+        {
+          "key": "Private Key\u001fsrc/placeholder_shared_lib.py\u001f9367537061eccc6037fdf33f3e74427b26a4472d",
+          "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+          "packet_file": "baseline_packet_b_post_merge.json",
+          "submitted_by": "reviewer_merge_placeholder",
+          "submitted_at": "2026-12-02T16:20:00+08:00",
+          "packet_entry_version": 3,
+          "line_number": 7,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [
+        {
+          "item_id": "ITEM-04",
+          "annotation_id": "ANN-PLACEHOLDER-04-B",
+          "disposition": "remediated_rotated",
+          "reason_code": "PLACEHOLDER-RSN-ROTATED",
+          "reason_text": "占位事由（合并后重复提交）：与 A 包结论一致，旧占位私钥已轮换，重复提交仅为合并同步。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-02T16:12:00+08:00",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+        },
+        {
+          "item_id": "ITEM-04",
+          "annotation_id": "ANN-PLACEHOLDER-04-A",
+          "disposition": "remediated_rotated",
+          "reason_code": "PLACEHOLDER-RSN-ROTATED",
+          "reason_text": "占位事由：旧占位私钥已轮换，轮换工单 PLACEHOLDER-ROT-004 已关闭，基线仅作历史留痕。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-19T16:40:00+08:00",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-A-LEAVE"
+        }
+      ],
+      "approvals": [],
+      "effective_annotation": {
+        "item_id": "ITEM-04",
+        "annotation_id": "ANN-PLACEHOLDER-04-B",
+        "disposition": "remediated_rotated",
+        "reason_code": "PLACEHOLDER-RSN-ROTATED",
+        "reason_text": "占位事由（合并后重复提交）：与 A 包结论一致，旧占位私钥已轮换，重复提交仅为合并同步。",
+        "annotator": "reviewer_merge_placeholder",
+        "annotated_at": "2026-12-02T16:12:00+08:00",
+        "annotation_version": 3,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+      },
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "manual_annotation",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [
+        "duplicate_merged",
+        "cross_packet_duplicate"
+      ],
+      "actions": [
+        "接手人签收人工处置结论「已轮换/已修复留痕」（事由码 PLACEHOLDER-RSN-ROTATED，标注 ANN-PLACEHOLDER-04-B），按占位事由完成复核后归档。",
+        "已合并 2 份基线包中的重复提交，两张清单均不重复计数。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [
+        "remediated_rotated"
+      ],
+      "line_drift": false,
+      "stale_version": false,
+      "duplicate_group": true,
+      "cross_packet_duplicate": true,
+      "collapsed_raw_duplicates": 0
+    },
+    {
+      "item_id": "ITEM-05",
+      "key": "Base64 High Entropy String\u001fsrc/placeholder_new_module.py\u001f73b8fc9a650954b672fbd5a7c9a5c83ad4918b84",
+      "secret_type": "Base64 High Entropy String",
+      "filename": "src/placeholder_new_module.py",
+      "hashed_secret": "73b8fc9a650954b672fbd5a7c9a5c83ad4918b84",
+      "line_numbers": [
+        18
+      ],
+      "sources": [
+        {
+          "key": "Base64 High Entropy String\u001fsrc/placeholder_new_module.py\u001f73b8fc9a650954b672fbd5a7c9a5c83ad4918b84",
+          "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+          "packet_file": "baseline_packet_b_post_merge.json",
+          "submitted_by": "reviewer_merge_placeholder",
+          "submitted_at": "2026-12-02T16:20:00+08:00",
+          "packet_entry_version": 3,
+          "line_number": 18,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [],
+      "approvals": [],
+      "effective_annotation": null,
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "scan_auto",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [
+        "duplicate_merged",
+        "raw_duplicate_rows_collapsed"
+      ],
+      "actions": [
+        "接手人对扫描自动条目执行首次分诊，确认误报或真实风险并补录处置事由。",
+        "已折叠基线结果中完全重复的行，避免重复处置。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [],
+      "line_drift": false,
+      "stale_version": false,
+      "duplicate_group": true,
+      "cross_packet_duplicate": false,
+      "collapsed_raw_duplicates": 1
+    },
+    {
+      "item_id": "ITEM-06",
+      "key": "Secret Keyword\u001fconfig/placeholder_config.example.yaml\u001f2aabf2e5b026ce6940f1753e3b0a8a148f9b12f6",
+      "secret_type": "Secret Keyword",
+      "filename": "config/placeholder_config.example.yaml",
+      "hashed_secret": "2aabf2e5b026ce6940f1753e3b0a8a148f9b12f6",
+      "line_numbers": [
+        5
+      ],
+      "sources": [
+        {
+          "key": "Secret Keyword\u001fconfig/placeholder_config.example.yaml\u001f2aabf2e5b026ce6940f1753e3b0a8a148f9b12f6",
+          "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+          "packet_file": "baseline_packet_a_reviewer_on_leave.json",
+          "submitted_by": "reviewer_on_leave_placeholder",
+          "submitted_at": "2026-11-21T19:30:00+08:00",
+          "packet_entry_version": 2,
+          "line_number": 5,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [],
+      "approvals": [],
+      "effective_annotation": null,
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 2,
+      "record_class": "scan_auto",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [
+        "stale_entry_version"
+      ],
+      "actions": [
+        "接手人对扫描自动条目执行首次分诊，确认误报或真实风险并补录处置事由。",
+        "先按当前条目版本 v3 重新扫描，刷新行号/哈希绑定（合并后有效版本仍为 v2）。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [],
+      "line_drift": false,
+      "stale_version": true,
+      "duplicate_group": false,
+      "cross_packet_duplicate": false,
+      "collapsed_raw_duplicates": 0
+    },
+    {
+      "item_id": "ITEM-07",
+      "key": "AWS Access Key\u001fsrc/placeholder_gateway.py\u001fc2a124d3ed9d34dac64a747bf93e1ae9b99c07ef",
+      "secret_type": "AWS Access Key",
+      "filename": "src/placeholder_gateway.py",
+      "hashed_secret": "c2a124d3ed9d34dac64a747bf93e1ae9b99c07ef",
+      "line_numbers": [
+        33
+      ],
+      "sources": [
+        {
+          "key": "AWS Access Key\u001fsrc/placeholder_gateway.py\u001fc2a124d3ed9d34dac64a747bf93e1ae9b99c07ef",
+          "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+          "packet_file": "baseline_packet_b_post_merge.json",
+          "submitted_by": "reviewer_merge_placeholder",
+          "submitted_at": "2026-12-02T16:20:00+08:00",
+          "packet_entry_version": 3,
+          "line_number": 33,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [
+        {
+          "item_id": "ITEM-07",
+          "annotation_id": "ANN-PLACEHOLDER-07-B",
+          "disposition": "accepted_risk_exception",
+          "reason_code": "PLACEHOLDER-RSN-GATEWAY-DELEGATED",
+          "reason_text": "占位事由：网关中的占位 AWS 密钥为历史集成例外，平台团队批准并明确委托接手团队继续监控与到期续批。",
+          "annotator": "approver-platform-placeholder",
+          "annotated_at": "2026-09-10T15:00:00+08:00",
+          "annotation_version": 1,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+        }
+      ],
+      "approvals": [
+        {
+          "approval_id": "APR-PLACEHOLDER-DELEG-07",
+          "approved_by": "approver-platform-placeholder",
+          "approved_at": "2026-09-10T15:00:00+08:00",
+          "expires_at": "2027-09-10",
+          "scope": "placeholder-gateway-risk-acceptance",
+          "delegated_teams": [
+            "team-successor-placeholder"
+          ],
+          "handoff_delegation": true,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+        }
+      ],
+      "effective_annotation": {
+        "item_id": "ITEM-07",
+        "annotation_id": "ANN-PLACEHOLDER-07-B",
+        "disposition": "accepted_risk_exception",
+        "reason_code": "PLACEHOLDER-RSN-GATEWAY-DELEGATED",
+        "reason_text": "占位事由：网关中的占位 AWS 密钥为历史集成例外，平台团队批准并明确委托接手团队继续监控与到期续批。",
+        "annotator": "approver-platform-placeholder",
+        "annotated_at": "2026-09-10T15:00:00+08:00",
+        "annotation_version": 1,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+      },
+      "approval": {
+        "approval_id": "APR-PLACEHOLDER-DELEG-07",
+        "approved_by": "approver-platform-placeholder",
+        "approved_at": "2026-09-10T15:00:00+08:00",
+        "expires_at": "2027-09-10",
+        "scope": "placeholder-gateway-risk-acceptance",
+        "delegated_teams": [
+          "team-successor-placeholder"
+        ],
+        "handoff_delegation": true,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+      },
+      "owner_team": "team-platform-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "approved_exception",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [
+        "approved_exception_delegated"
+      ],
+      "actions": [
+        "接手人按已明确委托的例外 APR-PLACEHOLDER-DELEG-07 继续监控（有效期至 2027-09-10），到期前发起续批。"
+      ],
+      "conflict": false,
+      "conflicting_dispositions": [
+        "accepted_risk_exception"
+      ],
+      "line_drift": false,
+      "stale_version": false,
+      "duplicate_group": false,
+      "cross_packet_duplicate": false,
+      "collapsed_raw_duplicates": 0
+    },
+    {
+      "item_id": "ITEM-12",
+      "key": "Slack Token\u001fsrc/placeholder_conflict.py\u001f5be69fcb38c5acbe095a708798a650f4216e1377",
+      "secret_type": "Slack Token",
+      "filename": "src/placeholder_conflict.py",
+      "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377",
+      "line_numbers": [
+        60
+      ],
+      "sources": [
+        {
+          "key": "Slack Token\u001fsrc/placeholder_conflict.py\u001f5be69fcb38c5acbe095a708798a650f4216e1377",
+          "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+          "packet_file": "baseline_packet_a_reviewer_on_leave.json",
+          "submitted_by": "reviewer_on_leave_placeholder",
+          "submitted_at": "2026-11-21T19:30:00+08:00",
+          "packet_entry_version": 2,
+          "line_number": 60,
+          "is_verified": false,
+          "raw_index": 0
+        },
+        {
+          "key": "Slack Token\u001fsrc/placeholder_conflict.py\u001f5be69fcb38c5acbe095a708798a650f4216e1377",
+          "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+          "packet_file": "baseline_packet_b_post_merge.json",
+          "submitted_by": "reviewer_merge_placeholder",
+          "submitted_at": "2026-12-02T16:20:00+08:00",
+          "packet_entry_version": 3,
+          "line_number": 60,
+          "is_verified": false,
+          "raw_index": 0
+        }
+      ],
+      "annotations": [
+        {
+          "item_id": "ITEM-12",
+          "annotation_id": "ANN-PLACEHOLDER-12-B",
+          "disposition": "suspected_real",
+          "reason_code": "PLACEHOLDER-RSN-CONFLICT-B",
+          "reason_text": "占位事由（B 包合并后重提，与 A 包冲突）：合并重扫认为该 Slack 占位令牌可能对应真实 webhook，需重新验证后定稿。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-02T16:15:00+08:00",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+        },
+        {
+          "item_id": "ITEM-12",
+          "annotation_id": "ANN-PLACEHOLDER-12-A",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-CONFLICT-A",
+          "reason_text": "占位事由（A 包）：休假审阅人判定该 Slack 占位令牌为文档示例，倾向误报。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-15T17:00:00+08:00",
+          "annotation_version": 2,
+          "entry_version": 2,
+          "source_packet": "PKT-PLACEHOLDER-A-LEAVE"
+        }
+      ],
+      "approvals": [],
+      "effective_annotation": {
+        "item_id": "ITEM-12",
+        "annotation_id": "ANN-PLACEHOLDER-12-B",
+        "disposition": "suspected_real",
+        "reason_code": "PLACEHOLDER-RSN-CONFLICT-B",
+        "reason_text": "占位事由（B 包合并后重提，与 A 包冲突）：合并重扫认为该 Slack 占位令牌可能对应真实 webhook，需重新验证后定稿。",
+        "annotator": "reviewer_merge_placeholder",
+        "annotated_at": "2026-12-02T16:15:00+08:00",
+        "annotation_version": 3,
+        "entry_version": 3,
+        "source_packet": "PKT-PLACEHOLDER-B-MERGE"
+      },
+      "approval": null,
+      "owner_team": "team-successor-placeholder",
+      "delegated_teams": [
+        "team-successor-placeholder"
+      ],
+      "entry_version": 3,
+      "record_class": "manual_annotation",
+      "route": "transfer_to_successor",
+      "block_reasons": [],
+      "flags": [
+        "duplicate_merged",
+        "cross_packet_duplicate",
+        "annotation_conflict"
+      ],
+      "actions": [
+        "接手人签收人工处置结论「疑似真实，待复验」（事由码 PLACEHOLDER-RSN-CONFLICT-B，标注 ANN-PLACEHOLDER-12-B），按占位事由完成复核后归档。",
+        "合并后重复提交的处置不一致（confirmed_false_positive / suspected_real）：暂以最新标注 ANN-PLACEHOLDER-12-B（annotation v3）为暂定结论，需重新验证后定稿。",
+        "已合并 2 份基线包中的重复提交，两张清单均不重复计数。"
+      ],
+      "conflict": true,
+      "conflicting_dispositions": [
+        "confirmed_false_positive",
+        "suspected_real"
+      ],
+      "line_drift": false,
+      "stale_version": false,
+      "duplicate_group": true,
+      "cross_packet_duplicate": true,
+      "collapsed_raw_duplicates": 0
+    }
+  ]
+}

@@ -1,0 +1,267 @@
+{
+  "as_of": "2026-12-04",
+  "current_entry_version": 3,
+  "stats": {
+    "packet_count": 2,
+    "packet_ids": [
+      "PKT-PLACEHOLDER-A-LEAVE",
+      "PKT-PLACEHOLDER-B-MERGE"
+    ],
+    "raw_result_rows": 17,
+    "collapsed_exact_duplicate_rows": 1,
+    "unique_findings": 12,
+    "cross_packet_duplicate_groups": 4,
+    "merge_audit_groups": 5,
+    "stale_entry_items": [
+      "ITEM-06",
+      "ITEM-09"
+    ],
+    "line_drift_items": [
+      "ITEM-01",
+      "ITEM-11"
+    ],
+    "conflict_items": [
+      "ITEM-12"
+    ],
+    "class_counts": {
+      "manual_annotation": 6,
+      "scan_auto": 3,
+      "approved_exception": 3
+    },
+    "approved_exception_blocked": [
+      "ITEM-09",
+      "ITEM-10"
+    ],
+    "transfer_count": 8,
+    "wait_original_count": 4,
+    "transfer_ids": [
+      "ITEM-01",
+      "ITEM-02",
+      "ITEM-03",
+      "ITEM-04",
+      "ITEM-05",
+      "ITEM-06",
+      "ITEM-07",
+      "ITEM-12"
+    ],
+    "wait_original_ids": [
+      "ITEM-08",
+      "ITEM-09",
+      "ITEM-10",
+      "ITEM-11"
+    ]
+  },
+  "packets": [
+    {
+      "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+      "packet_file": "baseline_packet_a_reviewer_on_leave.json",
+      "submitted_by": "reviewer_on_leave_placeholder",
+      "submitted_at": "2026-11-21T19:30:00+08:00",
+      "entry_record_version": 2,
+      "raw_rows_total": 8,
+      "collapsed_raw_duplicates": 0,
+      "handoff_record_count": 8
+    },
+    {
+      "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+      "packet_file": "baseline_packet_b_post_merge.json",
+      "submitted_by": "reviewer_merge_placeholder",
+      "submitted_at": "2026-12-02T16:20:00+08:00",
+      "entry_record_version": 3,
+      "raw_rows_total": 9,
+      "collapsed_raw_duplicates": 1,
+      "handoff_record_count": 8
+    }
+  ],
+  "merge_groups": [
+    {
+      "item_id": "ITEM-01",
+      "filename": "src/placeholder_shared_service.py",
+      "secret_type": "Secret Keyword",
+      "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd",
+      "canonical_identity": {
+        "type": "Secret Keyword",
+        "filename": "src/placeholder_shared_service.py",
+        "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd"
+      },
+      "packets": [
+        "PKT-PLACEHOLDER-A-LEAVE",
+        "PKT-PLACEHOLDER-B-MERGE"
+      ],
+      "source_lines": [
+        11,
+        12
+      ],
+      "source_count": 2,
+      "collapsed_raw_duplicate_rows": 0,
+      "annotation_submissions": [
+        {
+          "packet": "PKT-PLACEHOLDER-B-MERGE",
+          "annotation_id": "ANN-PLACEHOLDER-01-B",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "disposition": "confirmed_false_positive",
+          "annotated_at": "2026-12-02T16:10:00+08:00"
+        },
+        {
+          "packet": "PKT-PLACEHOLDER-A-LEAVE",
+          "annotation_id": "ANN-PLACEHOLDER-01-A",
+          "annotation_version": 2,
+          "entry_version": 2,
+          "disposition": "confirmed_false_positive",
+          "annotated_at": "2026-11-18T10:05:00+08:00"
+        }
+      ],
+      "winning_annotation_id": "ANN-PLACEHOLDER-01-B",
+      "conflict": false,
+      "conflicting_dispositions": [
+        "confirmed_false_positive"
+      ],
+      "line_drift": true,
+      "resolution": "跨包重复提交：按最新 annotation_version/时间合并，旧版本留痕"
+    },
+    {
+      "item_id": "ITEM-04",
+      "filename": "src/placeholder_shared_lib.py",
+      "secret_type": "Private Key",
+      "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d",
+      "canonical_identity": {
+        "type": "Private Key",
+        "filename": "src/placeholder_shared_lib.py",
+        "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d"
+      },
+      "packets": [
+        "PKT-PLACEHOLDER-A-LEAVE",
+        "PKT-PLACEHOLDER-B-MERGE"
+      ],
+      "source_lines": [
+        7
+      ],
+      "source_count": 2,
+      "collapsed_raw_duplicate_rows": 0,
+      "annotation_submissions": [
+        {
+          "packet": "PKT-PLACEHOLDER-B-MERGE",
+          "annotation_id": "ANN-PLACEHOLDER-04-B",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "disposition": "remediated_rotated",
+          "annotated_at": "2026-12-02T16:12:00+08:00"
+        },
+        {
+          "packet": "PKT-PLACEHOLDER-A-LEAVE",
+          "annotation_id": "ANN-PLACEHOLDER-04-A",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "disposition": "remediated_rotated",
+          "annotated_at": "2026-11-19T16:40:00+08:00"
+        }
+      ],
+      "winning_annotation_id": "ANN-PLACEHOLDER-04-B",
+      "conflict": false,
+      "conflicting_dispositions": [
+        "remediated_rotated"
+      ],
+      "line_drift": false,
+      "resolution": "跨包重复提交内容一致：去重并保留最新提交"
+    },
+    {
+      "item_id": "ITEM-05",
+      "filename": "src/placeholder_new_module.py",
+      "secret_type": "Base64 High Entropy String",
+      "hashed_secret": "73b8fc9a650954b672fbd5a7c9a5c83ad4918b84",
+      "canonical_identity": {
+        "type": "Base64 High Entropy String",
+        "filename": "src/placeholder_new_module.py",
+        "hashed_secret": "73b8fc9a650954b672fbd5a7c9a5c83ad4918b84"
+      },
+      "packets": [
+        "PKT-PLACEHOLDER-B-MERGE"
+      ],
+      "source_lines": [
+        18
+      ],
+      "source_count": 1,
+      "collapsed_raw_duplicate_rows": 1,
+      "annotation_submissions": [],
+      "winning_annotation_id": null,
+      "conflict": false,
+      "conflicting_dispositions": [],
+      "line_drift": false,
+      "resolution": "包内完全重复行已折叠，按规范身份保留一条"
+    },
+    {
+      "item_id": "ITEM-11",
+      "filename": "legacy/placeholder_legacy_cron.py",
+      "secret_type": "Hex High Entropy String",
+      "hashed_secret": "0983a51aa037031be7248fc8ba8b5b968ef89ae3",
+      "canonical_identity": {
+        "type": "Hex High Entropy String",
+        "filename": "legacy/placeholder_legacy_cron.py",
+        "hashed_secret": "0983a51aa037031be7248fc8ba8b5b968ef89ae3"
+      },
+      "packets": [
+        "PKT-PLACEHOLDER-A-LEAVE",
+        "PKT-PLACEHOLDER-B-MERGE"
+      ],
+      "source_lines": [
+        54,
+        57
+      ],
+      "source_count": 2,
+      "collapsed_raw_duplicate_rows": 0,
+      "annotation_submissions": [],
+      "winning_annotation_id": null,
+      "conflict": false,
+      "conflicting_dispositions": [],
+      "line_drift": true,
+      "resolution": "扫描行按 detect-secrets 身份键合并，行号漂移仅作提示"
+    },
+    {
+      "item_id": "ITEM-12",
+      "filename": "src/placeholder_conflict.py",
+      "secret_type": "Slack Token",
+      "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377",
+      "canonical_identity": {
+        "type": "Slack Token",
+        "filename": "src/placeholder_conflict.py",
+        "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377"
+      },
+      "packets": [
+        "PKT-PLACEHOLDER-A-LEAVE",
+        "PKT-PLACEHOLDER-B-MERGE"
+      ],
+      "source_lines": [
+        60
+      ],
+      "source_count": 2,
+      "collapsed_raw_duplicate_rows": 0,
+      "annotation_submissions": [
+        {
+          "packet": "PKT-PLACEHOLDER-B-MERGE",
+          "annotation_id": "ANN-PLACEHOLDER-12-B",
+          "annotation_version": 3,
+          "entry_version": 3,
+          "disposition": "suspected_real",
+          "annotated_at": "2026-12-02T16:15:00+08:00"
+        },
+        {
+          "packet": "PKT-PLACEHOLDER-A-LEAVE",
+          "annotation_id": "ANN-PLACEHOLDER-12-A",
+          "annotation_version": 2,
+          "entry_version": 2,
+          "disposition": "confirmed_false_positive",
+          "annotated_at": "2026-11-15T17:00:00+08:00"
+        }
+      ],
+      "winning_annotation_id": "ANN-PLACEHOLDER-12-B",
+      "conflict": true,
+      "conflicting_dispositions": [
+        "confirmed_false_positive",
+        "suspected_real"
+      ],
+      "line_drift": false,
+      "resolution": "冲突保留：全部提交留痕，最新标注为暂定结论，标记冲突待复验裁决"
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+{
+  "version": "1.5.0",
+  "generated_at": "2026-12-02T15:00:00Z",
+  "plugins_used": [
+    {"name": "KeywordDetector"},
+    {"name": "JwtTokenDetector"},
+    {"name": "PrivateKeyDetector"},
+    {"name": "Base64HighEntropyString", "limit": 4.5},
+    {"name": "HexHighEntropyString", "limit": 3.0},
+    {"name": "AWSKeyDetector"},
+    {"name": "StripeDetector"},
+    {"name": "AzureStorageKeyDetector"},
+    {"name": "BasicAuthDetector"},
+    {"name": "SlackDetector"}
+  ],
+  "filters_used": [
+    {"path": "detect_secrets.filters.common.is_baseline_file", "filename": ".secrets.baseline"},
+    {"path": "detect_secrets.filters.heuristic.is_templated_secret"},
+    {"path": "detect_secrets.filters.regex.should_exclude_file", "pattern": ["test*"]}
+  ],
+  "results": {
+    "src/placeholder_shared_service.py": [
+      {
+        "type": "Secret Keyword",
+        "filename": "src/placeholder_shared_service.py",
+        "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd",
+        "is_verified": false,
+        "line_number": 12
+      }
+    ],
+    "tests/placeholder_test_fixtures.py": [
+      {
+        "type": "Secret Keyword",
+        "filename": "tests/placeholder_test_fixtures.py",
+        "hashed_secret": "03316d109d70f065bb53a5404885c6abb1f80342",
+        "is_verified": false,
+        "line_number": 40
+      }
+    ],
+    "src/placeholder_shared_lib.py": [
+      {
+        "type": "Private Key",
+        "filename": "src/placeholder_shared_lib.py",
+        "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d",
+        "is_verified": false,
+        "line_number": 7
+      }
+    ],
+    "src/placeholder_new_module.py": [
+      {
+        "type": "Base64 High Entropy String",
+        "filename": "src/placeholder_new_module.py",
+        "hashed_secret": "73b8fc9a650954b672fbd5a7c9a5c83ad4918b84",
+        "is_verified": false,
+        "line_number": 18
+      },
+      {
+        "type": "Base64 High Entropy String",
+        "filename": "src/placeholder_new_module.py",
+        "hashed_secret": "73b8fc9a650954b672fbd5a7c9a5c83ad4918b84",
+        "is_verified": false,
+        "line_number": 18
+      }
+    ],
+    "src/placeholder_gateway.py": [
+      {
+        "type": "AWS Access Key",
+        "filename": "src/placeholder_gateway.py",
+        "hashed_secret": "c2a124d3ed9d34dac64a747bf93e1ae9b99c07ef",
+        "is_verified": false,
+        "line_number": 33
+      }
+    ],
+    "ops/placeholder_deploy_script.sh": [
+      {
+        "type": "Basic Auth Credentials",
+        "filename": "ops/placeholder_deploy_script.sh",
+        "hashed_secret": "4eebf87b9dec452c56958ff80b6f525636b1362e",
+        "is_verified": false,
+        "line_number": 25
+      }
+    ],
+    "legacy/placeholder_legacy_cron.py": [
+      {
+        "type": "Hex High Entropy String",
+        "filename": "legacy/placeholder_legacy_cron.py",
+        "hashed_secret": "0983a51aa037031be7248fc8ba8b5b968ef89ae3",
+        "is_verified": false,
+        "line_number": 57
+      }
+    ],
+    "src/placeholder_conflict.py": [
+      {
+        "type": "Slack Token",
+        "filename": "src/placeholder_conflict.py",
+        "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377",
+        "is_verified": false,
+        "line_number": 60
+      }
+    ]
+  },
+  "handoff": {
+    "packet_id": "PKT-PLACEHOLDER-B-MERGE",
+    "kind": "detect-secrets-baseline-handoff-placeholder",
+    "submitted_by": "reviewer_merge_placeholder",
+    "submitted_at": "2026-12-02T16:20:00+08:00",
+    "entry_record_version": 3,
+    "successor_team": "team-successor-placeholder",
+    "original_team": "team-original-placeholder",
+    "note": "占位演示数据：合并后重新导出的第二份半重叠基线，含重复提交、冲突重判与新增条目；所有值均为占位。",
+    "items": [
+      {
+        "item_id": "ITEM-01",
+        "match": {
+          "type": "Secret Keyword",
+          "filename": "src/placeholder_shared_service.py",
+          "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd"
+        },
+        "line_number_hint": 12,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-01-B",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-DOC-EXAMPLE",
+          "reason_text": "占位事由（合并后重提）：合并导致行号由 11 移至 12，身份哈希不变，结论仍为文档示例误报。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-02T16:10:00+08:00",
+          "annotation_version": 3
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-03",
+        "match": {
+          "type": "Secret Keyword",
+          "filename": "tests/placeholder_test_fixtures.py",
+          "hashed_secret": "03316d109d70f065bb53a5404885c6abb1f80342"
+        },
+        "line_number_hint": 40,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-03-B",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-UNIT-FIXTURE",
+          "reason_text": "占位事由：单元测试中的占位关键字，已加入测试夹具与白名单（占位描述）。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-01T10:15:00+08:00",
+          "annotation_version": 1
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-04",
+        "match": {
+          "type": "Private Key",
+          "filename": "src/placeholder_shared_lib.py",
+          "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d"
+        },
+        "line_number_hint": 7,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-04-B",
+          "disposition": "remediated_rotated",
+          "reason_code": "PLACEHOLDER-RSN-ROTATED",
+          "reason_text": "占位事由（合并后重复提交）：与 A 包结论一致，旧占位私钥已轮换，重复提交仅为合并同步。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-02T16:12:00+08:00",
+          "annotation_version": 3
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-05",
+        "match": {
+          "type": "Base64 High Entropy String",
+          "filename": "src/placeholder_new_module.py",
+          "hashed_secret": "73b8fc9a650954b672fbd5a7c9a5c83ad4918b84"
+        },
+        "line_number_hint": 18,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": null,
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-07",
+        "match": {
+          "type": "AWS Access Key",
+          "filename": "src/placeholder_gateway.py",
+          "hashed_secret": "c2a124d3ed9d34dac64a747bf93e1ae9b99c07ef"
+        },
+        "line_number_hint": 33,
+        "owner_team": "team-platform-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-07-B",
+          "disposition": "accepted_risk_exception",
+          "reason_code": "PLACEHOLDER-RSN-GATEWAY-DELEGATED",
+          "reason_text": "占位事由：网关中的占位 AWS 密钥为历史集成例外，平台团队批准并明确委托接手团队继续监控与到期续批。",
+          "annotator": "approver-platform-placeholder",
+          "annotated_at": "2026-09-10T15:00:00+08:00",
+          "annotation_version": 1
+        },
+        "approval": {
+          "approval_id": "APR-PLACEHOLDER-DELEG-07",
+          "approved_by": "approver-platform-placeholder",
+          "approved_at": "2026-09-10T15:00:00+08:00",
+          "expires_at": "2027-09-10",
+          "scope": "placeholder-gateway-risk-acceptance",
+          "delegated_teams": ["team-successor-placeholder"],
+          "handoff_delegation": true,
+          "approval_record_version": 3
+        }
+      },
+      {
+        "item_id": "ITEM-10",
+        "match": {
+          "type": "Basic Auth Credentials",
+          "filename": "ops/placeholder_deploy_script.sh",
+          "hashed_secret": "4eebf87b9dec452c56958ff80b6f525636b1362e"
+        },
+        "line_number_hint": 25,
+        "owner_team": "team-original-placeholder",
+        "delegated_teams": [],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-10-B",
+          "disposition": "accepted_risk_exception",
+          "reason_code": "PLACEHOLDER-RSN-DEPLOY-EXPIRED",
+          "reason_text": "占位事由：部署脚本中的占位 Basic Auth 为例外凭据，原团队批准有效期至 2026-11-30，基准日 2026-12-04 已过期，且未委托接手团队。",
+          "annotator": "approver-original-placeholder",
+          "annotated_at": "2025-12-01T10:00:00+08:00",
+          "annotation_version": 1
+        },
+        "approval": {
+          "approval_id": "APR-PLACEHOLDER-EXPIRED-10",
+          "approved_by": "approver-original-placeholder",
+          "approved_at": "2025-12-01T10:00:00+08:00",
+          "expires_at": "2026-11-30",
+          "scope": "team-original-placeholder-only",
+          "delegated_teams": [],
+          "handoff_delegation": false,
+          "approval_record_version": 3
+        }
+      },
+      {
+        "item_id": "ITEM-11",
+        "match": {
+          "type": "Hex High Entropy String",
+          "filename": "legacy/placeholder_legacy_cron.py",
+          "hashed_secret": "0983a51aa037031be7248fc8ba8b5b968ef89ae3"
+        },
+        "line_number_hint": 57,
+        "owner_team": "team-original-placeholder",
+        "delegated_teams": [],
+        "entry_version": 3,
+        "annotation": null,
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-12",
+        "match": {
+          "type": "Slack Token",
+          "filename": "src/placeholder_conflict.py",
+          "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377"
+        },
+        "line_number_hint": 60,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-12-B",
+          "disposition": "suspected_real",
+          "reason_code": "PLACEHOLDER-RSN-CONFLICT-B",
+          "reason_text": "占位事由（B 包合并后重提，与 A 包冲突）：合并重扫认为该 Slack 占位令牌可能对应真实 webhook，需重新验证后定稿。",
+          "annotator": "reviewer_merge_placeholder",
+          "annotated_at": "2026-12-02T16:15:00+08:00",
+          "annotation_version": 3
+        },
+        "approval": null
+      }
+    ]
+  }
+}

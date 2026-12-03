@@ -1,0 +1,276 @@
+{
+  "version": "1.5.0",
+  "generated_at": "2026-11-21T18:00:00Z",
+  "plugins_used": [
+    {"name": "KeywordDetector"},
+    {"name": "JwtTokenDetector"},
+    {"name": "PrivateKeyDetector"},
+    {"name": "Base64HighEntropyString", "limit": 4.5},
+    {"name": "HexHighEntropyString", "limit": 3.0},
+    {"name": "AWSKeyDetector"},
+    {"name": "StripeDetector"},
+    {"name": "AzureStorageKeyDetector"},
+    {"name": "BasicAuthDetector"},
+    {"name": "SlackDetector"}
+  ],
+  "filters_used": [
+    {"path": "detect_secrets.filters.common.is_baseline_file", "filename": ".secrets.baseline"},
+    {"path": "detect_secrets.filters.heuristic.is_templated_secret"},
+    {"path": "detect_secrets.filters.regex.should_exclude_file", "pattern": ["test*"]}
+  ],
+  "results": {
+    "src/placeholder_shared_service.py": [
+      {
+        "type": "Secret Keyword",
+        "filename": "src/placeholder_shared_service.py",
+        "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd",
+        "is_verified": false,
+        "line_number": 11
+      }
+    ],
+    "src/placeholder_payments.py": [
+      {
+        "type": "JSON Web Token",
+        "filename": "src/placeholder_payments.py",
+        "hashed_secret": "3a272c99d781393a37f38e3827a5e69115c4ecf9",
+        "is_verified": false,
+        "line_number": 22
+      }
+    ],
+    "src/placeholder_shared_lib.py": [
+      {
+        "type": "Private Key",
+        "filename": "src/placeholder_shared_lib.py",
+        "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d",
+        "is_verified": false,
+        "line_number": 7
+      }
+    ],
+    "config/placeholder_config.example.yaml": [
+      {
+        "type": "Secret Keyword",
+        "filename": "config/placeholder_config.example.yaml",
+        "hashed_secret": "2aabf2e5b026ce6940f1753e3b0a8a148f9b12f6",
+        "is_verified": false,
+        "line_number": 5
+      }
+    ],
+    "legacy/placeholder_billing_legacy.py": [
+      {
+        "type": "Stripe Access Key",
+        "filename": "legacy/placeholder_billing_legacy.py",
+        "hashed_secret": "4732ff15ecb87bec53524ea152b18cb060ac9c1f",
+        "is_verified": false,
+        "line_number": 88
+      }
+    ],
+    "legacy/placeholder_iam_legacy.py": [
+      {
+        "type": "Azure Storage Account access key",
+        "filename": "legacy/placeholder_iam_legacy.py",
+        "hashed_secret": "a120df7f01637e0c2864b39f93bf4a3e4c5b1a8f",
+        "is_verified": false,
+        "line_number": 12
+      }
+    ],
+    "legacy/placeholder_legacy_cron.py": [
+      {
+        "type": "Hex High Entropy String",
+        "filename": "legacy/placeholder_legacy_cron.py",
+        "hashed_secret": "0983a51aa037031be7248fc8ba8b5b968ef89ae3",
+        "is_verified": false,
+        "line_number": 54
+      }
+    ],
+    "src/placeholder_conflict.py": [
+      {
+        "type": "Slack Token",
+        "filename": "src/placeholder_conflict.py",
+        "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377",
+        "is_verified": false,
+        "line_number": 60
+      }
+    ]
+  },
+  "handoff": {
+    "packet_id": "PKT-PLACEHOLDER-A-LEAVE",
+    "kind": "detect-secrets-baseline-handoff-placeholder",
+    "submitted_by": "reviewer_on_leave_placeholder",
+    "submitted_at": "2026-11-21T19:30:00+08:00",
+    "entry_record_version": 2,
+    "successor_team": "team-successor-placeholder",
+    "original_team": "team-original-placeholder",
+    "note": "占位演示数据：休假审阅人最后一次导出的基线与处置事由；所有值均为占位。",
+    "items": [
+      {
+        "item_id": "ITEM-01",
+        "match": {
+          "type": "Secret Keyword",
+          "filename": "src/placeholder_shared_service.py",
+          "hashed_secret": "518e85a62d04a9f7480fb4965ea845af104632cd"
+        },
+        "line_number_hint": 11,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 2,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-01-A",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-DOC-EXAMPLE",
+          "reason_text": "占位事由：该行是文档示例中的假关键字，休假审阅人已核对为误报（占位描述，不含真实信息）。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-18T10:05:00+08:00",
+          "annotation_version": 2
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-02",
+        "match": {
+          "type": "JSON Web Token",
+          "filename": "src/placeholder_payments.py",
+          "hashed_secret": "3a272c99d781393a37f38e3827a5e69115c4ecf9"
+        },
+        "line_number_hint": 22,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-02-A",
+          "disposition": "placeholder_test_fixture",
+          "reason_code": "PLACEHOLDER-RSN-TEST-FIXTURE",
+          "reason_text": "占位事由：令牌来自占位测试夹具，签名密钥为占位值，非真实凭据。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-17T14:20:00+08:00",
+          "annotation_version": 1
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-04",
+        "match": {
+          "type": "Private Key",
+          "filename": "src/placeholder_shared_lib.py",
+          "hashed_secret": "9367537061eccc6037fdf33f3e74427b26a4472d"
+        },
+        "line_number_hint": 7,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-04-A",
+          "disposition": "remediated_rotated",
+          "reason_code": "PLACEHOLDER-RSN-ROTATED",
+          "reason_text": "占位事由：旧占位私钥已轮换，轮换工单 PLACEHOLDER-ROT-004 已关闭，基线仅作历史留痕。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-19T16:40:00+08:00",
+          "annotation_version": 3
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-06",
+        "match": {
+          "type": "Secret Keyword",
+          "filename": "config/placeholder_config.example.yaml",
+          "hashed_secret": "2aabf2e5b026ce6940f1753e3b0a8a148f9b12f6"
+        },
+        "line_number_hint": 5,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 2,
+        "annotation": null,
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-08",
+        "match": {
+          "type": "Stripe Access Key",
+          "filename": "legacy/placeholder_billing_legacy.py",
+          "hashed_secret": "4732ff15ecb87bec53524ea152b18cb060ac9c1f"
+        },
+        "line_number_hint": 88,
+        "owner_team": "team-original-placeholder",
+        "delegated_teams": [],
+        "entry_version": 3,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-08-A",
+          "disposition": "confirmed_real_needs_rotation",
+          "reason_code": "PLACEHOLDER-RSN-ORIGINAL-BILLING",
+          "reason_text": "占位事由：原团队确认该 Stripe 占位密钥对应旧计费账户；处置记录在原团队工单 PLACEHOLDER-TICKET-08 中，接手人无该系统与仓库权限，不能随基线移交事由证据。",
+          "annotator": "reviewer-original-placeholder",
+          "annotated_at": "2026-11-16T11:00:00+08:00",
+          "annotation_version": 2
+        },
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-09",
+        "match": {
+          "type": "Azure Storage Account access key",
+          "filename": "legacy/placeholder_iam_legacy.py",
+          "hashed_secret": "a120df7f01637e0c2864b39f93bf4a3e4c5b1a8f"
+        },
+        "line_number_hint": 12,
+        "owner_team": "team-original-placeholder",
+        "delegated_teams": [],
+        "entry_version": 2,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-09-A",
+          "disposition": "accepted_risk_exception",
+          "reason_code": "PLACEHOLDER-RSN-ORIGINAL-IAM-EXC",
+          "reason_text": "占位事由：原团队批准的旧 IAM 存储密钥风险例外，审批范围仅限原团队；条目版本落后，合并后需原团队重新绑定。",
+          "annotator": "approver-original-placeholder",
+          "annotated_at": "2026-08-01T09:30:00+08:00",
+          "annotation_version": 1
+        },
+        "approval": {
+          "approval_id": "APR-PLACEHOLDER-OWN-09",
+          "approved_by": "approver-original-placeholder",
+          "approved_at": "2026-08-01T09:30:00+08:00",
+          "expires_at": "2027-03-01",
+          "scope": "team-original-placeholder-only",
+          "delegated_teams": [],
+          "handoff_delegation": false,
+          "approval_record_version": 2
+        }
+      },
+      {
+        "item_id": "ITEM-11",
+        "match": {
+          "type": "Hex High Entropy String",
+          "filename": "legacy/placeholder_legacy_cron.py",
+          "hashed_secret": "0983a51aa037031be7248fc8ba8b5b968ef89ae3"
+        },
+        "line_number_hint": 54,
+        "owner_team": "team-original-placeholder",
+        "delegated_teams": [],
+        "entry_version": 2,
+        "annotation": null,
+        "approval": null
+      },
+      {
+        "item_id": "ITEM-12",
+        "match": {
+          "type": "Slack Token",
+          "filename": "src/placeholder_conflict.py",
+          "hashed_secret": "5be69fcb38c5acbe095a708798a650f4216e1377"
+        },
+        "line_number_hint": 60,
+        "owner_team": "team-successor-placeholder",
+        "delegated_teams": ["team-successor-placeholder"],
+        "entry_version": 2,
+        "annotation": {
+          "annotation_id": "ANN-PLACEHOLDER-12-A",
+          "disposition": "confirmed_false_positive",
+          "reason_code": "PLACEHOLDER-RSN-CONFLICT-A",
+          "reason_text": "占位事由（A 包）：休假审阅人判定该 Slack 占位令牌为文档示例，倾向误报。",
+          "annotator": "reviewer_on_leave_placeholder",
+          "annotated_at": "2026-11-15T17:00:00+08:00",
+          "annotation_version": 2
+        },
+        "approval": null
+      }
+    ]
+  }
+}
