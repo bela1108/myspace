@@ -35,6 +35,11 @@ setup(
     packages=["signedjson"],
     description="Sign JSON with Ed25519 signatures",
     use_scm_version=True,
+    entry_points={
+        "console_scripts": [
+            "signedjson-public-view=signedjson.public_view:main",
+        ],
+    },
     setup_requires=["setuptools_scm"],
     install_requires=[
         "canonicaljson>=1.0.0",
