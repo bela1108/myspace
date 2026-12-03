@@ -20,7 +20,13 @@ from itertools import zip_longest
 
 from marshmallow import class_registry, types
 from marshmallow import fields as ma_fields
-from marshmallow.constants import EXCLUDE, INCLUDE, RAISE, missing
+from marshmallow.constants import (
+    EXCLUDE,
+    INCLUDE,
+    RAISE,
+    _minimal_dump_context,
+    missing,
+)
 from marshmallow.decorators import (
     POST_DUMP,
     POST_LOAD,
@@ -545,13 +551,21 @@ class Schema(metaclass=SchemaMeta):
             ret[key] = value
         return ret
 
-    def dump(self, obj: typing.Any, *, many: bool | None = None):
+    def dump(
+        self,
+        obj: typing.Any,
+        *,
+        many: bool | None = None,
+        minimal: bool | None = None,
+    ):
         """Serialize an object to native Python data types according to this
         Schema's fields.
 
         :param obj: The object to serialize.
         :param many: Whether to serialize `obj` as a collection. If `None`, the value
             for `self.many` is used.
+        :param minimal: Whether to omit field ``dump_default`` values for fields that
+        are absent from the input.
         :return: Serialized data
 
         .. versionchanged:: 3.0.0b7
@@ -562,28 +576,42 @@ class Schema(metaclass=SchemaMeta):
             Validation no longer occurs upon serialization.
         """
         many = self.many if many is None else bool(many)
-        if self._hooks[PRE_DUMP]:
-            processed_obj = self._invoke_dump_processors(
-                PRE_DUMP, obj, many=many, original_data=obj
-            )
-        else:
-            processed_obj = obj
+        minimal = _minimal_dump_context.get() if minimal is None else minimal
+        token = _minimal_dump_context.set(minimal)
+        try:
+            if self._hooks[PRE_DUMP]:
+                processed_obj = self._invoke_dump_processors(
+                    PRE_DUMP, obj, many=many, original_data=obj
+                )
+            else:
+                processed_obj = obj
 
-        result = self._serialize(processed_obj, many=many)
+            result = self._serialize(processed_obj, many=many)
 
-        if self._hooks[POST_DUMP]:
-            result = self._invoke_dump_processors(
-                POST_DUMP, result, many=many, original_data=obj
-            )
+            if self._hooks[POST_DUMP]:
+                result = self._invoke_dump_processors(
+                    POST_DUMP, result, many=many, original_data=obj
+                )
 
-        return result
+            return result
+        finally:
+            _minimal_dump_context.reset(token)
 
-    def dumps(self, obj: typing.Any, *args, many: bool | None = None, **kwargs):
+    def dumps(
+        self,
+        obj: typing.Any,
+        *args,
+        many: bool | None = None,
+        minimal: bool | None = None,
+        **kwargs,
+    ):
         """Same as :meth:`dump`, except return a JSON-encoded string.
 
         :param obj: The object to serialize.
         :param many: Whether to serialize `obj` as a collection. If `None`, the value
             for `self.many` is used.
+        :param minimal: Whether to omit field ``dump_default`` values for fields that
+        are absent from the input.
         :return: A ``json`` string
 
         .. versionchanged:: 3.0.0b7
@@ -591,7 +619,11 @@ class Schema(metaclass=SchemaMeta):
             A :exc:`ValidationError <marshmallow.exceptions.ValidationError>` is raised
             if ``obj`` is invalid.
         """
-        serialized = self.dump(obj, many=many)
+        serialized = self.dump(
+            obj,
+            many=many,
+            minimal=_minimal_dump_context.get() if minimal is None else minimal,
+        )
         return self.opts.render_module.dumps(serialized, *args, **kwargs)
 
     def _deserialize(

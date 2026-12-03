@@ -413,6 +413,21 @@ Likewise, `dump_default` specifies the default serialization value.
     UserSchema().dump({})
     # {'birthdate': '2017-09-29T00:00:00+00:00'}
 
+Pass ``minimal=True`` to keep missing keys out of the serialized result, even when
+the fields define ``dump_default``. Explicit input values and values added by dump
+processors are retained, and nested schemas inherit the setting.
+
+.. code-block:: python
+
+    class SummarySchema(Schema):
+        name = fields.String(dump_default="anonymous")
+
+
+    SummarySchema().dump({}, minimal=True)
+    # {}
+    SummarySchema().dump({"name": "Ada"}, minimal=True)
+    # {'name': 'Ada'}
+
 .. _unknown:
 
 Handling unknown fields

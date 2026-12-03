@@ -6,6 +6,9 @@ Changelog
 
 Features:
 
+- Add the ``minimal`` option to `Schema.dump <marshmallow.schema.Schema.dump>` and
+  `Schema.dumps <marshmallow.schema.Schema.dumps>` to omit ``dump_default`` values for
+  fields missing from the input.
 - Simplify `get_value` to match actual usage (:pr:`3024`).
 
 Bug fixes:

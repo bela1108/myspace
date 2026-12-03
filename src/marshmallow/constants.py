@@ -1,4 +1,5 @@
 import typing
+from contextvars import ContextVar
 
 EXCLUDE: typing.Final = "exclude"
 INCLUDE: typing.Final = "include"
@@ -23,3 +24,7 @@ class _Missing:
 
 
 missing: typing.Final = _Missing()
+
+_minimal_dump_context: ContextVar[bool] = ContextVar(
+    "minimal_dump_context", default=False
+)

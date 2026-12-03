@@ -29,6 +29,7 @@ else:
     MonkeyPatch.patch_fromisoformat()
 
 from marshmallow import class_registry, types, utils, validate
+from marshmallow.constants import _minimal_dump_context
 from marshmallow.constants import missing as missing_
 from marshmallow.exceptions import (
     StringNotCollectionError,
@@ -330,7 +331,7 @@ class Field(typing.Generic[_InternalT]):
         """
         if self._CHECK_ATTRIBUTE:
             value = self.get_value(obj, attr, accessor=accessor)
-            if value is missing_:
+            if value is missing_ and not _minimal_dump_context.get():
                 default = self.dump_default
                 value = default() if callable(default) else default
             if value is missing_:

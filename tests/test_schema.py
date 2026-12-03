@@ -14,10 +14,12 @@ from marshmallow import (
     Schema,
     class_registry,
     fields,
+    missing,
     validate,
     validates,
     validates_schema,
 )
+from marshmallow.decorators import post_dump
 from marshmallow.exceptions import (
     RegistryError,
     StringNotCollectionError,
@@ -2448,6 +2450,125 @@ class TestDefaults:
             assert key not in result
             # the rest of the keys are in the result
             assert all(k in result for k in d)
+
+
+def test_minimal_dump_chain_preserves_missing_and_explicit_values():
+    class ApprovedInnerSchema(Schema):
+        approved_detail = fields.Str(dump_default="approved default")
+        private_detail = fields.Str(dump_default="private default")
+
+    class ApprovedSchema(Schema):
+        approved_value = fields.Str(dump_default="approved default")
+        private_value = fields.Str(dump_default="private default")
+        nested = fields.Nested(ApprovedInnerSchema)
+
+    class ThirdPartySummarySchema(Schema):
+        approved_value = fields.Str(dump_default="summary approved default")
+        private_value = fields.Str(dump_default="sensitive default")
+        nested = fields.Nested(ApprovedInnerSchema)
+
+    approved_schema = ApprovedSchema()
+    summary_schema = ThirdPartySummarySchema()
+
+    minimal_result = approved_schema.dump({"nested": {}}, minimal=True)
+    assert minimal_result == {"nested": {}}
+    assert summary_schema.dump(minimal_result, minimal=True) == {"nested": {}}
+
+    approved_data = {
+        "approved_value": "explicit approved value",
+        "nested": {"approved_detail": "explicit approved detail"},
+    }
+    minimal_result = approved_schema.dump(approved_data, minimal=True)
+    assert minimal_result == approved_data
+    assert summary_schema.dump(minimal_result, minimal=True) == approved_data
+
+    approved_data["private_value"] = "explicit private value"
+    approved_data["nested"]["private_detail"] = "explicit private detail"
+    minimal_result = approved_schema.dump(approved_data, minimal=True)
+    assert minimal_result == approved_data
+    assert summary_schema.dump(minimal_result, minimal=True) == approved_data
+
+    approved_data["private_value"] = missing
+    approved_data["nested"]["private_detail"] = missing
+    minimal_result = approved_schema.dump(approved_data, minimal=True)
+    assert "private_value" not in minimal_result
+    assert "private_detail" not in minimal_result["nested"]
+
+
+def test_minimal_dump_chain_keeps_values_added_by_post_dump_processors():
+    class ApprovedSchema(Schema):
+        approved_value = fields.Str()
+        private_value = fields.Str(dump_default="private default")
+
+        @post_dump
+        def fill_private_value(self, data, **kwargs):
+            data["private_value"] = "explicitly approved private value"
+            return data
+
+    class ThirdPartySummarySchema(Schema):
+        approved_value = fields.Str(dump_default="summary approved default")
+        private_value = fields.Str(dump_default="sensitive default")
+
+    result = ApprovedSchema().dump({}, minimal=True)
+    assert result == {"private_value": "explicitly approved private value"}
+    assert ThirdPartySummarySchema().dump(result, minimal=True) == result
+
+
+def test_minimal_dump_chain_applies_to_dumps_and_nested_collections():
+    class ItemSchema(Schema):
+        explicit_value = fields.Str()
+        private_value = fields.Str(dump_default="private default")
+
+    class DocumentSchema(Schema):
+        items = fields.List(fields.Nested(ItemSchema))
+        mapped_items = fields.Dict(fields.Str(), fields.Nested(ItemSchema))
+
+    schema = DocumentSchema()
+    document = {
+        "items": [{"explicit_value": "listed value"}, {}],
+        "mapped_items": {"first": {"explicit_value": "mapped value"}},
+    }
+
+    assert schema.dump(document, minimal=True) == document
+    assert json.loads(schema.dumps(document, minimal=True)) == document
+
+
+def test_explicit_minimal_dump_option_overrides_inherited_context():
+    class InnerSchema(Schema):
+        private_value = fields.Str(dump_default="private default")
+
+    class DocumentSchema(Schema):
+        nested = fields.Nested(InnerSchema)
+
+    assert DocumentSchema().dump({"nested": {}}, minimal=True) == {"nested": {}}
+
+    class DefaultNestedSchema(Schema):
+        nested = fields.Nested(InnerSchema())
+
+        @post_dump
+        def restore_nested_defaults(self, data, **kwargs):
+            data["nested"] = self.fields["nested"].schema.dump(
+                data["nested"], minimal=False
+            )
+            return data
+
+    assert DefaultNestedSchema().dump({"nested": {}}, minimal=True) == {
+        "nested": {"private_value": "private default"}
+    }
+
+
+def test_dump_keeps_default_behavior_when_minimal_is_not_enabled():
+    class InnerSchema(Schema):
+        private_value = fields.Str(dump_default="private default")
+
+    class DocumentSchema(Schema):
+        private_value = fields.Str(dump_default="private default")
+        nested = fields.Nested(InnerSchema)
+
+    assert DocumentSchema().dump({"nested": {}}) == {
+        "private_value": "private default",
+        "nested": {"private_value": "private default"},
+    }
 
 
 class TestLoadOnly:
