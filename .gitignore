@@ -68,5 +68,8 @@ pip-wheel-metadata/
 # pytest-benchmark
 .benchmarks/
 
+# local synthetic hook order release-check archives
+.hook-order-audit/
+
 # Claude Code local settings
 .claude/settings.local.json

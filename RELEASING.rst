@@ -12,6 +12,17 @@ Release Procedure
 
    This will create the branch ready to be pushed.
 
+#. Verify that inserting a plugin cannot silently change a security approval
+   via ``tryfirst``, ``trylast`` or wrapper ordering.  Run the synthetic
+   hook order check::
+
+    python scripts/hook_order_audit.py
+
+   It writes separate ``sequences.json``, ``results.json`` and
+   ``commutable.json`` archives under ``.hook-order-audit/`` and exits
+   non-zero when a scenario shows real approval drift.  The synthetic labels
+   carry no user data.
+
 #. Open a PR targeting ``main``.
 
 #. All tests must pass and the PR must be approved by at least another maintainer.
