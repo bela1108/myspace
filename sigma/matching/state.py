@@ -35,8 +35,11 @@ class SlidingWindowState:
         while entries and entries[0][0] < cutoff:
             entries.popleft()
 
-    def evict(self) -> None:
-        """Remove empty groups."""
+    def evict(self, now: datetime | None = None) -> None:
+        """Remove expired entries and empty groups."""
+        if now is not None:
+            for group_key in tuple(self._state.keys()):
+                self._evict_group(group_key, now)
         empty_keys = [k for k, v in self._state.items() if not v]
         for k in empty_keys:
             del self._state[k]

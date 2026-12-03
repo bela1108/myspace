@@ -87,6 +87,9 @@ search the raw log text:
 If ``raw`` is omitted, the matcher falls back to a JSON serialisation of ``data`` for keyword
 searches.
 
+For bounded offline corrections, also assign a stable ``id`` that remains constant across
+redelivery and corrected versions of the same source event.
+
 Logsource Routing
 -----------------
 
@@ -243,3 +246,42 @@ Two constructor parameters control memory use for correlation state:
   correlation match to avoid unbounded memory growth on high-cardinality rules.
 * ``max_correlation_state`` (default ``None``, unlimited) — limits the total number of
   entries retained in the sliding window per group key.
+
+Bounded Offline Corrections
+---------------------------
+
+Offline replay can receive a corrected or redelivered copy of an event after an initial
+conclusion was published. :class:`~sigma.matching.OfflineMatchCorrector` gives this process a
+bounded correction horizon. Each event must carry a stable ``Event.id``: the same event id with
+identical content is treated as an idempotent redelivery, while changed content replaces the
+previous event and deterministically replays retained events in event-time order.
+
+Use :class:`~sigma.matching.ControlledClock` to make tests and replay jobs independent of wall
+clock time:
+
+.. code-block:: python
+
+    from datetime import timedelta
+    from sigma.matching import ControlledClock, Event, OfflineMatchCorrector
+
+    clock = ControlledClock(initial_time=replay_start)
+    corrector = OfflineMatchCorrector(
+        collection,
+        correction_horizon=timedelta(minutes=10),
+        clock=clock,
+    )
+
+    outcome = corrector.process_event(event)
+
+The correction cutoff is ``clock.watermark - correction_horizon``. An event at exactly the cutoff
+is still accepted because Sigma windows use an inclusive lower boundary. A later event whose event
+time is older than that cutoff cannot revise published state; it is returned as a
+``PENDING_REVIEW`` record instead. Accepted corrections return the current matches and any match
+identities that no longer exist in the replayed state, allowing callers to retract those published
+derivations.
+
+Memory retention is bounded by ``correction_horizon`` plus the largest correlation timespan. This
+keeps every event that could still change a window eligible for deterministic replay while allowing
+older events and correlation state to be reclaimed when the watermark advances. ``max_events`` and
+``max_pending_reviews`` provide additional hard caps; pending records are retained FIFO until
+explicitly cleared.

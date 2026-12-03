@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Iterable
-
-from typing_extensions import Self
+from typing import Any, Iterable, Self
 
 from sigma.collection import SigmaCollection
 from sigma.correlations import SigmaCorrelationRule, SigmaExtendedCorrelationCondition
@@ -121,6 +119,16 @@ class SigmaMatcher:
     def close(self) -> None:
         """Clean up resources."""
         pass
+
+    def reset(self) -> None:
+        """Reset correlation state while retaining compiled rule matchers."""
+        for correlation_matcher in self._correlation_matchers:
+            correlation_matcher.reset()
+
+    def prune(self, now: Any) -> None:
+        """Release correlation state outside all configured windows."""
+        for correlation_matcher in self._correlation_matchers:
+            correlation_matcher.prune(now)
 
     def __enter__(self) -> Self:
         return self

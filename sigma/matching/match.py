@@ -17,3 +17,4 @@ class SigmaMatch:
     events: list[Event]
     timestamp: datetime
     group_values: dict[str, Any] | None = None
+    match_id: str | None = None

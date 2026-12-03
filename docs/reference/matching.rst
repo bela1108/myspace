@@ -41,6 +41,39 @@ SigmaMatch
    :undoc-members:
    :show-inheritance:
 
+Offline Corrections
+-------------------
+
+.. autoclass:: sigma.matching.ControlledClock
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: sigma.matching.OfflineMatchCorrector
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: sigma.matching.CorrectionOutcome
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: sigma.matching.CorrectionStatus
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: sigma.matching.PendingReviewRecord
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: sigma.matching.PendingReason
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 SigmaRuleMatcher
 ----------------
 

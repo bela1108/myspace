@@ -54,6 +54,17 @@ class SigmaCorrelationRuleMatcher:
         result = self._evaluate(window_matches, group_key, match.timestamp)
         return result
 
+    def reset(self) -> None:
+        """Discard all correlation window state."""
+        self._state = SlidingWindowState(
+            window_seconds=self.rule.timespan.seconds,
+            max_entries=self._state.max_entries,
+        )
+
+    def prune(self, now: Any) -> None:
+        """Remove correlation state that can no longer participate in a window."""
+        self._state.evict(now)
+
     def _extract_group_key(self, match: SigmaMatch) -> tuple[Any, ...]:
         """Extract group-by field values from match events."""
         if not self.rule.group_by:
