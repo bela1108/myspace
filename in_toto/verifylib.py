@@ -27,8 +27,11 @@
 
 import datetime
 import fnmatch
+import json
 import logging
 import os
+import shutil
+import tempfile
 
 import iso8601
 import securesystemslib.exceptions
@@ -56,6 +59,17 @@ from in_toto.models.metadata import Metadata
 LOG = logging.getLogger(__name__)
 
 RULE_TRACE = {}
+
+_INSPECTION_WORKSPACE_PREFIX = "in-toto-inspection-"
+_INSPECTION_DIAGNOSTICS_SUFFIX = ".diagnostics.json"
+_INSPECTION_EXCLUDE_PATTERNS = ["*.diagnostics.json"]
+
+
+def _inspection_exclude_patterns():
+    """Return artifact exclusions for inspection workspaces."""
+    return list(in_toto.settings.ARTIFACT_EXCLUDE_PATTERNS or []) + list(
+        _INSPECTION_EXCLUDE_PATTERNS
+    )
 
 
 def _raise_on_bad_retval(return_value, command=None):
@@ -175,10 +189,279 @@ def load_links_for_layout(layout, link_dir_path):
     return steps_metadata
 
 
-def run_all_inspections(
+def get_inspection_diagnostics_path(inspection_name, diagnostics_dir=None):
+    """Return the path used to retain diagnostics for an inspection.
+
+    Diagnostics are deliberately stored outside of link metadata files, so a
+    failed inspection cannot accidentally be consumed as accepted evidence by a
+    later verification step.
+    """
+    if diagnostics_dir is None:
+        diagnostics_dir = (
+            getattr(in_toto.settings, "INSPECTION_DIAGNOSTICS_DIR", ".") or "."
+        )
+
+    if not os.path.isabs(diagnostics_dir):
+        diagnostics_dir = os.path.join(os.getcwd(), diagnostics_dir)
+
+    inspection_name = os.path.basename(str(inspection_name)) or "inspection"
+    return os.path.normpath(
+        os.path.join(
+            diagnostics_dir,
+            inspection_name + _INSPECTION_DIAGNOSTICS_SUFFIX,
+        )
+    )
+
+
+def _write_inspection_diagnostics(  # noqa: PLR0913, RUF100
+    inspection_name,
+    command,
+    error=None,
+    byproducts=None,
+    link=None,
+    diagnostics_dir=None,
+):
+    """Write a minimal, non-link diagnostic record and return its path."""
+    path = get_inspection_diagnostics_path(inspection_name, diagnostics_dir)
+    data = {
+        "inspection": inspection_name,
+        "command": command,
+    }
+
+    if error is not None:
+        data["error"] = {
+            "type": type(error).__name__,
+            "message": str(error),
+        }
+
+    if byproducts:
+        data["byproducts"] = {
+            "stdout": byproducts.get("stdout", ""),
+            "stderr": byproducts.get("stderr", ""),
+            "return-value": byproducts.get("return-value"),
+        }
+
+    if link is not None:
+        data["materials"] = sorted(link.materials)
+        data["products"] = sorted(link.products)
+
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temp_path = path + ".tmp"
+        with open(temp_path, "w", encoding="utf8") as file_object:
+            json.dump(data, file_object, indent=2, sort_keys=True)
+        os.replace(temp_path, path)
+    except OSError as write_error:
+        LOG.warning(
+            "Could not write diagnostics for inspection '%s' to '%s': %s",
+            inspection_name,
+            path,
+            write_error,
+        )
+        return None
+
+    LOG.warning(
+        "Retained diagnostics for inspection '%s' at '%s'.",
+        inspection_name,
+        path,
+    )
+    return path
+
+
+def _copy_inspection_materials(workspace):
+    """Copy the current working tree into an isolated inspection workspace."""
+    shutil.copytree(
+        os.getcwd(),
+        workspace,
+        symlinks=True,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns(*_INSPECTION_EXCLUDE_PATTERNS),
+    )
+
+
+def _remove_inspection_workspace(workspace):
+    """Remove an inspection workspace without masking the inspection outcome."""
+    try:
+        shutil.rmtree(workspace)
+    except FileNotFoundError:
+        return None
+    except OSError as cleanup_error:
+        LOG.warning(
+            "Could not remove inspection workspace '%s': %s",
+            workspace,
+            cleanup_error,
+        )
+        return cleanup_error
+
+    return None
+
+
+def _safe_inspection_path(artifact_path):
+    """Return a normalized artifact path or raise if it escapes the root."""
+    normalized_path = os.path.normpath(artifact_path)
+    if (
+        os.path.isabs(normalized_path)
+        or normalized_path == os.pardir
+        or os.pardir in normalized_path.split(os.sep)
+    ):
+        raise ValueError(f"Unsafe inspection product path '{artifact_path}'")
+
+    return normalized_path
+
+
+def _publish_inspection_products(link, workspace, destination):
+    """Replay accepted inspection changes into the destination."""
+    for artifact_path in set(link.materials) - set(link.products):
+        normalized_path = _safe_inspection_path(artifact_path)
+        target = os.path.join(destination, normalized_path)
+        if os.path.lexists(target) and not os.path.isdir(target):
+            os.remove(target)
+
+    for artifact_path, artifact_hash in link.products.items():
+        if link.materials.get(artifact_path) == artifact_hash:
+            continue
+
+        normalized_path = _safe_inspection_path(artifact_path)
+        source = os.path.join(workspace, normalized_path)
+        target = os.path.join(destination, normalized_path)
+        if not os.path.lexists(source):
+            continue
+
+        target_dir = os.path.dirname(target)
+        os.makedirs(target_dir, exist_ok=True)
+
+        if os.path.islink(source):
+            if os.path.lexists(target):
+                os.remove(target)
+            os.symlink(os.readlink(source), target)
+            continue
+
+        file_descriptor, temporary_target = tempfile.mkstemp(
+            dir=target_dir, prefix=".in-toto-publish-"
+        )
+        os.close(file_descriptor)
+        try:
+            shutil.copy2(source, temporary_target)
+            os.replace(temporary_target, target)
+        except BaseException:
+            if os.path.lexists(temporary_target):
+                os.remove(temporary_target)
+            raise
+
+
+def _verify_inspection_rules(inspection, link, links):
+    """Evaluate an inspection's artifact rules before accepting its result."""
+    candidate_links = dict(links)
+    candidate_links[inspection.name] = link
+    verify_item_rules(
+        inspection.name,
+        "materials",
+        inspection.expected_materials,
+        candidate_links,
+    )
+    verify_item_rules(
+        inspection.name,
+        "products",
+        inspection.expected_products,
+        candidate_links,
+    )
+
+
+def _run_single_inspection(  # noqa: PLR0913, PLR0917, RUF100
+    inspection,
+    links,
+    persist_inspection_links,
+    timeout,
+    diagnostics_dir=None,
+    verify_rules=True,
+):
+    """Run one inspection in isolation and publish only accepted results."""
+    original_cwd = os.getcwd()
+    workspace = tempfile.mkdtemp(prefix=_INSPECTION_WORKSPACE_PREFIX)
+    failure = None
+    link = None
+
+    try:
+        try:
+            _copy_inspection_materials(workspace)
+            os.chdir(workspace)
+            try:
+                link = in_toto.runlib.in_toto_run(
+                    inspection.name,
+                    ["."],
+                    ["."],
+                    inspection.run,
+                    base_path=workspace,
+                    exclude_patterns=_inspection_exclude_patterns(),
+                    record_streams=True,
+                    timeout=timeout,
+                )
+            finally:
+                os.chdir(original_cwd)
+        except BaseException as error:
+            failure = error
+            diagnostic_path = _write_inspection_diagnostics(
+                inspection.name,
+                inspection.run,
+                error,
+                diagnostics_dir=diagnostics_dir,
+            )
+            if diagnostic_path is not None:
+                error.diagnostic_path = diagnostic_path
+            raise
+
+        try:
+            _raise_on_bad_retval(
+                link.signed.byproducts.get("return-value"), inspection.run
+            )
+
+            if verify_rules:
+                _verify_inspection_rules(inspection, link.signed, links)
+
+            _publish_inspection_products(link.signed, workspace, original_cwd)
+
+            if persist_inspection_links:
+                filename = in_toto.models.link.FILENAME_FORMAT_SHORT.format(
+                    step_name=inspection.name
+                )
+                link.dump(os.path.join(original_cwd, filename))
+
+            return link.signed
+
+        except BaseException as error:
+            failure = error
+            diagnostic_path = _write_inspection_diagnostics(
+                inspection.name,
+                inspection.run,
+                error,
+                byproducts=link.signed.byproducts,
+                link=link.signed,
+                diagnostics_dir=diagnostics_dir,
+            )
+            if diagnostic_path is not None:
+                error.diagnostic_path = diagnostic_path
+            raise
+
+    finally:
+        os.chdir(original_cwd)
+        cleanup_error = _remove_inspection_workspace(workspace)
+        if cleanup_error is not None and failure is None:
+            _write_inspection_diagnostics(
+                inspection.name,
+                inspection.run,
+                cleanup_error,
+                link=link.signed if link is not None else None,
+                diagnostics_dir=diagnostics_dir,
+            )
+
+
+def run_all_inspections(  # noqa: PLR0913, PLR0917, RUF100
     layout,
     persist_inspection_links,
     timeout=in_toto.settings.LINK_CMD_EXEC_TIMEOUT,
+    links=None,
+    diagnostics_dir=None,
+    verify_rules=True,
 ):
     """
     <Purpose>
@@ -193,12 +476,23 @@ def run_all_inspections(
               A Layout object which is used to extract the Inspections.
 
       persist_inspection_links:
-              A boolean indicating whether link metadata files for inspection
-              are written to cwd.
+              A boolean indicating whether accepted link metadata files for
+              inspection are written to cwd.
 
       timeout:
               Integer that is the amount of seconds that the inspection run will
               fail after.
+
+      links (optional):
+              Link metadata for steps and previously accepted inspections.
+
+      diagnostics_dir (optional):
+              Directory used for failed inspection diagnostics. Defaults to
+              `in_toto.settings.INSPECTION_DIAGNOSTICS_DIR`.
+
+      verify_rules (optional):
+              A boolean indicating whether inspection rules must pass before
+              results are published.
 
     <Exceptions>
       Calls function that raises BadReturnValueError if an inspection returned
@@ -216,43 +510,21 @@ def run_all_inspections(
 
     """
     inspection_links_dict = {}
+    accepted_links = dict(links or {})
     for inspection in layout.inspect:
         LOG.info("Executing command for inspection '%s'...", inspection.name)
 
-        # FIXME: We don't want to use the base path for runlib so we patch this
-        # for now. This will not stay!
-        base_path_backup = in_toto.settings.ARTIFACT_BASE_PATH
-        in_toto.settings.ARTIFACT_BASE_PATH = None
-
-        # FIXME: What should we record as material/product?
-        # Is the current directory a sensible default? In general?
-        # If so, we should probably make it a default in run_link
-        # We could use artifact rule paths.
-        material_list = product_list = ["."]
-        link = in_toto.runlib.in_toto_run(
-            inspection.name,
-            material_list,
-            product_list,
-            inspection.run,
-            timeout=timeout,
+        link = _run_single_inspection(
+            inspection,
+            accepted_links,
+            persist_inspection_links,
+            timeout,
+            diagnostics_dir=diagnostics_dir,
+            verify_rules=verify_rules,
         )
 
-        _raise_on_bad_retval(
-            link.signed.byproducts.get("return-value"), inspection.run
-        )
-
-        inspection_links_dict[inspection.name] = link.signed
-
-        # If client requests persistent inspection links,
-        # Dump the inspection link file for auditing
-        # Keep in mind that this pollutes the verifier's (client's) filesystem.
-        if persist_inspection_links:
-            filename = in_toto.models.link.FILENAME_FORMAT_SHORT.format(
-                step_name=inspection.name
-            )
-            link.dump(filename)
-
-        in_toto.settings.ARTIFACT_BASE_PATH = base_path_backup
+        inspection_links_dict[inspection.name] = link
+        accepted_links[inspection.name] = link
 
     return inspection_links_dict
 
@@ -1541,7 +1813,7 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
           useful during recursive sublayout verification.
 
       persist_inspection_links (optional): A boolean that determines whether or
-          not link metadata files for inspection are written to cwd.
+          not accepted link metadata files for inspection are written to cwd.
 
       inspect_timeout (optional): An integer value that defaults to
           in_toto.settings.LINK_CMD_EXEC_TIMEOUT in seconds which ends up timing
@@ -1571,7 +1843,9 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
 
     Side Effects:
       Reads link metadata files from disk.
-      Runs inspection commands in subprocess.
+      Runs inspection commands in isolated subprocesses.
+      Writes product files only for accepted inspections.
+      Writes minimal diagnostics for failed inspections.
 
     Returns:
       A Link object, which summarizes the materials and products of the overall
@@ -1622,16 +1896,12 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     verify_all_item_rules(layout.steps, reduced_chain_link_dict)
 
     LOG.info("Executing Inspection commands...")
-    inspection_link_dict = run_all_inspections(
-        layout, persist_inspection_links, inspect_timeout
+    run_all_inspections(
+        layout,
+        persist_inspection_links,
+        inspect_timeout,
+        links=reduced_chain_link_dict,
     )
-
-    LOG.info("Verifying Inspection rules...")
-    # Artifact rules for inspections can reference links that correspond to
-    # Steps or Inspections, hence the concatenation of both collections of links
-    combined_links = reduced_chain_link_dict.copy()
-    combined_links.update(inspection_link_dict)
-    verify_all_item_rules(layout.inspect, combined_links)
 
     # We made it this far without exception that means, verification passed
     LOG.info("The software product passed all verification.")

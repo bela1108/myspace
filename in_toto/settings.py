@@ -39,5 +39,9 @@ ARTIFACT_EXCLUDE_PATTERNS = ["*.link*", ".git", "*.pyc", "*~"]
 # FIXME: Do we want different base paths for materials and products?
 ARTIFACT_BASE_PATH = None
 
+# Directory used to retain minimal diagnostics for failed inspections. A
+# relative path is interpreted relative to the verifier's working directory.
+INSPECTION_DIAGNOSTICS_DIR = "."
+
 # Max timeout for the in-toto-run command
 LINK_CMD_EXEC_TIMEOUT = 10

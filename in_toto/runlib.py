@@ -219,16 +219,17 @@ def _subprocess_run_duplicate_streams(cmd, timeout):
     # interactive commands like `vi`.
     stdout_fd, stdout_name = tempfile.mkstemp()
     stderr_fd, stderr_name = tempfile.mkstemp()
+    proc = None
     try:
         with (
             open(  # noqa: PLW1514, RUF100
-                stdout_name
+                stdout_name, encoding="utf8", errors="replace"
             ) as stdout_reader,
-            os.fdopen(stdout_fd, "w") as stdout_writer,
+            os.fdopen(stdout_fd, "w", encoding="utf8") as stdout_writer,
             open(  # noqa: PLW1514, RUF100
-                stderr_name
+                stderr_name, encoding="utf8", errors="replace"
             ) as stderr_reader,
-            os.fdopen(stderr_fd, "w") as stderr_writer,
+            os.fdopen(stderr_fd, "w", encoding="utf8") as stderr_writer,
         ):
             # Store stream results in mutable dict to update it inside nested helper
             streams = {"out": "", "err": ""}
@@ -277,14 +278,31 @@ def _subprocess_run_duplicate_streams(cmd, timeout):
             _duplicate_streams()
 
     finally:
-        # The work is done or was interrupted, the temp files can be removed
-        # FIXME: retry failed file removal once to maybe work around #547
+        # The work is done or was interrupted. Ensure the child is not left
+        # running before removing the stream files.
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+                proc.wait()
+            except OSError as error:
+                LOG.warning(
+                    "Could not terminate interrupted command process: %s",
+                    error,
+                )
+
+        # The temp files can be removed. A cleanup failure must not mask the
+        # actual command result or cancellation.
         for name in (stdout_name, stderr_name):
             try:
                 os.remove(name)
-            except PermissionError:  # pragma: no cover
-                time.sleep(0.01)
-                os.remove(name)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                LOG.warning(
+                    "Could not remove temporary stream file '%s': %s",
+                    name,
+                    error,
+                )
 
     # Return process exit code and captured streams
     return proc.poll(), streams["out"], streams["err"]
