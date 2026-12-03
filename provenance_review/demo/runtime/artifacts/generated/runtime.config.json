@@ -1,0 +1,8 @@
+{
+  "service": "notifier",
+  "version": "1.0.0",
+  "generated_by": "codegen",
+  "source_template": "sources/notifier_template.py",
+  "slack_bot_token": "xoxb-34532454-e039d02840a0b9379c",
+  "slack_channel": "#ops-demo"
+}

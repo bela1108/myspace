@@ -1,0 +1,448 @@
+{
+  "case_id": "CASE-DEMO-096",
+  "title": "历史线索来源溯源演示案件",
+  "schema_version": "provenance-case/v1",
+  "created_at": "2026-12-03T01:06:24Z",
+  "updated_at": "2026-12-03T01:06:24Z",
+  "workspace_root": "/Users/bill/领域专项项目/state/myspace-queue-20261203.Y1Q3JRnR/workspaces/ds20261202-myspace-py130-096/provenance_review/demo/runtime",
+  "manifest_path": "build_manifest.json",
+  "manifest_id": "BM-DEMO-20261203-001",
+  "baseline_refs": [
+    "evidence/source.baseline.json",
+    "evidence/artifacts.baseline.json"
+  ],
+  "lead_refs": [
+    "historical_lead.json"
+  ],
+  "pins": {
+    "artifacts/generated/runtime.config.json": {
+      "path": "artifacts/generated/runtime.config.json",
+      "sha256": "cb76017b82b67b39a4d78302a3747091abe177ae68aa51706ea52e49d3f92386",
+      "size": 221,
+      "captured_at": "2026-12-03T01:06:24Z"
+    },
+    "artifacts/gsb-service-1.0.0.bundle.js": {
+      "path": "artifacts/gsb-service-1.0.0.bundle.js",
+      "sha256": "60f70c3dd80f1f35ee1459d3bd9b07bf4c46264dc5d4e495fa5e24415941eaca",
+      "size": 466,
+      "captured_at": "2026-12-03T01:06:24Z"
+    },
+    "artifacts/legacy_hotfix_2025q1.txt": {
+      "path": "artifacts/legacy_hotfix_2025q1.txt",
+      "sha256": "bbd1950e535147875165415138c6e38b20572bbcb735cc074ab24e64ae890fd9",
+      "size": 370,
+      "captured_at": "2026-12-03T01:06:24Z"
+    },
+    "sources/notifier_template.py": {
+      "path": "sources/notifier_template.py",
+      "sha256": "992b45d134eae9bd85f4114205262d2ea03661efe925bc1ef0f50c3f33e274c0",
+      "size": 724,
+      "captured_at": "2026-12-03T01:06:24Z"
+    },
+    "sources/payments_config.py": {
+      "path": "sources/payments_config.py",
+      "sha256": "539624b5934aca525c29476b0fd1fb28bf12f48d59ce83986103a72ca5d4b3e2",
+      "size": 744,
+      "captured_at": "2026-12-03T01:06:24Z"
+    }
+  },
+  "links": [
+    {
+      "artifact_id": "ART-01",
+      "path": "artifacts/gsb-service-1.0.0.bundle.js",
+      "kind": "release_bundle",
+      "build_step": "bundle",
+      "sha256": "60f70c3dd80f1f35ee1459d3bd9b07bf4c46264dc5d4e495fa5e24415941eaca",
+      "size": 466,
+      "build_command": "bundle sources/payments_config.py -> artifacts/gsb-service-1.0.0.bundle.js（演示）",
+      "inputs": [
+        {
+          "path": "sources/payments_config.py",
+          "role": "source",
+          "sha256": "539624b5934aca525c29476b0fd1fb28bf12f48d59ce83986103a72ca5d4b3e2",
+          "size": 744
+        }
+      ],
+      "manifest_ref": "build_manifest.json"
+    },
+    {
+      "artifact_id": "ART-02",
+      "path": "artifacts/generated/runtime.config.json",
+      "kind": "generated_config",
+      "build_step": "codegen",
+      "sha256": "cb76017b82b67b39a4d78302a3747091abe177ae68aa51706ea52e49d3f92386",
+      "size": 221,
+      "build_command": "codegen --template sources/notifier_template.py --out artifacts/generated/runtime.config.json（演示）",
+      "inputs": [
+        {
+          "path": "sources/notifier_template.py",
+          "role": "source",
+          "sha256": "992b45d134eae9bd85f4114205262d2ea03661efe925bc1ef0f50c3f33e274c0",
+          "size": 724
+        }
+      ],
+      "manifest_ref": "build_manifest.json"
+    },
+    {
+      "artifact_id": "ART-03",
+      "path": "artifacts/legacy_hotfix_2025q1.txt",
+      "kind": "legacy_hotfix",
+      "build_step": "unknown",
+      "sha256": "bbd1950e535147875165415138c6e38b20572bbcb735cc074ab24e64ae890fd9",
+      "size": 370,
+      "build_command": null,
+      "inputs": [],
+      "manifest_ref": "build_manifest.json"
+    }
+  ],
+  "leads": [
+    {
+      "lead_id": "LEAD-HIST-2024-0719",
+      "case_ref": "CASE-SEC-HIST-2024-0719",
+      "received_at": "2024-07-19T10:15:00+08:00",
+      "reporter": "security-oncall",
+      "summary": "历史线索：通知服务中的 Slack 令牌形态字符串；当年 detect-secrets baseline 记录在源模板路径下，仓库重构后同摘要出现在生成目录的运行时配置中。",
+      "original_path": "sources/notifier_template.py",
+      "original_line": 10,
+      "current_path": "artifacts/generated/runtime.config.json",
+      "current_line": 6,
+      "detector_type": "Slack Token",
+      "hashed_secret": "49c1f0b4a0bcea4d62fd09d91878778544f57af6",
+      "note": "线索交接时文件路径已从源文件迁移到生成目录；审查组需要确认证据来自源模板还是发布工件，并保留可人工核实的来源链。"
+    }
+  ],
+  "occurrences": [
+    {
+      "occurrence_id": "OCC-CAFDE48E9DAE",
+      "detector_type": "Slack Token",
+      "hashed_secret": "49c1f0b4a0bcea4d62fd09d91878778544f57af6",
+      "path": "sources/notifier_template.py",
+      "line_number": 10,
+      "origin": "baseline:source.baseline.json",
+      "role": "source",
+      "artifact_id": null,
+      "artifact_kind": null,
+      "pin_sha256": "992b45d134eae9bd85f4114205262d2ea03661efe925bc1ef0f50c3f33e274c0",
+      "pin_size": 724,
+      "verify_state": "missing",
+      "verify_detail": "路径当前不可读；建案留痕 SHA-256=992b45d134ea…",
+      "last_reviewed_at": "2026-12-03T01:06:24Z"
+    },
+    {
+      "occurrence_id": "OCC-34C246FEFC71",
+      "detector_type": "AWS Access Key",
+      "hashed_secret": "25910f981e85ca04baf359199dd0bd4a3ae738b6",
+      "path": "sources/payments_config.py",
+      "line_number": 9,
+      "origin": "baseline:source.baseline.json",
+      "role": "source",
+      "artifact_id": null,
+      "artifact_kind": null,
+      "pin_sha256": "539624b5934aca525c29476b0fd1fb28bf12f48d59ce83986103a72ca5d4b3e2",
+      "pin_size": 744,
+      "verify_state": "missing",
+      "verify_detail": "路径当前不可读；建案留痕 SHA-256=539624b5934a…",
+      "last_reviewed_at": "2026-12-03T01:06:24Z"
+    },
+    {
+      "occurrence_id": "OCC-C1B18B222AD6",
+      "detector_type": "Slack Token",
+      "hashed_secret": "49c1f0b4a0bcea4d62fd09d91878778544f57af6",
+      "path": "artifacts/generated/runtime.config.json",
+      "line_number": 6,
+      "origin": "baseline:artifacts.baseline.json",
+      "role": "artifact",
+      "artifact_id": "ART-02",
+      "artifact_kind": "generated_config",
+      "pin_sha256": "cb76017b82b67b39a4d78302a3747091abe177ae68aa51706ea52e49d3f92386",
+      "pin_size": 221,
+      "verify_state": "rescan_confirmed",
+      "verify_detail": "detect-secrets 重扫复现该摘要，且文件哈希与留痕一致",
+      "last_reviewed_at": "2026-12-03T01:06:24Z"
+    },
+    {
+      "occurrence_id": "OCC-D060E8E9417A",
+      "detector_type": "AWS Access Key",
+      "hashed_secret": "25910f981e85ca04baf359199dd0bd4a3ae738b6",
+      "path": "artifacts/gsb-service-1.0.0.bundle.js",
+      "line_number": 10,
+      "origin": "baseline:artifacts.baseline.json",
+      "role": "artifact",
+      "artifact_id": "ART-01",
+      "artifact_kind": "release_bundle",
+      "pin_sha256": "60f70c3dd80f1f35ee1459d3bd9b07bf4c46264dc5d4e495fa5e24415941eaca",
+      "pin_size": 466,
+      "verify_state": "rescan_confirmed",
+      "verify_detail": "detect-secrets 重扫复现该摘要，且文件哈希与留痕一致",
+      "last_reviewed_at": "2026-12-03T01:06:24Z"
+    },
+    {
+      "occurrence_id": "OCC-8F0B64EDFFE0",
+      "detector_type": "GitHub Token",
+      "hashed_secret": "e175c6f5f2a92e8623bd9a4820edb4e8c1b0fd10",
+      "path": "artifacts/legacy_hotfix_2025q1.txt",
+      "line_number": 8,
+      "origin": "baseline:artifacts.baseline.json",
+      "role": "artifact",
+      "artifact_id": "ART-03",
+      "artifact_kind": "legacy_hotfix",
+      "pin_sha256": "bbd1950e535147875165415138c6e38b20572bbcb735cc074ab24e64ae890fd9",
+      "pin_size": 370,
+      "verify_state": "rescan_confirmed",
+      "verify_detail": "detect-secrets 重扫复现该摘要，且文件哈希与留痕一致",
+      "last_reviewed_at": "2026-12-03T01:06:24Z"
+    }
+  ],
+  "supplements": [
+    {
+      "supplement_id": "SUP-001-843220",
+      "target_type": "finding",
+      "target_id": "SUM-E23B9F46F2FF3F4C",
+      "kind": "build_chain_attestation",
+      "title": "历史热修复 ART-03 构建链补录单",
+      "material_path": "materials/legacy_chain_attestation.json",
+      "sha256": "a12d804b0487f372356f75fc31fc5a7c08eb77658b2211dba1bd7b792616232b",
+      "size": 767,
+      "provided_by": "build-engineer（演示补录角色）",
+      "provided_at": "2026-12-03T01:06:24Z",
+      "note": "调用方补录的哈希钉住构建链材料，声明 ART-03 的手工拷贝来源",
+      "attests_chain": true,
+      "created_at": "2026-12-03T01:06:24Z",
+      "material_present": true,
+      "digest_matches": true
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "SUM-3D6BA5681541554F",
+      "detector_type": "Slack Token",
+      "hashed_secret": "49c1f0b4a0bcea4d62fd09d91878778544f57af6",
+      "occurrence_ids": [
+        "OCC-CAFDE48E9DAE",
+        "OCC-C1B18B222AD6"
+      ],
+      "paths": [
+        "sources/notifier_template.py",
+        "artifacts/generated/runtime.config.json"
+      ],
+      "roles": [
+        "source",
+        "artifact"
+      ],
+      "multi_source": true,
+      "grade": "L3",
+      "grade_label": "L3 多源留痕·单端复验",
+      "reasons": [
+        "同一摘要 Slack Token / 49c1f0b4a0bcea4d... 共 2 处发现：sources/notifier_template.py:10（源文件）、artifacts/generated/runtime.config.json:6（发布工件）。",
+        "路径失效：sources/notifier_template.py 当前不可读（路径当前不可读；建案留痕 SHA-256=992b45d134ea…）",
+        "现场复验一致：artifacts/generated/runtime.config.json:6 经 detect-secrets 重新扫描复现 Slack Token 摘要，文件哈希与留痕匹配。",
+        "同摘要多来源：该摘要同时存在于源文件与发布工件，可用于判定证据跨越构建链传播。",
+        "构建清单 ART-02 声明工件 artifacts/generated/runtime.config.json（generated_config/codegen）由输入 sources/notifier_template.py 生成。",
+        "历史线索 LEAD-HIST-2024-0719 已挂接：历史线索：通知服务中的 Slack 令牌形态字符串；当年 detect-secrets baseline 记录在源模板路径下，仓库重构后同摘要出现在生成目录的运行时配置中。 线索路径迁移：原记录 sources/notifier_template.py → 当前 artifacts/generated/runtime.config.json（生成目录）。",
+        "等级判定：同摘要多来源且清单链留痕完整，至少一个节点现场复验；部分节点当前不可读（如源路径失效），定为 L3。"
+      ],
+      "gap_codes": [
+        "source_path_unavailable"
+      ],
+      "gap_ids": [
+        "GAP-4EED590761"
+      ],
+      "lead_ids": [
+        "LEAD-HIST-2024-0719"
+      ],
+      "supplement_ids": [],
+      "live_verified": true
+    },
+    {
+      "finding_id": "SUM-CA3C46B4C99AC5DB",
+      "detector_type": "AWS Access Key",
+      "hashed_secret": "25910f981e85ca04baf359199dd0bd4a3ae738b6",
+      "occurrence_ids": [
+        "OCC-34C246FEFC71",
+        "OCC-D060E8E9417A"
+      ],
+      "paths": [
+        "sources/payments_config.py",
+        "artifacts/gsb-service-1.0.0.bundle.js"
+      ],
+      "roles": [
+        "source",
+        "artifact"
+      ],
+      "multi_source": true,
+      "grade": "L3",
+      "grade_label": "L3 多源留痕·单端复验",
+      "reasons": [
+        "同一摘要 AWS Access Key / 25910f981e85ca04... 共 2 处发现：sources/payments_config.py:9（源文件）、artifacts/gsb-service-1.0.0.bundle.js:10（发布工件）。",
+        "路径失效：sources/payments_config.py 当前不可读（路径当前不可读；建案留痕 SHA-256=539624b5934a…）",
+        "现场复验一致：artifacts/gsb-service-1.0.0.bundle.js:10 经 detect-secrets 重新扫描复现 AWS Access Key 摘要，文件哈希与留痕匹配。",
+        "同摘要多来源：该摘要同时存在于源文件与发布工件，可用于判定证据跨越构建链传播。",
+        "构建清单 ART-01 声明工件 artifacts/gsb-service-1.0.0.bundle.js（release_bundle/bundle）由输入 sources/payments_config.py 生成。",
+        "等级判定：同摘要多来源且清单链留痕完整，至少一个节点现场复验；部分节点当前不可读（如源路径失效），定为 L3。"
+      ],
+      "gap_codes": [
+        "source_path_unavailable"
+      ],
+      "gap_ids": [
+        "GAP-CFB3C05F9F"
+      ],
+      "lead_ids": [],
+      "supplement_ids": [],
+      "live_verified": true
+    },
+    {
+      "finding_id": "SUM-E23B9F46F2FF3F4C",
+      "detector_type": "GitHub Token",
+      "hashed_secret": "e175c6f5f2a92e8623bd9a4820edb4e8c1b0fd10",
+      "occurrence_ids": [
+        "OCC-8F0B64EDFFE0"
+      ],
+      "paths": [
+        "artifacts/legacy_hotfix_2025q1.txt"
+      ],
+      "roles": [
+        "artifact"
+      ],
+      "multi_source": false,
+      "grade": "L2",
+      "grade_label": "L2 补录佐证·链路可溯",
+      "reasons": [
+        "同一摘要 GitHub Token / e175c6f5f2a92e86... 共 1 处发现：artifacts/legacy_hotfix_2025q1.txt:8（发布工件）。",
+        "现场复验一致：artifacts/legacy_hotfix_2025q1.txt:8 经 detect-secrets 重新扫描复现 GitHub Token 摘要，文件哈希与留痕匹配。",
+        "构建清单 ART-03 声明工件 artifacts/legacy_hotfix_2025q1.txt（legacy_hotfix/unknown）由输入 （无登记输入） 生成。",
+        "补录材料 SUP-001-843220《历史热修复 ART-03 构建链补录单》哈希核验通过（a12d804b0487...），对生成链缺口提供可追溯佐证；最终归属仍需审查组人工确认。",
+        "等级判定：原生成链存在缺口，但经哈希核验的补录材料可佐证链路，定为 L2。"
+      ],
+      "gap_codes": [
+        "chain_input_unmapped"
+      ],
+      "gap_ids": [
+        "GAP-9B94821B8F"
+      ],
+      "lead_ids": [],
+      "supplement_ids": [
+        "SUP-001-843220"
+      ],
+      "live_verified": true
+    }
+  ],
+  "gaps": [
+    {
+      "gap_id": "GAP-9B94821B8F",
+      "code": "chain_input_unmapped",
+      "message": "清单条目 ART-03（artifacts/legacy_hotfix_2025q1.txt）未登记构建输入，生成链缺少源端起点。",
+      "finding_id": "SUM-E23B9F46F2FF3F4C",
+      "paths": [
+        "artifacts/legacy_hotfix_2025q1.txt"
+      ],
+      "status": "supplemented",
+      "supplement_ids": [
+        "SUP-001-843220"
+      ]
+    },
+    {
+      "gap_id": "GAP-4EED590761",
+      "code": "source_path_unavailable",
+      "message": "来源路径当前不可读：sources/notifier_template.py；案件仍保留建案时的发现对象与哈希留痕。",
+      "finding_id": "SUM-3D6BA5681541554F",
+      "paths": [
+        "sources/notifier_template.py"
+      ],
+      "status": "open",
+      "supplement_ids": []
+    },
+    {
+      "gap_id": "GAP-CFB3C05F9F",
+      "code": "source_path_unavailable",
+      "message": "来源路径当前不可读：sources/payments_config.py；案件仍保留建案时的发现对象与哈希留痕。",
+      "finding_id": "SUM-CA3C46B4C99AC5DB",
+      "paths": [
+        "sources/payments_config.py"
+      ],
+      "status": "open",
+      "supplement_ids": []
+    }
+  ],
+  "review_history": [
+    {
+      "reviewed_at": "2026-12-03T01:06:24Z",
+      "report_json": "review-20261203T010624-722dfa0e.json",
+      "report_md": "review-20261203T010624-722dfa0e.md",
+      "grades": {
+        "SUM-3D6BA5681541554F": "L4",
+        "SUM-CA3C46B4C99AC5DB": "L4",
+        "SUM-E23B9F46F2FF3F4C": "L1"
+      },
+      "open_gaps": 1,
+      "note": "阶段A：源文件与工件路径全部在位"
+    },
+    {
+      "reviewed_at": "2026-12-03T01:06:24Z",
+      "report_json": "review-20261203T010624-35e25886.json",
+      "report_md": "review-20261203T010624-35e25886.md",
+      "grades": {
+        "SUM-3D6BA5681541554F": "L3",
+        "SUM-CA3C46B4C99AC5DB": "L3",
+        "SUM-E23B9F46F2FF3F4C": "L1"
+      },
+      "open_gaps": 3,
+      "note": "阶段B：源目录失效后重审"
+    },
+    {
+      "reviewed_at": "2026-12-03T01:06:24Z",
+      "report_json": "review-20261203T010624-6338594d.json",
+      "report_md": "review-20261203T010624-6338594d.md",
+      "grades": {
+        "SUM-3D6BA5681541554F": "L3",
+        "SUM-CA3C46B4C99AC5DB": "L3",
+        "SUM-E23B9F46F2FF3F4C": "L1"
+      },
+      "open_gaps": 3,
+      "note": "阶段B2：独立进程 CLI 重审"
+    },
+    {
+      "reviewed_at": "2026-12-03T01:06:24Z",
+      "report_json": "review-20261203T010624-a1ed9eb5.json",
+      "report_md": "review-20261203T010624-a1ed9eb5.md",
+      "grades": {
+        "SUM-3D6BA5681541554F": "L3",
+        "SUM-CA3C46B4C99AC5DB": "L3",
+        "SUM-E23B9F46F2FF3F4C": "L2"
+      },
+      "open_gaps": 2,
+      "note": "阶段C：补录材料登记后重审"
+    },
+    {
+      "reviewed_at": "2026-12-03T01:06:24Z",
+      "report_json": "review-20261203T010624-856d41b5.json",
+      "report_md": "review-20261203T010624-856d41b5.md",
+      "grades": {
+        "SUM-3D6BA5681541554F": "L3",
+        "SUM-CA3C46B4C99AC5DB": "L3",
+        "SUM-E23B9F46F2FF3F4C": "L2"
+      },
+      "open_gaps": 2,
+      "note": "run_demo.sh 收尾重审"
+    }
+  ],
+  "last_review": {
+    "reviewed_at": "2026-12-03T01:06:24Z",
+    "summary": {
+      "findings_total": 3,
+      "by_grade": {
+        "L4": 0,
+        "L3": 2,
+        "L2": 1,
+        "L1": 0,
+        "L0": 0
+      },
+      "gaps_total": 3,
+      "open_gaps": 2,
+      "supplements_total": 1,
+      "supplements_verified": 1,
+      "root_exists": true,
+      "re_reviewable": true
+    },
+    "note": "run_demo.sh 收尾重审"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "lead_id": "LEAD-HIST-2024-0719",
+  "case_ref": "CASE-SEC-HIST-2024-0719",
+  "received_at": "2024-07-19T10:15:00+08:00",
+  "reporter": "security-oncall",
+  "summary": "历史线索：通知服务中的 Slack 令牌形态字符串；当年 detect-secrets baseline 记录在源模板路径下，仓库重构后同摘要出现在生成目录的运行时配置中。",
+  "detector_type": "Slack Token",
+  "hashed_secret": "49c1f0b4a0bcea4d62fd09d91878778544f57af6",
+  "original_path": "sources/notifier_template.py",
+  "original_line": 10,
+  "current_path": "artifacts/generated/runtime.config.json",
+  "current_line": 6,
+  "note": "线索交接时文件路径已从源文件迁移到生成目录；审查组需要确认证据来自源模板还是发布工件，并保留可人工核实的来源链。"
+}

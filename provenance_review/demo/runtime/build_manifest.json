@@ -1,0 +1,53 @@
+{
+  "schema": "provenance-build-manifest/v1",
+  "manifest_id": "BM-DEMO-20261203-001",
+  "provided_by": "caller-build-team（调用方提供的构建清单，演示数据）",
+  "issued_at": "2026-12-03T09:00:00+08:00",
+  "note": "小型演示构建清单：3 个虚拟发布工件。ART-01/ART-02 源到工件链完整且哈希钉住；ART-03 为历史热修复，清单未登记构建输入，用于演示生成链缺口与补录。",
+  "artifacts": [
+    {
+      "artifact_id": "ART-01",
+      "path": "artifacts/gsb-service-1.0.0.bundle.js",
+      "kind": "release_bundle",
+      "build_step": "bundle",
+      "build_command": "bundle sources/payments_config.py -> artifacts/gsb-service-1.0.0.bundle.js（演示）",
+      "sha256": "60f70c3dd80f1f35ee1459d3bd9b07bf4c46264dc5d4e495fa5e24415941eaca",
+      "size": 466,
+      "inputs": [
+        {
+          "path": "sources/payments_config.py",
+          "role": "source",
+          "sha256": "539624b5934aca525c29476b0fd1fb28bf12f48d59ce83986103a72ca5d4b3e2",
+          "size": 744
+        }
+      ]
+    },
+    {
+      "artifact_id": "ART-02",
+      "path": "artifacts/generated/runtime.config.json",
+      "kind": "generated_config",
+      "build_step": "codegen",
+      "build_command": "codegen --template sources/notifier_template.py --out artifacts/generated/runtime.config.json（演示）",
+      "sha256": "cb76017b82b67b39a4d78302a3747091abe177ae68aa51706ea52e49d3f92386",
+      "size": 221,
+      "inputs": [
+        {
+          "path": "sources/notifier_template.py",
+          "role": "source",
+          "sha256": "992b45d134eae9bd85f4114205262d2ea03661efe925bc1ef0f50c3f33e274c0",
+          "size": 724
+        }
+      ]
+    },
+    {
+      "artifact_id": "ART-03",
+      "path": "artifacts/legacy_hotfix_2025q1.txt",
+      "kind": "legacy_hotfix",
+      "build_step": "unknown",
+      "build_command": null,
+      "sha256": "bbd1950e535147875165415138c6e38b20572bbcb735cc074ab24e64ae890fd9",
+      "size": 370,
+      "inputs": []
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+LEGACY HOTFIX PACKAGE - VIRTUAL ARTIFACT (ART-03)
+artifact_id: ART-03
+released: 2025-01-18
+handed_over_by: external-vendor-build
+note: 历史热修复包，标准构建清单漏登其输入来源，构成生成链缺口。
+
+# 虚构的 GitHub Token 形态样例（detect-secrets 测试夹具值，非真实凭据）
+GITHUB_TOKEN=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

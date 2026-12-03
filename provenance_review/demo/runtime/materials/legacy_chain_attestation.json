@@ -1,0 +1,17 @@
+{
+  "attestation_id": "SUP-ATT-LEGACY-0001",
+  "kind": "build_chain_attestation",
+  "title": "历史热修复 ART-03 构建链补录单",
+  "provided_by": "build-engineer (演示角色)",
+  "provided_at": "2026-12-03T11:00:00+08:00",
+  "attests_chain": true,
+  "target_artifact_id": "ART-03",
+  "declared_relation": {
+    "artifact": "artifacts/legacy_hotfix_2025q1.txt",
+    "declared_source": "sources/legacy_vendor/old_github_snippet.txt",
+    "build_step": "manual_vendor_copy",
+    "note": "2025-01 热修复由外包在构建机手工拷贝第三方片段，未登记标准清单；本补录单供审查组人工核验。"
+  },
+  "reviewer_action_required": "审查组需比对原始构建机记录或源片段归档后再确认归属",
+  "record_only": true
+}
