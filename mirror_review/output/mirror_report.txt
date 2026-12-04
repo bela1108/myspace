@@ -1,0 +1,250 @@
+bbolt 镜像复核报告 (mirror review)
+schema=1.0  generated_at=2026-12-04T20:45:02.390405+00:00
+输入 previous: /Users/bill/领域专项项目/state/myspace-queue-20261205.N30ROxf1/workspaces/ds20261204-myspace-py140-097/tests/_data/bbolt/mirror/prev_export.db  size=36864  sha256=62770972462feaf5...  pages=9 page_size=4096 txid=17 root_pgid=2
+输入 current: /Users/bill/领域专项项目/state/myspace-queue-20261205.N30ROxf1/workspaces/ds20261204-myspace-py140-097/tests/_data/bbolt/mirror/current_export.db  size=61440  sha256=af4ae3332099e8d0...  pages=15 page_size=4096 txid=42 root_pgid=2
+
+========================================================================
+一、复核结论
+========================================================================
+已确认整桶挪动：app/events -> platform/audit/events (6 条记录可回溯到原页证据, REL-004)；同名桶保持独立：legacy/events 与 app/events 仅同名/部分重叠，列为未决关系 REL-008；同名桶保持独立：ops/rollup 与 app/rollup 仅同名/部分重叠，列为未决关系 REL-009
+
+桶数量: 前份 5 / 重建后 11; 记录数: 16 / 25
+已确认整桶挪动 1 组; 同路径锚点 3 组; 未决关系 7 条 (同名冲突 2, 部分镜像 2, 同键异值 3)
+页级偏移回读核验: 全部通过
+
+========================================================================
+二、已确认对应关系 (记录身份完全一致)
+========================================================================
+
+REL-001  confirmed_bucket_unchanged  依据=bucket_record_fingerprint_over_ordered_record_identities
+  A [previous] app root_pgid=3@0x3000
+  B [current] app root_pgid=9@0x9000
+  处置: same_path_identical_record_set
+  直接记录一致; 子桶 前=['app/config', 'app/events', 'app/rollup'] 后=['app/config']
+  子桶相关对应关系: REL-002, REL-004, REL-008, REL-009, REL-010, REL-011
+  - 记录 service  identity=1d8ad62ecda3... 一致=True
+      原证据: pgid=3 page_off=0x3000 elem#3 key_off=0x3092 val_off=0x3099
+      新证据: pgid=9 page_off=0x9000 elem#1 key_off=0x9046 val_off=0x904d
+
+REL-002  confirmed_bucket_unchanged  依据=bucket_record_fingerprint_over_ordered_record_identities
+  A [previous] app/config root_pgid=5@0x5000
+  B [current] app/config root_pgid=10@0xa000
+  处置: same_path_identical_record_set
+  直接记录一致; 子桶 前=[] 后=[]
+  - 记录 feature_flags  identity=78d532ca4893... 一致=True
+      原证据: pgid=5 page_off=0x5000 elem#0 key_off=0x5040 val_off=0x504d
+      新证据: pgid=10 page_off=0xa000 elem#0 key_off=0xa040 val_off=0xa04d
+  - 记录 retention_days  identity=2b1942d3d636... 一致=True
+      原证据: pgid=5 page_off=0x5000 elem#1 key_off=0x505c val_off=0x506a
+      新证据: pgid=10 page_off=0xa000 elem#1 key_off=0xa05c val_off=0xa06a
+  - 记录 theme  identity=ba5bb54d1590... 一致=True
+      原证据: pgid=5 page_off=0x5000 elem#2 key_off=0x506c val_off=0x5071
+      新证据: pgid=10 page_off=0xa000 elem#2 key_off=0xa06c val_off=0xa071
+
+REL-003  confirmed_bucket_unchanged  依据=bucket_record_fingerprint_over_ordered_record_identities
+  A [previous] system root_pgid=7@0x7000
+  B [current] system root_pgid=13@0xd000
+  处置: same_path_identical_record_set
+  直接记录一致; 子桶 前=[] 后=[]
+  - 记录 build  identity=d6bc8408ffe7... 一致=True
+      原证据: pgid=7 page_off=0x7000 elem#0 key_off=0x7030 val_off=0x7035
+      新证据: pgid=13 page_off=0xd000 elem#0 key_off=0xd030 val_off=0xd035
+  - 记录 schema_version  identity=1e021f716a8f... 一致=True
+      原证据: pgid=7 page_off=0x7000 elem#1 key_off=0x7045 val_off=0x7053
+      新证据: pgid=13 page_off=0xd000 elem#1 key_off=0xd045 val_off=0xd053
+
+REL-004  confirmed_bucket_move  依据=bucket_record_fingerprint_over_ordered_record_identities
+  A [previous] app/events root_pgid=4@0x4000
+  B [current] platform/audit/events root_pgid=5@0x5000
+  处置: moved_whole_bucket_linked_to_original_evidence
+  - 记录 evt-1001  identity=213d2496a0e5... 一致=True
+      原证据: pgid=4 page_off=0x4000 elem#0 key_off=0x4070 val_off=0x4078
+      新证据: pgid=5 page_off=0x5000 elem#0 key_off=0x5070 val_off=0x5078
+  - 记录 evt-1002  identity=156786663613... 一致=True
+      原证据: pgid=4 page_off=0x4000 elem#1 key_off=0x40d4 val_off=0x40dc
+      新证据: pgid=5 page_off=0x5000 elem#1 key_off=0x50d4 val_off=0x50dc
+  - 记录 evt-1003  identity=aa4ec4deb6dc... 一致=True
+      原证据: pgid=4 page_off=0x4000 elem#2 key_off=0x414e val_off=0x4156
+      新证据: pgid=5 page_off=0x5000 elem#2 key_off=0x514e val_off=0x5156
+  - 记录 evt-1004  identity=7e4d5bba2ba3... 一致=True
+      原证据: pgid=4 page_off=0x4000 elem#3 key_off=0x41a2 val_off=0x41aa
+      新证据: pgid=5 page_off=0x5000 elem#3 key_off=0x51a2 val_off=0x51aa
+  - 记录 evt-1005  identity=ec775003ad63... 一致=True
+      原证据: pgid=4 page_off=0x4000 elem#4 key_off=0x4204 val_off=0x420c
+      新证据: pgid=5 page_off=0x5000 elem#4 key_off=0x5204 val_off=0x520c
+  - 记录 evt-1006  identity=bf2ddf36f794... 一致=True
+      原证据: pgid=4 page_off=0x4000 elem#5 key_off=0x4280 val_off=0x4288
+      新证据: pgid=5 page_off=0x5000 elem#5 key_off=0x5280 val_off=0x5288
+
+========================================================================
+三、未决关系 (独立保留, 不做合并)
+========================================================================
+
+REL-005  unresolved_record_key_collision
+  A [previous] app/events key=evt-1001
+      pgid=4 page_off=0x4000 elem#0 key_off=0x4070 val_off=0x4078
+  B [current] legacy/events key=evt-1001
+      pgid=8 page_off=0x8000 elem#0 key_off=0x8060 val_off=0x8068
+  处置: unresolved_same_key_keep_both_versions
+  说明: The key name matches but the value bytes differ; key name alone is not record identity.
+
+REL-006  unresolved_record_key_collision
+  A [previous] app/events key=evt-1003
+      pgid=4 page_off=0x4000 elem#2 key_off=0x414e val_off=0x4156
+  B [current] legacy/events key=evt-1003
+      pgid=8 page_off=0x8000 elem#2 key_off=0x814f val_off=0x8157
+  处置: unresolved_same_key_keep_both_versions
+  说明: The key name matches but the value bytes differ; key name alone is not record identity.
+
+REL-007  unresolved_record_key_collision
+  A [previous] app/rollup key=r-003
+      pgid=6 page_off=0x6000 elem#2 key_off=0x609c val_off=0x60a1
+  B [current] ops/rollup key=r-003
+      pgid=12 page_off=0xc000 elem#2 key_off=0xc09c val_off=0xc0a1
+  处置: unresolved_same_key_keep_both_versions
+  说明: The key name matches but the value bytes differ; key name alone is not record identity.
+
+REL-008  unresolved_bucket_name_collision
+  A [previous] app/events root_pgid=4@0x4000
+  B [current] legacy/events root_pgid=8@0x8000
+  信号: 同名, 相同记录x1, 同键异值x2; 处置: keep_buckets_independent_pending_review
+  * 完全相同记录 evt-1002 (156786663613...)
+      A pgid=4 page_off=0x4000 elem#1 key_off=0x40d4 val_off=0x40dc
+      B pgid=8 page_off=0x8000 elem#1 key_off=0x80d5 val_off=0x80dd
+  ! 同键异值 evt-1001
+      A sha256(value)=c69a909e71820662 pgid=4 page_off=0x4000 elem#0 key_off=0x4070 val_off=0x4078
+      B sha256(value)=c26a7ab411123c4f pgid=8 page_off=0x8000 elem#0 key_off=0x8060 val_off=0x8068
+  ! 同键异值 evt-1003
+      A sha256(value)=3e43acc1d10a1bd5 pgid=4 page_off=0x4000 elem#2 key_off=0x414e val_off=0x4156
+      B sha256(value)=0d9c6539d571a28f pgid=8 page_off=0x8000 elem#2 key_off=0x814f val_off=0x8157
+  仅前份有的键: ['evt-1004', 'evt-1005', 'evt-1006']
+  仅重建后有的键: ['evt-2001', 'evt-2002']
+  关联关系: REL-005, REL-006
+  说明: Same bucket name but different record-set fingerprint; a name-only merge would conflate two distinct buckets.
+
+REL-009  unresolved_bucket_name_collision
+  A [previous] app/rollup root_pgid=6@0x6000
+  B [current] ops/rollup root_pgid=12@0xc000
+  信号: 同名, 相同记录x2, 同键异值x1; 处置: keep_buckets_independent_pending_review
+  * 完全相同记录 r-001 (589ea0e58984...)
+      A pgid=6 page_off=0x6000 elem#0 key_off=0x6050 val_off=0x6055
+      B pgid=12 page_off=0xc000 elem#0 key_off=0xc050 val_off=0xc055
+  * 完全相同记录 r-002 (142a09305373...)
+      A pgid=6 page_off=0x6000 elem#1 key_off=0x6076 val_off=0x607b
+      B pgid=12 page_off=0xc000 elem#1 key_off=0xc076 val_off=0xc07b
+  ! 同键异值 r-003
+      A sha256(value)=ff598abc5da029a9 pgid=6 page_off=0x6000 elem#2 key_off=0x609c val_off=0x60a1
+      B sha256(value)=7edb65bf4190440a pgid=12 page_off=0xc000 elem#2 key_off=0xc09c val_off=0xc0a1
+  仅前份有的键: ['r-004']
+  仅重建后有的键: ['r-009']
+  关联关系: REL-007
+  说明: Same bucket name but different record-set fingerprint; a name-only merge would conflate two distinct buckets.
+
+REL-010  unresolved_partial_mirror
+  A [previous] app/events root_pgid=4@0x4000
+  B [current] legacy/events root_pgid=8@0x8000
+  信号: 同名, 相同记录x1, 同键异值x2; 处置: unresolved_partial_mirror_needs_review
+  * 完全相同记录 evt-1002 (156786663613...)
+      A pgid=4 page_off=0x4000 elem#1 key_off=0x40d4 val_off=0x40dc
+      B pgid=8 page_off=0x8000 elem#1 key_off=0x80d5 val_off=0x80dd
+  ! 同键异值 evt-1001
+      A sha256(value)=c69a909e71820662 pgid=4 page_off=0x4000 elem#0 key_off=0x4070 val_off=0x4078
+      B sha256(value)=c26a7ab411123c4f pgid=8 page_off=0x8000 elem#0 key_off=0x8060 val_off=0x8068
+  ! 同键异值 evt-1003
+      A sha256(value)=3e43acc1d10a1bd5 pgid=4 page_off=0x4000 elem#2 key_off=0x414e val_off=0x4156
+      B sha256(value)=0d9c6539d571a28f pgid=8 page_off=0x8000 elem#2 key_off=0x814f val_off=0x8157
+  仅前份有的键: ['evt-1004', 'evt-1005', 'evt-1006']
+  仅重建后有的键: ['evt-2001', 'evt-2002']
+  关联关系: REL-008, REL-005, REL-006
+  说明: 1 identical record(s) link the buckets, but the record sets are not equal; no whole-bucket move is confirmed.
+
+REL-011  unresolved_partial_mirror
+  A [previous] app/rollup root_pgid=6@0x6000
+  B [current] ops/rollup root_pgid=12@0xc000
+  信号: 同名, 相同记录x2, 同键异值x1; 处置: unresolved_partial_mirror_needs_review
+  * 完全相同记录 r-001 (589ea0e58984...)
+      A pgid=6 page_off=0x6000 elem#0 key_off=0x6050 val_off=0x6055
+      B pgid=12 page_off=0xc000 elem#0 key_off=0xc050 val_off=0xc055
+  * 完全相同记录 r-002 (142a09305373...)
+      A pgid=6 page_off=0x6000 elem#1 key_off=0x6076 val_off=0x607b
+      B pgid=12 page_off=0xc000 elem#1 key_off=0xc076 val_off=0xc07b
+  ! 同键异值 r-003
+      A sha256(value)=ff598abc5da029a9 pgid=6 page_off=0x6000 elem#2 key_off=0x609c val_off=0x60a1
+      B sha256(value)=7edb65bf4190440a pgid=12 page_off=0xc000 elem#2 key_off=0xc09c val_off=0xc0a1
+  仅前份有的键: ['r-004']
+  仅重建后有的键: ['r-009']
+  关联关系: REL-009, REL-007
+  说明: 2 identical record(s) link the buckets, but the record sets are not equal; no whole-bucket move is confirmed.
+
+========================================================================
+四、同名桶分组 (按名不合并, 按身份对应)
+========================================================================
+
+桶名 `app`  出现 2 次, 不同记录指纹 1 个
+  - [previous] app records=1 root_pgid=3 fp=9925e0d3498a
+  - [current] app records=1 root_pgid=9 fp=9925e0d3498a
+  = 身份对应 REL-001: app == app
+
+桶名 `config`  出现 2 次, 不同记录指纹 1 个
+  - [previous] app/config records=3 root_pgid=5 fp=fb9e09c50999
+  - [current] app/config records=3 root_pgid=10 fp=fb9e09c50999
+  = 身份对应 REL-002: app/config == app/config
+
+桶名 `events`  出现 3 次, 不同记录指纹 2 个
+  - [previous] app/events records=6 root_pgid=4 fp=70b85ecbd12b
+  - [current] legacy/events records=5 root_pgid=8 fp=92971afaef1a
+  - [current] platform/audit/events records=6 root_pgid=5 fp=70b85ecbd12b
+  = 身份对应 REL-004: app/events == platform/audit/events
+  ? 未决关联 REL-008 (unresolved_bucket_name_collision): app/events <-> legacy/events
+  ? 未决关联 REL-010 (unresolved_partial_mirror): app/events <-> legacy/events
+
+桶名 `rollup`  出现 2 次, 不同记录指纹 2 个
+  - [previous] app/rollup records=4 root_pgid=6 fp=aae261866f2c
+  - [current] ops/rollup records=4 root_pgid=12 fp=41dac7a16151
+  ? 未决关联 REL-009 (unresolved_bucket_name_collision): app/rollup <-> ops/rollup
+  ? 未决关联 REL-011 (unresolved_partial_mirror): app/rollup <-> ops/rollup
+
+桶名 `system`  出现 2 次, 不同记录指纹 1 个
+  - [previous] system records=2 root_pgid=7 fp=5fd63be60699
+  - [current] system records=2 root_pgid=13 fp=5fd63be60699
+  = 身份对应 REL-003: system == system
+
+========================================================================
+五、页级证据台账 (pgid -> 文件偏移)
+========================================================================
+
+previous:
+  pgid=  0 offset=0x000000 id=  0 flags=Meta      count=0   overflow=0
+  pgid=  1 offset=0x001000 id=  1 flags=Meta      count=0   overflow=0
+  pgid=  2 offset=0x002000 id=  2 flags=Leaf      count=2   overflow=0
+  pgid=  3 offset=0x003000 id=  3 flags=Leaf      count=4   overflow=0
+  pgid=  4 offset=0x004000 id=  4 flags=Leaf      count=6   overflow=0
+  pgid=  5 offset=0x005000 id=  5 flags=Leaf      count=3   overflow=0
+  pgid=  6 offset=0x006000 id=  6 flags=Leaf      count=4   overflow=0
+  pgid=  7 offset=0x007000 id=  7 flags=Leaf      count=2   overflow=0
+  pgid=  8 offset=0x008000 id=  8 flags=Freelist  count=0   overflow=0
+
+current:
+  pgid=  0 offset=0x000000 id=  0 flags=Meta      count=0   overflow=0
+  pgid=  1 offset=0x001000 id=  1 flags=Meta      count=0   overflow=0
+  pgid=  2 offset=0x002000 id=  2 flags=Leaf      count=5   overflow=0
+  pgid=  3 offset=0x003000 id=  3 flags=Leaf      count=3   overflow=0
+  pgid=  4 offset=0x004000 id=  4 flags=Leaf      count=2   overflow=0
+  pgid=  5 offset=0x005000 id=  5 flags=Leaf      count=6   overflow=0
+  pgid=  6 offset=0x006000 id=  6 flags=Leaf      count=2   overflow=0
+  pgid=  7 offset=0x007000 id=  7 flags=Leaf      count=1   overflow=0
+  pgid=  8 offset=0x008000 id=  8 flags=Leaf      count=5   overflow=0
+  pgid=  9 offset=0x009000 id=  9 flags=Leaf      count=2   overflow=0
+  pgid= 10 offset=0x00a000 id= 10 flags=Leaf      count=3   overflow=0
+  pgid= 11 offset=0x00b000 id= 11 flags=Leaf      count=1   overflow=0
+  pgid= 12 offset=0x00c000 id= 12 flags=Leaf      count=4   overflow=0
+  pgid= 13 offset=0x00d000 id= 13 flags=Leaf      count=2   overflow=0
+  pgid= 14 offset=0x00e000 id= 14 flags=Freelist  count=0   overflow=0
+
+========================================================================
+六、证据追查方法
+========================================================================
+- 普通页文件偏移 = pgid * page_size; 叶元素数组紧随 16 字节页头, 每个 leafPageElement 16 字节。
+- 键的文件偏移 = element_offset + element.pos; 值紧随键后, 长度由 vsize 给出。
+- 报告中每条记录/关系都携带上述偏移; 可用 `dd`/十六进制工具或 mirror_review 的证据核验逐条回放。
+- JSON 完整报告含 buckets[].records[].evidence 与 record_identity_index, 可程序化追查。

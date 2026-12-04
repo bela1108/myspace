@@ -1,0 +1,4610 @@
+{
+  "tool": "mirror_review",
+  "schema_version": "1.0",
+  "generated_at": "2026-12-04T20:45:02.390405+00:00",
+  "inputs": {
+    "previous": {
+      "role": "previous",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261205.N30ROxf1/workspaces/ds20261204-myspace-py140-097/tests/_data/bbolt/mirror/prev_export.db",
+      "file_size": 36864,
+      "file_sha256": "62770972462feaf59d7a730ad072a446b4219c52a36a7efa18a705076e0bfdfd",
+      "meta": {
+        "magic": "0xed0cdaed",
+        "version": 2,
+        "page_size": 4096,
+        "txid": 17,
+        "root_root_pgid": 2,
+        "root_sequence": 0,
+        "freelist_pgid": 8,
+        "next_pgid": 9,
+        "checksum": 0
+      },
+      "page_count": 9
+    },
+    "current": {
+      "role": "current",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261205.N30ROxf1/workspaces/ds20261204-myspace-py140-097/tests/_data/bbolt/mirror/current_export.db",
+      "file_size": 61440,
+      "file_sha256": "af4ae3332099e8d0850e7f1aa4031f98bf57a41700bf44558ef1fc651e0d20d1",
+      "meta": {
+        "magic": "0xed0cdaed",
+        "version": 2,
+        "page_size": 4096,
+        "txid": 42,
+        "root_root_pgid": 2,
+        "root_sequence": 0,
+        "freelist_pgid": 14,
+        "next_pgid": 15,
+        "checksum": 0
+      },
+      "page_count": 15
+    }
+  },
+  "summary": {
+    "previous_named_buckets": 5,
+    "current_named_buckets": 11,
+    "previous_records": 16,
+    "current_records": 25,
+    "confirmed_bucket_moves": 1,
+    "confirmed_bucket_unchanged": 3,
+    "unresolved_relations": 7,
+    "unresolved_bucket_name_collisions": 2,
+    "unresolved_partial_mirrors": 2,
+    "unresolved_record_key_collisions": 3,
+    "name_groups": 10,
+    "evidence_verification_ok": true
+  },
+  "evidence_verification": {
+    "previous": {
+      "records_checked": 16,
+      "mismatches": [],
+      "ok": true
+    },
+    "current": {
+      "records_checked": 25,
+      "mismatches": [],
+      "ok": true
+    }
+  },
+  "page_ledger": {
+    "previous": [
+      {
+        "pgid": 0,
+        "offset": 0,
+        "header_id": 0,
+        "flags": 4,
+        "flags_name": "Meta",
+        "count": 0,
+        "overflow": 0
+      },
+      {
+        "pgid": 1,
+        "offset": 4096,
+        "header_id": 1,
+        "flags": 4,
+        "flags_name": "Meta",
+        "count": 0,
+        "overflow": 0
+      },
+      {
+        "pgid": 2,
+        "offset": 8192,
+        "header_id": 2,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 2,
+        "overflow": 0
+      },
+      {
+        "pgid": 3,
+        "offset": 12288,
+        "header_id": 3,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 4,
+        "overflow": 0
+      },
+      {
+        "pgid": 4,
+        "offset": 16384,
+        "header_id": 4,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 6,
+        "overflow": 0
+      },
+      {
+        "pgid": 5,
+        "offset": 20480,
+        "header_id": 5,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 3,
+        "overflow": 0
+      },
+      {
+        "pgid": 6,
+        "offset": 24576,
+        "header_id": 6,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 4,
+        "overflow": 0
+      },
+      {
+        "pgid": 7,
+        "offset": 28672,
+        "header_id": 7,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 2,
+        "overflow": 0
+      },
+      {
+        "pgid": 8,
+        "offset": 32768,
+        "header_id": 8,
+        "flags": 16,
+        "flags_name": "Freelist",
+        "count": 0,
+        "overflow": 0
+      }
+    ],
+    "current": [
+      {
+        "pgid": 0,
+        "offset": 0,
+        "header_id": 0,
+        "flags": 4,
+        "flags_name": "Meta",
+        "count": 0,
+        "overflow": 0
+      },
+      {
+        "pgid": 1,
+        "offset": 4096,
+        "header_id": 1,
+        "flags": 4,
+        "flags_name": "Meta",
+        "count": 0,
+        "overflow": 0
+      },
+      {
+        "pgid": 2,
+        "offset": 8192,
+        "header_id": 2,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 5,
+        "overflow": 0
+      },
+      {
+        "pgid": 3,
+        "offset": 12288,
+        "header_id": 3,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 3,
+        "overflow": 0
+      },
+      {
+        "pgid": 4,
+        "offset": 16384,
+        "header_id": 4,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 2,
+        "overflow": 0
+      },
+      {
+        "pgid": 5,
+        "offset": 20480,
+        "header_id": 5,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 6,
+        "overflow": 0
+      },
+      {
+        "pgid": 6,
+        "offset": 24576,
+        "header_id": 6,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 2,
+        "overflow": 0
+      },
+      {
+        "pgid": 7,
+        "offset": 28672,
+        "header_id": 7,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 1,
+        "overflow": 0
+      },
+      {
+        "pgid": 8,
+        "offset": 32768,
+        "header_id": 8,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 5,
+        "overflow": 0
+      },
+      {
+        "pgid": 9,
+        "offset": 36864,
+        "header_id": 9,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 2,
+        "overflow": 0
+      },
+      {
+        "pgid": 10,
+        "offset": 40960,
+        "header_id": 10,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 3,
+        "overflow": 0
+      },
+      {
+        "pgid": 11,
+        "offset": 45056,
+        "header_id": 11,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 1,
+        "overflow": 0
+      },
+      {
+        "pgid": 12,
+        "offset": 49152,
+        "header_id": 12,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 4,
+        "overflow": 0
+      },
+      {
+        "pgid": 13,
+        "offset": 53248,
+        "header_id": 13,
+        "flags": 2,
+        "flags_name": "Leaf",
+        "count": 2,
+        "overflow": 0
+      },
+      {
+        "pgid": 14,
+        "offset": 57344,
+        "header_id": 14,
+        "flags": 16,
+        "flags_name": "Freelist",
+        "count": 0,
+        "overflow": 0
+      }
+    ]
+  },
+  "buckets": [
+    {
+      "role": "previous",
+      "path": [],
+      "path_text": "/",
+      "name": "<root>",
+      "record_count": 0,
+      "fingerprint": "91eac2f51d225ba646c726dc9a9aec3b70176fb09b0bb734c3be1c93d9779120",
+      "root_pgid": 2,
+      "root_offset": 8192,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 2,
+        "offset": 8192,
+        "flags": 2,
+        "count": 2
+      },
+      "declaration": {
+        "kind": "meta-root",
+        "meta_page_pgid": 0,
+        "meta_page_offset": 0,
+        "root_pgid": 2
+      },
+      "records": []
+    },
+    {
+      "role": "previous",
+      "path": [
+        "app"
+      ],
+      "path_text": "app",
+      "name": "app",
+      "record_count": 1,
+      "fingerprint": "9925e0d3498a3954e41f1ceadbca5b335fc2f5a554e2528a7c92875115e91250",
+      "root_pgid": 3,
+      "root_offset": 12288,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 3,
+        "offset": 12288,
+        "flags": 2,
+        "count": 4
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 8208,
+        "element_flags": 1,
+        "element_pos": 32,
+        "key_offset": 8240,
+        "key_size": 3,
+        "value_offset": 8243,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "service",
+          "key_encoding": "utf-8",
+          "key_hex": "73657276696365",
+          "key_size": 7,
+          "value_size": 15,
+          "value_sha256": "70519f66fb12e744bab7f32b47bc3e9deedb67198f1914d520343f7bba668144",
+          "value_preview": "myspace-gateway",
+          "identity": "1d8ad62ecda3203cc904c283a647e21eebd77969537370eeab057f1f1658a6ed",
+          "evidence": {
+            "page_pgid": 3,
+            "page_offset": 12288,
+            "page_flags": 2,
+            "element_index": 3,
+            "element_offset": 12352,
+            "element_flags": 0,
+            "element_pos": 82,
+            "key_offset": 12434,
+            "key_size": 7,
+            "value_offset": 12441,
+            "value_size": 15
+          }
+        }
+      ]
+    },
+    {
+      "role": "previous",
+      "path": [
+        "app",
+        "config"
+      ],
+      "path_text": "app/config",
+      "name": "config",
+      "record_count": 3,
+      "fingerprint": "fb9e09c50999cc727801c992266e50475b984ef8447810931a37d10bc6d73edc",
+      "root_pgid": 5,
+      "root_offset": 20480,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 5,
+        "offset": 20480,
+        "flags": 2,
+        "count": 3
+      },
+      "declaration": {
+        "page_pgid": 3,
+        "page_offset": 12288,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 12304,
+        "element_flags": 1,
+        "element_pos": 64,
+        "key_offset": 12368,
+        "key_size": 6,
+        "value_offset": 12374,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "feature_flags",
+          "key_encoding": "utf-8",
+          "key_hex": "666561747572655f666c616773",
+          "key_size": 13,
+          "value_size": 15,
+          "value_sha256": "bb126b12e2fd6006d483f1576f581b76d473b2690013adbb0f930776c679c8c4",
+          "value_preview": "beta=1;new-ui=0",
+          "identity": "78d532ca4893c2ea9ca17ea1073a79f0436a2c9049cea5806659b2a94cf28aef",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 20496,
+            "element_flags": 0,
+            "element_pos": 48,
+            "key_offset": 20544,
+            "key_size": 13,
+            "value_offset": 20557,
+            "value_size": 15
+          }
+        },
+        {
+          "key": "retention_days",
+          "key_encoding": "utf-8",
+          "key_hex": "726574656e74696f6e5f64617973",
+          "key_size": 14,
+          "value_size": 2,
+          "value_sha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4",
+          "value_preview": "30",
+          "identity": "2b1942d3d636e4d1c10ae9562680f0e350c027901ceae7459bd2dfa243aa75fd",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 20512,
+            "element_flags": 0,
+            "element_pos": 60,
+            "key_offset": 20572,
+            "key_size": 14,
+            "value_offset": 20586,
+            "value_size": 2
+          }
+        },
+        {
+          "key": "theme",
+          "key_encoding": "utf-8",
+          "key_hex": "7468656d65",
+          "key_size": 5,
+          "value_size": 6,
+          "value_sha256": "9b89025ce7a6d932b28f6e15132a70d402f723874a425e9b4c7cc3b179fa66ce",
+          "value_preview": "aurora",
+          "identity": "ba5bb54d1590f9f98548f97b347fc0e38f876f53f7f3ab043e788e0c4cba3cee",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 20528,
+            "element_flags": 0,
+            "element_pos": 60,
+            "key_offset": 20588,
+            "key_size": 5,
+            "value_offset": 20593,
+            "value_size": 6
+          }
+        }
+      ]
+    },
+    {
+      "role": "previous",
+      "path": [
+        "app",
+        "events"
+      ],
+      "path_text": "app/events",
+      "name": "events",
+      "record_count": 6,
+      "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+      "root_pgid": 4,
+      "root_offset": 16384,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 4,
+        "offset": 16384,
+        "flags": 2,
+        "count": 6
+      },
+      "declaration": {
+        "page_pgid": 3,
+        "page_offset": 12288,
+        "page_flags": 2,
+        "element_index": 1,
+        "element_offset": 12320,
+        "element_flags": 1,
+        "element_pos": 70,
+        "key_offset": 12390,
+        "key_size": 6,
+        "value_offset": 12396,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "evt-1001",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303031",
+          "key_size": 8,
+          "value_size": 92,
+          "value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+          "value_preview": "{\"host\":\"edge-01\",\"id\":\"evt-1001\",\"ts\":\"2026-11-20T09:00:11Z\",\"type\":\"login\",\"user\":\"alice\"}",
+          "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 16400,
+            "element_flags": 0,
+            "element_pos": 96,
+            "key_offset": 16496,
+            "key_size": 8,
+            "value_offset": 16504,
+            "value_size": 92
+          }
+        },
+        {
+          "key": "evt-1002",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303032",
+          "key_size": 8,
+          "value_size": 114,
+          "value_sha256": "eb15ff833e67a881ac149f49d5e988ebb893a40496b215e8185b7316a97f8fa8",
+          "value_preview": "{\"bytes\":2048,\"id\":\"evt-1002\",\"object\":\"docs/plan.pdf\",\"ts\":\"2026-11-20T09:04:02Z\",\"type\":\"upload\",\"user\":\"alice\"}",
+          "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 16416,
+            "element_flags": 0,
+            "element_pos": 180,
+            "key_offset": 16596,
+            "key_size": 8,
+            "value_offset": 16604,
+            "value_size": 114
+          }
+        },
+        {
+          "key": "evt-1003",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303033",
+          "key_size": 8,
+          "value_size": 76,
+          "value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+          "value_preview": "{\"id\":\"evt-1003\",\"ts\":\"2026-11-20T09:10:47Z\",\"type\":\"logout\",\"user\":\"alice\"}",
+          "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 16432,
+            "element_flags": 0,
+            "element_pos": 286,
+            "key_offset": 16718,
+            "key_size": 8,
+            "value_offset": 16726,
+            "value_size": 76
+          }
+        },
+        {
+          "key": "evt-1004",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303034",
+          "key_size": 8,
+          "value_size": 90,
+          "value_sha256": "a698629ca38b7e61bf9572122e03950d767b6702e3e2cd9b26e6f5f35cc48b41",
+          "value_preview": "{\"host\":\"edge-02\",\"id\":\"evt-1004\",\"ts\":\"2026-11-20T10:02:31Z\",\"type\":\"login\",\"user\":\"bob\"}",
+          "identity": "7e4d5bba2ba37c3a78ee310c0ec5d17496ad029a0113819b655dbc837bcb2ea1",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 3,
+            "element_offset": 16448,
+            "element_flags": 0,
+            "element_pos": 354,
+            "key_offset": 16802,
+            "key_size": 8,
+            "value_offset": 16810,
+            "value_size": 90
+          }
+        },
+        {
+          "key": "evt-1005",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303035",
+          "key_size": 8,
+          "value_size": 116,
+          "value_sha256": "723eacf4383efac7c432d6ad0b0b96f7d565c60b4d74fcb579fbd3dab7cfcacd",
+          "value_preview": "{\"bytes\":4096,\"id\":\"evt-1005\",\"object\":\"data/export.csv\",\"ts\":\"2026-11-20T10:09:15Z\",\"type\":\"download\",\"user\":\"bob\"}",
+          "identity": "ec775003ad63a73c2de3e04e4e7ea8c4f291c32e4939150a511896fb3994f509",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 4,
+            "element_offset": 16464,
+            "element_flags": 0,
+            "element_pos": 436,
+            "key_offset": 16900,
+            "key_size": 8,
+            "value_offset": 16908,
+            "value_size": 116
+          }
+        },
+        {
+          "key": "evt-1006",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303036",
+          "key_size": 8,
+          "value_size": 74,
+          "value_sha256": "c0035518344d8d4e6e5d597e2ee6dcf6e3208dfd5dccf0557e6b402aeed5401d",
+          "value_preview": "{\"id\":\"evt-1006\",\"ts\":\"2026-11-20T10:15:03Z\",\"type\":\"logout\",\"user\":\"bob\"}",
+          "identity": "bf2ddf36f7948928fba6357c3b2db4ab47616cb71f40ad333b06e9fc612d47e4",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 5,
+            "element_offset": 16480,
+            "element_flags": 0,
+            "element_pos": 544,
+            "key_offset": 17024,
+            "key_size": 8,
+            "value_offset": 17032,
+            "value_size": 74
+          }
+        }
+      ]
+    },
+    {
+      "role": "previous",
+      "path": [
+        "app",
+        "rollup"
+      ],
+      "path_text": "app/rollup",
+      "name": "rollup",
+      "record_count": 4,
+      "fingerprint": "aae261866f2c4a7480041acb929dd47415cbf17c5798937a7f8732b0f68d2011",
+      "root_pgid": 6,
+      "root_offset": 24576,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 6,
+        "offset": 24576,
+        "flags": 2,
+        "count": 4
+      },
+      "declaration": {
+        "page_pgid": 3,
+        "page_offset": 12288,
+        "page_flags": 2,
+        "element_index": 2,
+        "element_offset": 12336,
+        "element_flags": 1,
+        "element_pos": 76,
+        "key_offset": 12412,
+        "key_size": 6,
+        "value_offset": 12418,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "r-001",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303031",
+          "key_size": 5,
+          "value_size": 33,
+          "value_sha256": "b2aa824bc22b932c657077f6d4afeeacfd8c5ac4b8c724a9fd50f8535a977ab4",
+          "value_preview": "{\"day\":\"2026-11-18\",\"events\":120}",
+          "identity": "589ea0e58984b9b71c4e93a76c71b0231f6e4e08285adeabbf8b04263de4d05d",
+          "evidence": {
+            "page_pgid": 6,
+            "page_offset": 24576,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 24592,
+            "element_flags": 0,
+            "element_pos": 64,
+            "key_offset": 24656,
+            "key_size": 5,
+            "value_offset": 24661,
+            "value_size": 33
+          }
+        },
+        {
+          "key": "r-002",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303032",
+          "key_size": 5,
+          "value_size": 33,
+          "value_sha256": "e7d221ca9f3e3704880cb927ed4b9184d2ce97864633e70d44213e481079f2f4",
+          "value_preview": "{\"day\":\"2026-11-19\",\"events\":132}",
+          "identity": "142a09305373a73342b264305770644b4e6a269ff5917502042eb76c804ddfbb",
+          "evidence": {
+            "page_pgid": 6,
+            "page_offset": 24576,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 24608,
+            "element_flags": 0,
+            "element_pos": 86,
+            "key_offset": 24694,
+            "key_size": 5,
+            "value_offset": 24699,
+            "value_size": 33
+          }
+        },
+        {
+          "key": "r-003",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303033",
+          "key_size": 5,
+          "value_size": 33,
+          "value_sha256": "ff598abc5da029a9f2193d4e46396f9123af822289bfb1efd166d72120613496",
+          "value_preview": "{\"day\":\"2026-11-20\",\"events\":141}",
+          "identity": "971e007c9414947add6ba157da0bf583b76f2bbe8708906b662084b019835c20",
+          "evidence": {
+            "page_pgid": 6,
+            "page_offset": 24576,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 24624,
+            "element_flags": 0,
+            "element_pos": 108,
+            "key_offset": 24732,
+            "key_size": 5,
+            "value_offset": 24737,
+            "value_size": 33
+          }
+        },
+        {
+          "key": "r-004",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303034",
+          "key_size": 5,
+          "value_size": 32,
+          "value_sha256": "c256fcd36cf07bc40db53db34ac1a30774709e6a5a2188fa3598774502f076f5",
+          "value_preview": "{\"day\":\"2026-11-21\",\"events\":98}",
+          "identity": "e094bdbe1ec5722c6b6d05c1e1c738ff076ed828a4e394be19e94ccd5778b770",
+          "evidence": {
+            "page_pgid": 6,
+            "page_offset": 24576,
+            "page_flags": 2,
+            "element_index": 3,
+            "element_offset": 24640,
+            "element_flags": 0,
+            "element_pos": 130,
+            "key_offset": 24770,
+            "key_size": 5,
+            "value_offset": 24775,
+            "value_size": 32
+          }
+        }
+      ]
+    },
+    {
+      "role": "previous",
+      "path": [
+        "system"
+      ],
+      "path_text": "system",
+      "name": "system",
+      "record_count": 2,
+      "fingerprint": "5fd63be60699a6e5454830f4f1b972c075fb8d392894eb60a2feb6b2308b614e",
+      "root_pgid": 7,
+      "root_offset": 28672,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 7,
+        "offset": 28672,
+        "flags": 2,
+        "count": 2
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 1,
+        "element_offset": 8224,
+        "element_flags": 1,
+        "element_pos": 35,
+        "key_offset": 8259,
+        "key_size": 6,
+        "value_offset": 8265,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "build",
+          "key_encoding": "utf-8",
+          "key_hex": "6275696c64",
+          "key_size": 5,
+          "value_size": 16,
+          "value_sha256": "7b87adb08472846bd1dfdc9fb605707ef8df28be927c8a49dfc1d2eb6f15fa42",
+          "value_preview": "prev-20261120-01",
+          "identity": "d6bc8408ffe775eedb107708b975ff915c2ef3912054c2cbca69369870da31cf",
+          "evidence": {
+            "page_pgid": 7,
+            "page_offset": 28672,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 28688,
+            "element_flags": 0,
+            "element_pos": 32,
+            "key_offset": 28720,
+            "key_size": 5,
+            "value_offset": 28725,
+            "value_size": 16
+          }
+        },
+        {
+          "key": "schema_version",
+          "key_encoding": "utf-8",
+          "key_hex": "736368656d615f76657273696f6e",
+          "key_size": 14,
+          "value_size": 1,
+          "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+          "value_preview": "3",
+          "identity": "1e021f716a8fe1e0f25fc1412e619ca23bd614792aa93bfecbd82007574ef257",
+          "evidence": {
+            "page_pgid": 7,
+            "page_offset": 28672,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 28704,
+            "element_flags": 0,
+            "element_pos": 37,
+            "key_offset": 28741,
+            "key_size": 14,
+            "value_offset": 28755,
+            "value_size": 1
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [],
+      "path_text": "/",
+      "name": "<root>",
+      "record_count": 0,
+      "fingerprint": "91eac2f51d225ba646c726dc9a9aec3b70176fb09b0bb734c3be1c93d9779120",
+      "root_pgid": 2,
+      "root_offset": 8192,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 2,
+        "offset": 8192,
+        "flags": 2,
+        "count": 5
+      },
+      "declaration": {
+        "kind": "meta-root",
+        "meta_page_pgid": 0,
+        "meta_page_offset": 0,
+        "root_pgid": 2
+      },
+      "records": []
+    },
+    {
+      "role": "current",
+      "path": [
+        "app"
+      ],
+      "path_text": "app",
+      "name": "app",
+      "record_count": 1,
+      "fingerprint": "9925e0d3498a3954e41f1ceadbca5b335fc2f5a554e2528a7c92875115e91250",
+      "root_pgid": 9,
+      "root_offset": 36864,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 9,
+        "offset": 36864,
+        "flags": 2,
+        "count": 2
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 8208,
+        "element_flags": 1,
+        "element_pos": 80,
+        "key_offset": 8288,
+        "key_size": 3,
+        "value_offset": 8291,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "service",
+          "key_encoding": "utf-8",
+          "key_hex": "73657276696365",
+          "key_size": 7,
+          "value_size": 15,
+          "value_sha256": "70519f66fb12e744bab7f32b47bc3e9deedb67198f1914d520343f7bba668144",
+          "value_preview": "myspace-gateway",
+          "identity": "1d8ad62ecda3203cc904c283a647e21eebd77969537370eeab057f1f1658a6ed",
+          "evidence": {
+            "page_pgid": 9,
+            "page_offset": 36864,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 36896,
+            "element_flags": 0,
+            "element_pos": 38,
+            "key_offset": 36934,
+            "key_size": 7,
+            "value_offset": 36941,
+            "value_size": 15
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "app",
+        "config"
+      ],
+      "path_text": "app/config",
+      "name": "config",
+      "record_count": 3,
+      "fingerprint": "fb9e09c50999cc727801c992266e50475b984ef8447810931a37d10bc6d73edc",
+      "root_pgid": 10,
+      "root_offset": 40960,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 10,
+        "offset": 40960,
+        "flags": 2,
+        "count": 3
+      },
+      "declaration": {
+        "page_pgid": 9,
+        "page_offset": 36864,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 36880,
+        "element_flags": 1,
+        "element_pos": 32,
+        "key_offset": 36912,
+        "key_size": 6,
+        "value_offset": 36918,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "feature_flags",
+          "key_encoding": "utf-8",
+          "key_hex": "666561747572655f666c616773",
+          "key_size": 13,
+          "value_size": 15,
+          "value_sha256": "bb126b12e2fd6006d483f1576f581b76d473b2690013adbb0f930776c679c8c4",
+          "value_preview": "beta=1;new-ui=0",
+          "identity": "78d532ca4893c2ea9ca17ea1073a79f0436a2c9049cea5806659b2a94cf28aef",
+          "evidence": {
+            "page_pgid": 10,
+            "page_offset": 40960,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 40976,
+            "element_flags": 0,
+            "element_pos": 48,
+            "key_offset": 41024,
+            "key_size": 13,
+            "value_offset": 41037,
+            "value_size": 15
+          }
+        },
+        {
+          "key": "retention_days",
+          "key_encoding": "utf-8",
+          "key_hex": "726574656e74696f6e5f64617973",
+          "key_size": 14,
+          "value_size": 2,
+          "value_sha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4",
+          "value_preview": "30",
+          "identity": "2b1942d3d636e4d1c10ae9562680f0e350c027901ceae7459bd2dfa243aa75fd",
+          "evidence": {
+            "page_pgid": 10,
+            "page_offset": 40960,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 40992,
+            "element_flags": 0,
+            "element_pos": 60,
+            "key_offset": 41052,
+            "key_size": 14,
+            "value_offset": 41066,
+            "value_size": 2
+          }
+        },
+        {
+          "key": "theme",
+          "key_encoding": "utf-8",
+          "key_hex": "7468656d65",
+          "key_size": 5,
+          "value_size": 6,
+          "value_sha256": "9b89025ce7a6d932b28f6e15132a70d402f723874a425e9b4c7cc3b179fa66ce",
+          "value_preview": "aurora",
+          "identity": "ba5bb54d1590f9f98548f97b347fc0e38f876f53f7f3ab043e788e0c4cba3cee",
+          "evidence": {
+            "page_pgid": 10,
+            "page_offset": 40960,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 41008,
+            "element_flags": 0,
+            "element_pos": 60,
+            "key_offset": 41068,
+            "key_size": 5,
+            "value_offset": 41073,
+            "value_size": 6
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "legacy"
+      ],
+      "path_text": "legacy",
+      "name": "legacy",
+      "record_count": 0,
+      "fingerprint": "91eac2f51d225ba646c726dc9a9aec3b70176fb09b0bb734c3be1c93d9779120",
+      "root_pgid": 7,
+      "root_offset": 28672,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 7,
+        "offset": 28672,
+        "flags": 2,
+        "count": 1
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 1,
+        "element_offset": 8224,
+        "element_flags": 1,
+        "element_pos": 83,
+        "key_offset": 8307,
+        "key_size": 6,
+        "value_offset": 8313,
+        "value_size": 16
+      },
+      "records": []
+    },
+    {
+      "role": "current",
+      "path": [
+        "legacy",
+        "events"
+      ],
+      "path_text": "legacy/events",
+      "name": "events",
+      "record_count": 5,
+      "fingerprint": "92971afaef1a6224d8ecc06b043b7cc008804c6b883b030ff626f9e7558b8a80",
+      "root_pgid": 8,
+      "root_offset": 32768,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 8,
+        "offset": 32768,
+        "flags": 2,
+        "count": 5
+      },
+      "declaration": {
+        "page_pgid": 7,
+        "page_offset": 28672,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 28688,
+        "element_flags": 1,
+        "element_pos": 16,
+        "key_offset": 28704,
+        "key_size": 6,
+        "value_offset": 28710,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "evt-1001",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303031",
+          "key_size": 8,
+          "value_size": 109,
+          "value_sha256": "c26a7ab411123c4ffb140a7fbe354ce7d10b74c88d451c576e0c8436aaec25ec",
+          "value_preview": "{\"host\":\"legacy-09\",\"id\":\"evt-1001\",\"rebuilt\":true,\"ts\":\"2026-12-05T08:00:00Z\",\"type\":\"login\",\"user\":\"carol\"}",
+          "identity": "604f445e9222c3481e41c4403ce108c5e1a968c74e0b948f08da098b3a541e58",
+          "evidence": {
+            "page_pgid": 8,
+            "page_offset": 32768,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 32784,
+            "element_flags": 0,
+            "element_pos": 80,
+            "key_offset": 32864,
+            "key_size": 8,
+            "value_offset": 32872,
+            "value_size": 109
+          }
+        },
+        {
+          "key": "evt-1002",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303032",
+          "key_size": 8,
+          "value_size": 114,
+          "value_sha256": "eb15ff833e67a881ac149f49d5e988ebb893a40496b215e8185b7316a97f8fa8",
+          "value_preview": "{\"bytes\":2048,\"id\":\"evt-1002\",\"object\":\"docs/plan.pdf\",\"ts\":\"2026-11-20T09:04:02Z\",\"type\":\"upload\",\"user\":\"alice\"}",
+          "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+          "evidence": {
+            "page_pgid": 8,
+            "page_offset": 32768,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 32800,
+            "element_flags": 0,
+            "element_pos": 181,
+            "key_offset": 32981,
+            "key_size": 8,
+            "value_offset": 32989,
+            "value_size": 114
+          }
+        },
+        {
+          "key": "evt-1003",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303033",
+          "key_size": 8,
+          "value_size": 76,
+          "value_sha256": "0d9c6539d571a28feecb5f4f3fee775bcbfc6ae84754fd71f3154858ba21d44c",
+          "value_preview": "{\"id\":\"evt-1003\",\"ts\":\"2026-12-05T08:05:00Z\",\"type\":\"logout\",\"user\":\"carol\"}",
+          "identity": "344d82776c2e0fa89523c41cab8e92d4eb615a76c3fe84f25399e31403034b85",
+          "evidence": {
+            "page_pgid": 8,
+            "page_offset": 32768,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 32816,
+            "element_flags": 0,
+            "element_pos": 287,
+            "key_offset": 33103,
+            "key_size": 8,
+            "value_offset": 33111,
+            "value_size": 76
+          }
+        },
+        {
+          "key": "evt-2001",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d32303031",
+          "key_size": 8,
+          "value_size": 93,
+          "value_sha256": "ad173eb48b12380adfd0135bf8d56e06ef2d9f74055c25c2e821717573013a69",
+          "value_preview": "{\"host\":\"legacy-10\",\"id\":\"evt-2001\",\"ts\":\"2026-12-05T08:12:00Z\",\"type\":\"login\",\"user\":\"dave\"}",
+          "identity": "5425d354778bac6412de15e776f05cb36d84e4300ebfc39e9982d3886ee86c0b",
+          "evidence": {
+            "page_pgid": 8,
+            "page_offset": 32768,
+            "page_flags": 2,
+            "element_index": 3,
+            "element_offset": 32832,
+            "element_flags": 0,
+            "element_pos": 355,
+            "key_offset": 33187,
+            "key_size": 8,
+            "value_offset": 33195,
+            "value_size": 93
+          }
+        },
+        {
+          "key": "evt-2002",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d32303032",
+          "key_size": 8,
+          "value_size": 75,
+          "value_sha256": "a18b35ce52f882b2e975e36c9da42f5df19a526f6e766235adc609d1ef3efa2c",
+          "value_preview": "{\"id\":\"evt-2002\",\"ts\":\"2026-12-05T08:20:00Z\",\"type\":\"logout\",\"user\":\"dave\"}",
+          "identity": "fe98e070bdcab19f9be33c9b84865668553f69666cb39d62239cd8315a08574b",
+          "evidence": {
+            "page_pgid": 8,
+            "page_offset": 32768,
+            "page_flags": 2,
+            "element_index": 4,
+            "element_offset": 32848,
+            "element_flags": 0,
+            "element_pos": 440,
+            "key_offset": 33288,
+            "key_size": 8,
+            "value_offset": 33296,
+            "value_size": 75
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "ops"
+      ],
+      "path_text": "ops",
+      "name": "ops",
+      "record_count": 0,
+      "fingerprint": "91eac2f51d225ba646c726dc9a9aec3b70176fb09b0bb734c3be1c93d9779120",
+      "root_pgid": 11,
+      "root_offset": 45056,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 11,
+        "offset": 45056,
+        "flags": 2,
+        "count": 1
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 2,
+        "element_offset": 8240,
+        "element_flags": 1,
+        "element_pos": 89,
+        "key_offset": 8329,
+        "key_size": 3,
+        "value_offset": 8332,
+        "value_size": 16
+      },
+      "records": []
+    },
+    {
+      "role": "current",
+      "path": [
+        "ops",
+        "rollup"
+      ],
+      "path_text": "ops/rollup",
+      "name": "rollup",
+      "record_count": 4,
+      "fingerprint": "41dac7a16151df52c6dd170fcd853557b623adcd0535c90906678c061a65172c",
+      "root_pgid": 12,
+      "root_offset": 49152,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 12,
+        "offset": 49152,
+        "flags": 2,
+        "count": 4
+      },
+      "declaration": {
+        "page_pgid": 11,
+        "page_offset": 45056,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 45072,
+        "element_flags": 1,
+        "element_pos": 16,
+        "key_offset": 45088,
+        "key_size": 6,
+        "value_offset": 45094,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "r-001",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303031",
+          "key_size": 5,
+          "value_size": 33,
+          "value_sha256": "b2aa824bc22b932c657077f6d4afeeacfd8c5ac4b8c724a9fd50f8535a977ab4",
+          "value_preview": "{\"day\":\"2026-11-18\",\"events\":120}",
+          "identity": "589ea0e58984b9b71c4e93a76c71b0231f6e4e08285adeabbf8b04263de4d05d",
+          "evidence": {
+            "page_pgid": 12,
+            "page_offset": 49152,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 49168,
+            "element_flags": 0,
+            "element_pos": 64,
+            "key_offset": 49232,
+            "key_size": 5,
+            "value_offset": 49237,
+            "value_size": 33
+          }
+        },
+        {
+          "key": "r-002",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303032",
+          "key_size": 5,
+          "value_size": 33,
+          "value_sha256": "e7d221ca9f3e3704880cb927ed4b9184d2ce97864633e70d44213e481079f2f4",
+          "value_preview": "{\"day\":\"2026-11-19\",\"events\":132}",
+          "identity": "142a09305373a73342b264305770644b4e6a269ff5917502042eb76c804ddfbb",
+          "evidence": {
+            "page_pgid": 12,
+            "page_offset": 49152,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 49184,
+            "element_flags": 0,
+            "element_pos": 86,
+            "key_offset": 49270,
+            "key_size": 5,
+            "value_offset": 49275,
+            "value_size": 33
+          }
+        },
+        {
+          "key": "r-003",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303033",
+          "key_size": 5,
+          "value_size": 33,
+          "value_sha256": "7edb65bf4190440a20647ca6555153b10529995e0f6caef008f679b3067e3916",
+          "value_preview": "{\"day\":\"2026-11-20\",\"events\":150}",
+          "identity": "40b4c6f726c1ba65d0362734d5f2a0c8784e8d6d58e70836d6971d8690cfe2db",
+          "evidence": {
+            "page_pgid": 12,
+            "page_offset": 49152,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 49200,
+            "element_flags": 0,
+            "element_pos": 108,
+            "key_offset": 49308,
+            "key_size": 5,
+            "value_offset": 49313,
+            "value_size": 33
+          }
+        },
+        {
+          "key": "r-009",
+          "key_encoding": "utf-8",
+          "key_hex": "722d303039",
+          "key_size": 5,
+          "value_size": 32,
+          "value_sha256": "3ff8a56cb07099e5262520724bd7ce5371ce54982b61a272749922997448a841",
+          "value_preview": "{\"day\":\"2026-11-22\",\"events\":77}",
+          "identity": "71e2a2b67eece8d3e5967482cbe0bc52abdc8b5ca284edc89414029f9c14cef7",
+          "evidence": {
+            "page_pgid": 12,
+            "page_offset": 49152,
+            "page_flags": 2,
+            "element_index": 3,
+            "element_offset": 49216,
+            "element_flags": 0,
+            "element_pos": 130,
+            "key_offset": 49346,
+            "key_size": 5,
+            "value_offset": 49351,
+            "value_size": 32
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "platform"
+      ],
+      "path_text": "platform",
+      "name": "platform",
+      "record_count": 1,
+      "fingerprint": "4db4bd93aa6aac52280df3643e9ae75b061a5bcfffca18a4927d26c4a330cebb",
+      "root_pgid": 3,
+      "root_offset": 12288,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 3,
+        "offset": 12288,
+        "flags": 2,
+        "count": 3
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 3,
+        "element_offset": 8256,
+        "element_flags": 1,
+        "element_pos": 92,
+        "key_offset": 8348,
+        "key_size": 8,
+        "value_offset": 8356,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "region",
+          "key_encoding": "utf-8",
+          "key_hex": "726567696f6e",
+          "key_size": 6,
+          "value_size": 7,
+          "value_sha256": "f4249eafaab9ce1b7a6f81c170c79943efea4c3a447c6bd0c221fb1363de3756",
+          "value_preview": "cn-east",
+          "identity": "80b16e7126da303135e21156d2ee3bb485961b62cae2e3740eb32437c5d7d5e6",
+          "evidence": {
+            "page_pgid": 3,
+            "page_offset": 12288,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 12336,
+            "element_flags": 0,
+            "element_pos": 59,
+            "key_offset": 12395,
+            "key_size": 6,
+            "value_offset": 12401,
+            "value_size": 7
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "platform",
+        "audit"
+      ],
+      "path_text": "platform/audit",
+      "name": "audit",
+      "record_count": 1,
+      "fingerprint": "6e5115130225d1e72d0fd52ed1946d76c27cba75c9d0f00155e4768f36b266ed",
+      "root_pgid": 4,
+      "root_offset": 16384,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 4,
+        "offset": 16384,
+        "flags": 2,
+        "count": 2
+      },
+      "declaration": {
+        "page_pgid": 3,
+        "page_offset": 12288,
+        "page_flags": 2,
+        "element_index": 0,
+        "element_offset": 12304,
+        "element_flags": 1,
+        "element_pos": 48,
+        "key_offset": 12352,
+        "key_size": 5,
+        "value_offset": 12357,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "audit_mode",
+          "key_encoding": "utf-8",
+          "key_hex": "61756469745f6d6f6465",
+          "key_size": 10,
+          "value_size": 4,
+          "value_sha256": "a18b869b2e81c0c529552a3c4fa5c92ed08b98a4e146aed778d71d27517f83ac",
+          "value_preview": "full",
+          "identity": "9428c4617943d3047e01cda2cd4b1af256d4b5864eb2e204e95f35fde8075e14",
+          "evidence": {
+            "page_pgid": 4,
+            "page_offset": 16384,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 16400,
+            "element_flags": 0,
+            "element_pos": 32,
+            "key_offset": 16432,
+            "key_size": 10,
+            "value_offset": 16442,
+            "value_size": 4
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "platform",
+        "audit",
+        "events"
+      ],
+      "path_text": "platform/audit/events",
+      "name": "events",
+      "record_count": 6,
+      "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+      "root_pgid": 5,
+      "root_offset": 20480,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 5,
+        "offset": 20480,
+        "flags": 2,
+        "count": 6
+      },
+      "declaration": {
+        "page_pgid": 4,
+        "page_offset": 16384,
+        "page_flags": 2,
+        "element_index": 1,
+        "element_offset": 16416,
+        "element_flags": 1,
+        "element_pos": 30,
+        "key_offset": 16446,
+        "key_size": 6,
+        "value_offset": 16452,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "evt-1001",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303031",
+          "key_size": 8,
+          "value_size": 92,
+          "value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+          "value_preview": "{\"host\":\"edge-01\",\"id\":\"evt-1001\",\"ts\":\"2026-11-20T09:00:11Z\",\"type\":\"login\",\"user\":\"alice\"}",
+          "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 20496,
+            "element_flags": 0,
+            "element_pos": 96,
+            "key_offset": 20592,
+            "key_size": 8,
+            "value_offset": 20600,
+            "value_size": 92
+          }
+        },
+        {
+          "key": "evt-1002",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303032",
+          "key_size": 8,
+          "value_size": 114,
+          "value_sha256": "eb15ff833e67a881ac149f49d5e988ebb893a40496b215e8185b7316a97f8fa8",
+          "value_preview": "{\"bytes\":2048,\"id\":\"evt-1002\",\"object\":\"docs/plan.pdf\",\"ts\":\"2026-11-20T09:04:02Z\",\"type\":\"upload\",\"user\":\"alice\"}",
+          "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 20512,
+            "element_flags": 0,
+            "element_pos": 180,
+            "key_offset": 20692,
+            "key_size": 8,
+            "value_offset": 20700,
+            "value_size": 114
+          }
+        },
+        {
+          "key": "evt-1003",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303033",
+          "key_size": 8,
+          "value_size": 76,
+          "value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+          "value_preview": "{\"id\":\"evt-1003\",\"ts\":\"2026-11-20T09:10:47Z\",\"type\":\"logout\",\"user\":\"alice\"}",
+          "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 2,
+            "element_offset": 20528,
+            "element_flags": 0,
+            "element_pos": 286,
+            "key_offset": 20814,
+            "key_size": 8,
+            "value_offset": 20822,
+            "value_size": 76
+          }
+        },
+        {
+          "key": "evt-1004",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303034",
+          "key_size": 8,
+          "value_size": 90,
+          "value_sha256": "a698629ca38b7e61bf9572122e03950d767b6702e3e2cd9b26e6f5f35cc48b41",
+          "value_preview": "{\"host\":\"edge-02\",\"id\":\"evt-1004\",\"ts\":\"2026-11-20T10:02:31Z\",\"type\":\"login\",\"user\":\"bob\"}",
+          "identity": "7e4d5bba2ba37c3a78ee310c0ec5d17496ad029a0113819b655dbc837bcb2ea1",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 3,
+            "element_offset": 20544,
+            "element_flags": 0,
+            "element_pos": 354,
+            "key_offset": 20898,
+            "key_size": 8,
+            "value_offset": 20906,
+            "value_size": 90
+          }
+        },
+        {
+          "key": "evt-1005",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303035",
+          "key_size": 8,
+          "value_size": 116,
+          "value_sha256": "723eacf4383efac7c432d6ad0b0b96f7d565c60b4d74fcb579fbd3dab7cfcacd",
+          "value_preview": "{\"bytes\":4096,\"id\":\"evt-1005\",\"object\":\"data/export.csv\",\"ts\":\"2026-11-20T10:09:15Z\",\"type\":\"download\",\"user\":\"bob\"}",
+          "identity": "ec775003ad63a73c2de3e04e4e7ea8c4f291c32e4939150a511896fb3994f509",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 4,
+            "element_offset": 20560,
+            "element_flags": 0,
+            "element_pos": 436,
+            "key_offset": 20996,
+            "key_size": 8,
+            "value_offset": 21004,
+            "value_size": 116
+          }
+        },
+        {
+          "key": "evt-1006",
+          "key_encoding": "utf-8",
+          "key_hex": "6576742d31303036",
+          "key_size": 8,
+          "value_size": 74,
+          "value_sha256": "c0035518344d8d4e6e5d597e2ee6dcf6e3208dfd5dccf0557e6b402aeed5401d",
+          "value_preview": "{\"id\":\"evt-1006\",\"ts\":\"2026-11-20T10:15:03Z\",\"type\":\"logout\",\"user\":\"bob\"}",
+          "identity": "bf2ddf36f7948928fba6357c3b2db4ab47616cb71f40ad333b06e9fc612d47e4",
+          "evidence": {
+            "page_pgid": 5,
+            "page_offset": 20480,
+            "page_flags": 2,
+            "element_index": 5,
+            "element_offset": 20576,
+            "element_flags": 0,
+            "element_pos": 544,
+            "key_offset": 21120,
+            "key_size": 8,
+            "value_offset": 21128,
+            "value_size": 74
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "platform",
+        "policy"
+      ],
+      "path_text": "platform/policy",
+      "name": "policy",
+      "record_count": 2,
+      "fingerprint": "ad8407240f4d30ec8a27de7ad1ba35c55a263ebe17327d8ea2a9423367d6b775",
+      "root_pgid": 6,
+      "root_offset": 24576,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 6,
+        "offset": 24576,
+        "flags": 2,
+        "count": 2
+      },
+      "declaration": {
+        "page_pgid": 3,
+        "page_offset": 12288,
+        "page_flags": 2,
+        "element_index": 1,
+        "element_offset": 12320,
+        "element_flags": 1,
+        "element_pos": 53,
+        "key_offset": 12373,
+        "key_size": 6,
+        "value_offset": 12379,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "p-001",
+          "key_encoding": "utf-8",
+          "key_hex": "702d303031",
+          "key_size": 5,
+          "value_size": 13,
+          "value_sha256": "179752726bcc844ba2f040fa38a89fff5813d29eb280c0a4af2937c28511d852",
+          "value_preview": "retention=90d",
+          "identity": "08ed7fcb2070dba7d6d645789d690a09a85eba64eedc7a07fc411a71b6868a54",
+          "evidence": {
+            "page_pgid": 6,
+            "page_offset": 24576,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 24592,
+            "element_flags": 0,
+            "element_pos": 32,
+            "key_offset": 24624,
+            "key_size": 5,
+            "value_offset": 24629,
+            "value_size": 13
+          }
+        },
+        {
+          "key": "p-002",
+          "key_encoding": "utf-8",
+          "key_hex": "702d303032",
+          "key_size": 5,
+          "value_size": 10,
+          "value_sha256": "f17d0e345752ad19c7cdc2453887f48da09b089f9561f23ac50182a59c1df37e",
+          "value_preview": "audit=full",
+          "identity": "5f99431f5dcf45b3fab51fa650c092533b5a42a6a35a8145ec6300cc9175f447",
+          "evidence": {
+            "page_pgid": 6,
+            "page_offset": 24576,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 24608,
+            "element_flags": 0,
+            "element_pos": 34,
+            "key_offset": 24642,
+            "key_size": 5,
+            "value_offset": 24647,
+            "value_size": 10
+          }
+        }
+      ]
+    },
+    {
+      "role": "current",
+      "path": [
+        "system"
+      ],
+      "path_text": "system",
+      "name": "system",
+      "record_count": 2,
+      "fingerprint": "5fd63be60699a6e5454830f4f1b972c075fb8d392894eb60a2feb6b2308b614e",
+      "root_pgid": 13,
+      "root_offset": 53248,
+      "root_flags": 2,
+      "root_page": {
+        "pgid": 13,
+        "offset": 53248,
+        "flags": 2,
+        "count": 2
+      },
+      "declaration": {
+        "page_pgid": 2,
+        "page_offset": 8192,
+        "page_flags": 2,
+        "element_index": 4,
+        "element_offset": 8272,
+        "element_flags": 1,
+        "element_pos": 100,
+        "key_offset": 8372,
+        "key_size": 6,
+        "value_offset": 8378,
+        "value_size": 16
+      },
+      "records": [
+        {
+          "key": "build",
+          "key_encoding": "utf-8",
+          "key_hex": "6275696c64",
+          "key_size": 5,
+          "value_size": 16,
+          "value_sha256": "7b87adb08472846bd1dfdc9fb605707ef8df28be927c8a49dfc1d2eb6f15fa42",
+          "value_preview": "prev-20261120-01",
+          "identity": "d6bc8408ffe775eedb107708b975ff915c2ef3912054c2cbca69369870da31cf",
+          "evidence": {
+            "page_pgid": 13,
+            "page_offset": 53248,
+            "page_flags": 2,
+            "element_index": 0,
+            "element_offset": 53264,
+            "element_flags": 0,
+            "element_pos": 32,
+            "key_offset": 53296,
+            "key_size": 5,
+            "value_offset": 53301,
+            "value_size": 16
+          }
+        },
+        {
+          "key": "schema_version",
+          "key_encoding": "utf-8",
+          "key_hex": "736368656d615f76657273696f6e",
+          "key_size": 14,
+          "value_size": 1,
+          "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+          "value_preview": "3",
+          "identity": "1e021f716a8fe1e0f25fc1412e619ca23bd614792aa93bfecbd82007574ef257",
+          "evidence": {
+            "page_pgid": 13,
+            "page_offset": 53248,
+            "page_flags": 2,
+            "element_index": 1,
+            "element_offset": 53280,
+            "element_flags": 0,
+            "element_pos": 37,
+            "key_offset": 53317,
+            "key_size": 14,
+            "value_offset": 53331,
+            "value_size": 1
+          }
+        }
+      ]
+    }
+  ],
+  "name_groups": [
+    {
+      "name": "app",
+      "occurrence_count": 2,
+      "occurrences": [
+        {
+          "role": "previous",
+          "path": [
+            "app"
+          ],
+          "path_text": "app",
+          "fingerprint": "9925e0d3498a3954e41f1ceadbca5b335fc2f5a554e2528a7c92875115e91250",
+          "record_count": 1,
+          "root_pgid": 3,
+          "root_offset": 12288
+        },
+        {
+          "role": "current",
+          "path": [
+            "app"
+          ],
+          "path_text": "app",
+          "fingerprint": "9925e0d3498a3954e41f1ceadbca5b335fc2f5a554e2528a7c92875115e91250",
+          "record_count": 1,
+          "root_pgid": 9,
+          "root_offset": 36864
+        }
+      ],
+      "distinct_record_fingerprints": 1,
+      "exact_identity_edges": [
+        {
+          "relation_id": "REL-001",
+          "kind": "confirmed_bucket_unchanged",
+          "previous_path": "app",
+          "current_path": "app"
+        }
+      ],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "audit",
+      "occurrence_count": 1,
+      "occurrences": [
+        {
+          "role": "current",
+          "path": [
+            "platform",
+            "audit"
+          ],
+          "path_text": "platform/audit",
+          "fingerprint": "6e5115130225d1e72d0fd52ed1946d76c27cba75c9d0f00155e4768f36b266ed",
+          "record_count": 1,
+          "root_pgid": 4,
+          "root_offset": 16384
+        }
+      ],
+      "distinct_record_fingerprints": 1,
+      "exact_identity_edges": [],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "config",
+      "occurrence_count": 2,
+      "occurrences": [
+        {
+          "role": "previous",
+          "path": [
+            "app",
+            "config"
+          ],
+          "path_text": "app/config",
+          "fingerprint": "fb9e09c50999cc727801c992266e50475b984ef8447810931a37d10bc6d73edc",
+          "record_count": 3,
+          "root_pgid": 5,
+          "root_offset": 20480
+        },
+        {
+          "role": "current",
+          "path": [
+            "app",
+            "config"
+          ],
+          "path_text": "app/config",
+          "fingerprint": "fb9e09c50999cc727801c992266e50475b984ef8447810931a37d10bc6d73edc",
+          "record_count": 3,
+          "root_pgid": 10,
+          "root_offset": 40960
+        }
+      ],
+      "distinct_record_fingerprints": 1,
+      "exact_identity_edges": [
+        {
+          "relation_id": "REL-002",
+          "kind": "confirmed_bucket_unchanged",
+          "previous_path": "app/config",
+          "current_path": "app/config"
+        }
+      ],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "events",
+      "occurrence_count": 3,
+      "occurrences": [
+        {
+          "role": "previous",
+          "path": [
+            "app",
+            "events"
+          ],
+          "path_text": "app/events",
+          "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+          "record_count": 6,
+          "root_pgid": 4,
+          "root_offset": 16384
+        },
+        {
+          "role": "current",
+          "path": [
+            "legacy",
+            "events"
+          ],
+          "path_text": "legacy/events",
+          "fingerprint": "92971afaef1a6224d8ecc06b043b7cc008804c6b883b030ff626f9e7558b8a80",
+          "record_count": 5,
+          "root_pgid": 8,
+          "root_offset": 32768
+        },
+        {
+          "role": "current",
+          "path": [
+            "platform",
+            "audit",
+            "events"
+          ],
+          "path_text": "platform/audit/events",
+          "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+          "record_count": 6,
+          "root_pgid": 5,
+          "root_offset": 20480
+        }
+      ],
+      "distinct_record_fingerprints": 2,
+      "exact_identity_edges": [
+        {
+          "relation_id": "REL-004",
+          "kind": "confirmed_bucket_move",
+          "previous_path": "app/events",
+          "current_path": "platform/audit/events"
+        }
+      ],
+      "unresolved_edges": [
+        {
+          "relation_id": "REL-008",
+          "kind": "unresolved_bucket_name_collision",
+          "previous_path": "app/events",
+          "current_path": "legacy/events"
+        },
+        {
+          "relation_id": "REL-010",
+          "kind": "unresolved_partial_mirror",
+          "previous_path": "app/events",
+          "current_path": "legacy/events"
+        }
+      ],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "legacy",
+      "occurrence_count": 1,
+      "occurrences": [
+        {
+          "role": "current",
+          "path": [
+            "legacy"
+          ],
+          "path_text": "legacy",
+          "fingerprint": "91eac2f51d225ba646c726dc9a9aec3b70176fb09b0bb734c3be1c93d9779120",
+          "record_count": 0,
+          "root_pgid": 7,
+          "root_offset": 28672
+        }
+      ],
+      "distinct_record_fingerprints": 0,
+      "exact_identity_edges": [],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "ops",
+      "occurrence_count": 1,
+      "occurrences": [
+        {
+          "role": "current",
+          "path": [
+            "ops"
+          ],
+          "path_text": "ops",
+          "fingerprint": "91eac2f51d225ba646c726dc9a9aec3b70176fb09b0bb734c3be1c93d9779120",
+          "record_count": 0,
+          "root_pgid": 11,
+          "root_offset": 45056
+        }
+      ],
+      "distinct_record_fingerprints": 0,
+      "exact_identity_edges": [],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "platform",
+      "occurrence_count": 1,
+      "occurrences": [
+        {
+          "role": "current",
+          "path": [
+            "platform"
+          ],
+          "path_text": "platform",
+          "fingerprint": "4db4bd93aa6aac52280df3643e9ae75b061a5bcfffca18a4927d26c4a330cebb",
+          "record_count": 1,
+          "root_pgid": 3,
+          "root_offset": 12288
+        }
+      ],
+      "distinct_record_fingerprints": 1,
+      "exact_identity_edges": [],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "policy",
+      "occurrence_count": 1,
+      "occurrences": [
+        {
+          "role": "current",
+          "path": [
+            "platform",
+            "policy"
+          ],
+          "path_text": "platform/policy",
+          "fingerprint": "ad8407240f4d30ec8a27de7ad1ba35c55a263ebe17327d8ea2a9423367d6b775",
+          "record_count": 2,
+          "root_pgid": 6,
+          "root_offset": 24576
+        }
+      ],
+      "distinct_record_fingerprints": 1,
+      "exact_identity_edges": [],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "rollup",
+      "occurrence_count": 2,
+      "occurrences": [
+        {
+          "role": "previous",
+          "path": [
+            "app",
+            "rollup"
+          ],
+          "path_text": "app/rollup",
+          "fingerprint": "aae261866f2c4a7480041acb929dd47415cbf17c5798937a7f8732b0f68d2011",
+          "record_count": 4,
+          "root_pgid": 6,
+          "root_offset": 24576
+        },
+        {
+          "role": "current",
+          "path": [
+            "ops",
+            "rollup"
+          ],
+          "path_text": "ops/rollup",
+          "fingerprint": "41dac7a16151df52c6dd170fcd853557b623adcd0535c90906678c061a65172c",
+          "record_count": 4,
+          "root_pgid": 12,
+          "root_offset": 49152
+        }
+      ],
+      "distinct_record_fingerprints": 2,
+      "exact_identity_edges": [],
+      "unresolved_edges": [
+        {
+          "relation_id": "REL-009",
+          "kind": "unresolved_bucket_name_collision",
+          "previous_path": "app/rollup",
+          "current_path": "ops/rollup"
+        },
+        {
+          "relation_id": "REL-011",
+          "kind": "unresolved_partial_mirror",
+          "previous_path": "app/rollup",
+          "current_path": "ops/rollup"
+        }
+      ],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    },
+    {
+      "name": "system",
+      "occurrence_count": 2,
+      "occurrences": [
+        {
+          "role": "previous",
+          "path": [
+            "system"
+          ],
+          "path_text": "system",
+          "fingerprint": "5fd63be60699a6e5454830f4f1b972c075fb8d392894eb60a2feb6b2308b614e",
+          "record_count": 2,
+          "root_pgid": 7,
+          "root_offset": 28672
+        },
+        {
+          "role": "current",
+          "path": [
+            "system"
+          ],
+          "path_text": "system",
+          "fingerprint": "5fd63be60699a6e5454830f4f1b972c075fb8d392894eb60a2feb6b2308b614e",
+          "record_count": 2,
+          "root_pgid": 13,
+          "root_offset": 53248
+        }
+      ],
+      "distinct_record_fingerprints": 1,
+      "exact_identity_edges": [
+        {
+          "relation_id": "REL-003",
+          "kind": "confirmed_bucket_unchanged",
+          "previous_path": "system",
+          "current_path": "system"
+        }
+      ],
+      "unresolved_edges": [],
+      "rule": "Buckets sharing only this name are never merged; correspondence requires matching record identity."
+    }
+  ],
+  "record_identity_index": [
+    {
+      "identity": "9428c4617943d3047e01cda2cd4b1af256d4b5864eb2e204e95f35fde8075e14",
+      "key": "audit_mode",
+      "key_hex": "61756469745f6d6f6465",
+      "value_size": 4,
+      "value_sha256": "a18b869b2e81c0c529552a3c4fa5c92ed08b98a4e146aed778d71d27517f83ac",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "platform/audit",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 16432,
+          "value_offset": 16442
+        }
+      ]
+    },
+    {
+      "identity": "d6bc8408ffe775eedb107708b975ff915c2ef3912054c2cbca69369870da31cf",
+      "key": "build",
+      "key_hex": "6275696c64",
+      "value_size": 16,
+      "value_sha256": "7b87adb08472846bd1dfdc9fb605707ef8df28be927c8a49dfc1d2eb6f15fa42",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "system",
+          "page_pgid": 7,
+          "page_offset": 28672,
+          "key_offset": 28720,
+          "value_offset": 28725
+        },
+        {
+          "role": "current",
+          "bucket_path": "system",
+          "page_pgid": 13,
+          "page_offset": 53248,
+          "key_offset": 53296,
+          "value_offset": 53301
+        }
+      ]
+    },
+    {
+      "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+      "key": "evt-1001",
+      "key_hex": "6576742d31303031",
+      "value_size": 92,
+      "value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/events",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 16496,
+          "value_offset": 16504
+        },
+        {
+          "role": "current",
+          "bucket_path": "platform/audit/events",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20592,
+          "value_offset": 20600
+        }
+      ]
+    },
+    {
+      "identity": "604f445e9222c3481e41c4403ce108c5e1a968c74e0b948f08da098b3a541e58",
+      "key": "evt-1001",
+      "key_hex": "6576742d31303031",
+      "value_size": 109,
+      "value_sha256": "c26a7ab411123c4ffb140a7fbe354ce7d10b74c88d451c576e0c8436aaec25ec",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "legacy/events",
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "key_offset": 32864,
+          "value_offset": 32872
+        }
+      ]
+    },
+    {
+      "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+      "key": "evt-1002",
+      "key_hex": "6576742d31303032",
+      "value_size": 114,
+      "value_sha256": "eb15ff833e67a881ac149f49d5e988ebb893a40496b215e8185b7316a97f8fa8",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/events",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 16596,
+          "value_offset": 16604
+        },
+        {
+          "role": "current",
+          "bucket_path": "legacy/events",
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "key_offset": 32981,
+          "value_offset": 32989
+        },
+        {
+          "role": "current",
+          "bucket_path": "platform/audit/events",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20692,
+          "value_offset": 20700
+        }
+      ]
+    },
+    {
+      "identity": "344d82776c2e0fa89523c41cab8e92d4eb615a76c3fe84f25399e31403034b85",
+      "key": "evt-1003",
+      "key_hex": "6576742d31303033",
+      "value_size": 76,
+      "value_sha256": "0d9c6539d571a28feecb5f4f3fee775bcbfc6ae84754fd71f3154858ba21d44c",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "legacy/events",
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "key_offset": 33103,
+          "value_offset": 33111
+        }
+      ]
+    },
+    {
+      "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+      "key": "evt-1003",
+      "key_hex": "6576742d31303033",
+      "value_size": 76,
+      "value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/events",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 16718,
+          "value_offset": 16726
+        },
+        {
+          "role": "current",
+          "bucket_path": "platform/audit/events",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20814,
+          "value_offset": 20822
+        }
+      ]
+    },
+    {
+      "identity": "7e4d5bba2ba37c3a78ee310c0ec5d17496ad029a0113819b655dbc837bcb2ea1",
+      "key": "evt-1004",
+      "key_hex": "6576742d31303034",
+      "value_size": 90,
+      "value_sha256": "a698629ca38b7e61bf9572122e03950d767b6702e3e2cd9b26e6f5f35cc48b41",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/events",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 16802,
+          "value_offset": 16810
+        },
+        {
+          "role": "current",
+          "bucket_path": "platform/audit/events",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20898,
+          "value_offset": 20906
+        }
+      ]
+    },
+    {
+      "identity": "ec775003ad63a73c2de3e04e4e7ea8c4f291c32e4939150a511896fb3994f509",
+      "key": "evt-1005",
+      "key_hex": "6576742d31303035",
+      "value_size": 116,
+      "value_sha256": "723eacf4383efac7c432d6ad0b0b96f7d565c60b4d74fcb579fbd3dab7cfcacd",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/events",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 16900,
+          "value_offset": 16908
+        },
+        {
+          "role": "current",
+          "bucket_path": "platform/audit/events",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20996,
+          "value_offset": 21004
+        }
+      ]
+    },
+    {
+      "identity": "bf2ddf36f7948928fba6357c3b2db4ab47616cb71f40ad333b06e9fc612d47e4",
+      "key": "evt-1006",
+      "key_hex": "6576742d31303036",
+      "value_size": 74,
+      "value_sha256": "c0035518344d8d4e6e5d597e2ee6dcf6e3208dfd5dccf0557e6b402aeed5401d",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/events",
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "key_offset": 17024,
+          "value_offset": 17032
+        },
+        {
+          "role": "current",
+          "bucket_path": "platform/audit/events",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 21120,
+          "value_offset": 21128
+        }
+      ]
+    },
+    {
+      "identity": "5425d354778bac6412de15e776f05cb36d84e4300ebfc39e9982d3886ee86c0b",
+      "key": "evt-2001",
+      "key_hex": "6576742d32303031",
+      "value_size": 93,
+      "value_sha256": "ad173eb48b12380adfd0135bf8d56e06ef2d9f74055c25c2e821717573013a69",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "legacy/events",
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "key_offset": 33187,
+          "value_offset": 33195
+        }
+      ]
+    },
+    {
+      "identity": "fe98e070bdcab19f9be33c9b84865668553f69666cb39d62239cd8315a08574b",
+      "key": "evt-2002",
+      "key_hex": "6576742d32303032",
+      "value_size": 75,
+      "value_sha256": "a18b35ce52f882b2e975e36c9da42f5df19a526f6e766235adc609d1ef3efa2c",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "legacy/events",
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "key_offset": 33288,
+          "value_offset": 33296
+        }
+      ]
+    },
+    {
+      "identity": "78d532ca4893c2ea9ca17ea1073a79f0436a2c9049cea5806659b2a94cf28aef",
+      "key": "feature_flags",
+      "key_hex": "666561747572655f666c616773",
+      "value_size": 15,
+      "value_sha256": "bb126b12e2fd6006d483f1576f581b76d473b2690013adbb0f930776c679c8c4",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/config",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20544,
+          "value_offset": 20557
+        },
+        {
+          "role": "current",
+          "bucket_path": "app/config",
+          "page_pgid": 10,
+          "page_offset": 40960,
+          "key_offset": 41024,
+          "value_offset": 41037
+        }
+      ]
+    },
+    {
+      "identity": "08ed7fcb2070dba7d6d645789d690a09a85eba64eedc7a07fc411a71b6868a54",
+      "key": "p-001",
+      "key_hex": "702d303031",
+      "value_size": 13,
+      "value_sha256": "179752726bcc844ba2f040fa38a89fff5813d29eb280c0a4af2937c28511d852",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "platform/policy",
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "key_offset": 24624,
+          "value_offset": 24629
+        }
+      ]
+    },
+    {
+      "identity": "5f99431f5dcf45b3fab51fa650c092533b5a42a6a35a8145ec6300cc9175f447",
+      "key": "p-002",
+      "key_hex": "702d303032",
+      "value_size": 10,
+      "value_sha256": "f17d0e345752ad19c7cdc2453887f48da09b089f9561f23ac50182a59c1df37e",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "platform/policy",
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "key_offset": 24642,
+          "value_offset": 24647
+        }
+      ]
+    },
+    {
+      "identity": "589ea0e58984b9b71c4e93a76c71b0231f6e4e08285adeabbf8b04263de4d05d",
+      "key": "r-001",
+      "key_hex": "722d303031",
+      "value_size": 33,
+      "value_sha256": "b2aa824bc22b932c657077f6d4afeeacfd8c5ac4b8c724a9fd50f8535a977ab4",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/rollup",
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "key_offset": 24656,
+          "value_offset": 24661
+        },
+        {
+          "role": "current",
+          "bucket_path": "ops/rollup",
+          "page_pgid": 12,
+          "page_offset": 49152,
+          "key_offset": 49232,
+          "value_offset": 49237
+        }
+      ]
+    },
+    {
+      "identity": "142a09305373a73342b264305770644b4e6a269ff5917502042eb76c804ddfbb",
+      "key": "r-002",
+      "key_hex": "722d303032",
+      "value_size": 33,
+      "value_sha256": "e7d221ca9f3e3704880cb927ed4b9184d2ce97864633e70d44213e481079f2f4",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/rollup",
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "key_offset": 24694,
+          "value_offset": 24699
+        },
+        {
+          "role": "current",
+          "bucket_path": "ops/rollup",
+          "page_pgid": 12,
+          "page_offset": 49152,
+          "key_offset": 49270,
+          "value_offset": 49275
+        }
+      ]
+    },
+    {
+      "identity": "40b4c6f726c1ba65d0362734d5f2a0c8784e8d6d58e70836d6971d8690cfe2db",
+      "key": "r-003",
+      "key_hex": "722d303033",
+      "value_size": 33,
+      "value_sha256": "7edb65bf4190440a20647ca6555153b10529995e0f6caef008f679b3067e3916",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "ops/rollup",
+          "page_pgid": 12,
+          "page_offset": 49152,
+          "key_offset": 49308,
+          "value_offset": 49313
+        }
+      ]
+    },
+    {
+      "identity": "971e007c9414947add6ba157da0bf583b76f2bbe8708906b662084b019835c20",
+      "key": "r-003",
+      "key_hex": "722d303033",
+      "value_size": 33,
+      "value_sha256": "ff598abc5da029a9f2193d4e46396f9123af822289bfb1efd166d72120613496",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/rollup",
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "key_offset": 24732,
+          "value_offset": 24737
+        }
+      ]
+    },
+    {
+      "identity": "e094bdbe1ec5722c6b6d05c1e1c738ff076ed828a4e394be19e94ccd5778b770",
+      "key": "r-004",
+      "key_hex": "722d303034",
+      "value_size": 32,
+      "value_sha256": "c256fcd36cf07bc40db53db34ac1a30774709e6a5a2188fa3598774502f076f5",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/rollup",
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "key_offset": 24770,
+          "value_offset": 24775
+        }
+      ]
+    },
+    {
+      "identity": "71e2a2b67eece8d3e5967482cbe0bc52abdc8b5ca284edc89414029f9c14cef7",
+      "key": "r-009",
+      "key_hex": "722d303039",
+      "value_size": 32,
+      "value_sha256": "3ff8a56cb07099e5262520724bd7ce5371ce54982b61a272749922997448a841",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "ops/rollup",
+          "page_pgid": 12,
+          "page_offset": 49152,
+          "key_offset": 49346,
+          "value_offset": 49351
+        }
+      ]
+    },
+    {
+      "identity": "80b16e7126da303135e21156d2ee3bb485961b62cae2e3740eb32437c5d7d5e6",
+      "key": "region",
+      "key_hex": "726567696f6e",
+      "value_size": 7,
+      "value_sha256": "f4249eafaab9ce1b7a6f81c170c79943efea4c3a447c6bd0c221fb1363de3756",
+      "occurrences": [
+        {
+          "role": "current",
+          "bucket_path": "platform",
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "key_offset": 12395,
+          "value_offset": 12401
+        }
+      ]
+    },
+    {
+      "identity": "2b1942d3d636e4d1c10ae9562680f0e350c027901ceae7459bd2dfa243aa75fd",
+      "key": "retention_days",
+      "key_hex": "726574656e74696f6e5f64617973",
+      "value_size": 2,
+      "value_sha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/config",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20572,
+          "value_offset": 20586
+        },
+        {
+          "role": "current",
+          "bucket_path": "app/config",
+          "page_pgid": 10,
+          "page_offset": 40960,
+          "key_offset": 41052,
+          "value_offset": 41066
+        }
+      ]
+    },
+    {
+      "identity": "1e021f716a8fe1e0f25fc1412e619ca23bd614792aa93bfecbd82007574ef257",
+      "key": "schema_version",
+      "key_hex": "736368656d615f76657273696f6e",
+      "value_size": 1,
+      "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "system",
+          "page_pgid": 7,
+          "page_offset": 28672,
+          "key_offset": 28741,
+          "value_offset": 28755
+        },
+        {
+          "role": "current",
+          "bucket_path": "system",
+          "page_pgid": 13,
+          "page_offset": 53248,
+          "key_offset": 53317,
+          "value_offset": 53331
+        }
+      ]
+    },
+    {
+      "identity": "1d8ad62ecda3203cc904c283a647e21eebd77969537370eeab057f1f1658a6ed",
+      "key": "service",
+      "key_hex": "73657276696365",
+      "value_size": 15,
+      "value_sha256": "70519f66fb12e744bab7f32b47bc3e9deedb67198f1914d520343f7bba668144",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app",
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "key_offset": 12434,
+          "value_offset": 12441
+        },
+        {
+          "role": "current",
+          "bucket_path": "app",
+          "page_pgid": 9,
+          "page_offset": 36864,
+          "key_offset": 36934,
+          "value_offset": 36941
+        }
+      ]
+    },
+    {
+      "identity": "ba5bb54d1590f9f98548f97b347fc0e38f876f53f7f3ab043e788e0c4cba3cee",
+      "key": "theme",
+      "key_hex": "7468656d65",
+      "value_size": 6,
+      "value_sha256": "9b89025ce7a6d932b28f6e15132a70d402f723874a425e9b4c7cc3b179fa66ce",
+      "occurrences": [
+        {
+          "role": "previous",
+          "bucket_path": "app/config",
+          "page_pgid": 5,
+          "page_offset": 20480,
+          "key_offset": 20588,
+          "value_offset": 20593
+        },
+        {
+          "role": "current",
+          "bucket_path": "app/config",
+          "page_pgid": 10,
+          "page_offset": 40960,
+          "key_offset": 41068,
+          "value_offset": 41073
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "status": "confirmed",
+      "kind": "confirmed_bucket_unchanged",
+      "match_basis": "bucket_record_fingerprint_over_ordered_record_identities",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app"
+        ],
+        "path_text": "app",
+        "name": "app",
+        "fingerprint": "9925e0d3498a3954e41f1ceadbca5b335fc2f5a554e2528a7c92875115e91250",
+        "record_count": 1,
+        "root_pgid": 3,
+        "root_offset": 12288,
+        "root_page": {
+          "pgid": 3,
+          "offset": 12288,
+          "flags": 2,
+          "count": 4
+        },
+        "declaration": {
+          "page_pgid": 2,
+          "page_offset": 8192,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 8208,
+          "element_flags": 1,
+          "element_pos": 32,
+          "key_offset": 8240,
+          "key_size": 3,
+          "value_offset": 8243,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "app"
+        ],
+        "path_text": "app",
+        "name": "app",
+        "fingerprint": "9925e0d3498a3954e41f1ceadbca5b335fc2f5a554e2528a7c92875115e91250",
+        "record_count": 1,
+        "root_pgid": 9,
+        "root_offset": 36864,
+        "root_page": {
+          "pgid": 9,
+          "offset": 36864,
+          "flags": 2,
+          "count": 2
+        },
+        "declaration": {
+          "page_pgid": 2,
+          "page_offset": 8192,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 8208,
+          "element_flags": 1,
+          "element_pos": 80,
+          "key_offset": 8288,
+          "key_size": 3,
+          "value_offset": 8291,
+          "value_size": 16
+        }
+      },
+      "record_count": 1,
+      "record_links": [
+        {
+          "key": "service",
+          "key_hex": "73657276696365",
+          "identity": "1d8ad62ecda3203cc904c283a647e21eebd77969537370eeab057f1f1658a6ed",
+          "identity_equal": true,
+          "previous": {
+            "key": "service",
+            "key_hex": "73657276696365",
+            "identity": "1d8ad62ecda3203cc904c283a647e21eebd77969537370eeab057f1f1658a6ed",
+            "value_size": 15,
+            "value_sha256": "70519f66fb12e744bab7f32b47bc3e9deedb67198f1914d520343f7bba668144",
+            "evidence": {
+              "page_pgid": 3,
+              "page_offset": 12288,
+              "page_flags": 2,
+              "element_index": 3,
+              "element_offset": 12352,
+              "element_flags": 0,
+              "element_pos": 82,
+              "key_offset": 12434,
+              "key_size": 7,
+              "value_offset": 12441,
+              "value_size": 15
+            }
+          },
+          "current": {
+            "key": "service",
+            "key_hex": "73657276696365",
+            "identity": "1d8ad62ecda3203cc904c283a647e21eebd77969537370eeab057f1f1658a6ed",
+            "value_size": 15,
+            "value_sha256": "70519f66fb12e744bab7f32b47bc3e9deedb67198f1914d520343f7bba668144",
+            "evidence": {
+              "page_pgid": 9,
+              "page_offset": 36864,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 36896,
+              "element_flags": 0,
+              "element_pos": 38,
+              "key_offset": 36934,
+              "key_size": 7,
+              "value_offset": 36941,
+              "value_size": 15
+            }
+          }
+        }
+      ],
+      "disposition": "same_path_identical_record_set",
+      "structure": {
+        "direct_records_identical": true,
+        "previous_direct_child_buckets": [
+          "app/config",
+          "app/events",
+          "app/rollup"
+        ],
+        "current_direct_child_buckets": [
+          "app/config"
+        ],
+        "note": "Direct key/value records match; child-bucket moves are reconciled by their own relations.",
+        "explained_by_relations": [
+          "REL-002",
+          "REL-004",
+          "REL-008",
+          "REL-009",
+          "REL-010",
+          "REL-011"
+        ]
+      },
+      "id": "REL-001"
+    },
+    {
+      "status": "confirmed",
+      "kind": "confirmed_bucket_unchanged",
+      "match_basis": "bucket_record_fingerprint_over_ordered_record_identities",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app",
+          "config"
+        ],
+        "path_text": "app/config",
+        "name": "config",
+        "fingerprint": "fb9e09c50999cc727801c992266e50475b984ef8447810931a37d10bc6d73edc",
+        "record_count": 3,
+        "root_pgid": 5,
+        "root_offset": 20480,
+        "root_page": {
+          "pgid": 5,
+          "offset": 20480,
+          "flags": 2,
+          "count": 3
+        },
+        "declaration": {
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 12304,
+          "element_flags": 1,
+          "element_pos": 64,
+          "key_offset": 12368,
+          "key_size": 6,
+          "value_offset": 12374,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "app",
+          "config"
+        ],
+        "path_text": "app/config",
+        "name": "config",
+        "fingerprint": "fb9e09c50999cc727801c992266e50475b984ef8447810931a37d10bc6d73edc",
+        "record_count": 3,
+        "root_pgid": 10,
+        "root_offset": 40960,
+        "root_page": {
+          "pgid": 10,
+          "offset": 40960,
+          "flags": 2,
+          "count": 3
+        },
+        "declaration": {
+          "page_pgid": 9,
+          "page_offset": 36864,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 36880,
+          "element_flags": 1,
+          "element_pos": 32,
+          "key_offset": 36912,
+          "key_size": 6,
+          "value_offset": 36918,
+          "value_size": 16
+        }
+      },
+      "record_count": 3,
+      "record_links": [
+        {
+          "key": "feature_flags",
+          "key_hex": "666561747572655f666c616773",
+          "identity": "78d532ca4893c2ea9ca17ea1073a79f0436a2c9049cea5806659b2a94cf28aef",
+          "identity_equal": true,
+          "previous": {
+            "key": "feature_flags",
+            "key_hex": "666561747572655f666c616773",
+            "identity": "78d532ca4893c2ea9ca17ea1073a79f0436a2c9049cea5806659b2a94cf28aef",
+            "value_size": 15,
+            "value_sha256": "bb126b12e2fd6006d483f1576f581b76d473b2690013adbb0f930776c679c8c4",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 20496,
+              "element_flags": 0,
+              "element_pos": 48,
+              "key_offset": 20544,
+              "key_size": 13,
+              "value_offset": 20557,
+              "value_size": 15
+            }
+          },
+          "current": {
+            "key": "feature_flags",
+            "key_hex": "666561747572655f666c616773",
+            "identity": "78d532ca4893c2ea9ca17ea1073a79f0436a2c9049cea5806659b2a94cf28aef",
+            "value_size": 15,
+            "value_sha256": "bb126b12e2fd6006d483f1576f581b76d473b2690013adbb0f930776c679c8c4",
+            "evidence": {
+              "page_pgid": 10,
+              "page_offset": 40960,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 40976,
+              "element_flags": 0,
+              "element_pos": 48,
+              "key_offset": 41024,
+              "key_size": 13,
+              "value_offset": 41037,
+              "value_size": 15
+            }
+          }
+        },
+        {
+          "key": "retention_days",
+          "key_hex": "726574656e74696f6e5f64617973",
+          "identity": "2b1942d3d636e4d1c10ae9562680f0e350c027901ceae7459bd2dfa243aa75fd",
+          "identity_equal": true,
+          "previous": {
+            "key": "retention_days",
+            "key_hex": "726574656e74696f6e5f64617973",
+            "identity": "2b1942d3d636e4d1c10ae9562680f0e350c027901ceae7459bd2dfa243aa75fd",
+            "value_size": 2,
+            "value_sha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 20512,
+              "element_flags": 0,
+              "element_pos": 60,
+              "key_offset": 20572,
+              "key_size": 14,
+              "value_offset": 20586,
+              "value_size": 2
+            }
+          },
+          "current": {
+            "key": "retention_days",
+            "key_hex": "726574656e74696f6e5f64617973",
+            "identity": "2b1942d3d636e4d1c10ae9562680f0e350c027901ceae7459bd2dfa243aa75fd",
+            "value_size": 2,
+            "value_sha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4",
+            "evidence": {
+              "page_pgid": 10,
+              "page_offset": 40960,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 40992,
+              "element_flags": 0,
+              "element_pos": 60,
+              "key_offset": 41052,
+              "key_size": 14,
+              "value_offset": 41066,
+              "value_size": 2
+            }
+          }
+        },
+        {
+          "key": "theme",
+          "key_hex": "7468656d65",
+          "identity": "ba5bb54d1590f9f98548f97b347fc0e38f876f53f7f3ab043e788e0c4cba3cee",
+          "identity_equal": true,
+          "previous": {
+            "key": "theme",
+            "key_hex": "7468656d65",
+            "identity": "ba5bb54d1590f9f98548f97b347fc0e38f876f53f7f3ab043e788e0c4cba3cee",
+            "value_size": 6,
+            "value_sha256": "9b89025ce7a6d932b28f6e15132a70d402f723874a425e9b4c7cc3b179fa66ce",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 20528,
+              "element_flags": 0,
+              "element_pos": 60,
+              "key_offset": 20588,
+              "key_size": 5,
+              "value_offset": 20593,
+              "value_size": 6
+            }
+          },
+          "current": {
+            "key": "theme",
+            "key_hex": "7468656d65",
+            "identity": "ba5bb54d1590f9f98548f97b347fc0e38f876f53f7f3ab043e788e0c4cba3cee",
+            "value_size": 6,
+            "value_sha256": "9b89025ce7a6d932b28f6e15132a70d402f723874a425e9b4c7cc3b179fa66ce",
+            "evidence": {
+              "page_pgid": 10,
+              "page_offset": 40960,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 41008,
+              "element_flags": 0,
+              "element_pos": 60,
+              "key_offset": 41068,
+              "key_size": 5,
+              "value_offset": 41073,
+              "value_size": 6
+            }
+          }
+        }
+      ],
+      "disposition": "same_path_identical_record_set",
+      "structure": {
+        "direct_records_identical": true,
+        "previous_direct_child_buckets": [],
+        "current_direct_child_buckets": [],
+        "note": "Direct key/value records match; child-bucket moves are reconciled by their own relations."
+      },
+      "id": "REL-002"
+    },
+    {
+      "status": "confirmed",
+      "kind": "confirmed_bucket_unchanged",
+      "match_basis": "bucket_record_fingerprint_over_ordered_record_identities",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "system"
+        ],
+        "path_text": "system",
+        "name": "system",
+        "fingerprint": "5fd63be60699a6e5454830f4f1b972c075fb8d392894eb60a2feb6b2308b614e",
+        "record_count": 2,
+        "root_pgid": 7,
+        "root_offset": 28672,
+        "root_page": {
+          "pgid": 7,
+          "offset": 28672,
+          "flags": 2,
+          "count": 2
+        },
+        "declaration": {
+          "page_pgid": 2,
+          "page_offset": 8192,
+          "page_flags": 2,
+          "element_index": 1,
+          "element_offset": 8224,
+          "element_flags": 1,
+          "element_pos": 35,
+          "key_offset": 8259,
+          "key_size": 6,
+          "value_offset": 8265,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "system"
+        ],
+        "path_text": "system",
+        "name": "system",
+        "fingerprint": "5fd63be60699a6e5454830f4f1b972c075fb8d392894eb60a2feb6b2308b614e",
+        "record_count": 2,
+        "root_pgid": 13,
+        "root_offset": 53248,
+        "root_page": {
+          "pgid": 13,
+          "offset": 53248,
+          "flags": 2,
+          "count": 2
+        },
+        "declaration": {
+          "page_pgid": 2,
+          "page_offset": 8192,
+          "page_flags": 2,
+          "element_index": 4,
+          "element_offset": 8272,
+          "element_flags": 1,
+          "element_pos": 100,
+          "key_offset": 8372,
+          "key_size": 6,
+          "value_offset": 8378,
+          "value_size": 16
+        }
+      },
+      "record_count": 2,
+      "record_links": [
+        {
+          "key": "build",
+          "key_hex": "6275696c64",
+          "identity": "d6bc8408ffe775eedb107708b975ff915c2ef3912054c2cbca69369870da31cf",
+          "identity_equal": true,
+          "previous": {
+            "key": "build",
+            "key_hex": "6275696c64",
+            "identity": "d6bc8408ffe775eedb107708b975ff915c2ef3912054c2cbca69369870da31cf",
+            "value_size": 16,
+            "value_sha256": "7b87adb08472846bd1dfdc9fb605707ef8df28be927c8a49dfc1d2eb6f15fa42",
+            "evidence": {
+              "page_pgid": 7,
+              "page_offset": 28672,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 28688,
+              "element_flags": 0,
+              "element_pos": 32,
+              "key_offset": 28720,
+              "key_size": 5,
+              "value_offset": 28725,
+              "value_size": 16
+            }
+          },
+          "current": {
+            "key": "build",
+            "key_hex": "6275696c64",
+            "identity": "d6bc8408ffe775eedb107708b975ff915c2ef3912054c2cbca69369870da31cf",
+            "value_size": 16,
+            "value_sha256": "7b87adb08472846bd1dfdc9fb605707ef8df28be927c8a49dfc1d2eb6f15fa42",
+            "evidence": {
+              "page_pgid": 13,
+              "page_offset": 53248,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 53264,
+              "element_flags": 0,
+              "element_pos": 32,
+              "key_offset": 53296,
+              "key_size": 5,
+              "value_offset": 53301,
+              "value_size": 16
+            }
+          }
+        },
+        {
+          "key": "schema_version",
+          "key_hex": "736368656d615f76657273696f6e",
+          "identity": "1e021f716a8fe1e0f25fc1412e619ca23bd614792aa93bfecbd82007574ef257",
+          "identity_equal": true,
+          "previous": {
+            "key": "schema_version",
+            "key_hex": "736368656d615f76657273696f6e",
+            "identity": "1e021f716a8fe1e0f25fc1412e619ca23bd614792aa93bfecbd82007574ef257",
+            "value_size": 1,
+            "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+            "evidence": {
+              "page_pgid": 7,
+              "page_offset": 28672,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 28704,
+              "element_flags": 0,
+              "element_pos": 37,
+              "key_offset": 28741,
+              "key_size": 14,
+              "value_offset": 28755,
+              "value_size": 1
+            }
+          },
+          "current": {
+            "key": "schema_version",
+            "key_hex": "736368656d615f76657273696f6e",
+            "identity": "1e021f716a8fe1e0f25fc1412e619ca23bd614792aa93bfecbd82007574ef257",
+            "value_size": 1,
+            "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+            "evidence": {
+              "page_pgid": 13,
+              "page_offset": 53248,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 53280,
+              "element_flags": 0,
+              "element_pos": 37,
+              "key_offset": 53317,
+              "key_size": 14,
+              "value_offset": 53331,
+              "value_size": 1
+            }
+          }
+        }
+      ],
+      "disposition": "same_path_identical_record_set",
+      "structure": {
+        "direct_records_identical": true,
+        "previous_direct_child_buckets": [],
+        "current_direct_child_buckets": [],
+        "note": "Direct key/value records match; child-bucket moves are reconciled by their own relations."
+      },
+      "id": "REL-003"
+    },
+    {
+      "status": "confirmed",
+      "kind": "confirmed_bucket_move",
+      "match_basis": "bucket_record_fingerprint_over_ordered_record_identities",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app",
+          "events"
+        ],
+        "path_text": "app/events",
+        "name": "events",
+        "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+        "record_count": 6,
+        "root_pgid": 4,
+        "root_offset": 16384,
+        "root_page": {
+          "pgid": 4,
+          "offset": 16384,
+          "flags": 2,
+          "count": 6
+        },
+        "declaration": {
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "page_flags": 2,
+          "element_index": 1,
+          "element_offset": 12320,
+          "element_flags": 1,
+          "element_pos": 70,
+          "key_offset": 12390,
+          "key_size": 6,
+          "value_offset": 12396,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "platform",
+          "audit",
+          "events"
+        ],
+        "path_text": "platform/audit/events",
+        "name": "events",
+        "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+        "record_count": 6,
+        "root_pgid": 5,
+        "root_offset": 20480,
+        "root_page": {
+          "pgid": 5,
+          "offset": 20480,
+          "flags": 2,
+          "count": 6
+        },
+        "declaration": {
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "page_flags": 2,
+          "element_index": 1,
+          "element_offset": 16416,
+          "element_flags": 1,
+          "element_pos": 30,
+          "key_offset": 16446,
+          "key_size": 6,
+          "value_offset": 16452,
+          "value_size": 16
+        }
+      },
+      "record_count": 6,
+      "record_links": [
+        {
+          "key": "evt-1001",
+          "key_hex": "6576742d31303031",
+          "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+          "identity_equal": true,
+          "previous": {
+            "key": "evt-1001",
+            "key_hex": "6576742d31303031",
+            "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+            "value_size": 92,
+            "value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+            "evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 16400,
+              "element_flags": 0,
+              "element_pos": 96,
+              "key_offset": 16496,
+              "key_size": 8,
+              "value_offset": 16504,
+              "value_size": 92
+            }
+          },
+          "current": {
+            "key": "evt-1001",
+            "key_hex": "6576742d31303031",
+            "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+            "value_size": 92,
+            "value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 20496,
+              "element_flags": 0,
+              "element_pos": 96,
+              "key_offset": 20592,
+              "key_size": 8,
+              "value_offset": 20600,
+              "value_size": 92
+            }
+          }
+        },
+        {
+          "key": "evt-1002",
+          "key_hex": "6576742d31303032",
+          "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+          "identity_equal": true,
+          "previous": {
+            "key": "evt-1002",
+            "key_hex": "6576742d31303032",
+            "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+            "value_size": 114,
+            "value_sha256": "eb15ff833e67a881ac149f49d5e988ebb893a40496b215e8185b7316a97f8fa8",
+            "evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 16416,
+              "element_flags": 0,
+              "element_pos": 180,
+              "key_offset": 16596,
+              "key_size": 8,
+              "value_offset": 16604,
+              "value_size": 114
+            }
+          },
+          "current": {
+            "key": "evt-1002",
+            "key_hex": "6576742d31303032",
+            "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+            "value_size": 114,
+            "value_sha256": "eb15ff833e67a881ac149f49d5e988ebb893a40496b215e8185b7316a97f8fa8",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 20512,
+              "element_flags": 0,
+              "element_pos": 180,
+              "key_offset": 20692,
+              "key_size": 8,
+              "value_offset": 20700,
+              "value_size": 114
+            }
+          }
+        },
+        {
+          "key": "evt-1003",
+          "key_hex": "6576742d31303033",
+          "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+          "identity_equal": true,
+          "previous": {
+            "key": "evt-1003",
+            "key_hex": "6576742d31303033",
+            "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+            "value_size": 76,
+            "value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+            "evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 16432,
+              "element_flags": 0,
+              "element_pos": 286,
+              "key_offset": 16718,
+              "key_size": 8,
+              "value_offset": 16726,
+              "value_size": 76
+            }
+          },
+          "current": {
+            "key": "evt-1003",
+            "key_hex": "6576742d31303033",
+            "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+            "value_size": 76,
+            "value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 20528,
+              "element_flags": 0,
+              "element_pos": 286,
+              "key_offset": 20814,
+              "key_size": 8,
+              "value_offset": 20822,
+              "value_size": 76
+            }
+          }
+        },
+        {
+          "key": "evt-1004",
+          "key_hex": "6576742d31303034",
+          "identity": "7e4d5bba2ba37c3a78ee310c0ec5d17496ad029a0113819b655dbc837bcb2ea1",
+          "identity_equal": true,
+          "previous": {
+            "key": "evt-1004",
+            "key_hex": "6576742d31303034",
+            "identity": "7e4d5bba2ba37c3a78ee310c0ec5d17496ad029a0113819b655dbc837bcb2ea1",
+            "value_size": 90,
+            "value_sha256": "a698629ca38b7e61bf9572122e03950d767b6702e3e2cd9b26e6f5f35cc48b41",
+            "evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 3,
+              "element_offset": 16448,
+              "element_flags": 0,
+              "element_pos": 354,
+              "key_offset": 16802,
+              "key_size": 8,
+              "value_offset": 16810,
+              "value_size": 90
+            }
+          },
+          "current": {
+            "key": "evt-1004",
+            "key_hex": "6576742d31303034",
+            "identity": "7e4d5bba2ba37c3a78ee310c0ec5d17496ad029a0113819b655dbc837bcb2ea1",
+            "value_size": 90,
+            "value_sha256": "a698629ca38b7e61bf9572122e03950d767b6702e3e2cd9b26e6f5f35cc48b41",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 3,
+              "element_offset": 20544,
+              "element_flags": 0,
+              "element_pos": 354,
+              "key_offset": 20898,
+              "key_size": 8,
+              "value_offset": 20906,
+              "value_size": 90
+            }
+          }
+        },
+        {
+          "key": "evt-1005",
+          "key_hex": "6576742d31303035",
+          "identity": "ec775003ad63a73c2de3e04e4e7ea8c4f291c32e4939150a511896fb3994f509",
+          "identity_equal": true,
+          "previous": {
+            "key": "evt-1005",
+            "key_hex": "6576742d31303035",
+            "identity": "ec775003ad63a73c2de3e04e4e7ea8c4f291c32e4939150a511896fb3994f509",
+            "value_size": 116,
+            "value_sha256": "723eacf4383efac7c432d6ad0b0b96f7d565c60b4d74fcb579fbd3dab7cfcacd",
+            "evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 4,
+              "element_offset": 16464,
+              "element_flags": 0,
+              "element_pos": 436,
+              "key_offset": 16900,
+              "key_size": 8,
+              "value_offset": 16908,
+              "value_size": 116
+            }
+          },
+          "current": {
+            "key": "evt-1005",
+            "key_hex": "6576742d31303035",
+            "identity": "ec775003ad63a73c2de3e04e4e7ea8c4f291c32e4939150a511896fb3994f509",
+            "value_size": 116,
+            "value_sha256": "723eacf4383efac7c432d6ad0b0b96f7d565c60b4d74fcb579fbd3dab7cfcacd",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 4,
+              "element_offset": 20560,
+              "element_flags": 0,
+              "element_pos": 436,
+              "key_offset": 20996,
+              "key_size": 8,
+              "value_offset": 21004,
+              "value_size": 116
+            }
+          }
+        },
+        {
+          "key": "evt-1006",
+          "key_hex": "6576742d31303036",
+          "identity": "bf2ddf36f7948928fba6357c3b2db4ab47616cb71f40ad333b06e9fc612d47e4",
+          "identity_equal": true,
+          "previous": {
+            "key": "evt-1006",
+            "key_hex": "6576742d31303036",
+            "identity": "bf2ddf36f7948928fba6357c3b2db4ab47616cb71f40ad333b06e9fc612d47e4",
+            "value_size": 74,
+            "value_sha256": "c0035518344d8d4e6e5d597e2ee6dcf6e3208dfd5dccf0557e6b402aeed5401d",
+            "evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 5,
+              "element_offset": 16480,
+              "element_flags": 0,
+              "element_pos": 544,
+              "key_offset": 17024,
+              "key_size": 8,
+              "value_offset": 17032,
+              "value_size": 74
+            }
+          },
+          "current": {
+            "key": "evt-1006",
+            "key_hex": "6576742d31303036",
+            "identity": "bf2ddf36f7948928fba6357c3b2db4ab47616cb71f40ad333b06e9fc612d47e4",
+            "value_size": 74,
+            "value_sha256": "c0035518344d8d4e6e5d597e2ee6dcf6e3208dfd5dccf0557e6b402aeed5401d",
+            "evidence": {
+              "page_pgid": 5,
+              "page_offset": 20480,
+              "page_flags": 2,
+              "element_index": 5,
+              "element_offset": 20576,
+              "element_flags": 0,
+              "element_pos": 544,
+              "key_offset": 21120,
+              "key_size": 8,
+              "value_offset": 21128,
+              "value_size": 74
+            }
+          }
+        }
+      ],
+      "disposition": "moved_whole_bucket_linked_to_original_evidence",
+      "id": "REL-004"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_record_key_collision",
+      "match_basis": "same_record_key_but_different_value_identity",
+      "previous": {
+        "role": "previous",
+        "bucket_path": "app/events",
+        "key": "evt-1001",
+        "key_hex": "6576742d31303031",
+        "identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+        "value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+        "evidence": {
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 16400,
+          "element_flags": 0,
+          "element_pos": 96,
+          "key_offset": 16496,
+          "key_size": 8,
+          "value_offset": 16504,
+          "value_size": 92
+        }
+      },
+      "current": {
+        "role": "current",
+        "bucket_path": "legacy/events",
+        "key": "evt-1001",
+        "key_hex": "6576742d31303031",
+        "identity": "604f445e9222c3481e41c4403ce108c5e1a968c74e0b948f08da098b3a541e58",
+        "value_sha256": "c26a7ab411123c4ffb140a7fbe354ce7d10b74c88d451c576e0c8436aaec25ec",
+        "evidence": {
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 32784,
+          "element_flags": 0,
+          "element_pos": 80,
+          "key_offset": 32864,
+          "key_size": 8,
+          "value_offset": 32872,
+          "value_size": 109
+        }
+      },
+      "disposition": "unresolved_same_key_keep_both_versions",
+      "reason": "The key name matches but the value bytes differ; key name alone is not record identity.",
+      "id": "REL-005"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_record_key_collision",
+      "match_basis": "same_record_key_but_different_value_identity",
+      "previous": {
+        "role": "previous",
+        "bucket_path": "app/events",
+        "key": "evt-1003",
+        "key_hex": "6576742d31303033",
+        "identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+        "value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+        "evidence": {
+          "page_pgid": 4,
+          "page_offset": 16384,
+          "page_flags": 2,
+          "element_index": 2,
+          "element_offset": 16432,
+          "element_flags": 0,
+          "element_pos": 286,
+          "key_offset": 16718,
+          "key_size": 8,
+          "value_offset": 16726,
+          "value_size": 76
+        }
+      },
+      "current": {
+        "role": "current",
+        "bucket_path": "legacy/events",
+        "key": "evt-1003",
+        "key_hex": "6576742d31303033",
+        "identity": "344d82776c2e0fa89523c41cab8e92d4eb615a76c3fe84f25399e31403034b85",
+        "value_sha256": "0d9c6539d571a28feecb5f4f3fee775bcbfc6ae84754fd71f3154858ba21d44c",
+        "evidence": {
+          "page_pgid": 8,
+          "page_offset": 32768,
+          "page_flags": 2,
+          "element_index": 2,
+          "element_offset": 32816,
+          "element_flags": 0,
+          "element_pos": 287,
+          "key_offset": 33103,
+          "key_size": 8,
+          "value_offset": 33111,
+          "value_size": 76
+        }
+      },
+      "disposition": "unresolved_same_key_keep_both_versions",
+      "reason": "The key name matches but the value bytes differ; key name alone is not record identity.",
+      "id": "REL-006"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_record_key_collision",
+      "match_basis": "same_record_key_but_different_value_identity",
+      "previous": {
+        "role": "previous",
+        "bucket_path": "app/rollup",
+        "key": "r-003",
+        "key_hex": "722d303033",
+        "identity": "971e007c9414947add6ba157da0bf583b76f2bbe8708906b662084b019835c20",
+        "value_sha256": "ff598abc5da029a9f2193d4e46396f9123af822289bfb1efd166d72120613496",
+        "evidence": {
+          "page_pgid": 6,
+          "page_offset": 24576,
+          "page_flags": 2,
+          "element_index": 2,
+          "element_offset": 24624,
+          "element_flags": 0,
+          "element_pos": 108,
+          "key_offset": 24732,
+          "key_size": 5,
+          "value_offset": 24737,
+          "value_size": 33
+        }
+      },
+      "current": {
+        "role": "current",
+        "bucket_path": "ops/rollup",
+        "key": "r-003",
+        "key_hex": "722d303033",
+        "identity": "40b4c6f726c1ba65d0362734d5f2a0c8784e8d6d58e70836d6971d8690cfe2db",
+        "value_sha256": "7edb65bf4190440a20647ca6555153b10529995e0f6caef008f679b3067e3916",
+        "evidence": {
+          "page_pgid": 12,
+          "page_offset": 49152,
+          "page_flags": 2,
+          "element_index": 2,
+          "element_offset": 49200,
+          "element_flags": 0,
+          "element_pos": 108,
+          "key_offset": 49308,
+          "key_size": 5,
+          "value_offset": 49313,
+          "value_size": 33
+        }
+      },
+      "disposition": "unresolved_same_key_keep_both_versions",
+      "reason": "The key name matches but the value bytes differ; key name alone is not record identity.",
+      "id": "REL-007"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_bucket_name_collision",
+      "match_basis": "same_basename_only",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app",
+          "events"
+        ],
+        "path_text": "app/events",
+        "name": "events",
+        "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+        "record_count": 6,
+        "root_pgid": 4,
+        "root_offset": 16384,
+        "root_page": {
+          "pgid": 4,
+          "offset": 16384,
+          "flags": 2,
+          "count": 6
+        },
+        "declaration": {
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "page_flags": 2,
+          "element_index": 1,
+          "element_offset": 12320,
+          "element_flags": 1,
+          "element_pos": 70,
+          "key_offset": 12390,
+          "key_size": 6,
+          "value_offset": 12396,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "legacy",
+          "events"
+        ],
+        "path_text": "legacy/events",
+        "name": "events",
+        "fingerprint": "92971afaef1a6224d8ecc06b043b7cc008804c6b883b030ff626f9e7558b8a80",
+        "record_count": 5,
+        "root_pgid": 8,
+        "root_offset": 32768,
+        "root_page": {
+          "pgid": 8,
+          "offset": 32768,
+          "flags": 2,
+          "count": 5
+        },
+        "declaration": {
+          "page_pgid": 7,
+          "page_offset": 28672,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 28688,
+          "element_flags": 1,
+          "element_pos": 16,
+          "key_offset": 28704,
+          "key_size": 6,
+          "value_offset": 28710,
+          "value_size": 16
+        }
+      },
+      "comparison": {
+        "fingerprint_equal": false,
+        "same_bucket_name": true,
+        "common_keys": [
+          "evt-1001",
+          "evt-1002",
+          "evt-1003"
+        ],
+        "shared_identical_records": [
+          {
+            "key": "evt-1002",
+            "key_hex": "6576742d31303032",
+            "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+            "previous_evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 16416,
+              "element_flags": 0,
+              "element_pos": 180,
+              "key_offset": 16596,
+              "key_size": 8,
+              "value_offset": 16604,
+              "value_size": 114
+            },
+            "current_evidence": {
+              "page_pgid": 8,
+              "page_offset": 32768,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 32800,
+              "element_flags": 0,
+              "element_pos": 181,
+              "key_offset": 32981,
+              "key_size": 8,
+              "value_offset": 32989,
+              "value_size": 114
+            }
+          }
+        ],
+        "same_key_divergent_values": [
+          {
+            "key": "evt-1001",
+            "key_hex": "6576742d31303031",
+            "previous_identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+            "current_identity": "604f445e9222c3481e41c4403ce108c5e1a968c74e0b948f08da098b3a541e58",
+            "previous_value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+            "current_value_sha256": "c26a7ab411123c4ffb140a7fbe354ce7d10b74c88d451c576e0c8436aaec25ec",
+            "previous_evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 16400,
+              "element_flags": 0,
+              "element_pos": 96,
+              "key_offset": 16496,
+              "key_size": 8,
+              "value_offset": 16504,
+              "value_size": 92
+            },
+            "current_evidence": {
+              "page_pgid": 8,
+              "page_offset": 32768,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 32784,
+              "element_flags": 0,
+              "element_pos": 80,
+              "key_offset": 32864,
+              "key_size": 8,
+              "value_offset": 32872,
+              "value_size": 109
+            }
+          },
+          {
+            "key": "evt-1003",
+            "key_hex": "6576742d31303033",
+            "previous_identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+            "current_identity": "344d82776c2e0fa89523c41cab8e92d4eb615a76c3fe84f25399e31403034b85",
+            "previous_value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+            "current_value_sha256": "0d9c6539d571a28feecb5f4f3fee775bcbfc6ae84754fd71f3154858ba21d44c",
+            "previous_evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 16432,
+              "element_flags": 0,
+              "element_pos": 286,
+              "key_offset": 16718,
+              "key_size": 8,
+              "value_offset": 16726,
+              "value_size": 76
+            },
+            "current_evidence": {
+              "page_pgid": 8,
+              "page_offset": 32768,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 32816,
+              "element_flags": 0,
+              "element_pos": 287,
+              "key_offset": 33103,
+              "key_size": 8,
+              "value_offset": 33111,
+              "value_size": 76
+            }
+          }
+        ],
+        "previous_only_keys": [
+          "evt-1004",
+          "evt-1005",
+          "evt-1006"
+        ],
+        "current_only_keys": [
+          "evt-2001",
+          "evt-2002"
+        ],
+        "shared_record_count": 1,
+        "divergent_key_count": 2
+      },
+      "related_relation_ids": [
+        "REL-005",
+        "REL-006"
+      ],
+      "disposition": "keep_buckets_independent_pending_review",
+      "reason": "Same bucket name but different record-set fingerprint; a name-only merge would conflate two distinct buckets.",
+      "id": "REL-008"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_bucket_name_collision",
+      "match_basis": "same_basename_only",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app",
+          "rollup"
+        ],
+        "path_text": "app/rollup",
+        "name": "rollup",
+        "fingerprint": "aae261866f2c4a7480041acb929dd47415cbf17c5798937a7f8732b0f68d2011",
+        "record_count": 4,
+        "root_pgid": 6,
+        "root_offset": 24576,
+        "root_page": {
+          "pgid": 6,
+          "offset": 24576,
+          "flags": 2,
+          "count": 4
+        },
+        "declaration": {
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "page_flags": 2,
+          "element_index": 2,
+          "element_offset": 12336,
+          "element_flags": 1,
+          "element_pos": 76,
+          "key_offset": 12412,
+          "key_size": 6,
+          "value_offset": 12418,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "ops",
+          "rollup"
+        ],
+        "path_text": "ops/rollup",
+        "name": "rollup",
+        "fingerprint": "41dac7a16151df52c6dd170fcd853557b623adcd0535c90906678c061a65172c",
+        "record_count": 4,
+        "root_pgid": 12,
+        "root_offset": 49152,
+        "root_page": {
+          "pgid": 12,
+          "offset": 49152,
+          "flags": 2,
+          "count": 4
+        },
+        "declaration": {
+          "page_pgid": 11,
+          "page_offset": 45056,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 45072,
+          "element_flags": 1,
+          "element_pos": 16,
+          "key_offset": 45088,
+          "key_size": 6,
+          "value_offset": 45094,
+          "value_size": 16
+        }
+      },
+      "comparison": {
+        "fingerprint_equal": false,
+        "same_bucket_name": true,
+        "common_keys": [
+          "r-001",
+          "r-002",
+          "r-003"
+        ],
+        "shared_identical_records": [
+          {
+            "key": "r-001",
+            "key_hex": "722d303031",
+            "identity": "589ea0e58984b9b71c4e93a76c71b0231f6e4e08285adeabbf8b04263de4d05d",
+            "previous_evidence": {
+              "page_pgid": 6,
+              "page_offset": 24576,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 24592,
+              "element_flags": 0,
+              "element_pos": 64,
+              "key_offset": 24656,
+              "key_size": 5,
+              "value_offset": 24661,
+              "value_size": 33
+            },
+            "current_evidence": {
+              "page_pgid": 12,
+              "page_offset": 49152,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 49168,
+              "element_flags": 0,
+              "element_pos": 64,
+              "key_offset": 49232,
+              "key_size": 5,
+              "value_offset": 49237,
+              "value_size": 33
+            }
+          },
+          {
+            "key": "r-002",
+            "key_hex": "722d303032",
+            "identity": "142a09305373a73342b264305770644b4e6a269ff5917502042eb76c804ddfbb",
+            "previous_evidence": {
+              "page_pgid": 6,
+              "page_offset": 24576,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 24608,
+              "element_flags": 0,
+              "element_pos": 86,
+              "key_offset": 24694,
+              "key_size": 5,
+              "value_offset": 24699,
+              "value_size": 33
+            },
+            "current_evidence": {
+              "page_pgid": 12,
+              "page_offset": 49152,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 49184,
+              "element_flags": 0,
+              "element_pos": 86,
+              "key_offset": 49270,
+              "key_size": 5,
+              "value_offset": 49275,
+              "value_size": 33
+            }
+          }
+        ],
+        "same_key_divergent_values": [
+          {
+            "key": "r-003",
+            "key_hex": "722d303033",
+            "previous_identity": "971e007c9414947add6ba157da0bf583b76f2bbe8708906b662084b019835c20",
+            "current_identity": "40b4c6f726c1ba65d0362734d5f2a0c8784e8d6d58e70836d6971d8690cfe2db",
+            "previous_value_sha256": "ff598abc5da029a9f2193d4e46396f9123af822289bfb1efd166d72120613496",
+            "current_value_sha256": "7edb65bf4190440a20647ca6555153b10529995e0f6caef008f679b3067e3916",
+            "previous_evidence": {
+              "page_pgid": 6,
+              "page_offset": 24576,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 24624,
+              "element_flags": 0,
+              "element_pos": 108,
+              "key_offset": 24732,
+              "key_size": 5,
+              "value_offset": 24737,
+              "value_size": 33
+            },
+            "current_evidence": {
+              "page_pgid": 12,
+              "page_offset": 49152,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 49200,
+              "element_flags": 0,
+              "element_pos": 108,
+              "key_offset": 49308,
+              "key_size": 5,
+              "value_offset": 49313,
+              "value_size": 33
+            }
+          }
+        ],
+        "previous_only_keys": [
+          "r-004"
+        ],
+        "current_only_keys": [
+          "r-009"
+        ],
+        "shared_record_count": 2,
+        "divergent_key_count": 1
+      },
+      "related_relation_ids": [
+        "REL-007"
+      ],
+      "disposition": "keep_buckets_independent_pending_review",
+      "reason": "Same bucket name but different record-set fingerprint; a name-only merge would conflate two distinct buckets.",
+      "id": "REL-009"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_partial_mirror",
+      "match_basis": "partial_record_identity_overlap",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app",
+          "events"
+        ],
+        "path_text": "app/events",
+        "name": "events",
+        "fingerprint": "70b85ecbd12bcf0c4f19a87424852b6066f0a3c11bb5c24219333e6cf5d32c11",
+        "record_count": 6,
+        "root_pgid": 4,
+        "root_offset": 16384,
+        "root_page": {
+          "pgid": 4,
+          "offset": 16384,
+          "flags": 2,
+          "count": 6
+        },
+        "declaration": {
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "page_flags": 2,
+          "element_index": 1,
+          "element_offset": 12320,
+          "element_flags": 1,
+          "element_pos": 70,
+          "key_offset": 12390,
+          "key_size": 6,
+          "value_offset": 12396,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "legacy",
+          "events"
+        ],
+        "path_text": "legacy/events",
+        "name": "events",
+        "fingerprint": "92971afaef1a6224d8ecc06b043b7cc008804c6b883b030ff626f9e7558b8a80",
+        "record_count": 5,
+        "root_pgid": 8,
+        "root_offset": 32768,
+        "root_page": {
+          "pgid": 8,
+          "offset": 32768,
+          "flags": 2,
+          "count": 5
+        },
+        "declaration": {
+          "page_pgid": 7,
+          "page_offset": 28672,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 28688,
+          "element_flags": 1,
+          "element_pos": 16,
+          "key_offset": 28704,
+          "key_size": 6,
+          "value_offset": 28710,
+          "value_size": 16
+        }
+      },
+      "comparison": {
+        "fingerprint_equal": false,
+        "same_bucket_name": true,
+        "common_keys": [
+          "evt-1001",
+          "evt-1002",
+          "evt-1003"
+        ],
+        "shared_identical_records": [
+          {
+            "key": "evt-1002",
+            "key_hex": "6576742d31303032",
+            "identity": "15678666361377bb327b37cbc25c891f5d9769a7d1237df3a649ded029a815a7",
+            "previous_evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 16416,
+              "element_flags": 0,
+              "element_pos": 180,
+              "key_offset": 16596,
+              "key_size": 8,
+              "value_offset": 16604,
+              "value_size": 114
+            },
+            "current_evidence": {
+              "page_pgid": 8,
+              "page_offset": 32768,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 32800,
+              "element_flags": 0,
+              "element_pos": 181,
+              "key_offset": 32981,
+              "key_size": 8,
+              "value_offset": 32989,
+              "value_size": 114
+            }
+          }
+        ],
+        "same_key_divergent_values": [
+          {
+            "key": "evt-1001",
+            "key_hex": "6576742d31303031",
+            "previous_identity": "213d2496a0e55c88b9e3a34744b2532977d4f627b4a7d431bb13102601dc6e49",
+            "current_identity": "604f445e9222c3481e41c4403ce108c5e1a968c74e0b948f08da098b3a541e58",
+            "previous_value_sha256": "c69a909e71820662164a9e85c82adcb4a8724d785644c2a58b366c306967290e",
+            "current_value_sha256": "c26a7ab411123c4ffb140a7fbe354ce7d10b74c88d451c576e0c8436aaec25ec",
+            "previous_evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 16400,
+              "element_flags": 0,
+              "element_pos": 96,
+              "key_offset": 16496,
+              "key_size": 8,
+              "value_offset": 16504,
+              "value_size": 92
+            },
+            "current_evidence": {
+              "page_pgid": 8,
+              "page_offset": 32768,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 32784,
+              "element_flags": 0,
+              "element_pos": 80,
+              "key_offset": 32864,
+              "key_size": 8,
+              "value_offset": 32872,
+              "value_size": 109
+            }
+          },
+          {
+            "key": "evt-1003",
+            "key_hex": "6576742d31303033",
+            "previous_identity": "aa4ec4deb6dc996a29e9980f4cd1c563c1fc18fd23d8b4336855150a11794d46",
+            "current_identity": "344d82776c2e0fa89523c41cab8e92d4eb615a76c3fe84f25399e31403034b85",
+            "previous_value_sha256": "3e43acc1d10a1bd5e200e989ca5a36e2209a1e43563bc2f8420b85adfce23f97",
+            "current_value_sha256": "0d9c6539d571a28feecb5f4f3fee775bcbfc6ae84754fd71f3154858ba21d44c",
+            "previous_evidence": {
+              "page_pgid": 4,
+              "page_offset": 16384,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 16432,
+              "element_flags": 0,
+              "element_pos": 286,
+              "key_offset": 16718,
+              "key_size": 8,
+              "value_offset": 16726,
+              "value_size": 76
+            },
+            "current_evidence": {
+              "page_pgid": 8,
+              "page_offset": 32768,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 32816,
+              "element_flags": 0,
+              "element_pos": 287,
+              "key_offset": 33103,
+              "key_size": 8,
+              "value_offset": 33111,
+              "value_size": 76
+            }
+          }
+        ],
+        "previous_only_keys": [
+          "evt-1004",
+          "evt-1005",
+          "evt-1006"
+        ],
+        "current_only_keys": [
+          "evt-2001",
+          "evt-2002"
+        ],
+        "shared_record_count": 1,
+        "divergent_key_count": 2
+      },
+      "related_relation_ids": [
+        "REL-008",
+        "REL-005",
+        "REL-006"
+      ],
+      "disposition": "unresolved_partial_mirror_needs_review",
+      "reason": "1 identical record(s) link the buckets, but the record sets are not equal; no whole-bucket move is confirmed.",
+      "id": "REL-010"
+    },
+    {
+      "status": "unresolved",
+      "kind": "unresolved_partial_mirror",
+      "match_basis": "partial_record_identity_overlap",
+      "previous": {
+        "role": "previous",
+        "path": [
+          "app",
+          "rollup"
+        ],
+        "path_text": "app/rollup",
+        "name": "rollup",
+        "fingerprint": "aae261866f2c4a7480041acb929dd47415cbf17c5798937a7f8732b0f68d2011",
+        "record_count": 4,
+        "root_pgid": 6,
+        "root_offset": 24576,
+        "root_page": {
+          "pgid": 6,
+          "offset": 24576,
+          "flags": 2,
+          "count": 4
+        },
+        "declaration": {
+          "page_pgid": 3,
+          "page_offset": 12288,
+          "page_flags": 2,
+          "element_index": 2,
+          "element_offset": 12336,
+          "element_flags": 1,
+          "element_pos": 76,
+          "key_offset": 12412,
+          "key_size": 6,
+          "value_offset": 12418,
+          "value_size": 16
+        }
+      },
+      "current": {
+        "role": "current",
+        "path": [
+          "ops",
+          "rollup"
+        ],
+        "path_text": "ops/rollup",
+        "name": "rollup",
+        "fingerprint": "41dac7a16151df52c6dd170fcd853557b623adcd0535c90906678c061a65172c",
+        "record_count": 4,
+        "root_pgid": 12,
+        "root_offset": 49152,
+        "root_page": {
+          "pgid": 12,
+          "offset": 49152,
+          "flags": 2,
+          "count": 4
+        },
+        "declaration": {
+          "page_pgid": 11,
+          "page_offset": 45056,
+          "page_flags": 2,
+          "element_index": 0,
+          "element_offset": 45072,
+          "element_flags": 1,
+          "element_pos": 16,
+          "key_offset": 45088,
+          "key_size": 6,
+          "value_offset": 45094,
+          "value_size": 16
+        }
+      },
+      "comparison": {
+        "fingerprint_equal": false,
+        "same_bucket_name": true,
+        "common_keys": [
+          "r-001",
+          "r-002",
+          "r-003"
+        ],
+        "shared_identical_records": [
+          {
+            "key": "r-001",
+            "key_hex": "722d303031",
+            "identity": "589ea0e58984b9b71c4e93a76c71b0231f6e4e08285adeabbf8b04263de4d05d",
+            "previous_evidence": {
+              "page_pgid": 6,
+              "page_offset": 24576,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 24592,
+              "element_flags": 0,
+              "element_pos": 64,
+              "key_offset": 24656,
+              "key_size": 5,
+              "value_offset": 24661,
+              "value_size": 33
+            },
+            "current_evidence": {
+              "page_pgid": 12,
+              "page_offset": 49152,
+              "page_flags": 2,
+              "element_index": 0,
+              "element_offset": 49168,
+              "element_flags": 0,
+              "element_pos": 64,
+              "key_offset": 49232,
+              "key_size": 5,
+              "value_offset": 49237,
+              "value_size": 33
+            }
+          },
+          {
+            "key": "r-002",
+            "key_hex": "722d303032",
+            "identity": "142a09305373a73342b264305770644b4e6a269ff5917502042eb76c804ddfbb",
+            "previous_evidence": {
+              "page_pgid": 6,
+              "page_offset": 24576,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 24608,
+              "element_flags": 0,
+              "element_pos": 86,
+              "key_offset": 24694,
+              "key_size": 5,
+              "value_offset": 24699,
+              "value_size": 33
+            },
+            "current_evidence": {
+              "page_pgid": 12,
+              "page_offset": 49152,
+              "page_flags": 2,
+              "element_index": 1,
+              "element_offset": 49184,
+              "element_flags": 0,
+              "element_pos": 86,
+              "key_offset": 49270,
+              "key_size": 5,
+              "value_offset": 49275,
+              "value_size": 33
+            }
+          }
+        ],
+        "same_key_divergent_values": [
+          {
+            "key": "r-003",
+            "key_hex": "722d303033",
+            "previous_identity": "971e007c9414947add6ba157da0bf583b76f2bbe8708906b662084b019835c20",
+            "current_identity": "40b4c6f726c1ba65d0362734d5f2a0c8784e8d6d58e70836d6971d8690cfe2db",
+            "previous_value_sha256": "ff598abc5da029a9f2193d4e46396f9123af822289bfb1efd166d72120613496",
+            "current_value_sha256": "7edb65bf4190440a20647ca6555153b10529995e0f6caef008f679b3067e3916",
+            "previous_evidence": {
+              "page_pgid": 6,
+              "page_offset": 24576,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 24624,
+              "element_flags": 0,
+              "element_pos": 108,
+              "key_offset": 24732,
+              "key_size": 5,
+              "value_offset": 24737,
+              "value_size": 33
+            },
+            "current_evidence": {
+              "page_pgid": 12,
+              "page_offset": 49152,
+              "page_flags": 2,
+              "element_index": 2,
+              "element_offset": 49200,
+              "element_flags": 0,
+              "element_pos": 108,
+              "key_offset": 49308,
+              "key_size": 5,
+              "value_offset": 49313,
+              "value_size": 33
+            }
+          }
+        ],
+        "previous_only_keys": [
+          "r-004"
+        ],
+        "current_only_keys": [
+          "r-009"
+        ],
+        "shared_record_count": 2,
+        "divergent_key_count": 1
+      },
+      "related_relation_ids": [
+        "REL-009",
+        "REL-007"
+      ],
+      "disposition": "unresolved_partial_mirror_needs_review",
+      "reason": "2 identical record(s) link the buckets, but the record sets are not equal; no whole-bucket move is confirmed.",
+      "id": "REL-011"
+    }
+  ],
+  "verdict": {
+    "confirmed_moves": [
+      {
+        "relation_id": "REL-004",
+        "previous_path": "app/events",
+        "current_path": "platform/audit/events",
+        "records_linked": 6
+      }
+    ],
+    "confirmed_anchors": [
+      {
+        "relation_id": "REL-001",
+        "path": "app",
+        "records": 1
+      },
+      {
+        "relation_id": "REL-002",
+        "path": "app/config",
+        "records": 3
+      },
+      {
+        "relation_id": "REL-003",
+        "path": "system",
+        "records": 2
+      }
+    ],
+    "independent_same_name_buckets": [
+      {
+        "relation_id": "REL-008",
+        "name": "events",
+        "previous_path": "app/events",
+        "current_path": "legacy/events",
+        "current_is_confirmed_move_target": false,
+        "disposition": "keep_buckets_independent_pending_review"
+      },
+      {
+        "relation_id": "REL-009",
+        "name": "rollup",
+        "previous_path": "app/rollup",
+        "current_path": "ops/rollup",
+        "current_is_confirmed_move_target": false,
+        "disposition": "keep_buckets_independent_pending_review"
+      }
+    ],
+    "unresolved_relation_ids": [
+      "REL-005",
+      "REL-006",
+      "REL-007",
+      "REL-008",
+      "REL-009",
+      "REL-010",
+      "REL-011"
+    ],
+    "headline": "已确认整桶挪动：app/events -> platform/audit/events (6 条记录可回溯到原页证据, REL-004)；同名桶保持独立：legacy/events 与 app/events 仅同名/部分重叠，列为未决关系 REL-008；同名桶保持独立：ops/rollup 与 app/rollup 仅同名/部分重叠，列为未决关系 REL-009"
+  }
+}

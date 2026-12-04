@@ -1,0 +1,114 @@
+{
+  "scenario": "bbolt mirror review: whole-bucket move plus independent same-name bucket",
+  "page_size": 4096,
+  "exports": {
+    "previous": {
+      "file": "prev_export.db",
+      "txid": 17,
+      "total_pages": 9,
+      "root_pgid": 2,
+      "freelist_pgid": 8,
+      "bucket_root_pgids": {
+        "app": 3,
+        "app/config": 5,
+        "app/events": 4,
+        "app/rollup": 6,
+        "system": 7
+      }
+    },
+    "current": {
+      "file": "current_export.db",
+      "txid": 42,
+      "total_pages": 15,
+      "root_pgid": 2,
+      "freelist_pgid": 14,
+      "bucket_root_pgids": {
+        "app": 9,
+        "app/config": 10,
+        "legacy": 7,
+        "legacy/events": 8,
+        "ops": 11,
+        "ops/rollup": 12,
+        "platform": 3,
+        "platform/audit": 4,
+        "platform/audit/events": 5,
+        "platform/policy": 6,
+        "system": 13
+      }
+    }
+  },
+  "intended_relations": [
+    {
+      "id": "EXPECT-MOVE-1",
+      "kind": "confirmed_bucket_move",
+      "previous_path": [
+        "app",
+        "events"
+      ],
+      "current_path": [
+        "platform",
+        "audit",
+        "events"
+      ],
+      "record_count": 6,
+      "note": "Entire bucket relocated; every key/value byte identical; page ids changed."
+    },
+    {
+      "id": "EXPECT-DECOY-1",
+      "kind": "unresolved_bucket_identity_conflict",
+      "previous_path": [
+        "app",
+        "events"
+      ],
+      "current_path": [
+        "legacy",
+        "events"
+      ],
+      "signals": [
+        "same_bucket_name",
+        "partial_record_mirror",
+        "same_key_divergent_values"
+      ],
+      "disposition": "current_same_name_bucket_remains_independent"
+    },
+    {
+      "id": "EXPECT-PARTIAL-1",
+      "kind": "unresolved_partial_mirror",
+      "previous_path": [
+        "app",
+        "rollup"
+      ],
+      "current_path": [
+        "ops",
+        "rollup"
+      ],
+      "shared_keys": [
+        "r-001",
+        "r-002"
+      ],
+      "divergent_keys": [
+        "r-003"
+      ],
+      "current_only_keys": [
+        "r-009"
+      ]
+    },
+    {
+      "id": "EXPECT-ANCHOR-1",
+      "kind": "confirmed_bucket_unchanged",
+      "path": [
+        "app",
+        "config"
+      ],
+      "record_count": 3
+    },
+    {
+      "id": "EXPECT-ANCHOR-2",
+      "kind": "confirmed_bucket_unchanged",
+      "path": [
+        "system"
+      ],
+      "record_count": 2
+    }
+  ]
+}
