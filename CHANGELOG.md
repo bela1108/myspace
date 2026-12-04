@@ -3,6 +3,15 @@ Changelog
 
 ## Master
 
+* Add an explicit task-result boundary contract (`huey.task(result_boundary=...)`
+  or `Task(result_boundary=...)`). Successful values are projected before they
+  are stored, forwarded through a pipeline, or returned to the caller. Failed
+  tasks store and send a safe `TaskException` with task id, error type, retries,
+  frames-only traceback and a safe reason, without exception arguments in the
+  error-handler message or result store. Boundaries are inherited by downstream
+  pipeline stages; tasks without a boundary retain the existing argument
+  expansion behavior.
+
 [View commits](https://github.com/coleifer/huey/compare/3.5.4...master)
 
 ## 3.5.4

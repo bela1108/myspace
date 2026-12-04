@@ -1021,6 +1021,57 @@ will be used to extend the ``*args`` for the next task. Likewise, if the
 parent function returns a ``dict``, then the dict will be used to fill in any
 ``**kwargs`` not already given to the next task.
 
+.. _result-boundaries:
+
+Explicit result boundaries
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When a pipeline handles restricted or raw data, downstream stages should not
+receive the full return value. Attach a :py:class:`ResultBoundary` to the
+task that performs the sanitization step::
+
+    from huey import ResultBoundary
+
+    class AuditBoundary(ResultBoundary):
+        def project(self, value):
+            # ``value`` is the raw return value. Only this safe projection is
+            # stored, passed to the next task, or returned to the caller.
+            if isinstance(value, dict) and 'raw_detail' in value:
+                value = dict(value)
+                value.pop('raw_detail')
+            return value
+
+        def reason(self, exc):
+            return getattr(exc, 'safe_reason', None) or type(exc).__name__
+
+    @huey.task(result_boundary=AuditBoundary())
+    def sanitize_audit(raw_detail):
+        return {'case_id': 'A-1', 'summary': 'matched',
+                'raw_detail': raw_detail}
+
+The boundary is inherited by pipeline stages chained after it. It is used for
+
+* the parent's return value, before storage and before argument expansion;
+* exceptions raised by the task or by the boundary's ``project()`` callback;
+* the inputs received by retried child tasks; and
+* values and errors read through :py:class:`Result` handles.
+
+Because every stage's return value is passed through the inherited boundary,
+``project()`` should return the value unchanged when it is already safe and
+only transform the shapes that contain restricted data.
+
+On failure, Huey stores and passes a :py:class:`TaskException` whose metadata
+keeps ``task_id``, ``error_type``, ``retries``, a frames-only traceback, and a
+safe reason. Exception arguments, ``str()`` and ``repr()`` are not placed in
+the error-handler task message or the result store. An application can expose a
+safe diagnostic string by setting ``safe_reason`` on the exception or by
+overriding ``reason()``.
+
+Without ``result_boundary``, pipelines keep the existing behavior unchanged:
+the parent result is appended to the child's arguments (tuples expand into
+positional arguments and dicts fill missing keyword arguments), and errors use
+the legacy exception handling.
+
 Example of chaining fibonacci calculations:
 
 .. code-block:: python
@@ -1107,7 +1158,10 @@ exception metadata is the id of the stage that failed.
     The error handler is attached to the first task in the pipeline. If a
     *later* task in the pipeline fails (e.g., ``parse_response``), the error
     handler on ``download`` is not triggered. To handle errors in later stages,
-    attach error handlers to those tasks directly.
+    attach error handlers to those tasks directly. When an explicit
+    :py:class:`ResultBoundary` is used, the pipeline's error handler and
+    boundary are inherited by downstream stages, so a later failure is
+    reported to the same handler with a safe exception.
 
 For more information, see:
 

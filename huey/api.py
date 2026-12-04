@@ -26,6 +26,10 @@ from huey.exceptions import TaskException
 from huey.exceptions import TaskLockedException
 from huey.exceptions import TaskTimeout
 from huey.registry import Registry
+from huey.result_boundary import ResultBoundary
+from huey.result_boundary import fallback_failure
+from huey.result_boundary import qualified_name
+from huey.result_boundary import resolve_boundary_reference
 from huey.serializer import Serializer
 from huey.storage import BlackHoleStorage
 from huey.storage import CySqliteStorage
@@ -169,7 +173,8 @@ class Huey(object):
         return Consumer(self, **options)
 
     def task(self, retries=0, retry_delay=0, retry_backoff=0, priority=None,
-             context=False, name=None, expires=None, timeout=None, **kwargs):
+             context=False, name=None, expires=None, timeout=None,
+             result_boundary=None, **kwargs):
         TaskWrapper = self.task_wrapper_class
         def decorator(func):
             return TaskWrapper(
@@ -183,12 +188,14 @@ class Huey(object):
                 default_priority=priority,
                 default_expires=expires,
                 default_timeout=timeout,
+                result_boundary=result_boundary,
                 **kwargs)
         return decorator
 
     def periodic_task(self, validate_datetime, retries=0, retry_delay=0,
                       retry_backoff=0, priority=None, context=False, name=None,
-                      expires=None, timeout=None, **kwargs):
+                      expires=None, timeout=None, result_boundary=None,
+                      **kwargs):
         TaskWrapper = self.task_wrapper_class
         def decorator(func):
             def method_validate(self, timestamp):
@@ -205,6 +212,7 @@ class Huey(object):
                 default_priority=priority,
                 default_expires=expires,
                 default_timeout=timeout,
+                result_boundary=result_boundary,
                 validate_datetime=method_validate,
                 task_base=PeriodicTask,
                 **kwargs)
@@ -307,6 +315,8 @@ class Huey(object):
         elif isinstance(task, chord):
             return self._enqueue_chord(task)
 
+        self._prepare_pipeline_contract(task)
+
         # Resolve the expiration time when the task is enqueued.
         if task.expires:
             task.resolve_expires(self.utc)
@@ -323,6 +333,30 @@ class Huey(object):
 
         results = self._pipeline_results(task)
         return ResultGroup(results) if len(results) > 1 else results[0]
+
+    def _prepare_pipeline_contract(self, task):
+        chain = []
+        tail = task
+        while tail is not None:
+            chain.append(tail)
+            tail = tail.on_complete
+
+        # Without an explicit boundary, leave the legacy pipeline behavior
+        # (including its error-handler placement) untouched.
+        if not any(t.result_boundary is not None for t in chain):
+            return
+
+        boundary = on_error = None
+        for t in chain:
+            if t.result_boundary is not None:
+                boundary = t.result_boundary
+            elif boundary is not None:
+                t.result_boundary = normalize_result_boundary(boundary)
+
+            if t.on_error is not None:
+                on_error = t.on_error
+            elif on_error is not None:
+                t.on_error = copy.copy(on_error)
 
     def _enqueue_chord(self, chord_obj):
         cid = str(uuid.uuid4())
@@ -442,6 +476,7 @@ class Huey(object):
         exception = None
         retry_eta = None
         task_value = None
+        result_boundary = getattr(task, 'result_boundary', None)
 
         if task.timeout:
             task._deadline = start + task.timeout
@@ -450,7 +485,11 @@ class Huey(object):
             self._tasks_in_flight.add(task)
             try:
                 with self._timeout_context(task):
-                    task_value = task.execute()
+                    raw_value = task.execute()
+                    if result_boundary is not None:
+                        task_value = result_boundary.project(raw_value)
+                    else:
+                        task_value = raw_value
             finally:
                 # notify_interrupted_tasks() may have already popped it.
                 self._tasks_in_flight.discard(task)
@@ -499,7 +538,7 @@ class Huey(object):
         except Exception as exc:
             logger.exception('Unhandled exception in task %s.', task.id)
             exception = exc
-            self._emit(S.SIGNAL_ERROR, task, exc)
+            self._emit(S.SIGNAL_ERROR, task, self._exposed_failure(task, exc))
         else:
             logger.info('%s executed in %0.3fs', task, duration)
 
@@ -515,6 +554,7 @@ class Huey(object):
             self._run_post_execute(task, task_value, exception)
             self._emit(S.SIGNAL_COMPLETE, task)
             if task.on_complete:
+                self._inherit_pipeline_contract(task, task.on_complete)
                 task.on_complete.extend_data(task_value)
                 self.enqueue(task.on_complete)
             if task.chord_config is not None:
@@ -523,17 +563,21 @@ class Huey(object):
             final = not task.retries
             surface = final or (self.store_intermediate_errors and
                                 not isinstance(exception, RETRYING_EXCEPTIONS))
+            exposed_exception = self._exposed_failure(task, exception)
             if surface:
-                error = Error(self.build_error_result(task, exception))
+                if result_boundary is None:
+                    error = Error(self.build_error_result(task, exception))
+                else:
+                    error = Error(exposed_exception.metadata)
                 next_task = task if store else None
                 while next_task is not None:
                     self.put_result(next_task.id, error)
                     next_task = next_task.on_complete if final else None
-            self._run_post_execute(task, task_value, exception)
+            self._run_post_execute(task, task_value, exposed_exception)
             if surface and task.on_error:
                 # Copy, as on_error is shared across retries.
                 handler = copy.copy(task.on_error)
-                handler.extend_data(exception)
+                handler.extend_data(exposed_exception)
                 self.enqueue(handler)
             if final:
                 self._abort_chord_member(task, error)
@@ -542,6 +586,29 @@ class Huey(object):
                 self._requeue_task(task, self._get_timestamp(), retry_eta)
 
         return task_value
+
+    def _exposed_failure(self, task, exception):
+        boundary = getattr(task, 'result_boundary', None)
+        if boundary is None:
+            return exception
+        try:
+            failure = boundary.failure(task, exception)
+        except Exception:
+            logger.exception('Result boundary failed for task %s.', task.id)
+            failure = None
+        if not isinstance(failure, TaskException):
+            failure = fallback_failure(task, exception)
+        return failure
+
+    def _inherit_pipeline_contract(self, parent, child):
+        boundary = getattr(parent, 'result_boundary', None)
+        if boundary is not None:
+            if getattr(child, 'result_boundary', None) is None:
+                child.result_boundary = normalize_result_boundary(boundary)
+            if child.on_error is None and parent.on_error is not None:
+                # An explicit boundary makes the pipeline failure handler
+                # apply to downstream stages as well.
+                child.on_error = copy.copy(parent.on_error)
 
     def _abort_chord_member(self, task, value):
         # The rest of the pipeline won't run, so report to its chord here.
@@ -803,7 +870,8 @@ class Task(object):
     def __init__(self, args=None, kwargs=None, id=None, eta=None, retries=None,
                  retry_delay=None, priority=None, expires=None,
                  on_complete=None, on_error=None, expires_resolved=None,
-                 timeout=None, chord_config=None, retry_backoff=None):
+                 timeout=None, chord_config=None, retry_backoff=None,
+                 result_boundary=None):
         self.name = type(self).__name__
         self.args = () if args is None else args
         self.kwargs = {} if kwargs is None else kwargs
@@ -825,6 +893,10 @@ class Task(object):
 
         self.on_complete = on_complete
         self.on_error = on_error
+
+        if result_boundary is None:
+            result_boundary = getattr(type(self), 'result_boundary', None)
+        self.result_boundary = normalize_result_boundary(result_boundary)
 
     @property
     def data(self):
@@ -851,6 +923,9 @@ class Task(object):
             rep += ', on error %s' % self.on_error
         if self.chord_config:
             rep += ', chord %s' % self.chord_config.cid
+        if self.result_boundary is not None:
+            rep += ', boundary %s' % qualified_name(
+                type(self.result_boundary))
         return rep
 
     def __hash__(self):
@@ -920,6 +995,28 @@ class Task(object):
             type(self) == type(rhs))
 
 
+def normalize_result_boundary(boundary):
+    boundary = resolve_boundary_reference(boundary)
+    if boundary is None or isinstance(boundary, ResultBoundary):
+        return boundary
+    if callable(boundary):
+        return ResultBoundary(project=boundary)
+    raise TypeError('result_boundary must be a ResultBoundary instance or '
+                    'callable, got %r' % (boundary,))
+
+
+def _result_boundary_from_settings(settings):
+    for alias in ('result_contract', 'result_protocol'):
+        if alias in settings:
+            value = settings.pop(alias)
+            if settings.get('result_boundary') is None:
+                settings['result_boundary'] = value
+    if 'result_boundary' in settings:
+        settings['result_boundary'] = normalize_result_boundary(
+            settings['result_boundary'])
+    return settings
+
+
 def _signature(task, args=(), kwargs=None):
     if not isinstance(task, Task):
         return task.s(*args, **(kwargs or {}))
@@ -943,12 +1040,12 @@ class TaskWrapper(object):
         self.func = func
         self.context = context
         self.name = name
-        self.settings = settings
+        self.settings = _result_boundary_from_settings(settings)
         if task_base is not None:
             self.task_base = task_base
 
         # Dynamically create task class and register with Huey instance.
-        self.task_class = self.create_task(func, context, name, **settings)
+        self.task_class = self.create_task(func, context, name, **self.settings)
         self.huey._registry.register(self.task_class)
 
     @property
@@ -1298,7 +1395,8 @@ class Result(object):
             timeout=self.task.timeout,
             chord_config=self.task.chord_config,
             on_complete=on_complete,
-            on_error=on_error)
+            on_error=on_error,
+            result_boundary=self.task.result_boundary)
         return self.huey.enqueue(task)
 
     def reset(self):

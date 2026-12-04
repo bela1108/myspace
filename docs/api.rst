@@ -363,7 +363,7 @@ Huey object
             # ... later ...
             consumer.stop(graceful=True)
 
-    .. py:method:: task(retries=0, retry_delay=0, retry_backoff=0, priority=None, context=False, name=None, expires=None, timeout=None, **kwargs)
+    .. py:method:: task(retries=0, retry_delay=0, retry_backoff=0, priority=None, context=False, name=None, expires=None, timeout=None, result_boundary=None, **kwargs)
 
         :param int retries: number of times to retry the function if an
             unhandled exception occurs when it is executed.
@@ -394,6 +394,15 @@ Huey object
             ``gevent.Timeout``. When using with threads it is necessary to use
             cooperative timeout checking. See :ref:`cooperative-timeout` for
             example.
+        :param result_boundary: a :py:class:`ResultBoundary` instance (or a
+            callable used as its ``project`` method) that defines the explicit
+            result-passing contract for this task and any pipeline stages
+            chained after it. The boundary projects successful values before
+            they are stored, passed to the next task, or read by the caller,
+            and replaces exception payloads with safe correlation metadata
+            before an error handler or the result store sees them. The alias
+            ``result_contract`` is also accepted. By default no boundary is
+            used and pipelines continue to append results exactly as before.
         :param kwargs: arbitrary key/value arguments that are passed to the
             :py:class:`TaskWrapper` instance.
         :returns: a :py:class:`TaskWrapper` that wraps the decorated function
@@ -453,7 +462,7 @@ Huey object
         revocation, etc.), see :py:class:`TaskWrapper`, :py:class:`Task`,
         and :py:class:`Result`.
 
-    .. py:method:: periodic_task(validate_datetime, retries=0, retry_delay=0, retry_backoff=0, priority=None, context=False, name=None, expires=None, timeout=None, **kwargs)
+    .. py:method:: periodic_task(validate_datetime, retries=0, retry_delay=0, retry_backoff=0, priority=None, context=False, name=None, expires=None, timeout=None, result_boundary=None, **kwargs)
 
         :param function validate_datetime: function which accepts a
             ``datetime`` instance and returns whether the task should be
@@ -1393,7 +1402,7 @@ Huey object
 
 
 
-.. py:class:: Task(args=None, kwargs=None, id=None, eta=None, retries=None, retry_delay=None, priority=None, expires=None, on_complete=None, on_error=None, expires_resolved=None, timeout=None, chord_config=None, retry_backoff=None)
+.. py:class:: Task(args=None, kwargs=None, id=None, eta=None, retries=None, retry_delay=None, priority=None, expires=None, on_complete=None, on_error=None, expires_resolved=None, timeout=None, chord_config=None, retry_backoff=None, result_boundary=None)
 
     :param tuple args: arguments for the function call.
     :param dict kwargs: keyword arguments for the function call.
@@ -1418,6 +1427,8 @@ Huey object
         example.
     :param Task on_complete: Task to execute upon completion of this task.
     :param Task on_error: Task to execute upon failure / error.
+    :param result_boundary: explicit :py:class:`ResultBoundary` for this task.
+        When unset, the task class's ``result_boundary`` attribute is used.
     :param datetime expires_resolved: absolute expiration time, set by huey
         from ``expires`` when the task is enqueued.
     :param chord_config: set by huey on members of a :py:class:`chord`.
@@ -2167,6 +2178,41 @@ Result
     receives it in place of the failed sub-task's return value. Import it
     from ``huey``.
 
+.. py:class:: ResultBoundary(project=None, reason=None)
+
+    :param project: optional callable used in place of :py:meth:`project`.
+    :param reason: optional callable used in place of :py:meth:`reason`.
+
+    Explicit contract for values and failures leaving a task. Attach one with
+    ``@huey.task(result_boundary=...)`` (or the ``result_contract`` alias).
+    The boundary is inherited by later stages of the same pipeline, so the
+    parent's return value, a callback failure, a retried child, and a caller
+    reading a :py:class:`Result` all pass through the same access boundary.
+
+    .. py:method:: project(value)
+
+        Return the value that may be stored, passed to the next task, and read
+        by the caller. The default returns ``value`` unchanged. A pipeline's
+        normal tuple/dict argument-expansion is applied after this method,
+        preserving the default pipeline behavior when no boundary is used.
+
+    .. py:method:: reason(exception)
+
+        Return a safe, correlateable reason string for a failure. The default
+        uses the exception's ``safe_reason`` attribute when present,
+        otherwise the exception class name. Exception arguments, ``str()`` and
+        ``repr()`` are never included.
+
+    .. py:method:: failure(task, exception)
+
+        Build the :py:class:`TaskException` that is written to the result store
+        and passed to an ``on_error`` handler. The metadata contains
+        ``task_id``, ``error_type``, ``retries``, a frames-only ``traceback``
+        and the safe ``reason`` -- but not the original exception payload.
+
+    ``ResultContract`` is an alias of this class. A plain callable is accepted
+    where a boundary is expected and is used as the ``project`` method.
+
 Consumer
 --------
 
@@ -2543,4 +2589,3 @@ Huey comes with several built-in storage implementations:
 
 .. autoclass:: huey.storage.BaseStorage
    :members:
-
