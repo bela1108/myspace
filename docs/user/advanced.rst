@@ -431,6 +431,11 @@ Available hooks:
 ``response``:
     The response generated from a Request.
 
+``observe_response``:
+    A read-only view containing selected response metadata. Observation hooks
+    cannot access ``raw``, ``content``, ``text``, ``json``, or response
+    iterators, so they cannot consume the response body.
+
 
 You can assign a hook function on a per-request basis by passing a
 ``{hook_name: callback_function}`` dictionary to the ``hooks`` request
@@ -470,6 +475,26 @@ You can add multiple hooks to a single request.  Let's call two hooks at once::
     https://httpbin.org/
     >>> r.hook_called
     True
+
+Observation hooks use :func:`requests.hooks.observe_response` to declare the
+fields they need. Each hook receives an independent read-only view::
+
+    >>> from requests.hooks import observe_response
+    >>> def audit_status(view):
+    ...     print(view.status_code)
+    ...
+    >>> def audit_classification(view):
+    ...     print(view.headers["Content-Type"])
+    ...
+    >>> requests.get(
+    ...     "https://httpbin.org/",
+    ...     hooks={
+    ...         "observe_response": [
+    ...             observe_response(("status_code",), audit_status),
+    ...             observe_response(("headers",), audit_classification),
+    ...         ]
+    ...     },
+    ... )
 
 You can also add hooks to a ``Session`` instance.  Any hooks you add will then
 be called on every request made to the session.  For example::

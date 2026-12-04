@@ -39,11 +39,6 @@ class SupportsItems(Protocol[_KT_co, _VT_co]):
     def items(self) -> Iterable[tuple[_KT_co, _VT_co]]: ...
 
 
-# These are needed at runtime for default_hooks() return type
-HookType: TypeAlias = Callable[["Response"], Any]
-HooksInputType: TypeAlias = Mapping[str, Iterable[HookType] | HookType]
-
-
 def is_prepared(request: PreparedRequest) -> TypeIs[_ValidatedRequest]:
     """Verify a PreparedRequest has been fully prepared."""
     if TYPE_CHECKING:
@@ -139,6 +134,11 @@ if TYPE_CHECKING:
 
     TimeoutType: TypeAlias = float | tuple[float | None, float | None] | None
     ProxiesType: TypeAlias = MutableMapping[str, str]
+    HookType: TypeAlias = Callable[[Response], Any]
+    HooksInputType: TypeAlias = Mapping[
+        str,
+        Iterable[HookType] | HookType,
+    ]
     HooksType: TypeAlias = dict[str, list[HookType]] | None
     VerifyType: TypeAlias = bool | str
     CertType: TypeAlias = str | tuple[str, str] | None

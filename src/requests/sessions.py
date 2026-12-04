@@ -33,7 +33,7 @@ from .exceptions import (
     InvalidSchema,
     TooManyRedirects,
 )
-from .hooks import default_hooks, dispatch_hook
+from .hooks import HOOKS, default_hooks, dispatch_hook
 
 # formerly defined here, reexposed here for backward compatibility
 from .models import (  # noqa: F401
@@ -115,13 +115,25 @@ def merge_hooks(
     This is necessary because when request_hooks == {'response': []}, the
     merge breaks Session hooks entirely.
     """
-    if session_hooks is None or session_hooks.get("response") == []:
+    if session_hooks is None or all(
+        session_hooks.get(event) == [] for event in HOOKS
+    ):
         return request_hooks
 
-    if request_hooks is None or request_hooks.get("response") == []:
+    if request_hooks is None or all(
+        request_hooks.get(event) == [] for event in HOOKS
+    ):
         return session_hooks
 
-    return merge_setting(request_hooks, session_hooks, dict_class)
+    merged_hooks = dict_class()
+    for event in HOOKS:
+        request_event_hooks = request_hooks.get(event) or []
+        session_event_hooks = session_hooks.get(event) or []
+        if request_event_hooks:
+            merged_hooks[event] = request_event_hooks
+        elif session_event_hooks:
+            merged_hooks[event] = session_event_hooks
+    return merged_hooks
 
 
 class SessionRedirectMixin:
