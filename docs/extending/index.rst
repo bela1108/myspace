@@ -7,6 +7,7 @@ The guides below demonstrate how to extend schemas in various ways.
   :maxdepth: 1
 
   pre_and_post_processing
+  field_sources
   schema_validation
   using_original_input_data
   overriding_attribute_access

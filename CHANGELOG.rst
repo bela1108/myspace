@@ -6,6 +6,11 @@ Changelog
 
 Features:
 
+- Add optional field-source (provenance) tracking and declarative
+  ``allowed_sources`` policies.  ``Schema.load(..., return_sources=True)`` returns
+  a `SourcedDict <marshmallow.provenance.SourcedDict>` that records whether each
+  field came from input, an internal constant, or another field, including
+  through nested schemas and normalization-hook renames.
 - Simplify `get_value` to match actual usage (:pr:`3024`).
 
 Bug fixes:

@@ -32,6 +32,15 @@ from marshmallow.decorators import (
 from marshmallow.error_store import ErrorStore
 from marshmallow.exceptions import SCHEMA, StringNotCollectionError, ValidationError
 from marshmallow.orderedset import OrderedSet
+from marshmallow.provenance import (
+    FieldSource,
+    Source,
+    SourcedDict,
+    SourcedValue,
+    SourceLike,
+    SourceTracker,
+    normalize_allowed_sources,
+)
 from marshmallow.utils import (
     get_value,
     is_collection,
@@ -220,6 +229,8 @@ class SchemaOpts:
         self.unknown = getattr(meta, "unknown", RAISE)
         self.register = getattr(meta, "register", True)
         self.many = getattr(meta, "many", False)
+        self.track_sources = getattr(meta, "track_sources", False)
+        self.source_policy = getattr(meta, "source_policy", None)
 
 
 class Schema(metaclass=SchemaMeta):
@@ -405,6 +416,22 @@ class Schema(metaclass=SchemaMeta):
         usage is critical. Defaults to `True`.
         """
 
+        track_sources: typing.ClassVar[bool]
+        """Whether `load <marshmallow.Schema.load>` returns a
+        :class:`SourcedDict <marshmallow.provenance.SourcedDict>` carrying
+        per-field provenance.  Defaults to `False`.  Source policies declared
+        with ``Field(allowed_sources=...)`` are enforced regardless of this
+        option.
+        """
+
+        source_policy: typing.ClassVar[
+            typing.Mapping[str, SourceLike | typing.Iterable[SourceLike]]
+        ]
+        """Optional schema-wide mapping of field names (or ``data_key`` values)
+        to the sources from which those fields may be loaded.  This is a
+        centralized alternative to passing ``allowed_sources`` on each field.
+        """
+
     def __init__(
         self,
         *,
@@ -440,12 +467,34 @@ class Schema(metaclass=SchemaMeta):
         self.load_fields: dict[str, Field] = {}
         self.dump_fields: dict[str, Field] = {}
         self._init_fields()
+        self._apply_source_policy()
         messages = {}
         messages.update(self._default_error_messages)
         for cls in reversed(self.__class__.__mro__):
             messages.update(getattr(cls, "error_messages", {}))
         messages.update(self.error_messages or {})
         self.error_messages = messages
+
+    def _apply_source_policy(self) -> None:
+        """Apply ``Meta.source_policy`` to fields without an explicit policy."""
+        source_policy = getattr(self.opts, "source_policy", None)
+        if not source_policy:
+            return
+        for key, allowed_sources in source_policy.items():
+            field_obj = self.load_fields.get(key)
+            if field_obj is None:
+                field_obj = next(
+                    (
+                        candidate
+                        for candidate in self.load_fields.values()
+                        if candidate.data_key == key
+                    ),
+                    None,
+                )
+            if field_obj is None:
+                raise ValueError(f"source_policy refers to unknown load field {key!r}.")
+            if field_obj.allowed_sources is None:
+                field_obj.allowed_sources = normalize_allowed_sources(allowed_sources)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}(many={self.many})>"
@@ -603,6 +652,10 @@ class Schema(metaclass=SchemaMeta):
         partial=None,
         unknown: types.UnknownOption = RAISE,
         index=None,
+        source_snapshot: typing.Any = None,
+        source_trackers: typing.Any = None,
+        track_sources: bool = False,
+        default_source: Source = Source.INPUT,
     ) -> typing.Any | list[typing.Any]:
         """Deserialize ``data``.
 
@@ -622,33 +675,35 @@ class Schema(metaclass=SchemaMeta):
         """
         index = index if self.opts.index_errors else None
         if many:
-            if not is_sequence_but_not_string(data):
-                error_store.store_error([self.error_messages["type"]], index=index)
-                ret_l = []
-            else:
-                ret_l = [
-                    self._deserialize(
-                        d,
-                        error_store=error_store,
-                        many=False,
-                        partial=partial,
-                        unknown=unknown,
-                        index=idx,
-                    )
-                    for idx, d in enumerate(data)
-                ]
-            return ret_l
-        ret_d = self.dict_class()
+            return self._deserialize_many(
+                data,
+                error_store=error_store,
+                partial=partial,
+                unknown=unknown,
+                index=index,
+                source_snapshot=source_snapshot,
+                source_trackers=source_trackers,
+                track_sources=track_sources,
+                default_source=default_source,
+            )
+        ret_d = SourcedDict() if track_sources else self.dict_class()
         # Check data is a dict
         if not isinstance(data, Mapping):
             error_store.store_error([self.error_messages["type"]], index=index)
         else:
             partial_is_collection = is_collection(partial)
+            tracker = (
+                source_trackers if isinstance(source_trackers, SourceTracker) else None
+            )
             for attr_name, field_obj in self.load_fields.items():
                 field_name = (
                     field_obj.data_key if field_obj.data_key is not None else attr_name
                 )
                 raw_value = data.get(field_name, missing)
+                explicit_source: Source | None = None
+                if isinstance(raw_value, SourcedValue):
+                    explicit_source = raw_value.source
+                    raw_value = raw_value.value
                 if raw_value is missing:
                     # Ignore missing field if we're allowed to.
                     if partial is True or (
@@ -667,13 +722,31 @@ class Schema(metaclass=SchemaMeta):
                 elif partial is not None:
                     d_kwargs["partial"] = partial
 
+                key = field_obj.attribute or attr_name
+                load_source = self._resolve_field_source(
+                    field_obj,
+                    attr_name,
+                    field_name,
+                    raw_value,
+                    tracker=tracker,
+                    default_source=default_source,
+                    explicit_source=explicit_source,
+                )
+
                 def getter(
-                    val, field_obj=field_obj, field_name=field_name, d_kwargs=d_kwargs
+                    val,
+                    field_obj=field_obj,
+                    field_name=field_name,
+                    d_kwargs=d_kwargs,
+                    load_source=load_source,
                 ):
                     return field_obj.deserialize(
                         val,
                         field_name,
                         data,
+                        load_source=load_source,
+                        _track_sources=track_sources,
+                        _parent_source=load_source,
                         **d_kwargs,
                     )
 
@@ -685,8 +758,9 @@ class Schema(metaclass=SchemaMeta):
                     index=index,
                 )
                 if value is not missing:
-                    key = field_obj.attribute or attr_name
                     set_value(ret_d, key, value)
+                    if track_sources:
+                        ret_d.sources[key] = load_source
             if unknown != EXCLUDE:
                 fields = {
                     field_obj.data_key if field_obj.data_key is not None else field_name
@@ -694,8 +768,20 @@ class Schema(metaclass=SchemaMeta):
                 }
                 for key in set(data) - fields:
                     value = data[key]
+                    explicit_source: Source | None = None
+                    if isinstance(value, SourcedValue):
+                        explicit_source = value.source
+                        value = value.value
                     if unknown == INCLUDE:
                         ret_d[key] = value
+                        if track_sources:
+                            ret_d.sources[key] = self._resolve_unknown_source(
+                                key,
+                                value,
+                                tracker=tracker,
+                                default_source=default_source,
+                                explicit_source=explicit_source,
+                            )
                     elif unknown == RAISE:
                         error_store.store_error(
                             [self.error_messages["unknown"]],
@@ -704,6 +790,222 @@ class Schema(metaclass=SchemaMeta):
                         )
         return ret_d
 
+    def _deserialize_many(
+        self,
+        data: typing.Any,
+        *,
+        error_store: ErrorStore,
+        partial: typing.Any,
+        unknown: types.UnknownOption,
+        index: int | None,
+        source_snapshot: typing.Any,
+        source_trackers: typing.Any,
+        track_sources: bool,
+        default_source: Source,
+    ) -> list[typing.Any]:
+        """Deserialize a collection, preserving per-item provenance."""
+        if not is_sequence_but_not_string(data):
+            error_store.store_error([self.error_messages["type"]], index=index)
+            return []
+        result = []
+        for idx, item in enumerate(data):
+            snapshot = (
+                source_snapshot[idx]
+                if isinstance(source_snapshot, list) and idx < len(source_snapshot)
+                else None
+            )
+            if isinstance(source_trackers, list):
+                tracker = source_trackers[idx] if idx < len(source_trackers) else None
+            else:
+                tracker = source_trackers
+            result.append(
+                self._deserialize(
+                    item,
+                    error_store=error_store,
+                    many=False,
+                    partial=partial,
+                    unknown=unknown,
+                    index=idx,
+                    source_snapshot=snapshot,
+                    source_trackers=tracker,
+                    track_sources=track_sources,
+                    default_source=default_source,
+                )
+            )
+        return result
+
+    def _has_source_policy(self, _seen: set[type] | None = None) -> bool:
+        """Whether this schema or a reachable nested schema has a policy.
+
+        Parent schemas need this answer even when only a nested child declares
+        ``allowed_sources``: they must pass the parent field's origin down so
+        that an internally injected nested object is not mistaken for input.
+        """
+        seen = set() if _seen is None else _seen
+        schema_class = self.__class__
+        if schema_class in seen:
+            # Self-referential schemas must terminate the search.
+            return False
+        seen.add(schema_class)
+        for field_obj in self.load_fields.values():
+            if field_obj.allowed_sources is not None:
+                return True
+            if isinstance(field_obj, ma_fields.Nested):
+                nested_schema = field_obj.schema
+                if nested_schema._has_source_policy(seen):
+                    return True
+        return False
+
+    @staticmethod
+    def _snapshot_load_input(data: typing.Any) -> typing.Any:
+        """Copy key/value references before pre_load hooks can mutate input."""
+        if isinstance(data, Mapping):
+            return dict(data.items())
+        if is_sequence_but_not_string(data):
+            return [Schema._snapshot_load_input(item) for item in data]
+        return None
+
+    @staticmethod
+    def _make_source_trackers(
+        snapshot: typing.Any,
+        processed: typing.Any,
+        *,
+        default_source: Source,
+    ) -> SourceTracker | list[SourceTracker] | None:
+        """Build provenance trackers for a mapping or a collection."""
+        if isinstance(processed, Mapping):
+            return SourceTracker(
+                snapshot if isinstance(snapshot, Mapping) else None,
+                processed,
+                default_source=default_source,
+            )
+        if is_sequence_but_not_string(processed):
+            snapshots = snapshot if isinstance(snapshot, list) else []
+            return [
+                SourceTracker(
+                    snapshots[idx] if idx < len(snapshots) else None,
+                    item,
+                    default_source=default_source,
+                )
+                for idx, item in enumerate(processed)
+            ]
+        return None
+
+    def _resolve_field_source(
+        self,
+        field_obj: Field,
+        attr_name: str,
+        field_name: str,
+        raw_value: typing.Any,
+        *,
+        tracker: SourceTracker | None,
+        default_source: Source,
+        explicit_source: Source | None,
+    ) -> FieldSource:
+        """Determine and locate the origin of a field value."""
+        key = field_obj.attribute or attr_name
+        if explicit_source is not None:
+            provenance = FieldSource(explicit_source)
+        elif field_obj.source is not None:
+            # Fields such as Constant always produce their own value, even
+            # if the client sent a value under the same external key.
+            provenance = FieldSource(field_obj.source)
+        elif raw_value is missing:
+            provenance = FieldSource(Source.CONSTANT)
+        elif tracker is not None:
+            provenance = tracker.resolve(field_name, raw_value)
+        else:
+            provenance = FieldSource(default_source)
+        origin = provenance.origin
+        if origin is None:
+            origin = field_name
+        return provenance.bind(
+            name=attr_name, key=key, data_key=field_name, origin=origin
+        )
+
+    def _resolve_unknown_source(
+        self,
+        key: str,
+        value: typing.Any,
+        *,
+        tracker: SourceTracker | None,
+        default_source: Source,
+        explicit_source: Source | None,
+    ) -> FieldSource:
+        """Determine provenance for a key included via ``unknown=INCLUDE``."""
+        if explicit_source is not None:
+            provenance = FieldSource(explicit_source)
+        elif tracker is not None:
+            provenance = tracker.resolve(key, value)
+        else:
+            provenance = FieldSource(default_source)
+        return provenance.bind(
+            key=key, name=None, data_key=key, origin=provenance.origin or key
+        )
+
+    @staticmethod
+    def _collect_result_sources(result: typing.Any) -> typing.Any:
+        """Collect already-known provenance before post_load hooks run."""
+        if isinstance(result, SourcedDict):
+            return dict(result.sources)
+        if isinstance(result, list):
+            return [
+                dict(item.sources) if isinstance(item, SourcedDict) else {}
+                for item in result
+            ]
+        return {}
+
+    def _restore_post_load_sources(
+        self,
+        result: typing.Any,
+        snapshot: typing.Any,
+        pre_sources: typing.Any,
+    ) -> typing.Any:
+        """Reconcile provenance after post_load hooks may add/rename keys."""
+        if isinstance(result, list):
+            snapshots = snapshot if isinstance(snapshot, list) else []
+            sources = pre_sources if isinstance(pre_sources, list) else []
+            return [
+                self._restore_post_load_sources(
+                    item,
+                    snapshots[idx] if idx < len(snapshots) else None,
+                    sources[idx] if idx < len(sources) else {},
+                )
+                for idx, item in enumerate(result)
+            ]
+        if not isinstance(result, Mapping):
+            return result
+
+        base_sources = dict(pre_sources) if isinstance(pre_sources, Mapping) else {}
+        if isinstance(result, SourcedDict):
+            base_sources.update(result.sources)
+        tracker = SourceTracker(
+            snapshot if isinstance(snapshot, Mapping) else None,
+            result,
+            injected_source=Source.DERIVED,
+            base_sources=base_sources,
+        )
+        out = result if isinstance(result, SourcedDict) else SourcedDict(result)
+        sources: dict[str, FieldSource] = {}
+        for key, item in list(out.items()):
+            explicit_source: Source | None = None
+            if isinstance(item, SourcedValue):
+                explicit_source = item.source
+                out[key] = item.value
+            value = out[key]
+            if explicit_source is not None:
+                provenance = FieldSource(explicit_source)
+            else:
+                provenance = tracker.resolve(key, value)
+            sources[key] = provenance.bind(
+                key=key,
+                name=provenance.name,
+                data_key=provenance.data_key,
+                origin=provenance.origin or key,
+            )
+        out.sources = sources
+        return out
+
     def load(
         self,
         data: Mapping[str, typing.Any] | Sequence[Mapping[str, typing.Any]],
@@ -711,6 +1013,7 @@ class Schema(metaclass=SchemaMeta):
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
+        return_sources: bool | None = None,
     ):
         """Deserialize a data structure to an object defined by this Schema's fields.
 
@@ -724,6 +1027,12 @@ class Schema(metaclass=SchemaMeta):
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
+        :param return_sources: If `True`, return a
+            :class:`SourcedDict <marshmallow.provenance.SourcedDict>` whose
+            ``sources`` mapping records the origin of each loaded field.
+            If `None`, the schema's ``Meta.track_sources`` option is used.
+            Source policies declared on fields are enforced regardless of
+            this parameter.
         :return: Deserialized data
 
         .. versionchanged:: 3.0.0b7
@@ -732,7 +1041,12 @@ class Schema(metaclass=SchemaMeta):
             if invalid data are passed.
         """
         return self._do_load(
-            data, many=many, partial=partial, unknown=unknown, postprocess=True
+            data,
+            many=many,
+            partial=partial,
+            unknown=unknown,
+            postprocess=True,
+            track_sources=return_sources,
         )
 
     def loads(
@@ -743,6 +1057,7 @@ class Schema(metaclass=SchemaMeta):
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
+        return_sources: bool | None = None,
         **kwargs,
     ):
         """Same as :meth:`load`, except it uses `marshmallow.Schema.Meta.render_module` to deserialize
@@ -758,6 +1073,8 @@ class Schema(metaclass=SchemaMeta):
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
+        :param return_sources: Whether to return per-field provenance.  See
+            :meth:`load`.
         :return: Deserialized data
 
         .. versionchanged:: 3.0.0b7
@@ -768,7 +1085,13 @@ class Schema(metaclass=SchemaMeta):
             Rename ``json_module`` parameter to ``s``.
         """
         data = self.opts.render_module.loads(s, **kwargs)
-        return self.load(data, many=many, partial=partial, unknown=unknown)
+        return self.load(
+            data,
+            many=many,
+            partial=partial,
+            unknown=unknown,
+            return_sources=return_sources,
+        )
 
     def _run_validator(
         self,
@@ -847,6 +1170,8 @@ class Schema(metaclass=SchemaMeta):
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
         postprocess: bool = True,
+        track_sources: bool | None = None,
+        default_source: Source | None = None,
     ):
         """Deserialize `data`, returning the deserialized result.
         This method is private API.
@@ -862,14 +1187,27 @@ class Schema(metaclass=SchemaMeta):
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
         :param postprocess: Whether to run post_load methods.
+        :param track_sources: Whether to attach provenance to the result.  If
+            `None`, ``Meta.track_sources`` is used.
+        :param default_source: Origin assigned to input keys that are not
+            otherwise tagged.  Used when a parent schema passes its own
+            provenance down to a nested schema.
         :return: Deserialized data
         """
         error_store = ErrorStore()
         errors: dict[str, list[str]] = {}
         many = self.many if many is None else bool(many)
         unknown = self.unknown if unknown is None else unknown
+        track_sources = (
+            self.opts.track_sources if track_sources is None else track_sources
+        )
+        default_source = Source.INPUT if default_source is None else default_source
         if partial is None:
             partial = self.partial
+        source_required = track_sources or self._has_source_policy()
+        # Capture the submitted keys before pre_load hooks have a chance to
+        # mutate the input.  This is what lets renamed keys keep their origin.
+        source_snapshot = self._snapshot_load_input(data) if source_required else None
         # Run preprocessors
         if self._hooks[PRE_LOAD]:
             try:
@@ -887,6 +1225,13 @@ class Schema(metaclass=SchemaMeta):
         else:
             processed_data = data
         if not errors:
+            source_trackers = (
+                self._make_source_trackers(
+                    source_snapshot, processed_data, default_source=default_source
+                )
+                if source_required
+                else None
+            )
             # Deserialize data
             result = self._deserialize(
                 processed_data,
@@ -894,6 +1239,10 @@ class Schema(metaclass=SchemaMeta):
                 many=many,
                 partial=partial,
                 unknown=unknown,
+                source_snapshot=source_snapshot,
+                source_trackers=source_trackers,
+                track_sources=track_sources,
+                default_source=default_source,
             )
             # Run field-level validation
             self._invoke_field_validators(
@@ -925,6 +1274,12 @@ class Schema(metaclass=SchemaMeta):
             errors = error_store.errors
             # Run post processors
             if not errors and postprocess and self._hooks[POST_LOAD]:
+                post_snapshot = (
+                    self._snapshot_load_input(result) if track_sources else None
+                )
+                pre_sources = (
+                    self._collect_result_sources(result) if track_sources else None
+                )
                 try:
                     result = self._invoke_load_processors(
                         POST_LOAD,
@@ -936,6 +1291,11 @@ class Schema(metaclass=SchemaMeta):
                     )
                 except ValidationError as err:
                     errors = err.normalized_messages()
+                else:
+                    if track_sources:
+                        result = self._restore_post_load_sources(
+                            result, post_snapshot, pre_sources
+                        )
         if errors:
             exc = ValidationError(errors, data=data, valid_data=result)
             self.handle_error(exc, data, many=many, partial=partial)

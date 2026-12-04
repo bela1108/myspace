@@ -35,6 +35,12 @@ from marshmallow.exceptions import (
     ValidationError,
     _FieldInstanceResolutionError,
 )
+from marshmallow.provenance import (
+    FieldSource,
+    Source,
+    SourceLike,
+    normalize_allowed_sources,
+)
 from marshmallow.validate import And, Length
 
 if typing.TYPE_CHECKING:
@@ -102,6 +108,8 @@ class _BaseFieldKwargs(typing.TypedDict, total=False):
     dump_only: bool
     error_messages: types.ErrorMessages | None
     metadata: typing.Mapping[str, typing.Any] | None
+    source: SourceLike | None
+    allowed_sources: SourceLike | typing.Iterable[SourceLike] | None
 
 
 def _resolve_field_instance(cls_or_instance: Field | type[Field]) -> Field:
@@ -160,6 +168,16 @@ class Field(typing.Generic[_InternalT]):
         HTTP API, this effectively marks the field as "read-only".
     :param error_messages: Overrides for `Field.default_error_messages`.
     :param metadata: Extra information to be stored as field metadata.
+    :param source: Intrinsic origin of values produced by this field.  Used by
+        fields that always generate their own value, such as
+        `Constant <marshmallow.fields.Constant>`, and by fields whose output is
+        derived from other fields.  See
+        :mod:`marshmallow.provenance`.
+    :param allowed_sources: Origin(s) from which this field may be loaded.
+        A value whose tracked origin is outside this set raises a
+        :exc:`ValidationError`.  Accepts a
+        :class:`Source <marshmallow.provenance.Source>` member, a string, or an
+        iterable of either.  If `None`, all sources are accepted.
 
     .. versionchanged:: 3.0.0b8
         Add ``data_key`` parameter for specifying the key in the input and
@@ -186,6 +204,11 @@ class Field(typing.Generic[_InternalT]):
     default_error_messages: types.ErrorMessages = {
         "required": "Missing data for required field.",
         "null": "Field may not be null.",
+        "source": (
+            "Field may not be loaded from '{source}' source. "
+            "Allowed sources: {allowed}. A value is rejected based on its "
+            "provenance, even when it is equal to an internally supplied value."
+        ),
         "validator_failed": "Invalid value.",
     }
 
@@ -209,6 +232,8 @@ class Field(typing.Generic[_InternalT]):
         dump_only: bool = False,
         error_messages: types.ErrorMessages | None = None,
         metadata: typing.Mapping[str, typing.Any] | None = None,
+        source: SourceLike | None = None,
+        allowed_sources: SourceLike | typing.Iterable[SourceLike] | None = None,
     ) -> None:
         self.dump_default = dump_default
         self.load_default = load_default
@@ -219,6 +244,16 @@ class Field(typing.Generic[_InternalT]):
         self.validators = self._normalize_processors(validate, param="validate")
         self.pre_load = self._normalize_processors(pre_load, param="pre_load")
         self.post_load = self._normalize_processors(post_load, param="post_load")
+
+        # Provenance configuration. ``source`` describes a value that this
+        # field always produces itself (e.g. Constant). ``allowed_sources``
+        # is a declarative allow-list enforced during deserialization.
+        self.source: Source | None = (
+            Source.coerce(source) if source is not None else None
+        )
+        self.allowed_sources: frozenset[Source] | None = normalize_allowed_sources(
+            allowed_sources
+        )
 
         # If allow_none is None and load_default is None
         # None should be considered valid by default
@@ -280,6 +315,27 @@ class Field(typing.Generic[_InternalT]):
         does not succeed.
         """
         self._validate_all(value)
+
+    def _validate_source(self, load_source: FieldSource | None) -> None:
+        """Validate the origin of a value against ``allowed_sources``.
+
+        Fields without an explicit policy accept any source.  This is a
+        declarative check: schemas do not need to add a custom validator per
+        field.
+        """
+        if self.allowed_sources is None or load_source is None:
+            return
+        if load_source.source in self.allowed_sources:
+            return
+        allowed = ", ".join(
+            repr(source.value) for source in sorted(self.allowed_sources, key=str)
+        )
+        raise self.make_error(
+            "source",
+            source=load_source.source.value,
+            allowed=allowed,
+            field=load_source.key or load_source.name or self.name or "<unknown>",
+        )
 
     @property
     def _validate_all(self) -> typing.Callable[[typing.Any], None]:
@@ -346,6 +402,8 @@ class Field(typing.Generic[_InternalT]):
         value: None,
         attr: str | None = None,
         data: typing.Mapping[str, typing.Any] | None = None,
+        *,
+        load_source: FieldSource | None = None,
         **kwargs,
     ) -> _InternalT | None: ...
 
@@ -356,6 +414,8 @@ class Field(typing.Generic[_InternalT]):
         value: typing.Any,
         attr: str | None = None,
         data: typing.Mapping[str, typing.Any] | None = None,
+        *,
+        load_source: FieldSource | None = None,
         **kwargs,
     ) -> _InternalT: ...
 
@@ -364,6 +424,8 @@ class Field(typing.Generic[_InternalT]):
         value: typing.Any,
         attr: str | None = None,
         data: typing.Mapping[str, typing.Any] | None = None,
+        *,
+        load_source: FieldSource | None = None,
         **kwargs,
     ) -> _InternalT | None:
         """Deserialize ``value``.
@@ -371,15 +433,21 @@ class Field(typing.Generic[_InternalT]):
         :param value: The value to deserialize.
         :param attr: The attribute/key in `data` to deserialize.
         :param data: The raw input data passed to `Schema.load <marshmallow.Schema.load>`.
+        :param load_source: Provenance record used to enforce
+            ``allowed_sources``.  Passed automatically by ``Schema.load``.
         :param kwargs: Field-specific keyword arguments.
         :raise ValidationError: If an invalid value is passed or if a required value
             is missing.
         """
+        if load_source is None and self.source is not None:
+            load_source = FieldSource(self.source)
+
         # Validate required fields, deserialize, then validate
         # deserialized value
         self._validate_missing(value)
         if value is missing_:
             _miss = self.load_default
+            self._validate_source(load_source)
             return _miss() if callable(_miss) else _miss
 
         # Apply pre_load functions
@@ -387,11 +455,13 @@ class Field(typing.Generic[_InternalT]):
             value = func(value)
 
         if self.allow_none and value is None:
+            self._validate_source(load_source)
             return None
 
         output = self._deserialize(value, attr, data, **kwargs)
         # Apply validators
         self._validate(output)
+        self._validate_source(load_source)
 
         # Apply post_load functions
         for func in self.post_load:
@@ -638,9 +708,20 @@ class Nested(Field):
         self,
         value: typing.Any,
         partial: bool | types.StrSequenceOrSet | None = None,  # noqa: FBT001
+        *,
+        track_sources: bool = False,
+        parent_source: FieldSource | None = None,
     ):
         try:
-            valid_data = self.schema.load(value, unknown=self.unknown, partial=partial)
+            default_source = parent_source.source if parent_source is not None else None
+            valid_data = self.schema._do_load(
+                value,
+                unknown=self.unknown,
+                partial=partial,
+                postprocess=True,
+                track_sources=track_sources or self.schema.opts.track_sources,
+                default_source=default_source,
+            )
         except ValidationError as error:
             raise ValidationError(
                 error.messages, valid_data=error.valid_data
@@ -664,7 +745,12 @@ class Nested(Field):
             Add ``partial`` parameter.
         """
         self._test_collection(value)
-        return self._load(value, partial=partial)
+        return self._load(
+            value,
+            partial=partial,
+            track_sources=kwargs.get("_track_sources", False),
+            parent_source=kwargs.get("_parent_source"),
+        )
 
 
 class Pluck(Nested):
@@ -726,7 +812,12 @@ class Pluck(Nested):
             value = [{self._field_data_key: v} for v in value]
         else:
             value = {self._field_data_key: value}
-        return self._load(value, partial=partial)
+        return self._load(
+            value,
+            partial=partial,
+            track_sources=kwargs.get("_track_sources", False),
+            parent_source=kwargs.get("_parent_source"),
+        )
 
 
 class List(Field[list[_InternalT | None]]):
@@ -783,9 +874,12 @@ class List(Field[list[_InternalT | None]]):
 
         result = []
         errors = {}
+        load_source = kwargs.get("_parent_source")
         for idx, each in enumerate(value):
             try:
-                result.append(self.inner.deserialize(each, **kwargs))
+                result.append(
+                    self.inner.deserialize(each, load_source=load_source, **kwargs)
+                )
             except ValidationError as error:
                 if error.valid_data is not None:
                     result.append(typing.cast("_InternalT", error.valid_data))
@@ -877,10 +971,13 @@ class Tuple(Field[tuple]):
 
         result = []
         errors = {}
+        load_source = kwargs.get("_parent_source")
 
         for idx, (field, each) in enumerate(zip(self.tuple_fields, value, strict=True)):
             try:
-                result.append(field.deserialize(each, **kwargs))
+                result.append(
+                    field.deserialize(each, load_source=load_source, **kwargs)
+                )
             except ValidationError as error:
                 if error.valid_data is not None:
                     result.append(error.valid_data)
@@ -1692,6 +1789,7 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
             return self.mapping_type(value)
 
         errors = collections.defaultdict(dict)
+        load_source = kwargs.get("_parent_source")
 
         # Deserialize keys
         if self.key_field is None:
@@ -1700,7 +1798,9 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
             keys = {}
             for key in value:
                 try:
-                    keys[key] = self.key_field.deserialize(key, **kwargs)
+                    keys[key] = self.key_field.deserialize(
+                        key, load_source=load_source, **kwargs
+                    )
                 except ValidationError as error:
                     errors[key]["key"] = error.messages
 
@@ -1713,7 +1813,9 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
         else:
             for key, val in value.items():
                 try:
-                    deser_val = self.value_field.deserialize(val, **kwargs)
+                    deser_val = self.value_field.deserialize(
+                        val, load_source=load_source, **kwargs
+                    )
                 except ValidationError as error:
                     errors[key]["value"] = error.messages
                     if error.valid_data is not None and key in keys:
@@ -2125,6 +2227,8 @@ class Constant(Field[_ContantT]):
     def __init__(self, constant: _ContantT, **kwargs: Unpack[_BaseFieldKwargs]):
         super().__init__(**kwargs)
         self.constant = constant
+        if self.source is None:
+            self.source = Source.CONSTANT
         self.load_default = constant
         self.dump_default = constant
         # If allow_none was not explicitly provided and the constant is None,
