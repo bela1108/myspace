@@ -20,6 +20,7 @@ from .utils import make_sync
 
 if typing.TYPE_CHECKING:
   from .client import Client
+  from .plan import PlanChecker, PlanReport
 
 
 __all__ = ["Iterator"]
@@ -185,3 +186,54 @@ class Iterator:
   @property
   def meta(self) -> typing.Dict:
     return make_sync(self.meta_async)
+
+  def plan_check(
+      self,
+      checker: "PlanChecker",
+      virtual_items: typing.Optional[typing.List[typing.Dict]] = None,
+      extra_pages: int = 0,
+  ) -> "PlanReport":
+    """Runs an offline plan check for this iterator.
+
+    This function simulates the paginated requests that iterating over
+    this collection would perform, records them in the given plan
+    checker with their pagination attribution, and returns the
+    resulting report. It is fully offline: no HTTP request is made
+    during the plan phase.
+
+    The number of pages is estimated from the number of virtual items
+    (capped by the iterator's limit, if any) and the batch size. When
+    the collection size is unknown, a single page is assumed, as the
+    first batch is always fetched when the iteration starts.
+
+    :param checker: The :class:`PlanChecker` recording the planned
+      requests, usually created with :func:`vt.Client.plan_checker`.
+    :param virtual_items: A local list of objects standing in for the
+      remote collection, used to estimate how many pages the iteration
+      would consume.
+    :param extra_pages: Additional pages to require on top of the
+      estimated ones, for example to plan for a follow-up page.
+    :type checker: :class:`PlanChecker`
+    :type virtual_items: list
+    :type extra_pages: int
+    :returns: An instance of :class:`PlanReport`.
+    """
+    if extra_pages < 0:
+      raise ValueError("extra_pages can not be negative")
+    total = None
+    if virtual_items is not None:
+      total = len(virtual_items)
+    if self._limit:
+      total = min(total, self._limit) if total is not None else self._limit
+    if total is not None and self._batch_size:
+      pages = max(1, -(-total // self._batch_size))
+    else:
+      # Either the collection size is unknown or the server decides the
+      # batch size; the first batch is always fetched.
+      pages = 1
+    pages += extra_pages
+    for page in range(1, pages + 1):
+      checker.check_request(
+          "GET", self._path, source="iterator", page=page
+      )
+    return checker.report()

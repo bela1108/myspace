@@ -27,6 +27,8 @@ from .error import APIError
 from .feed import Feed, FeedType
 from .iterator import Iterator
 from .object import Object
+from .plan import ApprovalScope
+from .plan import PlanChecker
 from .utils import make_sync
 from .version import __version__
 
@@ -843,6 +845,26 @@ class Client:
         cursor=cursor,
         limit=limit,
         batch_size=batch_size,
+    )
+
+  def plan_checker(
+      self, scopes: typing.Iterable[ApprovalScope]
+  ) -> PlanChecker:
+    """Creates an offline plan checker bound to this client.
+
+    The returned :class:`PlanChecker` records which requests an
+    investigation plans to make and validates them against the approved
+    scopes, without performing any HTTP request. Paths are normalized
+    using this client's host and API endpoint prefix, so both relative
+    paths like /files/{id} and full URLs are matched against the
+    approved scopes.
+
+    :param scopes: The approved scopes the investigation must stay
+      within, as instances of :class:`ApprovalScope`.
+    :returns: An instance of :class:`PlanChecker`.
+    """
+    return PlanChecker(
+        scopes, endpoint_prefix=self._host + _ENDPOINT_PREFIX
     )
 
   def scan_file(
