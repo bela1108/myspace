@@ -19,6 +19,7 @@ import warnings
 ## Application
 from . import core
 from . import defaults as d
+from .aggregation import AggregatingHandler, InMemoryAggregator, InMemoryHandler
 
 
 ### CLASSES

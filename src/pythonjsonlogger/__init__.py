@@ -10,6 +10,13 @@ import warnings
 ## Application
 from . import json
 from . import utils
+from .aggregation import (
+    AggregatingHandler,
+    AggregatingJsonHandler,
+    InMemoryAggregator,
+    InMemoryHandler,
+    JsonAggregatingHandler,
+)
 
 ### CONSTANTS
 ### ============================================================================

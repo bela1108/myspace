@@ -390,3 +390,37 @@ logger.debug(
 )
 print(f"Logging DEBUG using LazyString took: {int(time.time() - start)}s")
 ```
+
+## Aggregating low-frequency sensitive events
+
+When on-call only needs grouped counts of sparse sensitive events, use
+`AggregatingHandler` with the same `JsonFormatter` you use for ordinary logs. Normal
+records are still written immediately. Records marked with `sensitive=True` (or another
+field configured through `aggregate`) are buffered by `group_by`; once a group reaches
+`min_count`, a summary with the group fields, `count`, and `events` is written.
+
+```python
+import logging
+
+from pythonjsonlogger.aggregation import AggregatingHandler
+from pythonjsonlogger.json import JsonFormatter
+
+handler = AggregatingHandler(
+    formatter=JsonFormatter(fmt=["tenant", "event_type", "user_id"]),
+    group_by=("tenant", "event_type"),
+    min_count=5,
+    window=60,
+    detail_fields=("user_id",),
+)
+logger = logging.getLogger("audit")
+logger.addHandler(handler)
+
+logger.info({"tenant": "acme", "event_type": "request", "user_id": "u1"})  # immediate
+logger.warning(
+    {"tenant": "acme", "event_type": "auth_failure", "user_id": "u2", "sensitive": True}
+)  # buffered
+```
+
+Call `handler.flush()` (or let `logging.shutdown()` do it) to write groups that are still
+below the threshold. Those summaries retain their count but omit sparse details, so the sum
+of all summary counts still matches the number of input sensitive records.

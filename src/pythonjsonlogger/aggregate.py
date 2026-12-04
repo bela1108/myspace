@@ -1,0 +1,41 @@
+"""Compatibility module re-exporting in-memory aggregation helpers."""
+
+from .aggregation import (
+    Aggregator,
+    AggregatingHandler,
+    AggregatingJsonHandler,
+    AggregationBuffer,
+    AggregationHandler,
+    GroupedCountAggregator,
+    GroupedCountHandler,
+    InMemoryHandler,
+    InMemoryAggregator,
+    JsonAggregator,
+    JsonAggregatingHandler,
+    JsonMemoryHandler,
+    LowFrequencyAggregator,
+    LowFrequencyHandler,
+    MemoryAggregator,
+    SensitiveEventAggregator,
+    SensitiveEventHandler,
+)
+
+__all__ = [
+    "Aggregator",
+    "AggregatingHandler",
+    "AggregatingJsonHandler",
+    "AggregationBuffer",
+    "AggregationHandler",
+    "GroupedCountAggregator",
+    "GroupedCountHandler",
+    "InMemoryHandler",
+    "InMemoryAggregator",
+    "JsonAggregator",
+    "JsonAggregatingHandler",
+    "JsonMemoryHandler",
+    "LowFrequencyAggregator",
+    "LowFrequencyHandler",
+    "MemoryAggregator",
+    "SensitiveEventAggregator",
+    "SensitiveEventHandler",
+]

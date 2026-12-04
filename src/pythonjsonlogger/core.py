@@ -257,6 +257,24 @@ class BaseJsonFormatter(logging.Formatter):
         *Changed in 4.2.0*: a `dict` `record.msg` is copied instead of modified
         in place.
         """
+        log_data = self.build_log_data(record)
+        return self.serialize_log_record(log_data)
+
+    def build_log_data(self, record: logging.LogRecord) -> LogData:
+        """Build the selected and processed fields for a log record.
+
+        This performs the same field selection as :meth:`format` without
+        serializing the result.  It is useful for integrations that need to
+        inspect the selected fields, such as in-memory aggregation.
+
+        Args:
+            record: the record to extract data from
+
+        Returns:
+            The processed log data that would be serialized.
+
+        *New in 4.3*
+        """
         message_dict: dict[str, Any] = {}
         # TODO: logging.LogRecord.msg and logging.LogRecord.message in typeshed
         #        are always type of str. We shouldn't need to override that.
@@ -287,8 +305,7 @@ class BaseJsonFormatter(logging.Formatter):
         log_data: LogData = {}
         self.add_fields(log_data, record, message_dict)
         log_data = self.process_log_record(log_data)
-
-        return self.serialize_log_record(log_data)
+        return log_data
 
     ## JSON Formatter Specific Methods
     ## -------------------------------------------------------------------------
@@ -443,3 +460,14 @@ class BaseJsonFormatter(logging.Formatter):
         """
         stack_info_str = super().formatStack(stack_info)
         return stack_info_str.splitlines() if self.stack_info_as_array else stack_info_str
+
+
+### COMPATIBILITY EXPORTS
+### ============================================================================
+def __getattr__(name: str):
+    """Expose aggregation helpers without creating an import cycle."""
+    if name in {"AggregatingHandler", "InMemoryAggregator", "InMemoryHandler"}:
+        from . import aggregation  # pylint: disable=import-outside-toplevel
+
+        return getattr(aggregation, name)
+    raise AttributeError(f"module {__name__} has no attribute {name}")

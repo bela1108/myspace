@@ -16,3 +16,4 @@ warnings.warn(
 ## Import names
 from .json import JsonFormatter, JsonEncoder
 from .core import RESERVED_ATTRS
+from .aggregation import AggregatingHandler, InMemoryAggregator
