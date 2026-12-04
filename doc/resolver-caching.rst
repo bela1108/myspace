@@ -26,3 +26,6 @@ also provide a hits count per cache entry.
 
 .. autoclass:: dns.resolver.CacheStatistics
    :members:
+
+For an optional audit receipt that records TTL, cached record content, and
+the query conclusion, see doc/cache-audit.rst.

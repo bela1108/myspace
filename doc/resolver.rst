@@ -16,4 +16,5 @@ be used simply by setting the *nameservers* attribute.
    resolver-nameserver
    resolver-functions
    resolver-caching
+   cache-audit
    resolver-override

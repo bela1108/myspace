@@ -6,6 +6,12 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Add the optional dns.cacheaudit module with clock-injectable cache
+  snapshots, query receipts, and text/JSON reports. The receipt marks TTL and
+  cached record content, and distinguishes cache aging or stale fallback from
+  explicit upstream empty/NXDOMAIN answers. The existing dns.resolver.Answer
+  return convention is unchanged.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
