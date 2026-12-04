@@ -48,6 +48,7 @@ from .component import Component
 from .contact import OrganizationalContact, OrganizationalEntity
 from .definition import Definitions
 from .dependency import Dependable, Dependency
+from .disclosure import OfflineDisclosure
 from .license import License, LicenseExpression, LicenseRepository, _LicenseRepositorySerializationHelper
 from .lifecycle import Lifecycle, LifecycleRepository, _LifecycleRepositoryHelper
 from .service import Service
@@ -154,6 +155,7 @@ class BomMetaData:
         manufacturer: Optional[OrganizationalEntity] = None,
         lifecycles: Optional[Iterable[Lifecycle]] = None,
         distribution_constraints: Optional[DistributionConstraints] = None,
+        offline_disclosure: Optional[OfflineDisclosure] = None,
         # Deprecated as of v1.6
         manufacture: Optional[OrganizationalEntity] = None,
     ) -> None:
@@ -167,6 +169,7 @@ class BomMetaData:
         self.manufacturer = manufacturer
         self.lifecycles = lifecycles or []
         self.distribution_constraints = distribution_constraints
+        self._offline_disclosure = offline_disclosure
         # deprecated properties below
         self.manufacture = manufacture
 
@@ -394,10 +397,16 @@ class BomMetaData:
     def distribution_constraints(self, distribution_constraints: Optional[DistributionConstraints]) -> None:
         self._distribution_constraints = distribution_constraints
 
+    def get_offline_disclosure(self) -> Optional[OfflineDisclosure]:
+        return self._offline_disclosure
+
+    def set_offline_disclosure(self, offline_disclosure: Optional[OfflineDisclosure]) -> None:
+        self._offline_disclosure = offline_disclosure
+
     def __comparable_tuple(self) -> _ComparableTuple:
         return _ComparableTuple((
             _ComparableTuple(self.authors), self.component, _ComparableTuple(self.licenses), self.manufacture,
-            _ComparableTuple(self.properties), self.distribution_constraints,
+            _ComparableTuple(self.properties), self.distribution_constraints, self.get_offline_disclosure(),
             _ComparableTuple(self.lifecycles), self.supplier, self.timestamp, self.tools, self.manufacturer
         ))
 

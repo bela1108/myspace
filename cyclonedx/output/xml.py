@@ -35,6 +35,7 @@ from ..schema.schema import (
     SchemaVersion1Dot7,
 )
 from . import BaseOutput
+from ._disclosure import apply_offline_disclosure_xml
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..model.bom import Bom
@@ -62,9 +63,11 @@ class Xml(BaseSchemaVersion, BaseOutput):
         bom.validate()
         xmlns = self.get_target_namespace()
         with BomRefDiscriminator.from_bom(bom):
+            bom_element = bom.as_xml(  # type:ignore[attr-defined]
+                _view, as_string=False, xmlns=xmlns)
+            apply_offline_disclosure_xml(bom_element, bom, self.schema_version_enum, xmlns)
             self._bom_xml = '<?xml version="1.0" ?>\n' + xml_dumps(  # type:ignore[call-overload]
-                bom.as_xml(  # type:ignore[attr-defined]
-                    _view, as_string=False, xmlns=xmlns),
+                bom_element,
                 method='xml', default_namespace=xmlns, encoding='unicode',
                 # `xml-declaration` is inconsistent/bugged in py38,
                 # especially on Windows it will print a non-UTF8 codepage.

@@ -35,6 +35,7 @@ from ..schema.schema import (
     SchemaVersion1Dot7,
 )
 from . import BaseOutput
+from ._disclosure import apply_offline_disclosure_json
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..model.bom import Bom
@@ -76,6 +77,7 @@ class Json(BaseOutput, BaseSchemaVersion):
                 bom_json: dict[str, Any] = json_loads(
                     bom.as_json(  # type:ignore[attr-defined]
                         view_=_view))
+                apply_offline_disclosure_json(bom_json, bom, self.schema_version_enum)
         bom_json.update(_json_core)
         self._bom_json = bom_json
         self.generated = True
