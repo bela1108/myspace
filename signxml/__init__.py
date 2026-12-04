@@ -8,7 +8,7 @@ from .exceptions import InvalidCertificate, InvalidDigest, InvalidInput, Invalid
 from .external import ExternalSigningKey, SigningRequest
 from .processor import XMLSignatureProcessor
 from .signer import SignatureReference, XMLSigner
-from .util import namespaces
-from .verifier import SignatureConfiguration, VerifyResult, XMLVerifier
+from .util import CertificateVerificationResult, namespaces
+from .verifier import OfflineVerificationResult, SignatureConfiguration, VerifyResult, XMLVerifier
 
 methods = SignatureConstructionMethod

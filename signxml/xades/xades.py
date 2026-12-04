@@ -90,8 +90,12 @@ class XAdESVerifyResult(VerifyResult):
     A subclass of :class:`signxml.VerifyResult`. See VerifyResult for attribute semantics not covered here.
     """
 
-    signed_properties: _Element
+    signed_properties: _Element | None = None
     "The XAdES SignedProperties element that was verified as signed by the signature"
+
+    def __post_init__(self):
+        if self.signed_properties is None:
+            raise InvalidInput("XAdES verify results require signed properties")
 
 
 class XAdESProcessor(XMLSignatureProcessor):
@@ -465,6 +469,7 @@ class XAdESVerifier(XAdESProcessor, XMLVerifier):
                     signed_xml=verify_result.signed_xml,
                     signature_xml=verify_result.signature_xml,
                     signature_key=verify_result.signature_key,
+                    certificate_result=verify_result.certificate_result,
                     signed_properties=self._verify_signed_properties(verify_result),
                 )
                 break

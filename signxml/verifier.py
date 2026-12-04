@@ -25,6 +25,7 @@ from .algorithms import (
 from .exceptions import InvalidCertificate, InvalidDigest, InvalidInput, InvalidSignature, SignXMLException
 from .processor import XMLSignatureProcessor
 from .util import (
+    CertificateVerificationResult,
     X509CertChainVerifier,
     _remove_sig,
     add_pem_header,
@@ -131,6 +132,43 @@ class VerifyResult:
 
     signature_key: bytes
     "The cryptographic key that was used to verify the signature, in PEM format (for asymmetric keys) or raw secret bytes (for HMAC keys)"
+
+    certificate_result: CertificateVerificationResult | None = None
+    "The X.509 certificate chain validation result, or ``None`` when the signature did not use an X.509 certificate."
+
+
+@dataclass(frozen=True)
+class OfflineVerificationResult:
+    """
+    A non-raising receipt produced by :meth:`XMLVerifier.verify_offline`.
+    """
+
+    signature_result: VerifyResult | list[VerifyResult] | None
+    "The ordinary XML Signature verification result, or ``None`` when the signature could not be verified."
+
+    signing_certificate_result: CertificateVerificationResult | None
+    "The certificate chain validation result using the trust store retained for signatures made at signing time."
+
+    archive_certificate_result: CertificateVerificationResult | None
+    "The certificate chain validation result using the trust store retained for later archive review."
+
+    missing_evidence: tuple[str, ...]
+    "Local materials that must be supplied before archive trust can be established."
+
+    error: str | None
+    "The signature or parsing error that prevented ordinary verification, if any."
+
+    @property
+    def trusted(self) -> bool:
+        "Whether both the XML signature and its signing-time certificate chain were established."
+        return self.signature_result is not None and (
+            self.signing_certificate_result is None or self.signing_certificate_result.trusted
+        )
+
+    @property
+    def archive_trusted(self) -> bool:
+        "Whether the archive-time trust store independently established the signing certificate chain."
+        return self.archive_certificate_result is not None and self.archive_certificate_result.trusted
 
 
 class XMLVerifier(XMLSignatureProcessor):
@@ -307,6 +345,77 @@ class XMLVerifier(XMLSignatureProcessor):
             return verification_time.replace(tzinfo=timezone.utc)
         return verification_time.astimezone(timezone.utc)
 
+    def _get_configured_verification_time(self, config: SignatureConfiguration) -> datetime:
+        verification_time = config.verification_time or datetime.now(tz=timezone.utc)
+        if verification_time.tzinfo is None:
+            return verification_time.replace(tzinfo=timezone.utc)
+        return verification_time.astimezone(timezone.utc)
+
+    def _get_configured_cert_verifier(
+        self,
+        ca_pem_file: str | bytes,
+        config: SignatureConfiguration,
+        ee_policy: x509.verification.ExtensionPolicy | None,
+        ca_policy: x509.verification.ExtensionPolicy | None,
+    ) -> X509CertChainVerifier:
+        return X509CertChainVerifier(
+            ca_pem_file=ca_pem_file,
+            verification_time=self._get_configured_verification_time(config),
+            ee_policy=ee_policy,
+            ca_policy=ca_policy,
+        )
+
+    def _load_certificate_chain(
+        self, x509_data: etree._Element, cert_resolver: Callable | None
+    ) -> tuple[list[x509.Certificate], str]:
+        certs = [cert.text for cert in self._findall(x509_data, "X509Certificate")]
+        cert_chain_source = "X509Data/X509Certificate"
+        if len(certs) == 0:
+            x509_iss = x509_data.find("ds:X509IssuerSerial/ds:X509IssuerName", namespaces=namespaces)
+            x509_sn = x509_data.find("ds:X509IssuerSerial/ds:X509SerialNumber", namespaces=namespaces)
+            x509_digest = x509_data.find("dsig11:X509Digest", namespaces=namespaces)
+            if cert_resolver and any(i is not None for i in (x509_iss, x509_sn, x509_digest)):
+                cert_chain = cert_resolver(
+                    x509_issuer_name=x509_iss.text if x509_iss is not None else None,
+                    x509_serial_number=x509_sn.text if x509_sn is not None else None,
+                    x509_digest=x509_digest.text if x509_digest is not None else None,
+                )
+                if len(cert_chain) == 0:
+                    raise InvalidCertificate("No certificate found for given X.509 data")
+                cert_chain_source = "cert_resolver result"
+                if not all(isinstance(c, x509.Certificate) for c in cert_chain):
+                    cert_chain = [x509.load_pem_x509_certificate(add_pem_header(cert)) for cert in cert_chain]
+            else:
+                msg = "Expected to find an X509Certificate element in the signature"
+                msg += " (X509SubjectName, X509SKI are not supported)"
+                raise InvalidInput(msg)
+        else:
+            cert_chain = [x509.load_pem_x509_certificate(add_pem_header(cert)) for cert in certs]
+        return cert_chain, cert_chain_source
+
+    def _provided_certificate_result(
+        self, signing_cert: x509.Certificate, verification_time: datetime
+    ) -> CertificateVerificationResult:
+        return CertificateVerificationResult(
+            trusted=True,
+            signing_certificate=signing_cert,
+            certificate_chain=(signing_cert,),
+            verification_time=verification_time,
+            source="provided x509_cert",
+            error=None,
+        )
+
+    def _get_signature_certificate_chain(
+        self, signature: etree._Element, cert_resolver: Callable | None
+    ) -> tuple[list[x509.Certificate] | None, str]:
+        x509_data = signature.find("ds:KeyInfo/ds:X509Data", namespaces=namespaces)
+        if x509_data is None:
+            return None, "missing X509Data"
+        try:
+            return self._load_certificate_chain(x509_data, cert_resolver)
+        except (InvalidCertificate, InvalidInput, ValueError) as exc:
+            return None, str(exc)
+
     def _get_cert_description(self, cert, cert_source):
         try:
             subject = cert.subject.rfc4514_string()
@@ -372,6 +481,150 @@ class XMLVerifier(XMLSignatureProcessor):
     def check_signature_alg_expected(self, signature_alg):
         if signature_alg not in self.config.signature_methods:
             raise InvalidInput(f"Signature method {signature_alg.name} forbidden by configuration")
+
+    def verify_offline(
+        self,
+        data: Any,
+        *,
+        signing_ca_pem_file: str | bytes,
+        archive_ca_pem_file: str | bytes,
+        signing_config: SignatureConfiguration | None = None,
+        archive_config: SignatureConfiguration | None = None,
+        cert_resolver: Callable | None = None,
+        validate_schema: bool = True,
+        parser=None,
+        uri_resolver: Callable | None = None,
+        id_attribute: str | None = None,
+        ee_policy: x509.verification.ExtensionPolicy | None = None,
+        ca_policy: x509.verification.ExtensionPolicy | None = None,
+    ) -> OfflineVerificationResult:
+        """
+        Verify an archived XML signature using only local trust stores and return a receipt instead of raising.
+
+        The signing-time trust store establishes whether the embedded certificate chain was trustworthy when the
+        material was signed. The archive-time trust store independently records whether the retained archive trust
+        anchors can validate that same chain during later review.
+
+        :param signing_ca_pem_file: Local PEM trust store used to establish trust at signing time.
+        :param archive_ca_pem_file: Local PEM trust store retained for later archive review.
+        :param signing_config: Signature and certificate configuration used at signing time.
+        :param archive_config: Signature and certificate configuration used for archive review.
+        :param cert_resolver: Resolver used when the signature references certificates without embedding them.
+        :param validate_schema: Whether to validate the parsed XML Signature against the XML Signature schema.
+        :param parser: Custom safe XML parser compatible with the lxml parser API.
+        :param uri_resolver: Resolver for non-document signature reference URIs.
+        :param id_attribute: Name of the ID attribute used to resolve same-document references.
+        :param ee_policy: Custom extension policy for end-entity certificates.
+        :param ca_policy: Custom extension policy for CA certificates.
+        """
+        signing_config = signing_config or SignatureConfiguration()
+        archive_config = archive_config or replace(signing_config, verification_time=None)
+        self.config = signing_config
+        self._parser = parser
+        self.hmac_key = None
+        verification_time = self._get_configured_verification_time(signing_config)
+        archive_verification_time = self._get_configured_verification_time(archive_config)
+        if id_attribute is not None:
+            self.id_attributes = (id_attribute,)
+
+        try:
+            root = self.get_root(data)
+            self._reject_manifests(root)
+            signature = self._fromstring(self._tostring(self._get_signature(root)))
+            cert_chain, cert_chain_source = self._get_signature_certificate_chain(signature, cert_resolver)
+        except (InvalidInput, ValueError, OSError, etree.LxmlError) as exc:
+            error = str(exc)
+            failed_result = CertificateVerificationResult(
+                trusted=False,
+                signing_certificate=None,
+                certificate_chain=(),
+                verification_time=verification_time,
+                source="X509Data/X509Certificate",
+                error=error,
+            )
+            return OfflineVerificationResult(
+                signature_result=None,
+                signing_certificate_result=failed_result,
+                archive_certificate_result=replace(
+                    failed_result, verification_time=archive_verification_time, source="archive trust store"
+                ),
+                missing_evidence=("X.509 signing certificate chain",),
+                error=error,
+            )
+
+        if cert_chain is None:
+            signing_result = CertificateVerificationResult(
+                trusted=False,
+                signing_certificate=None,
+                certificate_chain=(),
+                verification_time=verification_time,
+                source="X509Data/X509Certificate",
+                error=cert_chain_source,
+            )
+            archive_result = replace(signing_result, verification_time=archive_verification_time)
+        else:
+            try:
+                signing_verifier = self._get_configured_cert_verifier(
+                    signing_ca_pem_file, signing_config, ee_policy, ca_policy
+                )
+                archive_verifier = self._get_configured_cert_verifier(
+                    archive_ca_pem_file, archive_config, ee_policy, ca_policy
+                )
+                signing_result = signing_verifier.verify_chain(cert_chain, source=cert_chain_source)
+                archive_result = archive_verifier.verify_chain(cert_chain, source="archive trust store")
+            except (ValueError, OSError) as exc:
+                signing_result = CertificateVerificationResult(
+                    trusted=False,
+                    signing_certificate=cert_chain[0],
+                    certificate_chain=tuple(cert_chain),
+                    verification_time=verification_time,
+                    source=cert_chain_source,
+                    error=str(exc),
+                )
+                archive_result = replace(
+                    signing_result,
+                    verification_time=archive_verification_time,
+                    source="archive trust store",
+                )
+
+        missing_evidence: list[str] = []
+        if cert_chain is None:
+            missing_evidence.append("X.509 signing certificate chain")
+        if not signing_result.trusted:
+            missing_evidence.append("signing-time trust anchor for the embedded certificate chain")
+        if not archive_result.trusted:
+            missing_evidence.append("archive-time trust anchor for the embedded certificate chain")
+
+        try:
+            x509_cert = None
+            if cert_chain is not None and not signing_result.trusted:
+                x509_cert = cert_chain[0]
+            signature_result = self.verify(
+                data,
+                x509_cert=x509_cert,
+                cert_resolver=cert_resolver,
+                ca_pem_file=signing_ca_pem_file,
+                validate_schema=validate_schema,
+                parser=parser,
+                uri_resolver=uri_resolver,
+                id_attribute=id_attribute,
+                expect_config=signing_config,
+                ee_policy=ee_policy,
+                ca_policy=ca_policy,
+            )
+        except (SignXMLException, ValueError, OSError, etree.LxmlError) as exc:
+            signature_result = None
+            error = str(exc)
+        else:
+            error = None
+
+        return OfflineVerificationResult(
+            signature_result=signature_result,
+            signing_certificate_result=signing_result,
+            archive_certificate_result=archive_result,
+            missing_evidence=tuple(missing_evidence),
+            error=error,
+        )
 
     def verify(
         self,
@@ -557,6 +810,7 @@ class XMLVerifier(XMLSignatureProcessor):
         signed_info_c14n = self._c14n(
             signed_info, algorithm=c14n_algorithm, inclusive_ns_prefixes=inclusive_ns_prefixes
         )
+        certificate_result = None
 
         if x509_data is not None or self.config.require_x509:
             if self.x509_cert is None:
@@ -590,20 +844,26 @@ class XMLVerifier(XMLSignatureProcessor):
                     ca_pem_file=ca_pem_file, ee_policy=ee_policy, ca_policy=ca_policy
                 )
 
-                try:
-                    signing_cert = cert_verifier.verify(cert_chain)
-                except InvalidCertificate as exc:
-                    if "valid at validation time" in str(exc):
+                certificate_result = cert_verifier.verify_chain(cert_chain, source=cert_chain_source)
+                if not certificate_result.trusted:
+                    if "valid at validation time" in certificate_result.error:
                         for index, cert in enumerate(cert_chain):
                             self._check_cert_validity(cert, f"{cert_chain_source} certificate at index {index}")
-                    raise
+                    raise InvalidCertificate(certificate_result.error)
+                signing_cert = certificate_result.signing_certificate
                 signing_cert_source = f"verified {cert_chain_source} signing certificate"
             elif isinstance(self.x509_cert, x509.Certificate):
                 signing_cert = self.x509_cert
                 signing_cert_source = "provided x509_cert"
+                certificate_result = self._provided_certificate_result(
+                    signing_cert, self._get_cert_verification_time()
+                )
             else:
                 signing_cert = x509.load_pem_x509_certificate(add_pem_header(self.x509_cert))
                 signing_cert_source = "provided x509_cert"
+                certificate_result = self._provided_certificate_result(
+                    signing_cert, self._get_cert_verification_time()
+                )
 
             self._check_cert_validity(signing_cert, signing_cert_source)
 
@@ -661,7 +921,14 @@ class XMLVerifier(XMLSignatureProcessor):
             root_to_verify = self._fromstring(self._tostring(root)) if len(references) > 1 else root
             verify_results.append(
                 self._verify_reference(
-                    reference, idx, root_to_verify, uri_resolver, c14n_algorithm, signature, key_used
+                    reference,
+                    idx,
+                    root_to_verify,
+                    uri_resolver,
+                    c14n_algorithm,
+                    signature,
+                    key_used,
+                    certificate_result,
                 )
             )
 
@@ -684,6 +951,7 @@ class XMLVerifier(XMLSignatureProcessor):
         c14n_algorithm,
         signature,
         signature_key_used,
+        certificate_result=None,
     ):
         signature_ref = self._get_signature(root)
         transforms = self._find(reference, "Transforms", require=False)
@@ -720,7 +988,13 @@ class XMLVerifier(XMLSignatureProcessor):
             signature_key = signature_key_used
         else:
             signature_key = signature_key_used.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-        return VerifyResult(payload_c14n, payload_c14n_xml, signature, signature_key=signature_key)
+        return VerifyResult(
+            payload_c14n,
+            payload_c14n_xml,
+            signature,
+            signature_key=signature_key,
+            certificate_result=certificate_result,
+        )
 
     def validate_schema(self, signature):
         last_exception = None

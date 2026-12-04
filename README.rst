@@ -142,6 +142,34 @@ Assuming ``metadata.xml`` contains SAML metadata for the assertion source:
     )
     verified_data = XMLVerifier().verify(data, expect_config=config).signed_xml
 
+Offline archive review
+~~~~~~~~~~~~~~~~~~~~~~
+Use :meth:`signxml.XMLVerifier.verify_offline` when an archive retains separate trust stores for the certificate
+chain that was valid at signing time and the chain maintained by the later archive process. Both stores are local:
+this entry point never falls back to the operating system certificate store or a network service.
+
+.. code-block:: python
+
+    from signxml import XMLVerifier
+
+    receipt = XMLVerifier().verify_offline(
+        archived_data,
+        signing_ca_pem_file=signing_ca_bundle,
+        archive_ca_pem_file=archive_ca_bundle,
+        signing_config=signing_config,
+        archive_config=archive_config,
+    )
+
+    if receipt.trusted:
+        verify_result = receipt.signature_result
+        certificate_result = verify_result.certificate_result
+    if not receipt.archive_trusted:
+        missing_evidence = receipt.missing_evidence
+
+The returned receipt keeps the ordinary :class:`signxml.VerifyResult`, the signing-time
+:class:`signxml.CertificateVerificationResult`, the archive-time result, and the local evidence that must be supplied
+before archive trust can be established. A failed archive chain does not discard the signing-time result.
+
 Signing with external private keys
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

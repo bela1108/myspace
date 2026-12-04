@@ -27,12 +27,14 @@ from lxml import etree
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from signxml import (
     CanonicalizationMethod,
+    CertificateVerificationResult,
     DigestAlgorithm,
     ExternalSigningKey,
     InvalidCertificate,
     InvalidDigest,
     InvalidInput,
     InvalidSignature,
+    OfflineVerificationResult,
     SignatureConfiguration,
     SignatureConstructionMethod,
     SignatureMethod,
@@ -715,6 +717,149 @@ class TestSignXML(unittest.TestCase, LoadExampleKeys):
                     ca_pem_file=ca_pem_file,
                     expect_config=SignatureConfiguration(verification_time=datetime(2025, 1, 1, tzinfo=timezone.utc)),
                 )
+
+    def test_offline_verification_distinguishes_signing_and_archive_trust_records(self):
+        def make_key_usage(digital_signature=False, key_cert_sign=False, crl_sign=False):
+            return x509.KeyUsage(
+                digital_signature=digital_signature,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=key_cert_sign,
+                crl_sign=crl_sign,
+                encipher_only=False,
+                decipher_only=False,
+            )
+
+        def make_ca(common_name, not_after):
+            ca_key = ec.generate_private_key(ec.SECP256R1())
+            ca_name = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, common_name)])
+            ca_cert = (
+                x509.CertificateBuilder()
+                .subject_name(ca_name)
+                .issuer_name(ca_name)
+                .public_key(ca_key.public_key())
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(datetime(2025, 1, 1, tzinfo=timezone.utc))
+                .not_valid_after(not_after)
+                .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+                .add_extension(make_key_usage(key_cert_sign=True, crl_sign=True), critical=True)
+                .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+                .sign(ca_key, hashes.SHA256())
+            )
+            return ca_key, ca_cert
+
+        def make_leaf(common_name, ca_cert, ca_key, not_before, not_after):
+            leaf_key = ec.generate_private_key(ec.SECP256R1())
+            leaf_cert = (
+                x509.CertificateBuilder()
+                .subject_name(x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, common_name)]))
+                .issuer_name(ca_cert.subject)
+                .public_key(leaf_key.public_key())
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(not_before)
+                .not_valid_after(not_after)
+                .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                .add_extension(make_key_usage(digital_signature=True), critical=True)
+                .add_extension(x509.SubjectKeyIdentifier.from_public_key(leaf_key.public_key()), critical=False)
+                .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+                .sign(ca_key, hashes.SHA256())
+            )
+            return leaf_key, leaf_cert
+
+        old_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        new_time = datetime(2028, 1, 1, tzinfo=timezone.utc)
+        old_ca_key, old_ca = make_ca("Old Archive CA", datetime(2027, 1, 1, tzinfo=timezone.utc))
+        new_ca_key, new_ca = make_ca("New Archive CA", datetime(2030, 1, 1, tzinfo=timezone.utc))
+        old_leaf_key, old_leaf = make_leaf(
+            "Old Signing Certificate",
+            old_ca,
+            old_ca_key,
+            datetime(2025, 6, 1, tzinfo=timezone.utc),
+            datetime(2027, 1, 1, tzinfo=timezone.utc),
+        )
+        new_leaf_key, new_leaf = make_leaf(
+            "New Signing Certificate",
+            new_ca,
+            new_ca_key,
+            datetime(2027, 6, 1, tzinfo=timezone.utc),
+            datetime(2030, 1, 1, tzinfo=timezone.utc),
+        )
+
+        signer = XMLSigner(method=methods.enveloped, signature_algorithm=SignatureMethod.ECDSA_SHA256)
+        old_signed = etree.tostring(
+            signer.sign(etree.fromstring(b"<receipt id='old'/>"), key=old_leaf_key, cert=[old_leaf])
+        )
+        new_signed = etree.tostring(
+            signer.sign(etree.fromstring(b"<receipt id='new'/>"), key=new_leaf_key, cert=[new_leaf])
+        )
+        old_ca_pem = old_ca.public_bytes(serialization.Encoding.PEM)
+        new_ca_pem = new_ca.public_bytes(serialization.Encoding.PEM)
+        renewed_archive_pem = old_ca_pem + new_ca_pem
+        old_config = SignatureConfiguration(verification_time=old_time)
+        new_config = SignatureConfiguration(verification_time=new_time)
+
+        old_receipt = XMLVerifier().verify_offline(
+            old_signed,
+            signing_ca_pem_file=old_ca_pem,
+            archive_ca_pem_file=new_ca_pem,
+            signing_config=old_config,
+            archive_config=old_config,
+        )
+        new_receipt = XMLVerifier().verify_offline(
+            new_signed,
+            signing_ca_pem_file=new_ca_pem,
+            archive_ca_pem_file=renewed_archive_pem,
+            signing_config=new_config,
+            archive_config=new_config,
+        )
+
+        self.assertIsInstance(old_receipt, OfflineVerificationResult)
+        self.assertIsInstance(new_receipt, OfflineVerificationResult)
+        self.assertTrue(old_receipt.trusted)
+        self.assertFalse(old_receipt.archive_trusted)
+        self.assertEqual(
+            old_receipt.missing_evidence,
+            ("archive-time trust anchor for the embedded certificate chain",),
+        )
+        self.assertTrue(new_receipt.trusted)
+        self.assertTrue(new_receipt.archive_trusted)
+        self.assertEqual(new_receipt.missing_evidence, ())
+        self.assertIsNotNone(old_receipt.archive_certificate_result.error)
+        self.assertIsNone(new_receipt.archive_certificate_result.error)
+
+        for receipt, leaf in ((old_receipt, old_leaf), (new_receipt, new_leaf)):
+            signature_result = receipt.signature_result
+            self.assertIsInstance(signature_result, VerifyResult)
+            self.assertIsInstance(signature_result.certificate_result, CertificateVerificationResult)
+            self.assertEqual(signature_result.certificate_result.signing_certificate, leaf)
+            self.assertEqual(len(signature_result.certificate_result.certificate_chain), 2)
+            self.assertIsInstance(receipt.signing_certificate_result, CertificateVerificationResult)
+            self.assertIsInstance(receipt.archive_certificate_result, CertificateVerificationResult)
+
+        ordinary_result = XMLVerifier().verify(
+            new_signed,
+            ca_pem_file=new_ca_pem,
+            expect_config=new_config,
+        )
+        self.assertIsInstance(ordinary_result, VerifyResult)
+        self.assertEqual(ordinary_result.certificate_result.signing_certificate, new_leaf)
+        self.assertEqual(ordinary_result.certificate_result.certificate_chain[-1], new_ca)
+
+        unsigned_cert_data = etree.fromstring(new_signed)
+        for certificate_node in unsigned_cert_data.findall(".//ds:X509Certificate", namespaces=namespaces):
+            certificate_node.getparent().remove(certificate_node)
+        missing_cert_receipt = XMLVerifier().verify_offline(
+            etree.tostring(unsigned_cert_data),
+            signing_ca_pem_file=new_ca_pem,
+            archive_ca_pem_file=new_ca_pem,
+            signing_config=new_config,
+            archive_config=new_config,
+        )
+        self.assertFalse(missing_cert_receipt.trusted)
+        self.assertIsNone(missing_cert_receipt.signature_result)
+        self.assertIn("X.509 signing certificate chain", missing_cert_receipt.missing_evidence)
 
     def test_issue_284_expired_certificate_can_verify_at_signing_time(self):
         issue_file = os.path.join(os.path.dirname(__file__), "issues", "issue_284_expired_cert.xml")

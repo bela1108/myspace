@@ -12,6 +12,7 @@ import struct
 import textwrap
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import certifi
@@ -73,6 +74,31 @@ class SigningSettings:
     key_info: Any
     always_add_key_value: bool
     cert_chain: list | None
+
+
+@dataclass(frozen=True)
+class CertificateVerificationResult:
+    """
+    The result of validating an X.509 certificate chain against a local trust store.
+    """
+
+    trusted: bool
+    "Whether the certificate chain established trust against the configured trust store."
+
+    signing_certificate: x509.Certificate | None
+    "The end-entity certificate associated with the validation key, or ``None`` if no certificate was supplied."
+
+    certificate_chain: tuple[x509.Certificate, ...]
+    "The validated chain when trust was established; otherwise, the chain that was submitted for validation."
+
+    verification_time: datetime | None
+    "The point in time used for certificate validity and chain validation."
+
+    source: str
+    "A description of where the certificate chain was obtained."
+
+    error: str | None
+    "The validation error that prevented trust from being established, if any."
 
 
 def ensure_bytes(x, encoding="utf-8", none_ok=False):
@@ -265,8 +291,14 @@ class X509CertChainVerifier:
 
     @property
     def store(self):
-        with open(self.ca_pem_file, "rb") as pems:
-            certs = x509.load_pem_x509_certificates(pems.read())
+        if isinstance(self.ca_pem_file, bytes) and self.ca_pem_file.lstrip().startswith(PEM_HEADER.encode()):
+            pem_data = self.ca_pem_file
+        elif isinstance(self.ca_pem_file, str) and self.ca_pem_file.lstrip().startswith(PEM_HEADER):
+            pem_data = self.ca_pem_file.encode()
+        else:
+            with open(self.ca_pem_file, "rb") as pems:
+                pem_data = pems.read()
+        certs = x509.load_pem_x509_certificates(pem_data)
         return x509.verification.Store(certs)
 
     @property
@@ -288,16 +320,51 @@ class X509CertChainVerifier:
     def _do_verify(self, cert_chain):
         leaf, intermediates = cert_chain[0], cert_chain[1:]
         result = self.verifier.verify(leaf=leaf, intermediates=intermediates)
-        return result.chain[0]
+        return tuple(result.chain)
 
-    def verify(self, cert_chain):
+    def verify_chain(
+        self, cert_chain: list[x509.Certificate], source: str = "X509Data/X509Certificate"
+    ) -> CertificateVerificationResult:
+        submitted_chain = tuple(cert_chain)
+        signing_certificate = submitted_chain[0] if submitted_chain else None
+        if not submitted_chain:
+            return CertificateVerificationResult(
+                trusted=False,
+                signing_certificate=None,
+                certificate_chain=(),
+                verification_time=self.verification_time,
+                source=source,
+                error="No certificate found for given X.509 data",
+            )
         try:
-            return self._do_verify(cert_chain)
+            verified_chain = self._do_verify(cert_chain)
         except x509.verification.VerificationError:
             try:
-                return self._do_verify(list(reversed(cert_chain)))
-            except x509.verification.VerificationError as e:
-                raise InvalidCertificate(e)
+                verified_chain = self._do_verify(list(reversed(cert_chain)))
+            except (ValueError, x509.verification.VerificationError) as e:
+                return CertificateVerificationResult(
+                    trusted=False,
+                    signing_certificate=signing_certificate,
+                    certificate_chain=submitted_chain,
+                    verification_time=self.verification_time,
+                    source=source,
+                    error=str(e),
+                )
+
+        return CertificateVerificationResult(
+            trusted=True,
+            signing_certificate=verified_chain[0],
+            certificate_chain=verified_chain,
+            verification_time=self.verification_time,
+            source=source,
+            error=None,
+        )
+
+    def verify(self, cert_chain: list[x509.Certificate]) -> x509.Certificate:
+        result = self.verify_chain(cert_chain)
+        if not result.trusted:
+            raise InvalidCertificate(result.error)
+        return result.signing_certificate
 
 
 def _remove_sig(signature, idempotent=False):
