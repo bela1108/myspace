@@ -193,6 +193,17 @@ class LocationValueError(ValueError, HTTPError):
     """Raised when there is something wrong with a given URL input."""
 
 
+class ConfigHandoffError(ValueError, HTTPError):
+    """Raised when optional configuration-change handoff is enabled or
+    updated with missing or invalid configuration items.
+
+    The handoff feature is opt-in: turning it on without a complete initial
+    configuration generation (at minimum a non-empty ``config_version``)
+    fails fast so a CA rotation can never silently leave a pool running with
+    an incomplete security configuration.
+    """
+
+
 class LocationParseError(LocationValueError):
     """Raised when get_host or similar fails to parse the URL input."""
 

@@ -1,0 +1,11 @@
+Added an optional, opt-in configuration-change handoff to
+urllib3.connectionpool.HTTPConnectionPool and urllib3.poolmanager.PoolManager.
+Pools can track named configuration generations (for example rotated CA
+certificates) through the config_handoff parameter and the handoff_config
+method. New connections are created with the active generation's security
+settings and record its config_version; streaming responses already in flight
+keep their original connection and configuration until fully consumed, while
+older-generation connections returned to the pool are closed instead of being
+reused. Enabling the handoff without a complete initial configuration raises
+ConfigHandoffError (a ValueError), so incomplete configuration cannot silently
+enable the feature.

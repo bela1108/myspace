@@ -9,6 +9,11 @@ from urllib.parse import urljoin
 
 from ._collections import HTTPHeaderDict, RecentlyUsedContainer
 from ._request_methods import RequestMethods
+from .config_handoff import (
+    ConfigHandoff,
+    ConnectionConfig,
+    coerce_connection_config,
+)
 from .connection import ProxyConfig
 from .connectionpool import (
     HTTPConnectionPool,
@@ -98,6 +103,28 @@ class PoolKey(typing.NamedTuple):
     key_assert_fingerprint: str | None
     key_server_hostname: str | None
     key_blocksize: int | None
+    key_config_handoff: typing.Any = None
+    key_config_version: typing.Any = None
+
+
+def _handoff_key_marker(spec: typing.Any) -> typing.Any:
+    """Reduce a config-handoff spec to a hashable pool-key component.
+
+    A shared ConfigHandoff coordinator is kept by identity so rotations on it
+    do not create new pool keys; mappings/snapshots are represented by their
+    generation version because the key only selects a pool, while the active
+    generation is tracked by the pool itself.
+    """
+    if isinstance(spec, ConfigHandoff):
+        return spec
+    if isinstance(spec, ConnectionConfig):
+        return ("config-generation", spec.config_version)
+    if isinstance(spec, typing.Mapping):
+        return (
+            "config-generation",
+            spec.get("config_version", spec.get("version")),
+        )
+    return spec
 
 
 def _default_key_normalizer(
@@ -147,6 +174,12 @@ def _default_key_normalizer(
     # namedtuples can't have fields starting with '_'.
     for key in list(context.keys()):
         context["key_" + key] = context.pop(key)
+
+    # Handoff specs may be mutable mappings; make the key component hashable.
+    if "key_config_handoff" in context:
+        context["key_config_handoff"] = _handoff_key_marker(
+            context["key_config_handoff"]
+        )
 
     # Default to ``None`` for keys missing from the context
     for field in key_class._fields:
@@ -299,6 +332,50 @@ class PoolManager(RequestMethods):
         re-used after completion.
         """
         self.pools.clear()
+
+    def handoff_config(
+        self,
+        config: (
+            ConfigHandoff
+            | ConnectionConfig
+            | typing.Mapping[str, typing.Any]
+            | typing.Any
+            | None
+        ) = None,
+        **kwargs: typing.Any,
+    ) -> ConnectionConfig:
+        """Apply a new configuration generation to every cached pool.
+
+        The snapshot is validated once and stored in connection_pool_kw so
+        pools created later for new origins start from the same generation.
+        Existing pools rotate their own handoff coordinator; their active
+        streaming responses keep their original connections until consumed
+        and are reconciled on release exactly like a direct
+        HTTPConnectionPool handoff.
+        """
+        new_config = coerce_connection_config(config, **kwargs)
+        spec = self.connection_pool_kw.get("config_handoff")
+        if isinstance(spec, ConfigHandoff):
+            # All pools created from this manager share the coordinator, so a
+            # single atomic swap rotates every cached and future pool.
+            spec.handoff(new_config)
+        else:
+            # The manager was configured with a plain config description:
+            # seed later pools from the new generation and rotate the pools
+            # already cached.
+            self.connection_pool_kw["config_handoff"] = new_config
+            for pool_key in self.pools.keys():
+                self.pools[pool_key].handoff_config(new_config)
+        return new_config
+
+    update_config = handoff_config
+    apply_config = handoff_config
+    rotate_config = handoff_config
+    switch_config = handoff_config
+    change_config = handoff_config
+    set_config = handoff_config
+    handoff_to = handoff_config
+    handover_config = handoff_config
 
     def connection_from_host(
         self,

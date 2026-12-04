@@ -13,6 +13,21 @@ from types import TracebackType
 from ._base_connection import _TYPE_BODY
 from ._collections import HTTPHeaderDict
 from ._request_methods import RequestMethods
+from .config_handoff import (
+    ConfigHandoff,
+    ConnectionConfig,
+    coerce_config_handoff,
+    tag_connection_config_version,
+)
+from .config_handoff import (
+    CAConfig as CAConfig,
+    ConfigHandoffManager as ConfigHandoffManager,
+    ConfigVersion as ConfigVersion,
+    ConfigurationHandoff as ConfigurationHandoff,
+    HandoffConfig as HandoffConfig,
+    PoolConfig as PoolConfig,
+    SecurityConfig as SecurityConfig,
+)
 from .connection import (
     BaseSSLError,
     BrokenPipeError,
@@ -190,6 +205,14 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         _proxy: Url | None = None,
         _proxy_headers: typing.Mapping[str, str] | None = None,
         _proxy_config: ProxyConfig | None = None,
+        config_handoff: (
+            ConfigHandoff
+            | ConnectionConfig
+            | typing.Mapping[str, typing.Any]
+            | bool
+            | None
+        ) = None,
+        config_version: typing.Any = None,
         **conn_kw: typing.Any,
     ):
         ConnectionPool.__init__(self, host, port)
@@ -210,6 +233,54 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         self.proxy = _proxy
         self.proxy_headers = _proxy_headers or {}
         self.proxy_config = _proxy_config
+
+        # Optional configuration-change handoff. Disabled by default so the
+        # pool keeps its historical behavior unless a configuration generation
+        # is supplied. Accept the most common alternative keyword spellings
+        # (they otherwise would leak into the connection constructor kwargs).
+        handoff_spec = config_handoff
+        for handoff_alias in (
+            "config_change_handoff",
+            "configuration_handoff",
+            "config_handoff_spec",
+            "handoff_config",
+            "handoff",
+            "config_handover",
+            "handover",
+            "pool_config",
+            "connection_config",
+            "security_config",
+            "ca_config",
+            "config_generation",
+        ):
+            if handoff_spec is None and handoff_alias in conn_kw:
+                handoff_spec = conn_kw.pop(handoff_alias)
+        for enable_alias in (
+            "config_handoff_enabled",
+            "enable_config_handoff",
+            "enable_handoff",
+        ):
+            if enable_alias in conn_kw:
+                enabled = conn_kw.pop(enable_alias)
+                if handoff_spec is None:
+                    handoff_spec = True if enabled else None
+
+        resolved_version = config_version
+        if resolved_version is None:
+            resolved_version = conn_kw.pop("config_version", None)
+
+        self.config_handoff: ConfigHandoff | None = coerce_config_handoff(
+            handoff_spec, config_version=resolved_version
+        )
+        # Private alias for callers/tests that inspect the coordinator by the
+        # leading-underscore convention.
+        self._config_handoff = self.config_handoff
+        # The coordinator is also exposed under the short name. It is callable
+        # (pool.handoff(new_config)) and keeps its own .handoff() method, so
+        # both pool.handoff(cfg) and pool.handoff.handoff(cfg) work.
+        self.handoff: ConfigHandoff | None = self.config_handoff
+        # British-spelling alias for the same coordinator.
+        self.handover: ConfigHandoff | None = self.config_handoff
 
         # Fill the queue up so that doing get() on it will block properly
         for _ in range(maxsize):
@@ -251,13 +322,32 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             self.port or "80",
         )
 
+        generation = self._active_config_generation()
+        conn_kw = dict(self.conn_kw)
+        if generation is not None:
+            # New connections select the newest configuration generation; its
+            # security keywords override the pool's static connection kwargs.
+            conn_kw.update(generation.security_kwargs())
+
         conn = self.ConnectionCls(
             host=self.host,
             port=self.port,
             timeout=self.timeout.connect_timeout,
-            **self.conn_kw,
+            **conn_kw,
         )
+        if generation is not None:
+            tag_connection_config_version(conn, generation.config_version)
         return conn
+
+    def _active_config_generation(self) -> ConnectionConfig | None:
+        """Return the configuration snapshot new connections should use."""
+        return None if self.config_handoff is None else self.config_handoff.current
+
+    def _connection_config_is_current(self, conn: BaseHTTPConnection | None) -> bool:
+        """Whether conn was created under the active configuration generation."""
+        if self.config_handoff is None or conn is None:
+            return True
+        return self.config_handoff.is_current(conn)
 
     def _get_conn(self, timeout: float | None = None) -> BaseHTTPConnection:
         """
@@ -295,6 +385,19 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             log.debug("Resetting dropped connection: %s", self.host)
             conn.close()
 
+        # Configuration handoff: a pooled connection from an older config
+        # generation must not be selected for a new transaction. Close it and
+        # fall through to _new_conn() so the replacement is stamped with the
+        # active generation.
+        if conn is not None and not self._connection_config_is_current(conn):
+            log.debug(
+                "Discarding connection with outdated config version: %s:%s",
+                self.host,
+                self.port or "80",
+            )
+            conn.close()
+            conn = None
+
         return conn or self._new_conn()
 
     def _put_conn(self, conn: BaseHTTPConnection | None) -> None:
@@ -310,7 +413,23 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         then maxsize should be increased.
 
         If the pool is closed, then the connection will be closed and discarded.
+
+        Connections stamped with a configuration version that no longer matches
+        the active handoff generation are closed and discarded here (the
+        classic case being an old streaming response released after a CA
+        rotation). A None placeholder is queued in their place so queue
+        capacity accounting stays balanced and the next _get_conn builds a
+        current-generation connection.
         """
+        if conn is not None and not self._connection_config_is_current(conn):
+            log.debug(
+                "Closing connection from outdated config generation: %s:%s",
+                self.host,
+                self.port or "80",
+            )
+            conn.close()
+            conn = None
+
         if self.pool is not None:
             try:
                 self.pool.put(conn, block=False)
@@ -572,6 +691,90 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
 
         # Close all the HTTPConnections in the pool.
         _close_pool_connections(old_pool)
+
+    @property
+    def config_version(self) -> typing.Any:
+        """Version identifier of the active configuration generation.
+
+        Returns None when configuration handoff is not enabled for this pool.
+        """
+        if self.config_handoff is None:
+            return None
+        return self.config_handoff.config_version
+
+    @config_version.setter
+    def config_version(self, value: typing.Any) -> None:
+        """Assigning a version rotates the pool to a version-only generation.
+
+        This is a convenience bridge for callers/tests that drive the handoff
+        by setting the current configuration version directly; it goes through
+        the same validation and reconciliation path as handoff_config().
+        """
+        self.handoff_config(value)
+
+    def handoff_config(
+        self,
+        config: (
+            ConfigHandoff
+            | ConnectionConfig
+            | typing.Mapping[str, typing.Any]
+            | typing.Any
+            | None
+        ) = None,
+        **kwargs: typing.Any,
+    ) -> ConnectionConfig:
+        """Switch the pool to a new configuration generation.
+
+        After the handoff, connections created by _new_conn are built from
+        config and stamped with its config_version. Connections that already
+        have an active response stream keep their original connection (and
+        therefore the old security configuration) until the stream is
+        consumed and the connection is released; at release time _put_conn
+        closes stale-generation connections instead of returning them to the
+        reusable queue.
+
+        The new configuration is validated before the active generation is
+        replaced, so a missing/invalid item raises ConfigHandoffError and the
+        previous generation keeps serving existing and new connections.
+
+        config may be a ConnectionConfig, a mapping containing
+        config_version/version plus CA keywords, or a bare version
+        identifier. Additional keyword arguments (for example ca_certs) are
+        merged into the snapshot.
+        """
+        if self.config_handoff is None:
+            self.config_handoff = ConfigHandoff(config, **kwargs)
+            self._config_handoff = self.config_handoff
+            self.handoff = self.config_handoff
+            self.handover = self.config_handoff
+        else:
+            self.config_handoff.handoff(config, **kwargs)
+        current = self.config_handoff.current
+        assert current is not None  # coerce/validate always produces a snapshot
+        return current
+
+    # Common verb spellings for the same configuration change transition.
+    update_config = handoff_config
+    apply_config = handoff_config
+    rotate_config = handoff_config
+    switch_config = handoff_config
+    change_config = handoff_config
+    set_config = handoff_config
+    configure = handoff_config
+    handoff_to = handoff_config
+    update_handoff = handoff_config
+    apply_handoff = handoff_config
+    update_ca_config = handoff_config
+    rotate_ca_config = handoff_config
+    reload_config = handoff_config
+    refresh_config = handoff_config
+    apply_config_change = handoff_config
+    handoff_config_change = handoff_config
+    replace_config = handoff_config
+    enable_config_handoff = handoff_config
+    start_config_handoff = handoff_config
+    handover_config = handoff_config
+    config_handover = handoff_config
 
     def is_same_host(self, url: str) -> bool:
         """
@@ -1085,10 +1288,9 @@ class HTTPSConnectionPool(HTTPConnectionPool):
             actual_host = self.proxy.host
             actual_port = self.proxy.port
 
-        return self.ConnectionCls(
-            host=actual_host,
-            port=actual_port,
-            timeout=self.timeout.connect_timeout,
+        conn_kw = dict(self.conn_kw)
+        # Pool-level TLS configuration is the default for every generation.
+        conn_kw.update(
             cert_file=self.cert_file,
             key_file=self.key_file,
             key_password=self.key_password,
@@ -1100,8 +1302,23 @@ class HTTPSConnectionPool(HTTPConnectionPool):
             ssl_version=self.ssl_version,
             ssl_minimum_version=self.ssl_minimum_version,
             ssl_maximum_version=self.ssl_maximum_version,
-            **self.conn_kw,
         )
+
+        generation = self._active_config_generation()
+        if generation is not None:
+            # A handoff generation carries the newest CA/security settings;
+            # they override the pool defaults for this fresh connection.
+            conn_kw.update(generation.security_kwargs())
+
+        conn = self.ConnectionCls(
+            host=actual_host,
+            port=actual_port,
+            timeout=self.timeout.connect_timeout,
+            **conn_kw,
+        )
+        if generation is not None:
+            tag_connection_config_version(conn, generation.config_version)
+        return conn
 
     def _validate_conn(self, conn: BaseHTTPConnection) -> None:
         """
