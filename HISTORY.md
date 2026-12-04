@@ -4,7 +4,13 @@ Release History
 dev
 ---
 
-- \[Short description of non-trivial change.\]
+- Added explicit credential-identity binding. Assigning an ``Identity`` to a
+  ``Session`` binds prepared requests to that identity and verifies at send
+  time that the identity is unchanged, the credentials have not expired, and
+  the bound request has not already been sent. Redirect hops inherit the
+  binding with a fresh single-use marker, while requests with explicit
+  per-request auth and sessions without an identity keep their existing
+  lifecycle.
 
 
 2.34.2 (2026-05-14)

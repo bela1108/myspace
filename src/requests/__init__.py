@@ -174,6 +174,10 @@ from .exceptions import (
     ConnectTimeout,
     FileModeWarning,
     HTTPError,
+    IdentityError,
+    IdentityExpiredError,
+    IdentityMismatchError,
+    IdentityReuseError,
     JSONDecodeError,
     ReadTimeout,
     RequestException,
@@ -181,6 +185,7 @@ from .exceptions import (
     TooManyRedirects,
     URLRequired,
 )
+from .identity import Identity, IdentityBinding
 from .models import PreparedRequest, Request, Response
 from .sessions import Session, session
 from .status_codes import codes
@@ -189,6 +194,12 @@ __all__ = (
     "ConnectionError",
     "ConnectTimeout",
     "HTTPError",
+    "Identity",
+    "IdentityBinding",
+    "IdentityError",
+    "IdentityExpiredError",
+    "IdentityMismatchError",
+    "IdentityReuseError",
     "JSONDecodeError",
     "PreparedRequest",
     "ReadTimeout",

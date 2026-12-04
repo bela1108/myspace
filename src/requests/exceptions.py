@@ -147,6 +147,30 @@ class UnrewindableBodyError(RequestException):
     """Requests encountered an error when trying to rewind a body."""
 
 
+class IdentityError(RequestException):
+    """Base class for identity binding failures.
+
+    Identity errors are raised before a request is handed to a connection
+    adapter, so a request that fails an identity check is never transmitted.
+    """
+
+
+class IdentityMismatchError(IdentityError):
+    """The session identity no longer matches the one bound at prepare time."""
+
+
+class IdentityExpiredError(IdentityError):
+    """The credentials bound to a request have expired before it was sent."""
+
+
+class IdentityReuseError(IdentityError):
+    """A bound request was sent more than once.
+
+    A prepared request with an identity binding has a single-use lifecycle:
+    resending the same object is rejected to avoid replaying credentials.
+    """
+
+
 # Warnings
 
 

@@ -89,6 +89,7 @@ if TYPE_CHECKING:
 
     from .adapters import HTTPAdapter
     from .cookies import RequestsCookieJar
+    from .identity import IdentityBinding
 
 #: The set of HTTP status codes that indicate an automatically
 #: processable redirect.
@@ -403,6 +404,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
     body: _t.BodyType
     hooks: dict[str, list[_t.HookType]]
     _body_position: int | object | None
+    _identity_binding: IdentityBinding | None
 
     def __init__(self) -> None:
         #: HTTP verb to send to the server.
@@ -420,6 +422,9 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         self.hooks = default_hooks()
         #: integer denoting starting position of a readable file-like body.
         self._body_position = None
+        #: Identity binding captured at prepare time. ``None`` means the
+        #: request is not bound to a session identity (the default behaviour).
+        self._identity_binding = None
 
     def prepare(
         self,
@@ -462,6 +467,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         p.body = self.body
         p.hooks = self.hooks
         p._body_position = self._body_position
+        p._identity_binding = self._identity_binding
         return p
 
     def prepare_method(self, method: str | None) -> None:

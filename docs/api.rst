@@ -36,6 +36,10 @@ Exceptions
 .. autoexception:: requests.ReadTimeout
 .. autoexception:: requests.Timeout
 .. autoexception:: requests.JSONDecodeError
+.. autoexception:: requests.IdentityError
+.. autoexception:: requests.IdentityMismatchError
+.. autoexception:: requests.IdentityExpiredError
+.. autoexception:: requests.IdentityReuseError
 
 
 Request Sessions
@@ -52,6 +56,10 @@ Lower-Level Classes
 
 .. autoclass:: requests.Request
    :inherited-members:
+
+.. autoclass:: requests.Identity
+
+.. autoclass:: requests.IdentityBinding
 
 .. autoclass:: Response
    :inherited-members:

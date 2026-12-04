@@ -153,3 +153,55 @@ Further examples can be found under the `Requests organization`_ and in the
 .. _Kerberos: https://github.com/requests/requests-kerberos
 .. _NTLM: https://github.com/requests/requests-ntlm
 .. _Requests organization: https://github.com/requests
+
+
+Credential Identity Binding
+---------------------------
+
+Some services rotate the credentials a client presents, for example when a
+background job load-balances requests across several supplier accounts.  A
+batch of requests may be prepared ahead of time and only sent later, once the
+session has potentially switched to a different credential.  Sending a stale
+request with the wrong (or already expired) credential can be a security
+problem.
+
+Assign an :class:`~requests.Identity` to a session to opt into explicit
+identity binding.  Every request prepared by that session then records which
+identity it was built for, and :meth:`~requests.Session.send` verifies the
+binding before anything reaches the network::
+
+    >>> import requests
+    >>> session = requests.Session()
+    >>> session.identity = requests.Identity("supplier-a", expires_at=1_600_000_000)
+    >>> prepared = session.prepare_request(
+    ...     requests.Request("GET", "https://service.example.com/orders")
+    ... )
+    >>> # ... time passes, possibly rotating ``session.identity`` ...
+    >>> session.send(prepared)  # doctest: +SKIP
+
+At send time the session checks that:
+
+- the active identity still matches the name captured at prepare time,
+- the bound credentials have not expired according to the session clock, and
+- the same bound prepared request has not already been sent.
+
+Failures raise :class:`~requests.IdentityMismatchError`,
+:class:`~requests.IdentityExpiredError`, or
+:class:`~requests.IdentityReuseError` respectively.  These are subclasses of
+:class:`~requests.IdentityError` and are raised *before* a connection adapter
+is selected, so an invalid request is never transmitted.
+
+Lifecycle rules:
+
+- **Resend** — a bound prepared request is single-use; sending it twice raises
+  :class:`~requests.IdentityReuseError`.
+- **Redirects** — each redirect hop inherits the original identity binding but
+  gets a fresh single-use marker, so credential rotation or expiry is detected
+  on every hop.
+- **Explicit authentication** — a request that carries its own ``auth`` value
+  is deliberately left unbound and keeps the normal, unrestricted lifecycle.
+
+Expiry is measured with ``Session.clock``, a zero-argument callable returning
+seconds (it defaults to the same clock used for request timing).  Tests can
+replace it with a controllable fake clock.  Sessions without an identity keep
+their historical behaviour unchanged.

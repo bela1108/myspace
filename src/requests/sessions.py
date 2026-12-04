@@ -12,7 +12,7 @@ import os
 import sys
 import time
 from collections import OrderedDict
-from collections.abc import Generator, Mapping, MutableMapping
+from collections.abc import Callable, Generator, Mapping, MutableMapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast
 
@@ -30,10 +30,14 @@ from .cookies import (
 from .exceptions import (
     ChunkedEncodingError,
     ContentDecodingError,
+    IdentityExpiredError,
+    IdentityMismatchError,
+    IdentityReuseError,
     InvalidSchema,
     TooManyRedirects,
 )
 from .hooks import default_hooks, dispatch_hook
+from .identity import Identity, IdentityBinding
 
 # formerly defined here, reexposed here for backward compatibility
 from .models import (  # noqa: F401
@@ -128,6 +132,8 @@ class SessionRedirectMixin:
     max_redirects: int
     trust_env: bool
     cookies: RequestsCookieJar
+    identity: Identity | None
+    clock: Callable[[], float]
 
     def send(self, request: PreparedRequest, **kwargs: Any) -> Response: ...
 
@@ -203,6 +209,14 @@ class SessionRedirectMixin:
         previous_fragment = urlparse(req.url).fragment
         while url:
             prepared_request = req.copy()
+
+            # Each redirect hop is a new transmission. Give the copied
+            # request a fresh single-use marker while preserving the identity
+            # and expiry snapshot captured at the original prepare time.
+            if prepared_request._identity_binding is not None:
+                prepared_request._identity_binding = (
+                    prepared_request._identity_binding.rebind_for_redirect()
+                )
 
             # Update history and keep track of redirects.
             resp.history = hist[:]
@@ -423,6 +437,8 @@ class Session(SessionRedirectMixin):
     trust_env: bool
     cookies: RequestsCookieJar
     adapters: MutableMapping[str, BaseAdapter]
+    identity: Identity | None
+    clock: Callable[[], float]
 
     __attrs__: list[str] = [
         "headers",
@@ -437,6 +453,7 @@ class Session(SessionRedirectMixin):
         "stream",
         "trust_env",
         "max_redirects",
+        "identity",
     ]
 
     def __init__(self) -> None:
@@ -502,6 +519,17 @@ class Session(SessionRedirectMixin):
         self.mount("https://", HTTPAdapter())
         self.mount("http://", HTTPAdapter())
 
+        #: The credential identity currently presented by this session.
+        #: ``None`` (the default) disables identity binding and preserves the
+        #: historical session behaviour. Assign an :class:`Identity` to bind
+        #: prepared requests to that credential and verify it at send time.
+        self.identity = None
+
+        #: Clock used to capture prepare time and evaluate credential expiry.
+        #: It must be a zero-argument callable returning seconds as a float.
+        #: Tests may replace it with a controllable fake clock.
+        self.clock = preferred_clock
+
     def __enter__(self) -> Self:
         return self
 
@@ -552,7 +580,74 @@ class Session(SessionRedirectMixin):
             cookies=merged_cookies,
             hooks=merge_hooks(request.hooks, self.hooks),
         )
+        self._bind_identity(p, request)
         return p
+
+    def _bind_identity(
+        self, prepared: PreparedRequest, request: Request
+    ) -> None:
+        """Attach an identity binding to a freshly prepared request.
+
+        Binding is opt-in: it only happens when the session has an active
+        identity. A request carrying its own explicit authentication is
+        deliberately left unbound, because the caller-supplied credential
+        follows its own lifecycle rather than the session's rotated one.
+        """
+        prepared._identity_binding = None
+        if self.identity is None or request.auth is not None:
+            return
+        prepared._identity_binding = IdentityBinding(
+            identity_name=self.identity.name,
+            expires_at=self.identity.expires_at,
+            prepared_at=self.clock(),
+        )
+
+    def _verify_identity(self, request: PreparedRequest) -> None:
+        """Enforce the identity lifecycle before a request is transmitted.
+
+        All failure paths raise before the connection adapter is invoked, so
+        an invalid request never reaches the network.
+        """
+        binding = request._identity_binding
+        if binding is None:
+            # Unbound requests (including legacy sessions and requests with
+            # explicit per-request auth) keep their historical behaviour.
+            return
+
+        if binding.sent:
+            raise IdentityReuseError(
+                "Cannot resend a prepared request bound to identity "
+                f"{binding.identity_name!r}: the binding is single-use.",
+                request=request,
+            )
+
+        now = self.clock()
+        if binding.is_expired(now):
+            raise IdentityExpiredError(
+                "The credentials bound to this request for identity "
+                f"{binding.identity_name!r} expired at {binding.expires_at} "
+                f"(current time {now}); the request was not sent.",
+                request=request,
+            )
+
+        if self.identity is None or self.identity.name != binding.identity_name:
+            current = None if self.identity is None else self.identity.name
+            raise IdentityMismatchError(
+                "Refusing to send: the request was prepared for identity "
+                f"{binding.identity_name!r}, but the session now presents "
+                f"{current!r}.",
+                request=request,
+            )
+
+        if self.identity.is_expired(now):
+            raise IdentityExpiredError(
+                "The active session identity "
+                f"{self.identity.name!r} expired at {self.identity.expires_at} "
+                f"(current time {now}); the request was not sent.",
+                request=request,
+            )
+
+        binding.sent = True
 
     def request(
         self,
@@ -769,6 +864,10 @@ class Session(SessionRedirectMixin):
 
         assert _is_prepared(request)
 
+        # Enforce the credential-identity lifecycle. This must happen before an
+        # adapter is selected so an invalid request never reaches the network.
+        self._verify_identity(request)
+
         # Set up variables needed for resolve_redirects and dispatching of hooks
         allow_redirects = kwargs.pop("allow_redirects", True)
         stream = kwargs.get("stream")
@@ -903,6 +1002,10 @@ class Session(SessionRedirectMixin):
     def __setstate__(self, state: dict[str, Any]) -> None:
         for attr, value in state.items():
             setattr(self, attr, value)
+        # ``clock`` is intentionally not part of ``__attrs__``: a custom fake
+        # clock may not be picklable. Restore the default on unpickle instead.
+        if not hasattr(self, "clock"):
+            self.clock = preferred_clock
 
 
 def session() -> Session:
