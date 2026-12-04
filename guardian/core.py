@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from itertools import chain
+from typing import Any
 
 from django.contrib.auth.models import Permission
 from django.db.models import Model
@@ -8,6 +9,7 @@ from django.utils.encoding import force_str
 
 from guardian.conf import settings as guardian_settings
 from guardian.ctypes import get_content_type
+from guardian.delegation import active_chain_codename_queryset
 from guardian.utils import get_group_obj_perms_model, get_identity, get_user_obj_perms_model
 
 
@@ -80,6 +82,40 @@ class ObjectPermissionChecker:
         if "." in perm:
             _, perm = perm.split(".", 1)
         return perm in self.get_perms(obj)
+
+    def explain_perm(self, perm: str, obj: Model):
+        """Explain every source of perm for obj on this checker identity.
+
+        The result merges the legacy direct/group object permissions with the
+        explicit proxy chains targeting the identity.  Each chain entry reports
+        valid and, when inactive, a distinguishing reason code
+        (revoked / expired / not_started / agent_post_changed).  The returned
+        PermissionExplanation supports both attribute and mapping access
+        (result.allowed and result["allowed"]).
+        """
+        from guardian.delegation import explain_permission
+
+        identity = self.user if self.user is not None else self.group
+        return explain_permission(identity, obj, perm, checker=self)
+
+    def explain(
+        self, perm_or_obj: Any, obj: Model | None = None, perms: Iterable[str] | None = None
+    ) -> dict:
+        """Explain permissions for an object.
+
+        Supports both explain(obj, perms=[...]) (returns a mapping of codename
+        to PermissionExplanation) and explain(perm, obj) which mirrors
+        has_perm and returns a single PermissionExplanation.
+        """
+        from guardian.delegation import explain_object_permissions, explain_permission
+
+        identity = self.user if self.user is not None else self.group
+        if isinstance(perm_or_obj, str):
+            return explain_permission(identity, obj, perm_or_obj, checker=self)
+        target = perm_or_obj
+        if obj is not None and perms is None and isinstance(obj, (list, set, tuple)):
+            perms = obj
+        return explain_object_permissions(identity, target, perms=perms, checker=self)
 
     def get_group_filters(self, obj):
         ctype = get_content_type(obj)
@@ -177,9 +213,19 @@ class ObjectPermissionChecker:
                 return []
             elif self.user:
                 # Query user and group permissions separately and then combine
-                # the results to avoid a slow query
+                # the results to avoid a slow query.  Currently-valid explicit
+                # proxy chains are folded into the user query as a UNION so
+                # the number of permission queries stays unchanged.
                 user_perms = self.get_user_perms(obj)
                 group_perms = self.get_group_perms(obj)
+                delegated_perms = active_chain_codename_queryset(self.user, ctype, key[1])
+                # Compound statements reject model default ORDER BY terms that
+                # are not selected by the values_list branches; disable default
+                # ordering on both branches and on the combined query.
+                user_perms.query.default_ordering = False
+                delegated_perms.query.default_ordering = False
+                user_perms = user_perms.union(delegated_perms)
+                user_perms.query.default_ordering = False
                 perms: list[str] = list(set(chain(user_perms, group_perms)))  # type: ignore[no-redef]
             else:
                 perms: list[str] = list(set(self.get_group_perms(obj)))  # type: ignore[no-redef]

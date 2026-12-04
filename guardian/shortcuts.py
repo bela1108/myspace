@@ -31,6 +31,16 @@ from django.shortcuts import _get_queryset
 from guardian.conf import settings as guardian_settings
 from guardian.core import ObjectPermissionChecker
 from guardian.ctypes import get_content_type
+from guardian.delegation import (
+    ProxyChain,
+    delegation_map,
+    create_proxy_chain,
+    explain_proxy_chain,
+    explain_object_permissions,
+    explain_permission,
+    qualified_delegation_pks,
+    revoke_proxy_chain,
+)
 from guardian.exceptions import (
     MixedContentTypeError,
     MultipleIdentityAndObjectError,
@@ -715,6 +725,11 @@ def get_objects_for_user(
             stacklevel=2,
         )
 
+    # Explicit proxy chains are an additive authorization source: only
+    # currently-valid chains are collected, keyed by target object pk and
+    # codename.  The same all/any semantics as direct/group permissions apply.
+    delegation_pk_codes = delegation_map(user, ctype, codenames)
+
     # Now we should extract the list of pk values for which we would filter the queryset
     user_model = get_user_obj_perms_model(queryset.model)
     user_obj_perms_queryset = filter_perms_queryset_by_objects(
@@ -750,6 +765,11 @@ def get_objects_for_user(
             user_obj_perms = user_obj_perms_queryset.values_list(*user_fields)
             groups_obj_perms = groups_obj_perms_queryset.values_list(*group_fields)
             data = list(user_obj_perms) + list(groups_obj_perms)
+            data.extend(
+                (object_pk, codename)
+                for object_pk, codes in delegation_pk_codes.items()
+                for codename in codes
+            )
             # sorting/grouping by pk (first in result tuple)
             data = sorted(data, key=_get_first)
             pk_list = []
@@ -799,7 +819,30 @@ def get_objects_for_user(
             q |= Q(str_pk__in=values)
         else:
             q |= Q(pk__in=values)
+    delegation_pks = qualified_delegation_pks(delegation_pk_codes, codenames, any_perm=any_perm)
+    if delegation_pks:
+        # ProxyChain.object_pk is a CharField holding the stringified target
+        # pk, so compare against a char-cast of the model pk (same strategy as
+        # the generic object-permission path) to stay PK-type agnostic.
+        queryset = queryset.annotate(_guardian_proxy_str_pk=Cast("pk", CharField()))
+        q |= Q(_guardian_proxy_str_pk__in=delegation_pks)
     return queryset.filter(q)
+
+
+def explain_perm(user_or_group: Any, perm: str | Permission, obj: Model):
+    """Explain why the identity has (or lacks) perm on obj.
+
+    Combines the legacy direct/group object permissions with the explicit
+    proxy chains targeting the identity and reports each chain's current
+    validity/reason.  See guardian.delegation.explain_permission for the
+    full result shape (attribute and mapping access supported).
+    """
+    return explain_permission(user_or_group, obj, perm)
+
+
+def explain_permissions(user_or_group: Any, obj: Model, perms: list[str] | set[str] | None = None):
+    """Explain several permissions (default: every codename with any source)."""
+    return explain_object_permissions(user_or_group, obj, perms=perms)
 
 
 def get_objects_for_group(

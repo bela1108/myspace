@@ -57,6 +57,7 @@ nav:
           - Admin Integration: userguide/admin-integration.md
           - Signals: userguide/signals.md
           - Asynchronous Views: userguide/async.md
+          - Proxy Chains (Duty Delegation): userguide/proxy-chains.md
   - Contributing:
       - Overview: develop/overview.md
       - Testing: develop/testing.md
@@ -66,6 +67,7 @@ nav:
     - Admin: api/admin.md
     - Backends: api/backends.md
     - Core: api/core.md
+    - Proxy Chains: api/delegation.md
     - Decorators: api/decorators.md
     - Forms: api/forms.md
     - Management Commands: api/management.md
