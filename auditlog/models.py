@@ -30,10 +30,129 @@ from auditlog.diff import get_mask_function
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
 
 
+class AuditExportCursor:
+    """
+    A forward-only cursor over the real, persisted LogEntry rows.
+
+    The cursor only reads rows that already exist in the audit-log table. A
+    RehearsalScope runs its candidate writes inside a transaction that is rolled
+    back, so rehearsal candidates never reach this cursor; an asynchronous
+    exporter can therefore consume the stream without seeing speculative
+    entries.
+
+    The rows are yielded in stable primary-key order and the cursor can be used
+    as a context manager::
+
+        with LogEntry.objects.export_cursor() as cursor:
+            for log_entry in cursor:
+                export(log_entry)
+    """
+
+    def __init__(self, queryset: QuerySet, chunk_size: int = 2000):
+        if not isinstance(chunk_size, int) or chunk_size <= 0:
+            raise ValueError("chunk_size must be a positive integer")
+        self.queryset = queryset
+        self.chunk_size = chunk_size
+        self._iterator = None
+        self._closed = False
+
+    def __iter__(self):
+        if self._closed:
+            raise StopIteration
+        if self._iterator is None:
+            ordered_queryset = self.queryset.order_by("pk")
+            self._iterator = iter(ordered_queryset.iterator(chunk_size=self.chunk_size))
+        return self
+
+    def __next__(self):
+        if self._closed or self._iterator is None:
+            raise StopIteration
+        try:
+            return next(self._iterator)
+        except StopIteration:
+            self.close()
+            raise
+
+    def close(self):
+        """Release the underlying queryset iterator."""
+        iterator = self._iterator
+        self._closed = True
+        self._iterator = None
+        close_iterator = getattr(iterator, "close", None)
+        if callable(close_iterator):
+            with contextlib.suppress(Exception):
+                close_iterator()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+        return False
+
+    def fetchall(self) -> list:
+        """Drain the cursor into a list of LogEntry instances."""
+        return list(self)
+
+
 class LogEntryManager(models.Manager):
     """
     Custom manager for the :py:class:`LogEntry` model.
     """
+
+    def export_cursor(
+        self,
+        *,
+        chunk_size: int = 2000,
+        actions=None,
+        content_type=None,
+        object_pk: str | None = None,
+        object_id: int | None = None,
+        since=None,
+        until=None,
+        cid: str | None = None,
+    ) -> "AuditExportCursor":
+        """
+        Return an AuditExportCursor over committed log entries.
+
+        Unlike the rehearsal layer, this cursor never yields speculative
+        candidates: it walks the rows currently stored in the LogEntry table in
+        primary-key order. Optional filters narrow the stream for an exporter.
+
+        :param chunk_size: Number of rows fetched per database round trip.
+        :param actions: Single action integer or iterable of LogEntry.Action
+            values (create/update/delete/access).
+        :param content_type: A ContentType instance or primary key.
+        :param object_pk: Filter by the textual object primary key.
+        :param object_id: Filter by the numeric object primary key.
+        :param since: Only entries with timestamp >= since.
+        :param until: Only entries with timestamp <= until.
+        :param cid: Filter by correlation id.
+        """
+        queryset = self.get_queryset()
+
+        if actions is not None:
+            if isinstance(actions, int):
+                actions = [actions]
+            queryset = queryset.filter(action__in=list(actions))
+        if content_type is not None:
+            queryset = queryset.filter(content_type=content_type)
+        if object_pk is not None:
+            queryset = queryset.filter(object_pk=str(object_pk))
+        if object_id is not None:
+            queryset = queryset.filter(object_id=object_id)
+        if since is not None:
+            queryset = queryset.filter(timestamp__gte=since)
+        if until is not None:
+            queryset = queryset.filter(timestamp__lte=until)
+        if cid is not None:
+            queryset = queryset.filter(cid=cid)
+
+        return AuditExportCursor(queryset, chunk_size=chunk_size)
+
+    # Convenience aliases for callers that prefer a cursor-style name.
+    audit_cursor = export_cursor
+    cursor = export_cursor
 
     def log_create(self, instance, force_log: bool = False, **kwargs):
         """

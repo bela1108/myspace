@@ -22,3 +22,39 @@ def get_logentry_model():
             "AUDITLOG_LOGENTRY_MODEL refers to model '%s' that has not been installed"
             % model_string
         )
+
+
+_REHEARSAL_EXPORTS = {
+    "rehearsal",
+    "rehearse",
+    "dry_run",
+    "dryrun",
+    "audit_rehearsal",
+    "RehearsalScope",
+    "RehearsalReport",
+    "RehearsalReceipt",
+    "RehearsalCandidate",
+    "RehearsalConfirmation",
+    "CandidateJudgement",
+    "RehearsalJudgement",
+    "Rehearsal",
+    "AuditRehearsal",
+    "RehearsalContext",
+    "AuditExportCursor",
+    "get_active_rehearsal",
+    "is_rehearsing",
+    "export_cursor",
+    "iter_exportable",
+    "export_entries",
+}
+
+
+def __getattr__(name):
+    # Lazy re-export of the explicit rehearsal scope so that importing the
+    # auditlog package stays lightweight (and works before Django is set up).
+    if name in _REHEARSAL_EXPORTS:
+        from importlib import import_module
+
+        rehearsal_module = import_module("auditlog.rehearsal")
+        return getattr(rehearsal_module, name)
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
