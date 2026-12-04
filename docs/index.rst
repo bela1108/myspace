@@ -55,6 +55,7 @@ Table of Contents
     concepts
     serializer
     signer
+    inventory
     exceptions
     timed
     url_safe

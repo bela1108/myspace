@@ -5,6 +5,9 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   Add offline credential inventory. Serializers and signers can tag the
+    issuing instance and custodian role, and inventory reports keep
+    signature matching separate from deployment policy acceptance.
 
 
 Version 2.2.0

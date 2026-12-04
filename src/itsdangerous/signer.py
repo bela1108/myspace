@@ -98,6 +98,12 @@ class Signer:
     :param algorithm: A :class:`SigningAlgorithm` instance to use
         instead of building a default :class:`HMACAlgorithm` with the
         ``digest_method``.
+    :param issuer_instance: An optional identifier for the instance that
+        issued the signature. This is inventory metadata, not part of the
+        signed value or key derivation.
+    :param custodian_role: An optional role or position that holds the
+        signing material. This is inventory metadata, not part of the
+        signed value or key derivation.
 
     .. versionchanged:: 2.0
         Added support for key rotation by passing a list to
@@ -134,6 +140,8 @@ class Signer:
         key_derivation: str | None = None,
         digest_method: t.Any | None = None,
         algorithm: SigningAlgorithm | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ):
         #: The list of secret keys to try for verifying signatures, from
         #: oldest to newest. The newest (last) key is used for signing.
@@ -171,6 +179,12 @@ class Signer:
             algorithm = HMACAlgorithm(self.digest_method)
 
         self.algorithm: SigningAlgorithm = algorithm
+
+        #: Optional inventory metadata identifying the signing instance.
+        self.issuer_instance = issuer_instance
+
+        #: Optional inventory metadata identifying the role holding the key.
+        self.custodian_role = custodian_role
 
     @property
     def secret_key(self) -> bytes:

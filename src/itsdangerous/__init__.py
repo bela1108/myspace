@@ -7,6 +7,13 @@ from .exc import BadPayload as BadPayload
 from .exc import BadSignature as BadSignature
 from .exc import BadTimeSignature as BadTimeSignature
 from .exc import SignatureExpired as SignatureExpired
+from .inventory import DeploymentConfig as DeploymentConfig
+from .inventory import DeploymentFinding as DeploymentFinding
+from .inventory import inspect_offline as inspect_offline
+from .inventory import InventoryReport as InventoryReport
+from .inventory import LocalSample as LocalSample
+from .inventory import offline_report as offline_report
+from .inventory import OfflineInventory as OfflineInventory
 from .serializer import Serializer as Serializer
 from .signer import HMACAlgorithm as HMACAlgorithm
 from .signer import NoneAlgorithm as NoneAlgorithm

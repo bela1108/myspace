@@ -70,6 +70,12 @@ class Serializer(t.Generic[_TSerialized]):
         of ``signer_kwargs``, a ``Signer`` class, or a tuple of
         ``(signer, signer_kwargs)``. Defaults to
         :attr:`default_fallback_signers`.
+    :param issuer_instance: An optional identifier for the instance that
+        issued samples with this serializer. This is inventory metadata
+        and does not affect signing.
+    :param custodian_role: An optional role or position that holds the
+        signing material. This is inventory metadata and does not affect
+        signing.
 
     .. versionchanged:: 2.0
         Added support for key rotation by passing a list to
@@ -117,6 +123,8 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ]
         | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ): ...
 
     # Serializer[bytes] with a bytes data serializer positional argument.
@@ -133,6 +141,8 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ]
         | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ): ...
 
     # Serializer[bytes] with a bytes data serializer keyword argument.
@@ -150,6 +160,8 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ]
         | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ): ...
 
     # Fall back with a positional argument. If the strict signature of
@@ -168,6 +180,8 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ]
         | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ): ...
 
     # Fall back with a keyword argument.
@@ -185,6 +199,8 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ]
         | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ): ...
 
     def __init__(
@@ -199,6 +215,8 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ]
         | None = None,
+        issuer_instance: str | None = None,
+        custodian_role: str | None = None,
     ):
         #: The list of secret keys to try for verifying signatures, from
         #: oldest to newest. The newest (last) key is used for signing.
@@ -232,6 +250,12 @@ class Serializer(t.Generic[_TSerialized]):
             dict[str, t.Any] | tuple[type[Signer], dict[str, t.Any]] | type[Signer]
         ] = fallback_signers
         self.serializer_kwargs: dict[str, t.Any] = serializer_kwargs or {}
+
+        #: Optional inventory metadata identifying the signing instance.
+        self.issuer_instance = issuer_instance
+
+        #: Optional inventory metadata identifying the role holding the key.
+        self.custodian_role = custodian_role
 
     @property
     def secret_key(self) -> bytes:
@@ -282,7 +306,15 @@ class Serializer(t.Generic[_TSerialized]):
         if salt is None:
             salt = self.salt
 
-        return self.signer(self.secret_keys, salt=salt, **self.signer_kwargs)
+        kwargs = dict(self.signer_kwargs)
+
+        if self.issuer_instance is not None:
+            kwargs.setdefault("issuer_instance", self.issuer_instance)
+
+        if self.custodian_role is not None:
+            kwargs.setdefault("custodian_role", self.custodian_role)
+
+        return self.signer(self.secret_keys, salt=salt, **kwargs)
 
     def iter_unsigners(self, salt: str | bytes | None = None) -> cabc.Iterator[Signer]:
         """Iterates over all signers to be tried for unsigning. Starts
@@ -302,6 +334,14 @@ class Serializer(t.Generic[_TSerialized]):
                 fallback, kwargs = fallback
             else:
                 kwargs = self.signer_kwargs
+
+            kwargs = dict(kwargs)
+
+            if self.issuer_instance is not None:
+                kwargs.setdefault("issuer_instance", self.issuer_instance)
+
+            if self.custodian_role is not None:
+                kwargs.setdefault("custodian_role", self.custodian_role)
 
             for secret_key in self.secret_keys:
                 yield fallback(secret_key, salt=salt, **kwargs)
