@@ -169,15 +169,155 @@ import json
 import re
 from string import Template
 import sys
+from uuid import uuid4
 
 from webob.acceptparse import create_accept_header
 from webob.request import Request
 from webob.response import Response
-from webob.util import html_escape, text_
+from webob.util import bytes_, html_escape, text_
 
 tag_re = re.compile(r"<.*?>", re.S)
 br_re = re.compile(r"<br.*?>", re.I | re.S)
 comment_re = re.compile(r"<!--|-->")
+
+ERROR_ID_ENVIRON_KEY = "webob.error_id"
+
+DISCLOSURE_STATUS = "status"
+DISCLOSURE_PUBLIC = "public"
+DISCLOSURE_RESTRICTED = "restricted"
+
+
+class ErrorDisclosure:
+    """Named disclosure layers used by HTTP exception rendering."""
+
+    status = DISCLOSURE_STATUS
+    public = DISCLOSURE_PUBLIC
+    restricted = DISCLOSURE_RESTRICTED
+
+
+def _error_id():
+    return uuid4().hex
+
+
+def _accept_match(environ):
+    accept_header = create_accept_header(
+        header_value=environ.get("HTTP_ACCEPT", "")
+    )
+    offers = accept_header.acceptable_offers(
+        offers=["text/html", "application/json"]
+    )
+    return offers[0][0] if offers else None
+
+
+def _content_type_for_environ(environ):
+    match = _accept_match(environ)
+    if match == "text/html":
+        return "text/html"
+    if match == "application/json":
+        return "application/json"
+    return "text/plain"
+
+
+def _error_document(exc, identity, disclosure, content_type):
+    document = {
+        "error_id": identity,
+        "status": exc.status,
+        "code": exc.status_int,
+        "title": exc.title,
+    }
+
+    if disclosure in (DISCLOSURE_PUBLIC, DISCLOSURE_RESTRICTED):
+        document["message"] = exc.public_message
+
+    if disclosure == DISCLOSURE_RESTRICTED:
+        diagnostics = {key: value for key, value in document.items() if value}
+        for key in ("explanation", "detail", "comment"):
+            value = getattr(exc, key)
+            if value:
+                document[key] = value
+                diagnostics[key] = value
+        document["diagnostics"] = diagnostics
+
+    if content_type == "application/json":
+        return json.dumps(document), content_type
+
+    if content_type == "text/html":
+        body = [
+            "<html>\n<head><title>{}</title></head>\n<body>".format(
+                html_escape(exc.status)
+            )
+        ]
+        for key, value in document.items():
+            if value is None or key == "diagnostics":
+                continue
+            body.append(
+                "<dt>{}</dt><dd>{}</dd>".format(
+                    html_escape(key), html_escape(value)
+                )
+            )
+        body.append("</body>\n</html>")
+        return "\n".join(body), "text/html"
+
+    lines = []
+    for key, value in document.items():
+        if value is None or key == "diagnostics":
+            continue
+        lines.append("{}: {}".format(key, html_escape(value)))
+    return "\n".join(lines), "text/plain"
+
+
+def _safe_headerlist(response):
+    return [
+        (name, value)
+        for name, value in response.headerlist
+        if name.lower() not in ("content-length", "content-type")
+    ]
+
+
+def _response_with_content_type(body, status, headerlist, content_type):
+    response = Response(body=body, status=status, content_type=content_type)
+    response.headerlist = headerlist + response.headerlist
+    return response
+
+
+def _clone_exception(exc, disclosure, identity):
+    replacement = exc.__class__(
+        detail=exc.detail,
+        headers=list(exc.headerlist),
+        comment=exc.comment,
+    )
+    replacement.explanation = exc.explanation
+    replacement.public_message = exc.public_message
+    replacement.error_id = identity
+    replacement.disclosure = disclosure
+    if hasattr(exc, "body_template"):
+        replacement.body_template = exc.body_template
+        replacement.body_template_obj = exc.body_template_obj
+    return replacement
+
+
+def _rewrite_response(response, identity, disclosure, environ):
+    content_type = _content_type_for_environ(environ)
+
+    status = response.status
+    title = status.split(" ", 1)[1] if " " in status else "Error"
+    original_body = getattr(response, "text", "") or ""
+    exc = WSGIHTTPException(detail=original_body, comment=original_body)
+    exc.status = status
+    exc.code = response.status_int
+    exc.title = title
+    exc.public_message = title
+    exc.explanation = title
+    body, content_type = _error_document(
+        exc, identity, disclosure, content_type
+    )
+
+    return _response_with_content_type(
+        body=bytes_(body, "utf-8"),
+        status=status,
+        headerlist=_safe_headerlist(response),
+        content_type=content_type,
+    )
 
 
 class _lazified:
@@ -269,6 +409,8 @@ ${body}""")
         comment=None,
         body_template=None,
         json_formatter=None,
+        error_id=None,
+        disclosure=DISCLOSURE_PUBLIC,
         **kw,
     ):
         Response.__init__(self, status=f"{self.code} {self.title}", **kw)
@@ -278,6 +420,9 @@ ${body}""")
             self.headers.extend(headers)
         self.detail = detail
         self.comment = comment
+        self.error_id = error_id
+        self.disclosure = disclosure
+        self.public_message = self.explanation
 
         if body_template is not None:
             self.body_template = body_template
@@ -292,6 +437,51 @@ ${body}""")
 
     def __str__(self):
         return self.detail or self.explanation
+
+    def bind_identity(self, environ):
+        identity = self.error_id
+        if identity is None:
+            identity = environ.get(ERROR_ID_ENVIRON_KEY)
+        if identity is None:
+            identity = _error_id()
+        self.error_id = identity
+        if isinstance(environ, dict):
+            environ[ERROR_ID_ENVIRON_KEY] = identity
+        return identity
+
+    def disclosure_document(self, environ, disclosure=None):
+        identity = self.bind_identity(environ)
+        disclosure = self.disclosure if disclosure is None else disclosure
+        if disclosure not in (
+            DISCLOSURE_STATUS,
+            DISCLOSURE_PUBLIC,
+            DISCLOSURE_RESTRICTED,
+        ):
+            raise ValueError("Unknown error disclosure layer: %r" % disclosure)
+        content_type = _content_type_for_environ(environ)
+        return _error_document(self, identity, disclosure, content_type)
+
+    def disclosed_response(self, environ, disclosure=None):
+        body, content_type = self.disclosure_document(environ, disclosure)
+        return _response_with_content_type(
+            body=bytes_(body, "utf-8"),
+            status=self.status,
+            headerlist=list(self.headerlist),
+            content_type=content_type,
+        )
+
+    def status_document(self, environ):
+        return self.disclosure_document(environ, DISCLOSURE_STATUS)
+
+    def public_document(self, environ):
+        return self.disclosure_document(environ, DISCLOSURE_PUBLIC)
+
+    def restricted_document(self, environ):
+        return self.disclosure_document(environ, DISCLOSURE_RESTRICTED)
+
+    def rewrite_exception(self, disclosure=None, error_id=None):
+        disclosure = self.disclosure if disclosure is None else disclosure
+        return _clone_exception(self, disclosure, error_id or self.error_id)
 
     def _make_body(self, environ, escape):
         escape = lazify(escape)
@@ -343,6 +533,7 @@ ${body}""")
         return json.dumps(jsonbody)
 
     def generate_response(self, environ, start_response):
+        self.bind_identity(environ)
         if self.content_length is not None:
             del self.content_length
         headerlist = list(self.headerlist)
@@ -371,6 +562,7 @@ ${body}""")
 
     def __call__(self, environ, start_response):
         is_head = environ["REQUEST_METHOD"] == "HEAD"
+        self.bind_identity(environ)
 
         if self.has_body or self.empty_body or is_head:
             app_iter = Response.__call__(self, environ, start_response)
@@ -1322,7 +1514,163 @@ class HTTPExceptionMiddleware:
             return parent_exc_info[1](environ, repl_start_response)
 
 
-__all__ = ["HTTPExceptionMiddleware", "status_map"]
+class ErrorDisclosureMiddleware:
+    """Render public errors while recording restricted rewrite events."""
+
+    def __init__(
+        self,
+        application,
+        recorder=None,
+        disclosure=DISCLOSURE_PUBLIC,
+        error_id_environ_key=ERROR_ID_ENVIRON_KEY,
+    ):
+        if disclosure not in (DISCLOSURE_PUBLIC, DISCLOSURE_RESTRICTED):
+            raise ValueError("Unknown error disclosure layer: %r" % disclosure)
+        self.application = application
+        self.recorder = recorder
+        self.disclosure = disclosure
+        self.error_id_environ_key = error_id_environ_key
+
+    def _record(self, event):
+        if self.recorder is not None:
+            if hasattr(self.recorder, "append"):
+                self.recorder.append(event)
+            else:
+                self.recorder(event)
+
+    def _identity(self, environ):
+        identity = environ.get(self.error_id_environ_key) or _error_id()
+        environ[self.error_id_environ_key] = identity
+        return identity
+
+    def _record_rewrite(
+        self,
+        stage,
+        response,
+        identity,
+        environ,
+        exc=None,
+        diagnostic_body=None,
+    ):
+        event = {
+            "stage": stage,
+            "identity": identity,
+            "status": response.status,
+            "status_int": response.status_int,
+            "content_type": response.content_type,
+            "path": environ.get("PATH_INFO", ""),
+            "body": response.text if diagnostic_body is None else diagnostic_body,
+        }
+        if exc is not None:
+            event["detail"] = exc.detail
+            event["comment"] = exc.comment
+        else:
+            event["detail"] = diagnostic_body or response.text
+        self._record(event)
+
+    def _rewrite_exception(self, exc, environ):
+        if not isinstance(exc, WSGIHTTPException):
+            captured = []
+
+            def capture_start_response(status, headers, exc_info=None):
+                captured[:] = [status, headers, exc_info]
+
+            app_iter = exc(environ, capture_start_response)
+            response = Response(
+                app_iter=app_iter,
+                status=captured[0],
+                headerlist=list(captured[1]),
+            )
+            return self._rewrite_local_response(response, environ)
+
+        identity = exc.bind_identity(environ)
+        self._record(
+            {
+                "stage": DISCLOSURE_STATUS,
+                "identity": identity,
+                "status": exc.status,
+                "status_int": exc.status_int,
+                "path": environ.get("PATH_INFO", ""),
+            }
+        )
+        public = exc.rewrite_exception(DISCLOSURE_PUBLIC, identity)
+        response = public.disclosed_response(environ, DISCLOSURE_PUBLIC)
+        self._record_rewrite(
+            DISCLOSURE_PUBLIC, response, identity, environ, exc
+        )
+        restricted = exc.rewrite_exception(DISCLOSURE_RESTRICTED, identity)
+        restricted_response = restricted.disclosed_response(
+            environ, DISCLOSURE_RESTRICTED
+        )
+        self._record_rewrite(
+            DISCLOSURE_RESTRICTED,
+            restricted_response,
+            identity,
+            environ,
+            exc,
+            diagnostic_body=exc.detail,
+        )
+        if self.disclosure == DISCLOSURE_RESTRICTED:
+            return restricted_response
+        return response
+
+    def _rewrite_local_response(self, response, environ):
+        identity = self._identity(environ)
+        public_response = _rewrite_response(
+            response, identity, DISCLOSURE_PUBLIC, environ
+        )
+        self._record_rewrite(
+            DISCLOSURE_PUBLIC, public_response, identity, environ
+        )
+        restricted_response = _rewrite_response(
+            response, identity, DISCLOSURE_RESTRICTED, environ
+        )
+        self._record_rewrite(
+            DISCLOSURE_RESTRICTED,
+            restricted_response,
+            identity,
+            environ,
+            diagnostic_body=response.text,
+        )
+        if self.disclosure == DISCLOSURE_RESTRICTED:
+            return restricted_response
+        return public_response
+
+    def __call__(self, environ, start_response):
+        identity = self._identity(environ)
+        captured = []
+
+        def capture_start_response(status, headers, exc_info=None):
+            captured[:] = [status, headers, exc_info]
+
+        try:
+            app_iter = self.application(environ, capture_start_response)
+        except HTTPException as exc:
+            response = self._rewrite_exception(exc, environ)
+            return response(environ, start_response)
+
+        response = Response(
+            app_iter=app_iter,
+            status=captured[0],
+            headerlist=list(captured[1]),
+        )
+        if response.status_int < 400:
+            return response(environ, start_response)
+
+        response = self._rewrite_local_response(response, environ)
+        return response(environ, start_response)
+
+
+__all__ = [
+    "DISCLOSURE_PUBLIC",
+    "DISCLOSURE_RESTRICTED",
+    "DISCLOSURE_STATUS",
+    "ERROR_ID_ENVIRON_KEY",
+    "ErrorDisclosure",
+    "ErrorDisclosureMiddleware",
+    "HTTPExceptionMiddleware",
+    "status_map",
+]
 status_map = {}
 
 for name, value in list(globals().items()):

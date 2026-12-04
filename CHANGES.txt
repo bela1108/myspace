@@ -47,6 +47,11 @@ Security Fix
 Feature
 ~~~~~~~
 
+- Add explicit status, public, and restricted HTTP exception disclosure
+  layers with an error identity that is propagated through WSGI subrequests.
+  ErrorDisclosureMiddleware can rewrite local error responses in two stages
+  while recording each stage for backend collection.
+
 - Rename "master" git branch to "main"
 
 - Add support for Python 3.12.

@@ -8,6 +8,8 @@ HTTP Exceptions
 
 .. autoexception:: HTTPException
 .. autoexception:: WSGIHTTPException
+.. autoclass:: ErrorDisclosure
+.. autoexception:: ErrorDisclosureMiddleware
 .. autoexception:: HTTPError
 .. autoexception:: HTTPRedirection
 .. autoexception:: HTTPOk
@@ -61,4 +63,3 @@ HTTP Exceptions
 .. autoexception:: HTTPInsufficientStorage
 .. autoexception:: HTTPNetworkAuthenticationRequired
 .. autoexception:: HTTPExceptionMiddleware
-

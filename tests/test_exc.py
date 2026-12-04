@@ -3,8 +3,16 @@ import json
 import pytest
 
 from webob import exc as webob_exc
+from webob import Response
 from webob.dec import wsgify
 from webob.request import Request
+
+
+def make_environ(accept=None, **environ):
+    headers = {}
+    if accept is not None:
+        headers["Accept"] = accept
+    return Request.blank("/error", environ=environ, headers=headers).environ
 
 
 @wsgify
@@ -270,6 +278,148 @@ def test_WSGIHTTPException_allows_custom_json_formatter():
     )
     body = exc.json_body({})
     assert json.loads(body) == {"fake": True}
+
+
+def test_wsgi_http_exception_disclosure_layers_have_separate_documents():
+    error = webob_exc.HTTPBadRequest(
+        detail="private detail", comment="private comment"
+    )
+    environ = make_environ("application/json")
+
+    status_body, content_type = error.disclosure_document(
+        environ, webob_exc.DISCLOSURE_STATUS
+    )
+    public_body, _ = error.disclosure_document(
+        environ, webob_exc.DISCLOSURE_PUBLIC
+    )
+    restricted_body, _ = error.disclosure_document(
+        environ, webob_exc.DISCLOSURE_RESTRICTED
+    )
+
+    status_document = json.loads(status_body)
+    public_document = json.loads(public_body)
+    restricted_document = json.loads(restricted_body)
+
+    assert content_type == "application/json"
+    assert status_document == {
+        "error_id": error.error_id,
+        "status": "400 Bad Request",
+        "code": 400,
+        "title": "Bad Request",
+    }
+    assert "message" not in status_document
+    assert public_document["message"] == error.explanation
+    assert "private detail" not in public_body
+    assert "private comment" not in public_body
+    assert restricted_document["detail"] == "private detail"
+    assert restricted_document["comment"] == "private comment"
+    assert restricted_document["diagnostics"]["error_id"] == error.error_id
+
+
+def test_wsgi_http_exception_disclosure_identity_passes_to_subrequest():
+    error = webob_exc.HTTPBadRequest()
+    outer_environ = make_environ()
+    identity = error.bind_identity(outer_environ)
+    subrequest_environ = make_environ()
+    subrequest_environ[webob_exc.ERROR_ID_ENVIRON_KEY] = outer_environ[
+        webob_exc.ERROR_ID_ENVIRON_KEY
+    ]
+
+    subrequest_error = webob_exc.HTTPBadRequest()
+    subrequest_identity = subrequest_error.bind_identity(subrequest_environ)
+
+    assert identity == subrequest_identity
+    assert outer_environ[webob_exc.ERROR_ID_ENVIRON_KEY] == identity
+
+
+@pytest.mark.parametrize(
+    ("accept", "content_type"),
+    [
+        ("application/json", "application/json"),
+        ("text/html", "text/html; charset=UTF-8"),
+    ],
+)
+def test_wsgi_http_exception_json_and_html_explain_same_thing(
+    accept, content_type
+):
+    error = webob_exc.HTTPBadRequest(detail="private detail")
+    environ = make_environ(accept)
+    response = error.disclosed_response(
+        environ, webob_exc.DISCLOSURE_PUBLIC
+    )
+
+    assert response.status == "400 Bad Request"
+    assert response.headers["Content-Type"] == content_type
+    assert "private detail" not in response.text
+    assert error.error_id in response.text
+    assert error.explanation in response.text
+
+
+def test_wsgi_http_exception_rewrite_exception_keeps_identity():
+    error = webob_exc.HTTPBadRequest(
+        detail="private detail", comment="private comment"
+    )
+    identity = error.bind_identity(make_environ())
+
+    public_error = error.rewrite_exception(webob_exc.DISCLOSURE_PUBLIC)
+
+    assert public_error is not error
+    assert public_error.error_id == identity
+    assert public_error.disclosure == webob_exc.DISCLOSURE_PUBLIC
+    assert public_error.detail == "private detail"
+
+    public_environ = make_environ("text/html")
+    public_environ[webob_exc.ERROR_ID_ENVIRON_KEY] = identity
+    public_response = public_error.disclosed_response(public_environ)
+
+    assert public_response.content_type == "text/html"
+    assert identity in public_response.text
+
+
+def test_wsgi_http_exception_plain_text_disclosure():
+    error = webob_exc.HTTPBadRequest(error_id="plain-identity")
+    response = error.disclosed_response(
+        make_environ("text/plain"), webob_exc.DISCLOSURE_STATUS
+    )
+
+    assert response.content_type == "text/plain"
+    assert response.text == (
+        "error_id: plain-identity\n"
+        "status: 400 Bad Request\n"
+        "code: 400\n"
+        "title: Bad Request"
+    )
+
+
+def test_wsgi_http_exception_named_disclosure_documents():
+    error = webob_exc.HTTPBadRequest(detail="private")
+    environ = make_environ("application/json")
+
+    assert json.loads(error.status_document(environ)[0])["status"] == (
+        "400 Bad Request"
+    )
+    assert "private" not in error.public_document(environ)[0]
+    assert (
+        json.loads(error.restricted_document(environ)[0])["detail"]
+        == "private"
+    )
+
+
+def test_wsgi_http_exception_restricted_document_omits_empty_diagnostics():
+    error = webob_exc.HTTPBadRequest()
+    document = json.loads(
+        error.restricted_document(make_environ("application/json"))[0]
+    )
+
+    assert "detail" not in document
+    assert "comment" not in document
+    assert document["diagnostics"]["message"] == error.explanation
+
+
+def test_wsgi_http_exception_rejects_unknown_disclosure_layer():
+    error = webob_exc.HTTPBadRequest()
+    with pytest.raises(ValueError):
+        error.disclosure_document(make_environ(), "internal")
 
 
 def test_WSGIHTTPException_generate_response():
@@ -621,6 +771,234 @@ def test_HTTPExceptionMiddleware_exception_exc_info_none():
         assert res is None
     finally:
         webob_exc.sys = old_sys
+
+
+def test_error_disclosure_middleware_rewrites_local_response_in_two_stages():
+    def application(environ, start_response):
+        response = Response(
+            "database password=secret",
+            status="500 Internal Server Error",
+            content_type="text/plain",
+        )
+        return response(environ, start_response)
+
+    events = []
+    request = Request.blank(
+        "/local-error", headers={"Accept": "application/json"}
+    )
+    middleware = webob_exc.ErrorDisclosureMiddleware(application, events)
+    response = request.get_response(middleware)
+
+    assert response.status_int == 500
+    assert response.content_type == "application/json"
+    assert "database password=secret" not in response.text
+    document = response.json
+    assert document["title"] == "Internal Server Error"
+    assert document["message"] == "Internal Server Error"
+    assert [event["stage"] for event in events] == [
+        "public",
+        "restricted",
+    ]
+    assert events[0]["identity"] == events[1]["identity"]
+    assert events[0]["identity"] == document["error_id"]
+    assert events[0]["body"] == response.text
+    assert "database password=secret" in events[1]["body"]
+
+
+def test_error_disclosure_middleware_json_and_html_are_consistent():
+    def application(environ, start_response):
+        response = Response(
+            "database password=secret", status="500 Internal Server Error"
+        )
+        return response(environ, start_response)
+
+    json_request = Request.blank(
+        "/local-error", headers={"Accept": "application/json"}
+    )
+    json_request.environ[webob_exc.ERROR_ID_ENVIRON_KEY] = "shared-identity"
+    json_response = json_request.get_response(
+        webob_exc.ErrorDisclosureMiddleware(application)
+    )
+    html_request = Request.blank(
+        "/local-error", headers={"Accept": "text/html"}
+    )
+    html_request.environ[webob_exc.ERROR_ID_ENVIRON_KEY] = "shared-identity"
+    html_response = html_request.get_response(
+        webob_exc.ErrorDisclosureMiddleware(application)
+    )
+
+    assert html_response.content_type == "text/html"
+    for key, value in json_response.json.items():
+        assert f"<dt>{key}</dt><dd>{value}</dd>" in html_response.text
+    assert "database password=secret" not in html_response.text
+
+
+def test_error_disclosure_middleware_rewrites_raised_exception():
+    def application(environ, start_response):
+        raise webob_exc.HTTPBadRequest(
+            detail="request secret", comment="diagnostic secret"
+        )
+
+    events = []
+    request = Request.blank(
+        "/raised-error", headers={"Accept": "application/json"}
+    )
+    response = request.get_response(
+        webob_exc.ErrorDisclosureMiddleware(application, events)
+    )
+
+    assert response.status_int == 400
+    assert response.content_type == "application/json"
+    assert "request secret" not in response.text
+    assert "diagnostic secret" not in response.text
+    assert [event["stage"] for event in events] == [
+        "status",
+        "public",
+        "restricted",
+    ]
+    assert len({event["identity"] for event in events}) == 1
+    assert events[1]["detail"] == "request secret"
+    assert events[2]["comment"] == "diagnostic secret"
+
+
+def test_error_disclosure_middleware_rewrites_generic_http_exception():
+    def wsgi_response(environ, start_response):
+        return Response(
+            "generic secret",
+            status="503 Service Unavailable",
+            content_type="text/plain",
+        )(environ, start_response)
+
+    def application(environ, start_response):
+        raise webob_exc.HTTPException(None, wsgi_response)
+
+    events = []
+    request = Request.blank(
+        "/generic-error", headers={"Accept": "application/json"}
+    )
+    response = request.get_response(
+        webob_exc.ErrorDisclosureMiddleware(application, events)
+    )
+
+    assert response.status_int == 503
+    assert "generic secret" not in response.text
+    assert [event["stage"] for event in events] == [
+        "public",
+        "restricted",
+    ]
+    assert "generic secret" in events[1]["body"]
+
+
+def test_error_disclosure_middleware_composes_with_exception_middleware():
+    def application(environ, start_response):
+        raise webob_exc.HTTPBadRequest(detail="wrapped secret")
+
+    wrapped = webob_exc.HTTPExceptionMiddleware(application)
+    events = []
+    request = Request.blank(
+        "/wrapped-error", headers={"Accept": "application/json"}
+    )
+    response = request.get_response(
+        webob_exc.ErrorDisclosureMiddleware(wrapped, events)
+    )
+
+    assert response.status_int == 400
+    assert "wrapped secret" not in response.text
+    assert [event["stage"] for event in events] == [
+        "public",
+        "restricted",
+    ]
+
+
+def test_error_disclosure_middleware_preserves_identity_for_subrequests():
+    seen = []
+
+    def application(environ, start_response):
+        seen.append(environ[webob_exc.ERROR_ID_ENVIRON_KEY])
+        response = Response("failure", status="502 Bad Gateway")
+        return response(environ, start_response)
+
+    request = Request.blank(
+        "/subrequest", headers={"Accept": "application/json"}
+    )
+    request.environ[webob_exc.ERROR_ID_ENVIRON_KEY] = "request-identity"
+    response = request.get_response(
+        webob_exc.ErrorDisclosureMiddleware(application, [])
+    )
+
+    assert seen == ["request-identity"]
+    assert response.json["error_id"] == "request-identity"
+
+
+def test_error_disclosure_middleware_restricted_mode_returns_diagnostics():
+    def application(environ, start_response):
+        response = Response(
+            "database password=secret", status="500 Internal Server Error"
+        )
+        return response(environ, start_response)
+
+    events = []
+    request = Request.blank(
+        "/local-error", headers={"Accept": "application/json"}
+    )
+    middleware = webob_exc.ErrorDisclosureMiddleware(
+        application,
+        events,
+        disclosure=webob_exc.DISCLOSURE_RESTRICTED,
+    )
+    response = request.get_response(middleware)
+
+    assert response.json["detail"] == "database password=secret"
+    assert response.json["comment"] == "database password=secret"
+    assert [event["stage"] for event in events] == [
+        "public",
+        "restricted",
+    ]
+
+
+def test_error_disclosure_middleware_leaves_success_response_alone():
+    def application(environ, start_response):
+        response = Response("ok")
+        return response(environ, start_response)
+
+    events = []
+    response = Request.blank("/ok").get_response(
+        webob_exc.ErrorDisclosureMiddleware(application, events)
+    )
+
+    assert response.text == "ok"
+    assert events == []
+
+
+def test_error_disclosure_middleware_accepts_callable_recorder():
+    def application(environ, start_response):
+        return Response("failure", status="500 Internal Server Error")(
+            environ, start_response
+        )
+
+    events = []
+    request = Request.blank(
+        "/callable-recorder", headers={"Accept": "application/json"}
+    )
+    middleware = webob_exc.ErrorDisclosureMiddleware(
+        application, lambda event: events.append(event)
+    )
+    request.get_response(middleware)
+
+    assert [event["stage"] for event in events] == [
+        "public",
+        "restricted",
+    ]
+
+
+def test_error_disclosure_middleware_rejects_status_layer():
+    with pytest.raises(ValueError):
+        webob_exc.ErrorDisclosureMiddleware(
+            None, disclosure=webob_exc.DISCLOSURE_STATUS
+        )
+
+    with pytest.raises(ValueError):
+        webob_exc.ErrorDisclosureMiddleware(None, disclosure="internal")
 
 
 def test_status_map_is_deterministic():
