@@ -5,6 +5,8 @@ import sqlite3
 from collections.abc import AsyncIterator, Iterable
 from typing import Any, Callable, Optional, TYPE_CHECKING
 
+from .readset import ReadSetReceipt
+
 if TYPE_CHECKING:
     from .core import Connection
 
@@ -14,6 +16,7 @@ class Cursor:
         self.iter_chunk_size = conn._iter_chunk_size
         self._conn = conn
         self._cursor = cursor
+        self._read_set_receipt: Optional[ReadSetReceipt] = None
 
     def __aiter__(self) -> AsyncIterator[sqlite3.Row]:
         """The cursor proxy is also an async iterator."""
@@ -32,13 +35,43 @@ class Cursor:
         return await self._conn._execute(fn, *args, **kwargs)
 
     async def execute(
-        self, sql: str, parameters: Optional[Iterable[Any]] = None
+        self,
+        sql: str,
+        parameters: Optional[Iterable[Any]] = None,
+        *,
+        read_set: bool = False,
     ) -> "Cursor":
-        """Execute the given query."""
+        """Execute the given query.
+
+        If ``read_set`` is true, attach a receipt for only this execution to
+        the cursor. A previous receipt on the cursor is discarded.
+        """
         if parameters is None:
             parameters = []
+        self._read_set_receipt = None
+        if read_set:
+            _, receipt = await self._conn._execute(
+                self._conn._execute_read_set_on_cursor,
+                self._cursor,
+                sql,
+                parameters,
+            )
+            self._read_set_receipt = receipt
+            return self
         await self._execute(self._cursor.execute, sql, parameters)
         return self
+
+    async def execute_read_set(
+        self, sql: str, parameters: Optional[Iterable[Any]] = None
+    ) -> "Cursor":
+        """Execute the given query and return this cursor with its receipt."""
+        return await self.execute(sql, parameters, read_set=True)
+
+    async def execute_with_read_set(
+        self, sql: str, parameters: Optional[Iterable[Any]] = None
+    ) -> "Cursor":
+        """Alias for :meth:`execute_read_set`."""
+        return await self.execute(sql, parameters, read_set=True)
 
     async def executemany(
         self, sql: str, parameters: Iterable[Iterable[Any]]
@@ -108,3 +141,22 @@ class Cursor:
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         await self.close()
+
+    @property
+    def read_set_receipt(self) -> Optional[ReadSetReceipt]:
+        """Receipt for the most recent read-set execution, if requested."""
+        return self._read_set_receipt
+
+    @property
+    def read_receipt(self) -> Optional[ReadSetReceipt]:
+        return self._read_set_receipt
+
+    @property
+    def read_set(self) -> Optional[ReadSetReceipt]:
+        return self._read_set_receipt
+
+    @property
+    def read_set_token(self) -> Optional[str]:
+        if self._read_set_receipt is None:
+            return None
+        return self._read_set_receipt.query_token

@@ -12,16 +12,35 @@ from collections.abc import AsyncIterator, Generator, Iterable
 from functools import partial
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
-from threading import Thread
+from threading import Thread, get_ident
 from typing import Any, Callable, Literal, Optional, Union
+from uuid import uuid4
 from warnings import warn
 
 from .context import contextmanager
 from .cursor import Cursor
+from .readset import (
+    AuthorizerEvent,
+    ReadSetReceipt,
+    ReadSource,
+    READ_SET_COMPLETE,
+    READ_SET_UNKNOWN,
+    UNKNOWN_ANALYSIS_FAILED,
+    UNKNOWN_AUTHORIZER_UNAVAILABLE,
+    UNKNOWN_PREPARE_FAILED,
+    UNKNOWN_STATEMENT_CACHE,
+    ViewContext,
+    WorkerThreadEvidence,
+    classify_reads,
+    load_schema_types,
+    now_thread,
+)
 
 __all__ = ["connect", "Connection", "Cursor"]
 
-AuthorizerCallback = Callable[[int, str, str, str, str], int]
+AuthorizerCallback = Callable[
+    [int, Optional[str], Optional[str], Optional[str], Optional[str]], int
+]
 
 LOG = logging.getLogger("aiosqlite")
 
@@ -88,6 +107,7 @@ class Connection:
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._authorizer_callback: Optional[AuthorizerCallback] = None
 
         if loop is not None:
             warn(
@@ -159,6 +179,204 @@ class Connection:
 
         return await future
 
+    def _execute_read_set_on_connection(
+        self, sql: str, parameters: Any
+    ) -> tuple[sqlite3.Cursor, ReadSetReceipt]:
+        return self._execute_with_read_set(
+            sql, lambda: self._conn.execute(sql, parameters)
+        )
+
+    def _execute_read_set_on_cursor(
+        self, cursor: sqlite3.Cursor, sql: str, parameters: Any
+    ) -> tuple[sqlite3.Cursor, ReadSetReceipt]:
+        return self._execute_with_read_set(sql, lambda: cursor.execute(sql, parameters))
+
+    def _execute_with_read_set(
+        self, sql: str, execute: Callable[[], sqlite3.Cursor]
+    ) -> tuple[sqlite3.Cursor, ReadSetReceipt]:
+        """Run one query while collecting only its authorizer observations."""
+        conn = self._conn
+        previous = self._authorizer_callback
+        query_token = uuid4().hex
+        events: list[AuthorizerEvent] = []
+        collecting = [True]
+
+        def authorizer(
+            action_code: int,
+            arg1: Optional[str],
+            arg2: Optional[str],
+            db_name: Optional[str],
+            trigger_name: Optional[str],
+        ) -> int:
+            if collecting[0]:
+                events.append(
+                    AuthorizerEvent(
+                        action_code=action_code,
+                        arg1=arg1,
+                        arg2=arg2,
+                        database=db_name,
+                        trigger_name=trigger_name,
+                        query_token=query_token,
+                        thread_ident=get_ident(),
+                    )
+                )
+                if previous is not None:
+                    return previous(action_code, arg1, arg2, db_name, trigger_name)
+            return sqlite3.SQLITE_OK
+
+        try:
+            conn.set_authorizer(authorizer)
+        except (AttributeError, TypeError, sqlite3.NotSupportedError) as exc:
+            try:
+                cursor = execute()
+            except BaseException as query_error:
+                self._attach_receipt(
+                    query_error,
+                    self._unknown_receipt(
+                        sql,
+                        query_token,
+                        UNKNOWN_AUTHORIZER_UNAVAILABLE,
+                        (),
+                        (),
+                        (),
+                        query_error,
+                        str(exc),
+                    ),
+                )
+                raise
+            return cursor, self._unknown_receipt(
+                sql,
+                query_token,
+                UNKNOWN_AUTHORIZER_UNAVAILABLE,
+                (),
+                (),
+                (),
+                None,
+                str(exc),
+            )
+
+        cursor: Optional[sqlite3.Cursor] = None
+        failure: Optional[BaseException] = None
+        try:
+            cursor = execute()
+        except BaseException as exc:  # noqa B036
+            failure = exc
+        finally:
+            collecting[0] = False
+
+        event_tuple = tuple(events)
+        try:
+            schema_types = load_schema_types(conn, event_tuple)
+        except Exception:
+            schema_types = {}
+
+        try:
+            conn.set_authorizer(previous)
+        except Exception:
+            # Older sqlite3 versions do not accept None to clear an authorizer.
+            try:
+                conn.set_authorizer(lambda *args: sqlite3.SQLITE_OK)
+            except Exception:
+                LOG.exception("failed to restore sqlite authorizer")
+
+        worker_thread = now_thread(query_token)
+        try:
+            sources, views = classify_reads(event_tuple, schema_types)
+        except Exception as exc:
+            if failure is None:
+                assert cursor is not None
+                return cursor, self._unknown_receipt(
+                    sql,
+                    query_token,
+                    UNKNOWN_ANALYSIS_FAILED,
+                    (),
+                    (),
+                    event_tuple,
+                    None,
+                    str(exc),
+                    worker_thread,
+                )
+            sources, views = (), ()
+
+        if failure is not None:
+            receipt = self._unknown_receipt(
+                sql,
+                query_token,
+                UNKNOWN_PREPARE_FAILED,
+                sources,
+                views,
+                event_tuple,
+                failure,
+                worker_thread=worker_thread,
+            )
+            self._attach_receipt(failure, receipt)
+            raise failure
+
+        assert cursor is not None
+
+        if not event_tuple:
+            return cursor, self._unknown_receipt(
+                sql,
+                query_token,
+                UNKNOWN_STATEMENT_CACHE,
+                (),
+                (),
+                (),
+                None,
+                (
+                    "the authorizer callback was not invoked; a cached statement "
+                    "may have run without reauthorization"
+                ),
+                worker_thread,
+            )
+
+        receipt = ReadSetReceipt(
+            sql=sql,
+            status=READ_SET_COMPLETE,
+            unknown_reason=None,
+            sources=sources,
+            views=views,
+            authorizer_events=event_tuple,
+            worker_thread=worker_thread,
+            query_token=query_token,
+            cursor_token=query_token,
+        )
+        return cursor, receipt
+
+    @staticmethod
+    def _attach_receipt(failure: BaseException, receipt: ReadSetReceipt) -> None:
+        try:
+            setattr(failure, "read_set_receipt", receipt)
+        except Exception:
+            LOG.exception("failed to attach read-set receipt to exception")
+
+    @staticmethod
+    def _unknown_receipt(
+        sql: str,
+        query_token: str,
+        reason: str,
+        sources: Iterable[ReadSource],
+        views: Iterable[ViewContext],
+        events: Iterable[AuthorizerEvent],
+        failure: Optional[BaseException],
+        detail: Optional[str] = None,
+        worker_thread: Optional[WorkerThreadEvidence] = None,
+    ) -> ReadSetReceipt:
+        return ReadSetReceipt(
+            sql=sql,
+            status=READ_SET_UNKNOWN,
+            unknown_reason=reason,
+            unknown_detail=detail,
+            sources=tuple(sources),
+            views=tuple(views),
+            authorizer_events=tuple(events),
+            worker_thread=worker_thread or now_thread(query_token),
+            query_token=query_token,
+            cursor_token=query_token,
+            exception_type=type(failure).__name__ if failure is not None else None,
+            exception_message=str(failure) if failure is not None else None,
+        )
+
     async def _connect(self) -> "Connection":
         """Connect to the actual sqlite database."""
         if self._connection is None:
@@ -215,13 +433,43 @@ class Connection:
 
     @contextmanager
     async def execute(
-        self, sql: str, parameters: Optional[Iterable[Any]] = None
+        self,
+        sql: str,
+        parameters: Optional[Iterable[Any]] = None,
+        *,
+        read_set: bool = False,
     ) -> Cursor:
-        """Helper to create a cursor and execute the given query."""
+        """Helper to create a cursor and execute the given query.
+
+        When ``read_set`` is true, the returned cursor carries a
+        :class:`~aiosqlite.readset.ReadSetReceipt` describing only the
+        authorizer observations made while preparing this query.
+        """
         if parameters is None:
             parameters = []
+        if read_set:
+            sqlite_cursor, receipt = await self._execute(
+                self._execute_read_set_on_connection, sql, parameters
+            )
+            cursor = Cursor(self, sqlite_cursor)
+            cursor._read_set_receipt = receipt
+            return cursor
         cursor = await self._execute(self._conn.execute, sql, parameters)
         return Cursor(self, cursor)
+
+    @contextmanager
+    async def execute_read_set(
+        self, sql: str, parameters: Optional[Iterable[Any]] = None
+    ) -> Cursor:
+        """Execute one query and attach its read-set receipt to the cursor."""
+        return await self.execute(sql, parameters, read_set=True)
+
+    @contextmanager
+    async def execute_with_read_set(
+        self, sql: str, parameters: Optional[Iterable[Any]] = None
+    ) -> Cursor:
+        """Alias for :meth:`execute_read_set`."""
+        return await self.execute(sql, parameters, read_set=True)
 
     @contextmanager
     async def execute_insert(
@@ -369,7 +617,12 @@ class Connection:
 
             Pass ``None`` to remove the authorizer.
         """
-        await self._execute(self._conn.set_authorizer, authorizer_callback)
+
+        def apply_authorizer() -> None:
+            self._conn.set_authorizer(authorizer_callback)
+            self._authorizer_callback = authorizer_callback
+
+        await self._execute(apply_authorizer)
 
     async def iterdump(self) -> AsyncIterator[str]:
         """

@@ -381,6 +381,190 @@ class SmokeTest(IsolatedAsyncioTestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 await db.execute("CREATE TABLE test_exception (id INTEGER)")
 
+    async def test_read_set_two_views_interleaved(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute(
+                "CREATE TABLE evidence (id INTEGER, alpha TEXT, beta TEXT)"
+            )
+            await db.executemany(
+                "INSERT INTO evidence VALUES (?, ?, ?)",
+                [(1, "a1", "b1"), (2, "a2", "b2")],
+            )
+            await db.execute("CREATE VIEW alpha_view AS SELECT id, alpha FROM evidence")
+            await db.execute("CREATE VIEW beta_view AS SELECT id, beta FROM evidence")
+
+            async def query(sql):
+                cursor = await db.execute(sql, read_set=True)
+                first = await cursor.fetchone()
+                await asyncio.sleep(0)
+                rest = await cursor.fetchall()
+                receipt = cursor.read_set_receipt
+                token = cursor.read_set_token
+                await cursor.close()
+                return (first, *rest), receipt, token
+
+            async def noise():
+                async with db.execute("SELECT count(*) FROM evidence") as cursor:
+                    return await cursor.fetchall()
+
+            alpha, beta, unrelated = await asyncio.gather(
+                query("SELECT id, alpha FROM alpha_view"),
+                query("SELECT id, beta FROM beta_view"),
+                noise(),
+            )
+
+            alpha_rows, alpha_receipt, alpha_token = alpha
+            beta_rows, beta_receipt, beta_token = beta
+            self.assertEqual(alpha_rows, ((1, "a1"), (2, "a2")))
+            self.assertEqual(beta_rows, ((1, "b1"), (2, "b2")))
+            self.assertEqual(unrelated, [(2,)])
+
+            self.assertEqual(alpha_receipt.status, "complete")
+            self.assertEqual(alpha_receipt.source_names, ("main.evidence",))
+            self.assertEqual(alpha_receipt.view_names, ("alpha_view",))
+            self.assertEqual(alpha_receipt.sources[0].columns, ("id", "alpha"))
+            self.assertEqual(alpha_receipt.sources[0].upstream_views, ("alpha_view",))
+            self.assertEqual(alpha_receipt.cursor_token, alpha_token)
+            self.assertEqual(alpha_receipt.worker_thread.ident, db._thread.ident)
+
+            self.assertEqual(beta_receipt.status, "complete")
+            self.assertEqual(beta_receipt.source_names, ("main.evidence",))
+            self.assertEqual(beta_receipt.view_names, ("beta_view",))
+            self.assertEqual(beta_receipt.sources[0].columns, ("id", "beta"))
+            self.assertEqual(beta_receipt.sources[0].upstream_views, ("beta_view",))
+            self.assertEqual(beta_receipt.cursor_token, beta_token)
+            self.assertEqual(beta_receipt.report()["views"][0]["name"], "beta_view")
+
+    async def test_read_set_separates_direct_temp_and_view_sources(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE base_table (id INTEGER, value TEXT)")
+            await db.execute("INSERT INTO base_table VALUES (1, 'base')")
+            await db.execute("CREATE TEMP TABLE scratch_table (id INTEGER, note TEXT)")
+            await db.execute("INSERT INTO scratch_table VALUES (2, 'temp')")
+            await db.execute(
+                "CREATE TEMP VIEW scratch_view AS SELECT id, value FROM base_table"
+            )
+
+            direct = await db.execute("SELECT id, value FROM base_table", read_set=True)
+            temp = await db.execute("SELECT id, note FROM scratch_table", read_set=True)
+            through_view = await db.execute(
+                "SELECT id, value FROM scratch_view", read_set=True
+            )
+            await direct.fetchall()
+            await temp.fetchall()
+            await through_view.fetchall()
+
+            direct_receipt = direct.read_set_receipt
+            temp_receipt = temp.read_set_receipt
+            view_receipt = through_view.read_set_receipt
+
+            self.assertEqual(direct_receipt.source_names, ("main.base_table",))
+            self.assertEqual(direct_receipt.view_names, ())
+            self.assertEqual(direct_receipt.sources[0].origin, "table")
+            self.assertTrue(direct_receipt.sources[0].direct)
+
+            self.assertEqual(temp_receipt.source_names, ("temp.scratch_table",))
+            self.assertEqual(temp_receipt.view_names, ())
+            self.assertEqual(temp_receipt.sources[0].origin, "temp")
+            self.assertTrue(temp_receipt.sources[0].temporary)
+
+            self.assertEqual(view_receipt.source_names, ("main.base_table",))
+            self.assertEqual(view_receipt.view_names, ("scratch_view",))
+            self.assertTrue(view_receipt.views[0].temporary)
+            self.assertEqual(view_receipt.sources[0].upstream_views, ("scratch_view",))
+            self.assertEqual(view_receipt.sources[0].origin, "view")
+
+    async def test_read_set_prepare_failure_is_unknown(self):
+        async with aiosqlite.connect(self.db) as db:
+            with self.assertRaises(sqlite3.OperationalError) as caught:
+                await db.execute("SELECT * FROM missing_read_set_table", read_set=True)
+
+            receipt = caught.exception.read_set_receipt
+            self.assertTrue(receipt.unknown)
+            self.assertEqual(receipt.unknown_reason, "prepare_failed")
+            self.assertEqual(receipt.exception_type, "OperationalError")
+            self.assertIn("no such table", receipt.exception_message)
+
+    async def test_read_set_statement_cache_without_authorization_is_unknown(self):
+        class NoAuthorizerConnection:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def set_authorizer(self, callback):
+                return None
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE cached_table (id INTEGER)")
+            sql = "SELECT count(*) FROM cached_table"
+            await db.execute(sql)
+            db._connection = NoAuthorizerConnection(db._connection)
+
+            cursor = await db.execute(sql, read_set=True)
+            self.assertEqual(await cursor.fetchall(), [(0,)])
+            receipt = cursor.read_set_receipt
+            self.assertTrue(receipt.unknown)
+            self.assertEqual(
+                receipt.unknown_reason, "statement_cache_without_authorization"
+            )
+            self.assertEqual(receipt.source_names, ())
+
+    async def test_read_set_known_empty_read_set(self):
+        async with aiosqlite.connect(self.db) as db:
+            cursor = await db.execute("SELECT 1", read_set=True)
+            self.assertEqual(await cursor.fetchall(), [(1,)])
+            receipt = cursor.read_set_receipt
+            self.assertTrue(receipt.complete)
+            self.assertEqual(receipt.sources, ())
+            self.assertEqual(receipt.views, ())
+
+    async def test_read_set_preserves_existing_authorizer(self):
+        observed = []
+
+        def authorizer(action_code, arg1, arg2, db_name, trigger_name):
+            observed.append((action_code, arg1, db_name))
+            if (
+                action_code == sqlite3.SQLITE_READ
+                and db_name == "temp"
+                and arg1 == "blocked_table"
+            ):
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE source_table (id INTEGER)")
+            await db.execute("CREATE VIEW source_view AS SELECT id FROM source_table")
+            await db.execute("CREATE TEMP TABLE blocked_table (id INTEGER)")
+            await db.set_authorizer(authorizer)
+
+            cursor = await db.execute("SELECT id FROM source_view", read_set=True)
+            self.assertEqual(await cursor.fetchall(), [])
+            self.assertTrue(cursor.read_set_receipt.complete)
+            self.assertTrue(
+                any(action == sqlite3.SQLITE_READ for action, _, _ in observed)
+            )
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.execute("SELECT id FROM blocked_table")
+
+    async def test_read_set_cursor_execute_receipt_ownership(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE cursor_table (id INTEGER, value TEXT)")
+            await db.execute("INSERT INTO cursor_table VALUES (1, 'one')")
+
+            cursor = await db.cursor()
+            await cursor.execute("SELECT id, value FROM cursor_table", read_set=True)
+            receipt = cursor.read_set_receipt
+            self.assertEqual(await cursor.fetchall(), [(1, "one")])
+            self.assertEqual(receipt.status, "complete")
+            self.assertEqual(receipt.source_names, ("main.cursor_table",))
+            self.assertEqual(receipt.cursor_token, cursor.read_set_token)
+
+            await cursor.execute("SELECT id FROM cursor_table")
+            self.assertIsNone(cursor.read_set_receipt)
+
     async def test_connect_error(self):
         bad_db = Path("/something/that/shouldnt/exist.db")
         with self.assertRaisesRegex(OperationalError, "unable to open database"):
