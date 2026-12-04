@@ -4,8 +4,14 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
+from auditlog.ranges import (
+    get_range_field_config,
+    get_range_view,
+    user_can_view_exact_ranges,
+)
 
-def render_logentry_changes_html(log_entry):
+
+def render_logentry_changes_html(log_entry, user=None):
     changes = log_entry.changes_dict
     if not changes:
         return ""
@@ -24,7 +30,7 @@ def render_logentry_changes_html(log_entry):
 
     # Render regular field changes
     if atom_changes:
-        html_parts.append(_render_field_changes(log_entry, atom_changes))
+        html_parts.append(_render_field_changes(log_entry, atom_changes, user))
 
     # Render M2M relationship changes
     if m2m_changes:
@@ -59,16 +65,78 @@ def get_field_verbose_name(log_entry, field_name):
         return pretty_name(field_name)
 
 
-def _render_field_changes(log_entry, atom_changes):
+def _render_field_changes(log_entry, atom_changes, user=None):
     rows = []
     rows.append(_format_header("#", _("Field"), _("From"), _("To")))
 
     for i, (field, change) in enumerate(sorted(atom_changes.items()), 1):
         field_name = get_field_verbose_name(log_entry, field)
+        range_config = get_range_field_config(log_entry, field)
+        if range_config is not None and not user_can_view_exact_ranges(
+            user, range_config
+        ):
+            rows.append(_format_projection_row(i, field_name, log_entry, field, user))
+            continue
         values = ["***", "***"] if field == "password" else change
         rows.append(_format_row(i, field_name, *values))
 
     return f"<table>{''.join(rows)}</table>"
+
+
+def _format_projection_row(index, field_name, log_entry, field, user):
+    view = get_range_view(log_entry, field, user)
+    if view.get("access") == "range":
+        range_html = format_html(
+            '<span class="auditlog-range-label" data-bucket="{}">{}</span>',
+            view.get("bucket", ""),
+            view.get("label", ""),
+        )
+    else:
+        range_html = format_html(
+            '<span class="auditlog-range-unavailable">{}</span>',
+            view.get("label", _("Range unavailable")),
+        )
+    return format_html(
+        '<tr><td>{}</td><td>{}</td><td colspan="2">{}</td></tr>',
+        index,
+        field_name,
+        range_html,
+    )
+
+
+def render_range_summary(log_entry, user=None):
+    projections = getattr(log_entry, "range_projections", None)
+    if not isinstance(projections, dict) or not projections:
+        return ""
+
+    changes = log_entry.changes_dict or {}
+    parts = []
+    for field_name, projection in projections.items():
+        verbose_name = get_field_verbose_name(log_entry, field_name)
+        config = get_range_field_config(log_entry, field_name)
+        if user_can_view_exact_ranges(user, config):
+            change = changes.get(field_name)
+            if isinstance(change, (list, tuple)) and len(change) == 2:
+                content = f"{change[0]} → {change[1]}"
+            else:
+                content = str(projection.get("label") or projection.get("bucket", ""))
+            parts.append(
+                format_html(
+                    '<span class="auditlog-range-exact">{}</span>',
+                    f"{verbose_name}: {content}",
+                )
+            )
+        else:
+            label = projection.get("label") or projection.get("bucket") or ""
+            parts.append(
+                format_html(
+                    '<span class="auditlog-range-bucket" data-bucket="{}">{}: {}</span>',
+                    projection.get("bucket", ""),
+                    verbose_name,
+                    label,
+                )
+            )
+    return format_html_join(mark_safe("<br>"), "{}", ((part,) for part in parts))
 
 
 def _render_m2m_changes(log_entry, m2m_changes):

@@ -26,6 +26,7 @@ from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
 from auditlog.diff import get_mask_function
+from auditlog.ranges import build_range_projections
 
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
 
@@ -387,6 +388,11 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    range_projections = models.JSONField(
+        blank=True,
+        null=True,
+        verbose_name=_("range projections"),
+    )
 
     objects = LogEntryManager()
 
@@ -408,6 +414,11 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    def save(self, *args, **kwargs):
+        if self.range_projections is None:
+            self.range_projections = build_range_projections(self)
+        super().save(*args, **kwargs)
 
     @property
     def changes_dict(self):
@@ -541,6 +552,47 @@ class AbstractLogEntry(models.Model):
             changes_display_dict[verbose_name] = values_display
         return changes_display_dict
 
+    def changes_display_dict_for_user(self, user=None):
+        """
+        Return display changes with coarse range projections for unauthorized users.
+
+        Authorized users receive the ordinary raw display values. Users without exact-range
+        permission receive the same interval label for both sides of a projected field.
+        """
+        from auditlog.registry import auditlog
+        from auditlog.render import get_field_verbose_name
+        from auditlog.ranges import get_range_view
+
+        display_dict = dict(self.changes_display_dict)
+        model = self.content_type.model_class() if self.content_type_id else None
+        if model is None or not auditlog.contains(model):
+            return display_dict
+
+        model_fields = auditlog.get_model_fields(model)
+        for field_name in auditlog.get_range_fields(model):
+            model_field = model._meta.get_field(field_name)
+            base_key = (
+                model_fields["mapping_fields"].get(field_name)
+                or getattr(model_field, "verbose_name", None)
+                or field_name
+            )
+            verbose_name = get_field_verbose_name(self, field_name)
+            raw_display = display_dict.pop(base_key, None)
+            if base_key != verbose_name:
+                display_dict.pop(verbose_name, None)
+
+            view = get_range_view(self, field_name, user)
+            if view.get("access") == "exact":
+                if raw_display is not None:
+                    display_dict[verbose_name] = raw_display
+                continue
+
+            label = (
+                view.get("label") or view.get("bucket") or str(_("Range unavailable"))
+            )
+            display_dict[verbose_name] = [label, label]
+        return display_dict
+
     def _get_changes_display_for_fk_field(
         self, field: models.ForeignKey | models.OneToOneField, value: Any
     ) -> str:
@@ -572,6 +624,12 @@ class AbstractLogEntry(models.Model):
 class LogEntry(AbstractLogEntry):
     class Meta(AbstractLogEntry.Meta):
         swappable = "AUDITLOG_LOGENTRY_MODEL"
+        permissions = [
+            (
+                "view_restricted_change",
+                _("View exact values in restricted change ranges"),
+            ),
+        ]
 
 
 class AuditlogHistoryField(GenericRelation):

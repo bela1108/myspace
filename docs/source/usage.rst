@@ -167,6 +167,46 @@ the first half of the string with asterisks.
 
     Masking fields
 
+**Range projections for numeric changes**
+
+Masking is useful when the original value must not be stored. Numeric fields such as amounts can instead be projected into explicit, coarse intervals while the exact audit values remain available to authorized administrators.
+
+Register a field with the range_fields option and provide bucket thresholds or explicit buckets:
+
+.. code-block:: python
+
+    from decimal import Decimal
+
+    auditlog.register(
+        Payment,
+        range_fields={
+            "amount": {
+                "mode": "delta",
+                "thresholds": [Decimal("100"), Decimal("1000"), Decimal("10000")],
+            }
+        },
+    )
+
+The default mode is delta, which projects the absolute difference between the old and new values. The old_value, new_value and value modes are also supported. Thresholds define half-open buckets [lower, upper); the final bucket is open-ended. Two adjacent amounts in the same bucket, such as 1000.00 and 1001.00 with thresholds 1000 and 10000, receive the same bucket key, label and query result for users without exact-value permission.
+
+New log entries store the projection in LogEntry.range_projections. The generated Admin filter queries that projection rather than testing numeric thresholds against the hidden changes JSON. The per-field filter parameter has the form range_bucket_app_label_model_name_field_name and accepts a bucket key or __missing__.
+
+Users with superuser status or the auditlog.view_restricted_change permission see the original values in the Admin change list, change page and rendered history. They can also use the authorized exact query parameter:
+
+.. code-block:: text
+
+    /admin/auditlog/logentry/?exact_change=your_app.Payment.amount=1001.00
+
+The permission used by the exact-value check can be changed with AUDITLOG_RESTRICTED_RANGE_PERMISSION, and AUDITLOG_RESTRICTED_RANGE_GROUPS can grant the same access to Django groups. Users without that authorization receive only bucket labels. The bundled LogEntryAdmin also removes changes from search fields and rejects direct changes__... lookup parameters for those users, preventing threshold guessing through alternate Admin query channels.
+
+Rows created before the projection feature have no range_projections value. They are handled as the fixed Legacy / unclassified bucket (key __missing__). Run the backfill command to build projections for old rows that still contain parseable numeric changes:
+
+.. code-block:: bash
+
+    python manage.py auditlogbackfillranges
+
+Rows whose numeric values were already replaced by mask_fields cannot be reconstructed and remain unclassified.
+
 **Many-to-many fields**
 
 Changes to many-to-many fields are not tracked by default. If you want to enable tracking of a many-to-many field on a model, pass ``m2m_fields`` to the ``register`` method:
@@ -281,12 +321,24 @@ This setting will be applied only when ``AUDITLOG_INCLUDE_ALL_MODELS`` is `True`
 .. code-block:: python
 
     AUDITLOG_MASK_TRACKING_FIELDS = (
-    "password",
-    "api_key",
-    "secret_token"
+        "password",
+        "api_key",
+        "secret_token"
     )
 
 .. versionadded:: 3.1.0
+
+**AUDITLOG_RANGE_BUCKETS**
+
+This setting supplies the default coarse buckets for numeric fields registered with range_fields. It accepts threshold sequences, mappings, RangeBucket objects, or a dotted path to a callable returning one of those formats. When unset, Auditlog uses money-oriented thresholds at 100, 1000, 10000, 100000 and 1000000.
+
+**AUDITLOG_RESTRICTED_RANGE_PERMISSION**
+
+Dotted permission name required to view raw values in projected fields and use the exact_change Admin query. The default is auditlog.view_restricted_change, which is added to LogEntry permissions by the migration. Superusers always have exact access.
+
+**AUDITLOG_RESTRICTED_RANGE_GROUPS**
+
+Tuple or list of Django group names whose members receive the same exact-value access as users with AUDITLOG_RESTRICTED_RANGE_PERMISSION.
 
 **AUDITLOG_EXCLUDE_TRACKING_MODELS**
 
@@ -675,4 +727,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

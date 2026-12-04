@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
@@ -234,6 +235,26 @@ class SimpleMaskedModel(models.Model):
     text = models.TextField()
 
     history = AuditlogHistoryField(delete_related=True)
+
+
+@auditlog.register(
+    range_fields={
+        "amount": {
+            "thresholds": [Decimal("1000"), Decimal("10000")],
+            "mode": "delta",
+        }
+    }
+)
+class RestrictedAmountModel(models.Model):
+    """A numeric amount whose audit changes are projected into coarse ranges."""
+
+    label = models.CharField(max_length=100)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+
+    history = AuditlogHistoryField(delete_related=True)
+
+    def __str__(self):
+        return self.label
 
 
 class AdditionalDataIncludedModel(models.Model):

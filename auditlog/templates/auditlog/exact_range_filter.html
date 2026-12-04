@@ -1,0 +1,18 @@
+{% load i18n %}
+<details data-filter-title="{{ title }}" open>
+  <summary>{% blocktranslate with filter_title=title %}By {{ filter_title }}{% endblocktranslate %}</summary>
+  <form method="get" class="auditlog-exact-range-form">
+    {% for key, value in spec.preserved_parameters %}
+      <input type="hidden" name="{{ key }}" value="{{ value }}">
+    {% endfor %}
+    <label for="auditlog-exact-change">{% translate "Exact target" %}</label>
+    <input
+      id="auditlog-exact-change"
+      type="text"
+      name="{{ spec.parameter_name }}"
+      value="{{ spec.value|default:'' }}"
+      placeholder="app_label.model_name.field=value"
+    >
+    <button type="submit">{% translate "Apply" %}</button>
+  </form>
+</details>

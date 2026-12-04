@@ -63,6 +63,23 @@ settings.AUDITLOG_STORE_JSON_CHANGES = getattr(
 
 settings.AUDITLOG_MASK_CALLABLE = getattr(settings, "AUDITLOG_MASK_CALLABLE", None)
 
+# Explicit coarse interval projections for restricted numeric changes.
+settings.AUDITLOG_RANGE_BUCKETS = getattr(settings, "AUDITLOG_RANGE_BUCKETS", None)
+
+# Permission required to see raw restricted values and use exact queries.
+settings.AUDITLOG_RESTRICTED_RANGE_PERMISSION = getattr(
+    settings,
+    "AUDITLOG_RESTRICTED_RANGE_PERMISSION",
+    "auditlog.view_restricted_change",
+)
+
+# Groups whose members may see raw restricted values and use exact queries.
+settings.AUDITLOG_RESTRICTED_RANGE_GROUPS = getattr(
+    settings,
+    "AUDITLOG_RESTRICTED_RANGE_GROUPS",
+    (),
+)
+
 settings.AUDITLOG_LOGENTRY_MODEL = getattr(
     settings, "AUDITLOG_LOGENTRY_MODEL", "auditlog.LogEntry"
 )

@@ -1,6 +1,6 @@
 import copy
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from django.apps import apps
@@ -15,6 +15,7 @@ from django.db.models.signals import (
 )
 
 from auditlog.conf import settings
+from auditlog.ranges import normalize_range_field_configs
 from auditlog.signals import accessed
 
 DispatchUID = tuple[int, int, int]
@@ -67,6 +68,7 @@ class AuditlogModelRegistry:
         mapping_fields: dict[str, str] | None = None,
         mask_fields: list[str] | None = None,
         mask_callable: str | None = None,
+        range_fields: Mapping[str, Any] | Sequence[str] | None = None,
         m2m_fields: Collection[str] | None = None,
         serialize_data: bool = False,
         serialize_kwargs: dict[str, Any] | None = None,
@@ -82,6 +84,8 @@ class AuditlogModelRegistry:
         :param mask_fields: The fields to mask for sensitive info.
         :param mask_callable: The dotted path to a callable that will be used for masking. If not provided,
                               the default mask_callable will be used.
+        :param range_fields: Numeric fields that receive explicit coarse interval projections. A mapping
+                             maps field names to bucket/threshold configuration.
         :param m2m_fields: The fields to handle as many to many.
         :param serialize_data: Option to include a dictionary of the objects state in the auditlog.
         :param serialize_kwargs: Optional kwargs to pass to Django serializer
@@ -96,6 +100,7 @@ class AuditlogModelRegistry:
             mapping_fields = {}
         if mask_fields is None:
             mask_fields = []
+        normalized_range_fields = normalize_range_field_configs(range_fields)
         if m2m_fields is None:
             m2m_fields = set()
         if serialize_kwargs is None:
@@ -124,6 +129,7 @@ class AuditlogModelRegistry:
                 "mapping_fields": mapping_fields,
                 "mask_fields": mask_fields,
                 "mask_callable": mask_callable,
+                "range_fields": normalized_range_fields,
                 "m2m_fields": m2m_fields,
                 "serialize_data": serialize_data,
                 "serialize_kwargs": serialize_kwargs,
@@ -177,7 +183,11 @@ class AuditlogModelRegistry:
             "mapping_fields": dict(self._registry[model]["mapping_fields"]),
             "mask_fields": list(self._registry[model]["mask_fields"]),
             "mask_callable": self._registry[model]["mask_callable"],
+            "range_fields": dict(self._registry[model]["range_fields"]),
         }
+
+    def get_range_fields(self, model: ModelBase) -> dict[str, dict[str, Any]]:
+        return dict(self._registry[model]["range_fields"])
 
     def get_serialize_options(self, model: ModelBase):
         return {

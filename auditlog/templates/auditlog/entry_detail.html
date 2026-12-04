@@ -12,7 +12,7 @@
     {% if entry.action == entry.Action.DELETE or entry.action == entry.Action.ACCESS %}
       <span class="no-changes">{% trans 'No field changes' %}</span>
     {% else %}
-      {{ entry|render_logentry_changes_html|safe }}
+      {{ entry|render_logentry_changes_html:request.user|safe }}
     {% endif %}
   </div>
 </div>

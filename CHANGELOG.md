@@ -2,6 +2,8 @@
 
 ## Next Release
 
+- Add explicit coarse range projections for restricted numeric audit fields, permission-aware Admin bucket filtering and display, legacy unclassified handling, and the auditlogbackfillranges management command.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements
