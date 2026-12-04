@@ -82,6 +82,20 @@ assert_type(append_patch.apply(doc, in_place=True, atomic=True), Any)
 assert_type(append_patch.to_string(), str)
 assert_type(jsonpatch.JsonPatchWithAppend.from_diff(doc, {}), jsonpatch.JsonPatchWithAppend)
 assert_type(jsonpatch.JsonPatchWithAppend.from_string('[]'), jsonpatch.JsonPatchWithAppend)
+
+# Approval replay
+approved = {'employees': [{'id': 'alice'}]}
+current = {'employees': [{'id': 'newcomer'}, {'id': 'alice'}]}
+replay = jsonpatch.ApprovalReplay(
+    [{'op': 'move', 'from': '/employees/0', 'path': '/employees/-'}],
+    approved,
+)
+decision = replay.plan(current)
+assert_type(decision, jsonpatch.ReplayDecision)
+assert_type(decision.operations[0], jsonpatch.OperationDecision)
+assert_type(decision.operations[0].allowed, bool)
+assert_type(decision.remapped_patch[0], dict[str, Any])
+assert_type(replay.apply(current), Any)
 assert_type(jsonpatch.AppendOperation({'op': 'append', 'path': '/foo', 'value': '!'}).apply(doc), Any)
 
 

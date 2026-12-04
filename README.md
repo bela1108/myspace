@@ -15,6 +15,23 @@ Library to apply JSON Patches according to
 See the [tutorial](https://python-json-patch.readthedocs.io/en/latest/tutorial.html)
 for examples.
 
+Approval replay
+---------------
+`ApprovalReplay` applies a patch that was reviewed against an older document.
+Array indices in the patch are resolved against the reviewed document, mapped
+to items by a stable identity (default `id`), and remapped to their current
+indices. `plan()` returns a reviewable decision for every operation, including
+the original and remapped operations plus each index mapping. Removes are
+blocked unless handled by a separate deletion workflow. Standard `JsonPatch`
+and `apply_patch()` continue to use RFC 6902 index semantics unchanged.
+
+```python
+replay = jsonpatch.ApprovalReplay(patch, approved_doc, identity="id")
+decision = replay.plan(current_doc)
+if not decision.blocked:
+    result = replay.apply(current_doc)
+```
+
 * Website: https://github.com/stefankoegl/python-json-patch
 * Repository: https://github.com/stefankoegl/python-json-patch.git
 * Documentation: https://python-json-patch.readthedocs.io/

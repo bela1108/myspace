@@ -39,6 +39,40 @@ class JsonPatchConflict(JsonPatchException): ...
 class JsonPatchPathNotFound(JsonPatchConflict): ...
 class JsonPatchTestFailed(JsonPatchException, AssertionError): ...
 
+class OperationDecision:
+    operation: dict[str, Any]
+    remapped_operation: dict[str, Any]
+    decision: str
+    reason: str
+    index_mappings: tuple[dict[str, Any], ...]
+    @property
+    def allowed(self) -> bool: ...
+    @property
+    def blocked(self) -> bool: ...
+    def __init__(
+        self,
+        operation: dict[str, Any],
+        remapped_operation: dict[str, Any],
+        decision: str,
+        reason: str,
+        index_mappings: tuple[dict[str, Any], ...],
+    ) -> None: ...
+
+class ReplayDecision:
+    operations: tuple[OperationDecision, ...]
+    remapped_patch: tuple[dict[str, Any], ...]
+    @property
+    def allowed(self) -> bool: ...
+    @property
+    def blocked(self) -> bool: ...
+    @property
+    def blocking_operations(self) -> tuple[OperationDecision, ...]: ...
+    def __init__(
+        self,
+        operations: tuple[OperationDecision, ...],
+        remapped_patch: tuple[dict[str, Any], ...],
+    ) -> None: ...
+
 def multidict(ordered_pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]: ...
 def apply_patch(
     doc: Any,
@@ -124,6 +158,26 @@ class JsonPatch:
     def apply(self, obj: Any, in_place: bool = False, atomic: bool = False) -> Any: ...
 
 class JsonPatchWithAppend(JsonPatch): ...
+
+class ApprovalReplay:
+    patch: JsonPatch
+    approved_doc: Any
+    identity: str | Callable[[Any], Any]
+    pointer_cls: type[JsonPointer]
+    def __init__(
+        self,
+        patch: str | bytes | Iterable[_Operation],
+        approved_doc: Any,
+        identity: str | Callable[[Any], Any] = "id",
+        pointer_cls: type[JsonPointer] = ...,
+    ) -> None: ...
+    def plan(self, current_doc: Any) -> ReplayDecision: ...
+    def apply(
+        self,
+        current_doc: Any,
+        in_place: bool = False,
+        atomic: bool = False,
+    ) -> Any: ...
 
 # Computes the operations for JsonPatch.from_diff; mostly an implementation
 # detail, so its internal methods are typed loosely.

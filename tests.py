@@ -4447,6 +4447,148 @@ class StandardAppendIsolationTests(unittest.TestCase):
                          {'message': 'canonical'})
 
 
+class ApprovalReplayTests(unittest.TestCase):
+
+    def setUp(self):
+        self.approved_doc = {
+            'employees': [
+                {'id': 'manager', 'name': 'Mina'},
+                {'id': 'alice', 'name': 'Alice'},
+                {'id': 'bob', 'name': 'Bob'},
+                {'id': 'carol', 'name': 'Carol'},
+            ],
+        }
+        self.current_doc = {
+            'employees': [
+                {'id': 'newcomer', 'name': 'Nora'},
+                {'id': 'manager', 'name': 'Mina'},
+                {'id': 'alice', 'name': 'Alice'},
+                {'id': 'bob', 'name': 'Bob'},
+                {'id': 'carol', 'name': 'Carol'},
+            ],
+        }
+
+    def test_move_draft_is_remapped_by_stable_identity(self):
+        move_patch = [
+            {'op': 'move', 'from': '/employees/1', 'path': '/employees/2'},
+        ]
+        replay = jsonpatch.ApprovalReplay(move_patch, self.approved_doc,
+                                          identity='id')
+
+        decision = replay.plan(current_doc := copy.deepcopy(self.current_doc))
+
+        self.assertTrue(decision.allowed)
+        self.assertFalse(decision.blocked)
+        self.assertEqual(decision.remapped_patch, (
+            {'op': 'move', 'from': '/employees/2', 'path': '/employees/3'},
+        ))
+        self.assertEqual(decision.operations[0].index_mappings, (
+            {'path': '/employees/2', 'identity': 'bob',
+             'old_index': 2, 'new_index': 3},
+            {'path': '/employees/1', 'identity': 'alice',
+             'old_index': 1, 'new_index': 2},
+        ))
+
+        result = replay.apply(current_doc)
+        self.assertEqual([employee['id'] for employee in result['employees']],
+                         ['newcomer', 'manager', 'bob', 'alice', 'carol'])
+
+    def test_delete_draft_is_blocked_before_publication(self):
+        delete_patch = [
+            {'op': 'remove', 'path': '/employees/1'},
+        ]
+        current_doc = copy.deepcopy(self.current_doc)
+        replay = jsonpatch.ApprovalReplay(delete_patch, self.approved_doc,
+                                          identity='id')
+
+        decision = replay.plan(current_doc)
+
+        self.assertTrue(decision.blocked)
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.remapped_patch, (
+            {'op': 'remove', 'path': '/employees/2'},
+        ))
+        operation_decision = decision.operations[0]
+        self.assertEqual(operation_decision.decision, 'block')
+        self.assertIn('deletion approval', operation_decision.reason)
+        self.assertEqual(operation_decision.index_mappings, (
+            {'path': '/employees/1', 'identity': 'alice',
+             'old_index': 1, 'new_index': 2},
+        ))
+
+        with self.assertRaises(jsonpatch.JsonPatchConflict):
+            replay.apply(current_doc, in_place=True)
+        self.assertEqual(current_doc, self.current_doc)
+
+    def test_duplicate_stable_identity_is_a_blocking_decision(self):
+        duplicate_doc = copy.deepcopy(self.current_doc)
+        duplicate_doc['employees'][0]['id'] = 'alice'
+        move_patch = [
+            {'op': 'move', 'from': '/employees/1', 'path': '/employees/2'},
+        ]
+        replay = jsonpatch.ApprovalReplay(move_patch, self.approved_doc,
+                                          identity='id')
+
+        decision = replay.plan(duplicate_doc)
+
+        self.assertTrue(decision.blocked)
+        self.assertIn('duplicate stable identity',
+                      decision.operations[0].reason)
+        with self.assertRaises(jsonpatch.JsonPatchConflict):
+            replay.apply(duplicate_doc, in_place=True)
+        self.assertEqual([employee['id'] for employee in duplicate_doc['employees']],
+                         ['alice', 'manager', 'alice', 'bob', 'carol'])
+
+    def test_missing_stable_identity_is_a_blocking_decision(self):
+        approved_doc = {'employees': [{'name': 'Unidentified'}]}
+        current_doc = {
+            'employees': [{'id': 'newcomer'}, {'name': 'Unidentified'}],
+        }
+        replay = jsonpatch.ApprovalReplay(
+            [{'op': 'replace', 'path': '/employees/0/name', 'value': 'Renamed'}],
+            approved_doc)
+
+        decision = replay.plan(current_doc)
+
+        self.assertTrue(decision.blocked)
+        self.assertIn('has no stable identity', decision.operations[0].reason)
+
+    def test_standard_json_patch_keeps_index_behavior(self):
+        move_patch = [
+            {'op': 'move', 'from': '/employees/1', 'path': '/employees/2'},
+        ]
+
+        result = jsonpatch.JsonPatch(move_patch).apply(self.current_doc)
+
+        self.assertEqual([employee['id'] for employee in result['employees']],
+                         ['newcomer', 'alice', 'manager', 'bob', 'carol'])
+
+    def test_add_keeps_append_marker_and_remaps_nested_indices(self):
+        approved_doc = {
+            'teams': [{'id': 'team-a', 'members': [{'id': 'alice'}]}],
+        }
+        current_doc = {
+            'teams': [
+                {'id': 'new-team'},
+                {'id': 'team-a',
+                 'members': [{'id': 'newcomer'}, {'id': 'alice'}]},
+            ],
+        }
+        patch = [
+            {'op': 'add', 'path': '/teams/0/members/0/note', 'value': 'reviewed'},
+            {'op': 'add', 'path': '/teams/-/members/-', 'value': {'id': 'queued'}},
+        ]
+        replay = jsonpatch.ApprovalReplay(patch, approved_doc)
+
+        decision = replay.plan(current_doc)
+
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.remapped_patch, (
+            {'op': 'add', 'path': '/teams/1/members/1/note', 'value': 'reviewed'},
+            {'op': 'add', 'path': '/teams/-/members/-', 'value': {'id': 'queued'}},
+        ))
+
+
 def load_tests(loader, tests, pattern):
     """ Adds the doctests of jsonpatch to the tests of this module """
     tests.addTests(doctest.DocTestSuite(jsonpatch))

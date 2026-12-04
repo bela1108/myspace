@@ -38,7 +38,8 @@ import copy
 import functools
 import json
 from collections.abc import (Mapping, MutableMapping, MutableSequence,
-                             Sequence)
+                             Callable, Sequence)
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from types import MappingProxyType
 
@@ -114,6 +115,46 @@ class JsonPatchPathNotFound(JsonPatchConflict):
 
 class JsonPatchTestFailed(JsonPatchException, AssertionError):
     """ A Test operation failed """
+
+
+@dataclass(frozen=True)
+class OperationDecision:
+    """The approval replay decision for one patch operation."""
+
+    operation: dict
+    remapped_operation: dict
+    decision: str
+    reason: str
+    index_mappings: tuple
+
+    @property
+    def allowed(self):
+        return self.decision == 'allow'
+
+    @property
+    def blocked(self):
+        return self.decision == 'block'
+
+
+@dataclass(frozen=True)
+class ReplayDecision:
+    """A reviewable plan for applying a draft against the current document."""
+
+    operations: tuple[OperationDecision, ...]
+    remapped_patch: tuple[dict, ...]
+
+    @property
+    def allowed(self):
+        return all(decision.allowed for decision in self.operations)
+
+    @property
+    def blocked(self):
+        return any(decision.blocked for decision in self.operations)
+
+    @property
+    def blocking_operations(self):
+        return tuple(decision for decision in self.operations
+                     if decision.blocked)
 
 
 def multidict(ordered_pairs):
@@ -1207,6 +1248,195 @@ class JsonPatchWithAppend(JsonPatch):
         builder._compare_values((), None, src, dst)
         ops = _json_copy(list(builder.execute()))
         return cls(ops, pointer_cls=pointer_cls)
+
+
+class ApprovalReplay:
+    """Replays an approved patch while remapping stale array indices.
+
+    Index tokens are interpreted against the document that was reviewed. The
+    item at that index is identified by a stable identity, and the token is
+    remapped to that identity's position in the current document. Object
+    members and non-approval replay applications keep their RFC 6902
+    behavior.
+    """
+
+    _missing_identity = object()
+
+    def __init__(self, patch, approved_doc, identity='id',
+                 pointer_cls=JsonPointer):
+        self.patch = JsonPatch(patch, pointer_cls=pointer_cls)
+        self.approved_doc = copy.deepcopy(approved_doc)
+        self.identity = identity
+        self.pointer_cls = pointer_cls
+
+    def plan(self, current_doc):
+        """Returns the remapped operations and a decision for each one."""
+        decisions = []
+        remapped_patch = []
+
+        for operation in self.patch.patch:
+            remapped_operation = copy.deepcopy(operation)
+            index_mappings = []
+            try:
+                remapped_operation['path'], mappings = self._remap_path(
+                    operation['path'], current_doc)
+                index_mappings.extend(mappings)
+
+                if 'from' in operation:
+                    remapped_operation['from'], mappings = self._remap_path(
+                        operation['from'], current_doc)
+                    index_mappings.extend(mappings)
+            except JsonPatchException as ex:
+                decision = 'block'
+                reason = str(ex)
+            else:
+                decision, reason = self._decide(operation)
+
+            decisions.append(OperationDecision(
+                operation=copy.deepcopy(operation),
+                remapped_operation=remapped_operation,
+                decision=decision,
+                reason=reason,
+                index_mappings=tuple(index_mappings),
+            ))
+            remapped_patch.append(remapped_operation)
+
+        return ReplayDecision(tuple(decisions), tuple(remapped_patch))
+
+    def apply(self, current_doc, in_place=False, atomic=False):
+        """Applies the remapped patch, or raises before any document change."""
+        decision = self.plan(current_doc)
+        if decision.blocked:
+            blocked = decision.blocking_operations
+            reasons = '; '.join(item.reason for item in blocked)
+            raise JsonPatchConflict(
+                'Approval replay is blocked: {0}'.format(reasons),
+                op=blocked[0].operation)
+
+        return JsonPatch(decision.remapped_patch,
+                         pointer_cls=self.pointer_cls).apply(
+            current_doc, in_place=in_place, atomic=atomic)
+
+    def _decide(self, operation):
+        if operation['op'] == 'remove':
+            return ('block',
+                    'remove operations require a separate deletion approval')
+        return 'allow', 'operation is permitted by the existing approval'
+
+    def _remap_path(self, path, current_doc):
+        parts = self.pointer_cls(path).parts
+        remapped_parts = []
+        current_container = current_doc
+        approved_container = self.approved_doc
+        mappings = []
+
+        for part in parts:
+            if not isinstance(current_container, MutableSequence):
+                remapped_parts.append(part)
+                if isinstance(current_container, Mapping) and \
+                        part in current_container:
+                    current_container = current_container[part]
+                    try:
+                        approved_container = self._member(
+                            approved_container, part)
+                    except (KeyError, IndexError, TypeError) as ex:
+                        raise JsonPatchPathNotFound(str(ex), op=None)
+                else:
+                    remaining = parts[len(remapped_parts):]
+                    remapped_parts.extend(remaining)
+                    break
+                continue
+
+            if part == '-':
+                remapped_parts.append('-')
+                remaining = parts[len(remapped_parts):]
+                remapped_parts.extend(remaining)
+                break
+
+            if not self._is_array_index(part):
+                raise JsonPointerException(
+                    "invalid array index '{0}'".format(part))
+
+            old_index = int(part)
+            if not isinstance(approved_container, MutableSequence):
+                raise JsonPatchConflict(
+                    'approved document is not an array at {0}'.format(
+                        path_join(remapped_parts, self.pointer_cls)))
+            if old_index >= len(approved_container):
+                raise JsonPatchPathNotFound(
+                    "approved array has no index {0}".format(old_index))
+
+            stable_identity = self._item_identity(
+                approved_container[old_index])
+            if stable_identity is self._missing_identity:
+                raise JsonPatchConflict(
+                    'item at approved index {0} has no stable identity'.format(
+                        old_index))
+            self._ensure_unique(approved_container, remapped_parts)
+            current_positions = self._identity_positions(current_container)
+            self._ensure_unique(current_container, remapped_parts)
+
+            if stable_identity not in current_positions:
+                raise JsonPatchPathNotFound(
+                    'stable identity {0!r} is absent from the current document'
+                    .format(stable_identity))
+
+            new_index = current_positions[stable_identity][0]
+            mappings.append({
+                'path': path_join(remapped_parts + [old_index],
+                                  self.pointer_cls),
+                'identity': stable_identity,
+                'old_index': old_index,
+                'new_index': new_index,
+            })
+            remapped_parts.append(str(new_index))
+            current_container = current_container[new_index]
+            approved_container = approved_container[old_index]
+
+        return path_join(remapped_parts, self.pointer_cls), mappings
+
+    def _item_identity(self, item):
+        if isinstance(self.identity, Callable):
+            return self.identity(item)
+        try:
+            return item[self.identity]
+        except (KeyError, TypeError, IndexError):
+            return self._missing_identity
+
+    def _identity_positions(self, array):
+        positions = collections.defaultdict(list)
+        for index, item in enumerate(array):
+            identity = self._item_identity(item)
+            try:
+                positions[identity].append(index)
+            except TypeError as ex:
+                raise JsonPatchConflict(
+                    'stable identity must be hashable: {0}'.format(ex))
+        return positions
+
+    def _ensure_unique(self, array, parent_parts):
+        positions = self._identity_positions(array)
+        duplicates = {
+            identity: indices for identity, indices in positions.items()
+            if identity is not self._missing_identity and len(indices) > 1
+        }
+        if duplicates:
+            duplicate = next(iter(duplicates))
+            raise JsonPatchConflict(
+                'duplicate stable identity {0!r} at {1}: indices {2}'.format(
+                    duplicate,
+                    path_join(parent_parts, self.pointer_cls) or '/',
+                    duplicates[duplicate]))
+
+    @staticmethod
+    def _member(container, part):
+        if isinstance(container, Mapping):
+            return container[part]
+        return container[int(part)]
+
+    @staticmethod
+    def _is_array_index(part):
+        return part.isdigit() and (part == '0' or not part.startswith('0'))
 
 
 class DiffBuilder:
