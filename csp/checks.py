@@ -127,3 +127,58 @@ def check_exclude_url_prefixes_is_not_string(app_configs: Sequence[AppConfig] | 
             )
 
     return errors
+
+
+@register(checks.Tags.security)
+def check_fragment_policy_config(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[Error]:
+    """Validate the explicit fragment requirement registry configuration."""
+    from csp.fragments import _ALLOWED_SETTING_KEYS, _FRAGMENT_POLICY_KEY, _ON_VIOLATION_KEYS, VALID_MODES
+
+    errors: list[Error] = []
+
+    def check_mode(mode: Any, location: str) -> None:
+        if mode is not None and str(mode).strip().lower() not in VALID_MODES:
+            errors.append(
+                Error(
+                    f"Fragment permission mode in {location} must be one of {VALID_MODES}, got {mode!r}.",
+                    id="csp.E003",
+                )
+            )
+
+    for key in ("CONTENT_SECURITY_POLICY", "CONTENT_SECURITY_POLICY_REPORT_ONLY"):
+        config = getattr(settings, key, {})
+        if not isinstance(config, dict):
+            continue
+        for allowed_key in _ALLOWED_SETTING_KEYS:
+            if allowed_key in config and not isinstance(config[allowed_key], (str, dict, list, tuple, set)):
+                errors.append(
+                    Error(
+                        f"{allowed_key} in {key} must be a source string, list/tuple/set or a directive mapping.",
+                        id="csp.E003",
+                    )
+                )
+        fragment_config = config.get(_FRAGMENT_POLICY_KEY)
+        if fragment_config is not None and not isinstance(fragment_config, dict):
+            errors.append(
+                Error(
+                    f"{_FRAGMENT_POLICY_KEY} in {key} must be a mapping.",
+                    id="csp.E003",
+                )
+            )
+        elif isinstance(fragment_config, dict):
+            for mode_key in _ON_VIOLATION_KEYS:
+                if fragment_config.get(mode_key) is not None:
+                    check_mode(fragment_config[mode_key], f"{key}.{_FRAGMENT_POLICY_KEY}.{mode_key}")
+                    break
+
+    check_mode(getattr(settings, "CSP_FRAGMENT_ON_VIOLATION", None), "CSP_FRAGMENT_ON_VIOLATION")
+    top_allowed = getattr(settings, "CSP_FRAGMENT_ALLOWED_SOURCES", None)
+    if top_allowed is not None and not isinstance(top_allowed, (str, dict, list, tuple, set)):
+        errors.append(
+            Error(
+                "CSP_FRAGMENT_ALLOWED_SOURCES must be a source string, list/tuple/set or a directive mapping.",
+                id="csp.E003",
+            )
+        )
+
+    return errors

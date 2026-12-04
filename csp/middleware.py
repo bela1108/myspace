@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import base64
 import http.client as http_client
+import logging
 import os
 import warnings
 from dataclasses import asdict, dataclass
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.utils.deprecation import MiddlewareMixin
@@ -14,10 +15,23 @@ from django.utils.functional import SimpleLazyObject, empty
 
 from csp.constants import HEADER, HEADER_REPORT_ONLY
 from csp.exceptions import CSPNonceError
+from csp.fragments import (
+    MODE_RAISE,
+    REGISTRY_ATTR,
+    REPORT_ATTR,
+    FragmentCheckReport,
+    FragmentPermissionDenied,
+    FragmentRegistry,
+    FragmentRequirement,
+    get_fragment_registry,
+    load_fragment_policy,
+)
 from csp.utils import DIRECTIVES_T, build_policy
 
 if TYPE_CHECKING:
     from django.http import HttpRequest, HttpResponseBase
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -69,6 +83,89 @@ class CSPMiddleware(MiddlewareMixin):
     def process_request(self, request: HttpRequest) -> None:
         nonce = partial(self._make_nonce, request)
         setattr(request, "csp_nonce", CheckableLazyObject(nonce))
+        # Explicit fragment requirement ledger for this request. Fragment tags and
+        # helpers register the sources each assembled fragment needs; the ledger is
+        # checked before the CSP header is published in ``process_response``.
+        if getattr(request, REGISTRY_ATTR, None) is None:
+            setattr(request, REGISTRY_ATTR, FragmentRegistry(request))
+
+    def process_exception(self, request: HttpRequest, exception: Exception) -> HttpResponseBase | None:
+        # Fragment permission denials are raised before the header is written in
+        # strict mode. Log the attribution and let Django's normal exception
+        # handling produce a predictable response; applications can also subclass
+        # or add middleware to map ``FragmentPermissionDenied`` to their own page.
+        if isinstance(exception, FragmentPermissionDenied):
+            logger.error("CSP fragment permission denied: %s", exception.report.diagnostics())
+            setattr(request, REPORT_ATTR, exception.report)
+        return None
+
+    def _register_response_requirements(self, request: HttpRequest, response: HttpResponseBase) -> FragmentRegistry | None:
+        registry = get_fragment_registry(request)
+        if registry is None:
+            return None
+        # Responses (notably streaming responses assembled outside template
+        # rendering) may carry requirements collected before the header is sent.
+        extra_requirements = getattr(response, "_csp_fragment_requirements", None)
+        if extra_requirements:
+            for item in extra_requirements:
+                if isinstance(item, FragmentRequirement):
+                    registry.add(item)
+                elif isinstance(item, dict):
+                    registry.register(**item)
+                else:
+                    registry.register(*item)
+        return registry
+
+    def _check_fragment_requirements(self, request: HttpRequest, response: HttpResponseBase) -> tuple[FragmentCheckReport, dict[str, list[str]]]:
+        """Run the pre-header fragment permission check.
+
+        Returns the diagnostic report and the approved sources merged through the
+        normal policy update path. Disputed sources never reach the header: they
+        are dropped in ``drop`` mode (the default) and raise a distinguishable
+        ``FragmentPermissionDenied`` in ``raise`` mode.
+        """
+        registry = self._register_response_requirements(request, response)
+        if registry is None:
+            report = FragmentCheckReport()
+            setattr(request, REPORT_ATTR, report)
+            setattr(response, REPORT_ATTR, report)
+            return report, {}
+
+        config = load_fragment_policy()
+        if not config.enabled:
+            report = FragmentCheckReport(mode=config.on_violation)
+            setattr(request, REPORT_ATTR, report)
+            setattr(response, REPORT_ATTR, report)
+            return report, {}
+
+        try:
+            report = registry.check(config=config)
+        except FragmentPermissionDenied:
+            raise
+        except Exception:  # noqa: BLE001 - the header must still be published predictably
+            logger.exception("CSP fragment registry check failed; publishing the base policy without fragment sources")
+            report = FragmentCheckReport(mode=config.on_violation, error="fragment check raised an exception")
+
+        setattr(request, REPORT_ATTR, report)
+        setattr(response, REPORT_ATTR, report)
+
+        if report.has_disputes and config.on_violation == MODE_RAISE:
+            report.raise_if_disputed()
+
+        return report, report.approved_update()
+
+    @staticmethod
+    def _merge_policy_update(existing: DIRECTIVES_T | None, fragment_update: dict[str, list[str]]) -> DIRECTIVES_T:
+        merged: dict[str, Any] = dict(existing or {})
+        for directive, sources in fragment_update.items():
+            current = merged.get(directive)
+            if current is None:
+                merged[directive] = list(sources)
+            elif isinstance(current, (list, tuple, set)):
+                merged[directive] = [*current, *sources]
+            else:
+                merged[directive] = [current, *sources]
+        return merged
 
     def process_response(self, request: HttpRequest, response: HttpResponseBase) -> HttpResponseBase:
         # Check for debug view
@@ -79,7 +176,16 @@ class CSPMiddleware(MiddlewareMixin):
         if response.status_code in exempted_debug_codes and settings.DEBUG:
             return response
 
+        # Explicit fragment requirements are permission-checked before any header
+        # is built or published. Declarations arriving through the existing policy
+        # channels (settings, ``_csp_update``/``_csp_config``, including those
+        # contributed by cached fragments) continue to be judged by
+        # ``build_policy`` exactly as before.
+        _fragment_report, fragment_update = self._check_fragment_requirements(request, response)
+
         policy_parts = self.get_policy_parts(request=request, response=response)
+        if fragment_update:
+            policy_parts.update = self._merge_policy_update(policy_parts.update, fragment_update)
         csp = build_policy(**asdict(policy_parts))
         if csp:
             # Only set header if not already set and not an excluded prefix and not exempted.
@@ -92,6 +198,8 @@ class CSPMiddleware(MiddlewareMixin):
                 response[HEADER] = csp
 
         policy_parts_ro = self.get_policy_parts(request=request, response=response, report_only=True)
+        if fragment_update:
+            policy_parts_ro.update = self._merge_policy_update(policy_parts_ro.update, fragment_update)
         csp_ro = build_policy(**asdict(policy_parts_ro), report_only=True)
         if csp_ro:
             # Only set header if not already set and not an excluded prefix and not exempted.

@@ -22,6 +22,7 @@ Contents:
    migration-guide
    decorators
    nonce
+   fragment-registry
    trusted_types
    reports
    contributing
