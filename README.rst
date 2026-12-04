@@ -171,6 +171,59 @@ to ``URIReference#is_valid``, e.g.,
     mailto = uri_reference('mailto:user@example.com')
     assert uri.is_valid(require_authority=True) is False
 
+Approval Annotations on URL Components
+--------------------------------------
+
+The ``rfc3986.annotations`` module adds an optional, reviewable annotation
+layer for archive-approval workflows.  Annotations are attached to specific
+URI components -- ``scheme``, ``authority`` (and its
+``userinfo``, ``host`` and ``port`` sub-components), path segments,
+query parameters and the fragment -- and carry their source actor, role and
+approval record as provenance.
+
+``AnnotatedURIReference`` is a drop-in subclass of ``URIReference``.
+Its ``copy_with`` and ``resolve_with`` methods propagate annotations
+through the component semantics engine: annotations whose bound value still
+matches the transformed component are retained, while annotations on replaced
+or removed targets receive an explicit revocation decision and audit record.
+``AnnotationLedger`` and ``RemovalPolicy`` gate manual revocation, and
+``ReviewReport`` renders the keep/revoke decisions for the review file.
+
+The shipped demo runs two chains that converge on one demo address -- one
+keeps the originally audited path, the other replaces components and ends
+identically -- and writes ``review_report.md``, ``review_report.json``
+and ``复核报告.md``::
+
+    python demo/archive_annotation_review.py
+
+A minimal example::
+
+    from rfc3986 import (
+        Annotation,
+        AnnotationSource,
+        AnnotatedURIReference,
+        Component,
+    )
+
+    source = AnnotationSource(
+        actor="lin.archivist",
+        role="archivist",
+        approval_id="ARC-2026-1205-019",
+    )
+    note = Annotation(
+        id="scheme-note",
+        component=Component.SCHEME,
+        note="https only",
+        source=source,
+        binding="https",
+    )
+    reference = AnnotatedURIReference.from_string(
+        "https://archive.example/demo", annotations=[note]
+    )
+    updated = reference.copy_with(path="/records/demo")
+    assert updated.annotations == (note,)
+    assert updated.decisions[0].retained
+
 Alternatives
 ------------
 

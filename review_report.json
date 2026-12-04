@@ -1,0 +1,515 @@
+{
+  "title": "档案审批注释复核报告（Archive Approval Annotation Review）",
+  "generated_at": "2026-12-05T00:30:00+08:00",
+  "demo_address": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+  "convergence_confirmed": true,
+  "convergence_note": "Chain A 终点、Chain B 终点与原生 rfc3986 resolve_with 结果均为 https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+  "counts": {
+    "chains": 2,
+    "decisions": 11,
+    "retained": 9,
+    "revoked": 2,
+    "permission_events": 2,
+    "permission_allowed": 1,
+    "permission_denied": 1,
+    "revocation_records": 3
+  },
+  "chains": [
+    {
+      "chain_id": "chain-a-original-audited-path",
+      "title": "决定一：沿用原审核过的路径（Chain A）",
+      "decision": "adopt_original_audited_path",
+      "start_url": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+      "final_url": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+      "initial_annotations": [
+        {
+          "id": "a-scheme--https",
+          "component": "scheme",
+          "selector": null,
+          "note": "已审核：演示地址只允许 https 传输方案",
+          "binding": "https",
+          "timestamp": "2026-12-04T17:00:12.661994+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        },
+        {
+          "id": "a-authority-archive",
+          "component": "authority",
+          "selector": null,
+          "note": "已审核：authority 与审批回执上的档案主机一致",
+          "binding": "archive.example",
+          "timestamp": "2026-12-04T17:00:12.662060+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        },
+        {
+          "id": "a-host-archive",
+          "component": "host",
+          "selector": null,
+          "note": "已审核：归档主机 archive.example 在白名单内",
+          "binding": "archive.example",
+          "timestamp": "2026-12-04T17:00:12.662063+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        },
+        {
+          "id": "a-path-demo",
+          "component": "path",
+          "selector": null,
+          "note": "已审核：沿用原审核过的归档路径",
+          "binding": "/archives/2026-12/py140-019/demo",
+          "timestamp": "2026-12-04T17:00:12.662065+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        },
+        {
+          "id": "a-case-segment",
+          "component": "path",
+          "selector": "3",
+          "note": "已审核：路径第 4 段案件号 py140-019 与档案编号一致",
+          "binding": "py140-019",
+          "timestamp": "2026-12-04T17:00:12.662067+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        },
+        {
+          "id": "a-query-review",
+          "component": "query",
+          "selector": "review",
+          "note": "已审核：review=approved 表示审批通过",
+          "binding": "approved",
+          "timestamp": "2026-12-04T17:00:12.662068+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        },
+        {
+          "id": "a-fragment-decision",
+          "component": "fragment",
+          "selector": null,
+          "note": "已审核：片段指向复核决定章节 decision",
+          "binding": "decision",
+          "timestamp": "2026-12-04T17:00:12.662070+00:00",
+          "tags": [],
+          "source": {
+            "actor": "lin.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1205-019",
+            "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+            "timestamp": "2026-12-05T00:10:00+08:00"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "operation": "copy_with",
+          "description": "对原审核地址执行不带替换的 copy_with，沿用原审核路径与全部组件注释",
+          "before_url": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+          "after_url": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+          "decisions": [
+            {
+              "annotation_id": "a-scheme--https",
+              "component": "scheme",
+              "selector": null,
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'https' still matches the scheme target after transformation",
+              "before_value": "https",
+              "after_value": "https",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "a-authority-archive",
+              "component": "authority",
+              "selector": null,
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'archive.example' still matches the authority target after transformation",
+              "before_value": "archive.example",
+              "after_value": "archive.example",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "a-host-archive",
+              "component": "host",
+              "selector": null,
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'archive.example' still matches the host target after transformation",
+              "before_value": "archive.example",
+              "after_value": "archive.example",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "a-path-demo",
+              "component": "path",
+              "selector": null,
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value '/archives/2026-12/py140-019/demo' still matches the path target after transformation",
+              "before_value": "/archives/2026-12/py140-019/demo",
+              "after_value": "/archives/2026-12/py140-019/demo",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "a-case-segment",
+              "component": "path",
+              "selector": "3",
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'py140-019' still matches the path target after transformation",
+              "before_value": "py140-019",
+              "after_value": "py140-019",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "a-query-review",
+              "component": "query",
+              "selector": "review",
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'approved' still matches the query target after transformation",
+              "before_value": "approved",
+              "after_value": "approved",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "a-fragment-decision",
+              "component": "fragment",
+              "selector": null,
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'decision' still matches the fragment target after transformation",
+              "before_value": "decision",
+              "after_value": "decision",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662097+00:00",
+              "source": {
+                "actor": "lin.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1205-019",
+                "origin": "archive://dossiers/ds20261204-myspace-py140-019/approval",
+                "timestamp": "2026-12-05T00:10:00+08:00"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chain_id": "chain-b-replace-and-converge",
+      "title": "决定二：替换组件后恰好收敛到同一演示地址（Chain B）",
+      "decision": "replace_components_then_converge",
+      "start_url": "/archives/2026-12/py140-019/old-entry?draft=1#old-top",
+      "final_url": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+      "initial_annotations": [
+        {
+          "id": "b-path-old-entry",
+          "component": "path",
+          "selector": null,
+          "note": "旧草稿整体路径 /old-entry，发布时将替换为正式 demo 路径",
+          "binding": "/archives/2026-12/py140-019/old-entry",
+          "timestamp": "2026-12-04T17:00:12.662216+00:00",
+          "tags": [],
+          "source": {
+            "actor": "zhou.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1120-077",
+            "origin": "archive://dossiers/py140-019-draft/approval",
+            "timestamp": "2026-11-20T09:00:00+08:00"
+          }
+        },
+        {
+          "id": "b-case-segment-stable",
+          "component": "path",
+          "selector": "3",
+          "note": "稳定案件号片段 py140-019 不随草稿路径整体替换而失效",
+          "binding": "py140-019",
+          "timestamp": "2026-12-04T17:00:12.662218+00:00",
+          "tags": [],
+          "source": {
+            "actor": "zhou.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1120-077",
+            "origin": "archive://dossiers/py140-019-draft/approval",
+            "timestamp": "2026-11-20T09:00:00+08:00"
+          }
+        },
+        {
+          "id": "b-query-draft-flag",
+          "component": "query",
+          "selector": "draft",
+          "note": "旧草稿标记 draft=1，正式发布前撤去",
+          "binding": "1",
+          "timestamp": "2026-12-04T17:00:12.662219+00:00",
+          "tags": [],
+          "source": {
+            "actor": "zhou.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1120-077",
+            "origin": "archive://dossiers/py140-019-draft/approval",
+            "timestamp": "2026-11-20T09:00:00+08:00"
+          }
+        },
+        {
+          "id": "b-fragment-old-top",
+          "component": "fragment",
+          "selector": null,
+          "note": "旧章节锚点 old-top，替换后不再适用",
+          "binding": "old-top",
+          "timestamp": "2026-12-04T17:00:12.662221+00:00",
+          "tags": [],
+          "source": {
+            "actor": "zhou.archivist",
+            "role": "archivist",
+            "approval_id": "ARC-2026-1120-077",
+            "origin": "archive://dossiers/py140-019-draft/approval",
+            "timestamp": "2026-11-20T09:00:00+08:00"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "operation": "copy_with",
+          "description": "用 copy_with 将 path/query/fragment 替换为正式演示组件，组件语义引擎逐项裁决注释适用性",
+          "before_url": "/archives/2026-12/py140-019/old-entry?draft=1#old-top",
+          "after_url": "/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+          "decisions": [
+            {
+              "annotation_id": "b-path-old-entry",
+              "component": "path",
+              "selector": null,
+              "verdict": "revoked",
+              "reason_code": "component_value_changed",
+              "reason": "component 'path' changed from '/archives/2026-12/py140-019/old-entry' to '/archives/2026-12/py140-019/demo'",
+              "before_value": "/archives/2026-12/py140-019/old-entry",
+              "after_value": "/archives/2026-12/py140-019/demo",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662162+00:00",
+              "source": {
+                "actor": "zhou.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1120-077",
+                "origin": "archive://dossiers/py140-019-draft/approval",
+                "timestamp": "2026-11-20T09:00:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "b-case-segment-stable",
+              "component": "path",
+              "selector": "3",
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'py140-019' still matches the path target after transformation",
+              "before_value": "py140-019",
+              "after_value": "py140-019",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662162+00:00",
+              "source": {
+                "actor": "zhou.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1120-077",
+                "origin": "archive://dossiers/py140-019-draft/approval",
+                "timestamp": "2026-11-20T09:00:00+08:00"
+              }
+            },
+            {
+              "annotation_id": "b-fragment-old-top",
+              "component": "fragment",
+              "selector": null,
+              "verdict": "revoked",
+              "reason_code": "component_value_changed",
+              "reason": "component 'fragment' changed from 'old-top' to 'decision'",
+              "before_value": "old-top",
+              "after_value": "decision",
+              "context": "copy_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662162+00:00",
+              "source": {
+                "actor": "zhou.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1120-077",
+                "origin": "archive://dossiers/py140-019-draft/approval",
+                "timestamp": "2026-11-20T09:00:00+08:00"
+              }
+            }
+          ]
+        },
+        {
+          "operation": "resolve_with",
+          "description": "以审核过的档案基址解析绝对路径替换引用，补齐 scheme/authority，并用 resolve 语义复核",
+          "before_url": "/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+          "after_url": "https://archive.example/archives/2026-12/py140-019/demo?case=py140-019&review=approved#decision",
+          "decisions": [
+            {
+              "annotation_id": "b-case-segment-stable",
+              "component": "path",
+              "selector": "3",
+              "verdict": "retained",
+              "reason_code": "still_applicable",
+              "reason": "bound value 'py140-019' still matches the path target after transformation",
+              "before_value": "py140-019",
+              "after_value": "py140-019",
+              "context": "resolve_with",
+              "decided_by": "rfc3986-annotation-propagation",
+              "timestamp": "2026-12-04T17:00:12.662204+00:00",
+              "source": {
+                "actor": "zhou.archivist",
+                "role": "archivist",
+                "approval_id": "ARC-2026-1120-077",
+                "origin": "archive://dossiers/py140-019-draft/approval",
+                "timestamp": "2026-11-20T09:00:00+08:00"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "permission_events": [
+    {
+      "annotation_id": "b-fragment-old-top",
+      "actor": "qian.reviewer",
+      "role": "reviewer",
+      "allowed": false,
+      "policy": "RemovalPolicy",
+      "reason": "actor 'qian.reviewer' with role 'reviewer' is neither an authorized removal role nor the annotation source owner",
+      "timestamp": "2026-12-05T00:30:00+08:00",
+      "outcome": "denied"
+    },
+    {
+      "annotation_id": "b-query-draft-flag",
+      "actor": "zhou.archivist",
+      "role": "archivist",
+      "allowed": true,
+      "policy": "RemovalPolicy",
+      "reason": "'zhou.archivist' is the source owner of annotation 'b-query-draft-flag'",
+      "timestamp": "2026-12-05T00:30:00+08:00",
+      "outcome": "allowed"
+    }
+  ],
+  "revocations": [
+    {
+      "annotation_id": "b-query-draft-flag",
+      "actor": "zhou.archivist",
+      "role": "archivist",
+      "reason_code": "manual_revocation",
+      "reason": "原审批人在发布前显式撤去草稿标记参数注释",
+      "timestamp": "2026-12-05T00:30:00+08:00",
+      "approval_id": "ARC-2026-1205-019",
+      "context": "manual"
+    },
+    {
+      "annotation_id": "b-path-old-entry",
+      "actor": "rfc3986-annotation-propagation",
+      "role": "system",
+      "reason_code": "component_value_changed",
+      "reason": "component 'path' changed from '/archives/2026-12/py140-019/old-entry' to '/archives/2026-12/py140-019/demo'",
+      "timestamp": "2026-12-04T17:00:12.662162+00:00",
+      "approval_id": "ARC-2026-1120-077",
+      "context": "copy_with"
+    },
+    {
+      "annotation_id": "b-fragment-old-top",
+      "actor": "rfc3986-annotation-propagation",
+      "role": "system",
+      "reason_code": "component_value_changed",
+      "reason": "component 'fragment' changed from 'old-top' to 'decision'",
+      "timestamp": "2026-12-04T17:00:12.662162+00:00",
+      "approval_id": "ARC-2026-1120-077",
+      "context": "copy_with"
+    }
+  ]
+}

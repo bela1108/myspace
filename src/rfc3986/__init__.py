@@ -27,6 +27,31 @@ from .api import is_valid_uri
 from .api import normalize_uri
 from .api import uri_reference
 from .api import urlparse
+from .annotations import Actor
+from .annotations import Annotation
+from .annotations import AnnotationDecision
+from .annotations import AnnotationError
+from .annotations import AnnotationLedger
+from .annotations import AnnotationNotFound
+from .annotations import AnnotationRevocationDenied
+from .annotations import AnnotationSource
+from .annotations import AnnotatedReference
+from .annotations import AnnotatedURIReference
+from .annotations import ChainStep
+from .annotations import Component
+from .annotations import ComponentSemantics
+from .annotations import COMPONENT_SEMANTICS
+from .annotations import DEFAULT_REMOVAL_POLICY
+from .annotations import PermissionEvent
+from .annotations import PropagationResult
+from .annotations import RemovalPolicy
+from .annotations import ReviewChain
+from .annotations import ReviewReport
+from .annotations import Revocation
+from .annotations import annotate
+from .annotations import component_semantics
+from .annotations import propagate_annotations
+from .annotations import read_target_value
 from .parseresult import ParseResult
 
 __title__ = "rfc3986"
@@ -40,6 +65,31 @@ __all__ = (
     "ParseResult",
     "URIReference",
     "IRIReference",
+    "Actor",
+    "Annotation",
+    "AnnotationDecision",
+    "AnnotationError",
+    "AnnotationLedger",
+    "AnnotationNotFound",
+    "AnnotationRevocationDenied",
+    "AnnotationSource",
+    "AnnotatedReference",
+    "AnnotatedURIReference",
+    "ChainStep",
+    "Component",
+    "ComponentSemantics",
+    "COMPONENT_SEMANTICS",
+    "DEFAULT_REMOVAL_POLICY",
+    "PermissionEvent",
+    "PropagationResult",
+    "RemovalPolicy",
+    "ReviewChain",
+    "ReviewReport",
+    "Revocation",
+    "annotate",
+    "component_semantics",
+    "propagate_annotations",
+    "read_target_value",
     "is_valid_uri",
     "normalize_uri",
     "uri_reference",
