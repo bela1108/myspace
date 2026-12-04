@@ -1,0 +1,7 @@
+Added urllib3.diagnostics, an optional, policy-redacted projection for
+layered failure chains.  The projection correlates the envelope, retry
+history, proxy errors, and connection objects of one request, classifies the
+host hop (proxy/origin and address scope), and assigns a stable disposition
+label for health reports.  Address and credential disclosure is controlled
+by RedactionPolicy, every projection repr stays free of credentials, and the
+original exceptions remain catchable by their original types.

@@ -8,6 +8,7 @@ API Reference
    urllib3.connectionpool
    urllib3.connection
    urllib3.exceptions
+   urllib3.diagnostics
    urllib3.response
    urllib3.fields
    urllib3.util
