@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+* Paired release evidence API for independently signed build and review DSSE
+  envelopes, including versioned re-signing and shared release candidate
+  verification
+
 ## 1.6.0
 
 ### Changed
