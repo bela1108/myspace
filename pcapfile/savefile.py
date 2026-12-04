@@ -237,3 +237,20 @@ def _read_a_packet(file_h, hdrp, layers=0):
     packet = pcap_packet(hdrp, timestamp, timestamp_us, capture_len,
                          packet_len, raw_packet)
     return packet
+
+
+# Convenience re-exports.  The index module deliberately imports savefile
+# helpers lazily, so this does not change the existing parsing path.
+from pcapfile.index import (  # noqa: E402
+    PacketIndex, PcapIndex, PcapFileIndex, build_index, index_savefile,
+    load_index, pcap_index, pcapfile_index, create_index, index_pcap,
+    scan_index, IndexEntry, IndexHeader, RecordHeader, ReopenedRecord,
+    Status, Reason, SourceChangedError, SourceChanged,
+    SourceMismatchError, StaleIndexError, StaleSourceError,
+    EvidenceMismatchError,
+    EvidenceMismatch,
+    OK, FILTERED, SKIPPED, UNKNOWN_LINKTYPE, UNKNOWN_LINK_TYPE, TRUNCATED,
+    INCOMPLETE,
+    STATUS_OK, STATUS_FILTERED, STATUS_UNKNOWN_LINKTYPE, STATUS_TRUNCATED,
+    REASON_OK, REASON_FILTERED, REASON_SKIPPED, REASON_UNKNOWN_LINKTYPE,
+    REASON_UNKNOWN_LINK_TYPE, REASON_TRUNCATED, REASON_INCOMPLETE)

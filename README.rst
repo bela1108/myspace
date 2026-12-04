@@ -154,6 +154,33 @@ and lastly:
 
 The interface is still a bit messy.
 
+Read-only packet index
+----------------------
+
+``pcapfile.index`` scans a savefile without retaining packet bodies. The
+result is an immutable report of record headers, absolute byte offsets,
+SHA-256 digests and a status explaining why each record was usable or skipped:
+``ok``, ``filtered``, ``unknown_link_type`` or ``truncated``. The existing
+``load_savefile`` output is unchanged.
+
+.. code:: python
+
+    >>> from pcapfile import savefile
+    >>> index = savefile.build_index(
+    ...     'old.pcap', filter=lambda entry: entry.capture_len >= 64)
+    >>> for row in index.report():
+    ...     print(row['position'], row['offset'], row['reason'])
+    >>> reopened = index.reopen('old.pcap', 3)
+    >>> assert reopened.data == index.reopen('old.pcap', 3).data
+
+An ordinary filter is recorded as ``filtered``; it never silently drops a row
+from the report. A record body that ends early is ``truncated``, and an
+unregistered link type (or one with no decoder) is ``unknown_link_type``.
+``reopen`` re-reads a record by report position and checks both the source
+file fingerprint and the record digest. If the source was replaced or changed,
+it raises ``pcapfile.SourceChangedError`` instead of returning different
+evidence.
+
 Run Unit Tests
 --------------
 * ``cd /path/pypcapfile``
