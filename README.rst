@@ -156,3 +156,45 @@ exception,
 
 The ``javalang.parse`` module also provides convenience methods for parsing more
 common types of code snippets.
+
+Offline constant attribution for annotation parameters
+------------------------------------------------------
+
+The ``javalang.attribution`` module adds an explicit, offline attribution
+layer on top of the javalang AST for security-review scenarios where a log
+destination is written into a Java annotation parameter.  It indexes
+packages, imports (single-type, static and wildcard), annotation types and
+``static final`` constants, then traces every annotation parameter value to
+the concrete declaration it refers to, following constant chains across
+files and packages.  Target Java code is only parsed with javalang; it is
+never compiled, loaded or executed.
+
+Each parameter is classified as one of:
+
+* ``decidable`` -- a literal or a constant chain (including simple string
+  concatenation) that folds to a concrete value;
+* ``external_unresolved`` -- the symbol points outside the indexed local
+  sources, such as a third-party library or the JDK;
+* ``ambiguous`` -- import rules leave multiple same-named candidate
+  declarations;
+* ``unresolvable`` -- the expression is not a compile-time constant.
+
+A two-package fixture under ``fixtures/log-attribution`` declares the same
+annotation simple name (``LogRoute``) and the same final constant name
+(``LOG_DEST``) in two packages with different resolved destinations.  The
+review report traces each parameter to the real declaration (file and
+1-based line/column).  Regenerate the JSON and Markdown reports with::
+
+    ./fixtures/log-attribution/run_review.sh
+
+or directly::
+
+    python -m javalang.attribution fixtures/log-attribution/src \
+        --annotation LogRoute \
+        --json fixtures/log-attribution/review-report.json \
+        --md fixtures/log-attribution/review-report.md
+
+The attribution test suite is ``javalang/test/test_constant_attribution.py``
+and runs with::
+
+    python -m unittest javalang.test.test_constant_attribution -v

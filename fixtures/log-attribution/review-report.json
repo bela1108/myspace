@@ -1,0 +1,1588 @@
+{
+  "schema": "javalang.attribution/report-v1.0",
+  "tool": "javalang.attribution",
+  "schema_version": "1.0",
+  "source_root": "fixtures/log-attribution/src",
+  "counts": {
+    "java_files": 17,
+    "parsed_files": 17,
+    "parse_errors": 0,
+    "annotation_sites_scanned": 17,
+    "parameter_findings": 13,
+    "type_declarations": 17,
+    "member_declarations": 7
+  },
+  "summary": {
+    "parameter_status": {
+      "decidable": 9,
+      "external_unresolved": 2,
+      "ambiguous": 1,
+      "unresolvable": 1
+    },
+    "annotation_resolution_status": {
+      "ambiguous": 1,
+      "resolved": 12
+    }
+  },
+  "collisions": {
+    "same_name_members": [
+      {
+        "name": "DEFAULT_SINK",
+        "declaration_count": 2,
+        "declarations": [
+          {
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "resolved_value": "kafka://audit-bus.acme.internal:9092/security-events",
+            "value_type": "string",
+            "status": "decidable"
+          },
+          {
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "resolved_value": "/var/log/acme/file-security.log",
+            "value_type": "string",
+            "status": "decidable"
+          }
+        ]
+      },
+      {
+        "name": "LOG_DEST",
+        "declaration_count": 2,
+        "declarations": [
+          {
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "resolved_value": "kafka://audit-bus.acme.internal:9092/security-events",
+            "value_type": "string",
+            "status": "decidable"
+          },
+          {
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "resolved_value": "/var/log/acme/file-security.log",
+            "value_type": "string",
+            "status": "decidable"
+          }
+        ]
+      }
+    ],
+    "same_name_annotations": [
+      {
+        "simple_name": "LogRoute",
+        "declaration_count": 2,
+        "declarations": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          },
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ]
+      }
+    ]
+  },
+  "parse_errors": [],
+  "findings": [
+    {
+      "id": "F0001",
+      "file": "com/acme/app/AmbiguousAnnotationWildcardReporter.java",
+      "line": 12,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = \"/var/log/acme/wildcard-annotation.log\")",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "ambiguous",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          },
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "same_simple_type_via_multiple_imports"
+      },
+      "target": {
+        "kind": "type",
+        "name": "AmbiguousAnnotationWildcardReporter",
+        "fqn": "com.acme.app.AmbiguousAnnotationWildcardReporter",
+        "file": "com/acme/app/AmbiguousAnnotationWildcardReporter.java",
+        "line": 13
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "\"/var/log/acme/wildcard-annotation.log\"",
+        "file": "com/acme/app/AmbiguousAnnotationWildcardReporter.java",
+        "line": 12,
+        "column": 11
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "/var/log/acme/wildcard-annotation.log",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "\"/var/log/acme/wildcard-annotation.log\"",
+            "file": "com/acme/app/AmbiguousAnnotationWildcardReporter.java",
+            "line": 12,
+            "column": 11
+          },
+          {
+            "step": "literal",
+            "expression": "\"/var/log/acme/wildcard-annotation.log\"",
+            "value": "/var/log/acme/wildcard-annotation.log",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0002",
+      "file": "com/acme/app/AmbiguousStaticWildcardReporter.java",
+      "line": 13,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = LOG_DEST)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "AmbiguousStaticWildcardReporter",
+        "fqn": "com.acme.app.AmbiguousStaticWildcardReporter",
+        "file": "com/acme/app/AmbiguousStaticWildcardReporter.java",
+        "line": 14
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LOG_DEST",
+        "file": "com/acme/app/AmbiguousStaticWildcardReporter.java",
+        "line": 13,
+        "column": 11
+      },
+      "status": "ambiguous",
+      "attribution": {
+        "status": "ambiguous",
+        "value": null,
+        "value_type": null,
+        "reason": "multiple_candidate_declarations",
+        "candidates": [
+          {
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "evaluation": {
+              "status": "decidable",
+              "value": "/var/log/acme/file-security.log",
+              "value_type": "string",
+              "reason": null
+            },
+            "chain": [
+              {
+                "step": "declaration",
+                "kind": "field",
+                "fqn": "com.acme.policy.file.LogDestinations.LOG_DEST",
+                "owner_fqn": "com.acme.policy.file.LogDestinations",
+                "name": "LOG_DEST",
+                "type": "String",
+                "modifiers": [
+                  "final",
+                  "public",
+                  "static"
+                ],
+                "file": "com/acme/policy/file/LogDestinations.java",
+                "line": 19,
+                "column": 25,
+                "initializer": "DEFAULT_SINK"
+              },
+              {
+                "step": "reference",
+                "expression": "DEFAULT_SINK",
+                "symbol": "DEFAULT_SINK",
+                "file": "com/acme/policy/file/LogDestinations.java",
+                "line": 19,
+                "column": 43
+              },
+              {
+                "step": "declaration",
+                "kind": "field",
+                "fqn": "com.acme.policy.file.LogDestinations.DEFAULT_SINK",
+                "owner_fqn": "com.acme.policy.file.LogDestinations",
+                "name": "DEFAULT_SINK",
+                "type": "String",
+                "modifiers": [
+                  "final",
+                  "public",
+                  "static"
+                ],
+                "file": "com/acme/policy/file/LogDestinations.java",
+                "line": 16,
+                "column": 25,
+                "initializer": "FILE_LOG_PATH"
+              },
+              {
+                "step": "reference",
+                "expression": "FILE_LOG_PATH",
+                "symbol": "FILE_LOG_PATH",
+                "file": "com/acme/policy/file/LogDestinations.java",
+                "line": 16,
+                "column": 47
+              },
+              {
+                "step": "declaration",
+                "kind": "field",
+                "fqn": "com.acme.policy.file.LogDestinations.FILE_LOG_PATH",
+                "owner_fqn": "com.acme.policy.file.LogDestinations",
+                "name": "FILE_LOG_PATH",
+                "type": "String",
+                "modifiers": [
+                  "final",
+                  "public",
+                  "static"
+                ],
+                "file": "com/acme/policy/file/LogDestinations.java",
+                "line": 13,
+                "column": 25,
+                "initializer": "\"/var/log/acme/file-security.log\""
+              },
+              {
+                "step": "literal",
+                "expression": "\"/var/log/acme/file-security.log\"",
+                "value": "/var/log/acme/file-security.log",
+                "value_type": "string"
+              }
+            ]
+          },
+          {
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "evaluation": {
+              "status": "decidable",
+              "value": "kafka://audit-bus.acme.internal:9092/security-events",
+              "value_type": "string",
+              "reason": null
+            },
+            "chain": [
+              {
+                "step": "declaration",
+                "kind": "field",
+                "fqn": "com.acme.policy.audit.LogDestinations.LOG_DEST",
+                "owner_fqn": "com.acme.policy.audit.LogDestinations",
+                "name": "LOG_DEST",
+                "type": "String",
+                "modifiers": [
+                  "final",
+                  "public",
+                  "static"
+                ],
+                "file": "com/acme/policy/audit/LogDestinations.java",
+                "line": 19,
+                "column": 25,
+                "initializer": "DEFAULT_SINK"
+              },
+              {
+                "step": "reference",
+                "expression": "DEFAULT_SINK",
+                "symbol": "DEFAULT_SINK",
+                "file": "com/acme/policy/audit/LogDestinations.java",
+                "line": 19,
+                "column": 43
+              },
+              {
+                "step": "declaration",
+                "kind": "field",
+                "fqn": "com.acme.policy.audit.LogDestinations.DEFAULT_SINK",
+                "owner_fqn": "com.acme.policy.audit.LogDestinations",
+                "name": "DEFAULT_SINK",
+                "type": "String",
+                "modifiers": [
+                  "final",
+                  "public",
+                  "static"
+                ],
+                "file": "com/acme/policy/audit/LogDestinations.java",
+                "line": 16,
+                "column": 25,
+                "initializer": "AUDIT_TOPIC"
+              },
+              {
+                "step": "reference",
+                "expression": "AUDIT_TOPIC",
+                "symbol": "AUDIT_TOPIC",
+                "file": "com/acme/policy/audit/LogDestinations.java",
+                "line": 16,
+                "column": 47
+              },
+              {
+                "step": "declaration",
+                "kind": "field",
+                "fqn": "com.acme.policy.audit.LogDestinations.AUDIT_TOPIC",
+                "owner_fqn": "com.acme.policy.audit.LogDestinations",
+                "name": "AUDIT_TOPIC",
+                "type": "String",
+                "modifiers": [
+                  "final",
+                  "public",
+                  "static"
+                ],
+                "file": "com/acme/policy/audit/LogDestinations.java",
+                "line": 13,
+                "column": 25,
+                "initializer": "\"kafka://audit-bus.acme.internal:9092/security-events\""
+              },
+              {
+                "step": "literal",
+                "expression": "\"kafka://audit-bus.acme.internal:9092/security-events\"",
+                "value": "kafka://audit-bus.acme.internal:9092/security-events",
+                "value_type": "string"
+              }
+            ]
+          }
+        ],
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LOG_DEST",
+            "file": "com/acme/app/AmbiguousStaticWildcardReporter.java",
+            "line": 13,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "LOG_DEST",
+            "symbol": "LOG_DEST",
+            "file": "com/acme/app/AmbiguousStaticWildcardReporter.java",
+            "line": 13,
+            "column": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0003",
+      "file": "com/acme/app/AnnotationDefaultAuditReporter.java",
+      "line": 8,
+      "column": 1,
+      "annotation_expression": "@LogRoute",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "AnnotationDefaultAuditReporter",
+        "fqn": "com.acme.app.AnnotationDefaultAuditReporter",
+        "file": "com/acme/app/AnnotationDefaultAuditReporter.java",
+        "line": 9
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "annotation_default",
+        "expression": "LogDestinations.DEFAULT_SINK",
+        "file": "com/acme/policy/audit/LogRoute.java",
+        "line": 19,
+        "column": 5
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "kafka://audit-bus.acme.internal:9092/security-events",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LogDestinations.DEFAULT_SINK",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 19,
+            "column": 5
+          },
+          {
+            "step": "reference",
+            "expression": "LogDestinations.DEFAULT_SINK",
+            "symbol": "LogDestinations.DEFAULT_SINK",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 19,
+            "column": 34
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "initializer": "AUDIT_TOPIC"
+          },
+          {
+            "step": "reference",
+            "expression": "AUDIT_TOPIC",
+            "symbol": "AUDIT_TOPIC",
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 47
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.AUDIT_TOPIC",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "AUDIT_TOPIC",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 13,
+            "column": 25,
+            "initializer": "\"kafka://audit-bus.acme.internal:9092/security-events\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"kafka://audit-bus.acme.internal:9092/security-events\"",
+            "value": "kafka://audit-bus.acme.internal:9092/security-events",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0004",
+      "file": "com/acme/app/AnnotationDefaultFileReporter.java",
+      "line": 8,
+      "column": 1,
+      "annotation_expression": "@LogRoute",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "AnnotationDefaultFileReporter",
+        "fqn": "com.acme.app.AnnotationDefaultFileReporter",
+        "file": "com/acme/app/AnnotationDefaultFileReporter.java",
+        "line": 9
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "annotation_default",
+        "expression": "LogDestinations.DEFAULT_SINK",
+        "file": "com/acme/policy/file/LogRoute.java",
+        "line": 20,
+        "column": 5
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "/var/log/acme/file-security.log",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LogDestinations.DEFAULT_SINK",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 20,
+            "column": 5
+          },
+          {
+            "step": "reference",
+            "expression": "LogDestinations.DEFAULT_SINK",
+            "symbol": "LogDestinations.DEFAULT_SINK",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 20,
+            "column": 34
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "initializer": "FILE_LOG_PATH"
+          },
+          {
+            "step": "reference",
+            "expression": "FILE_LOG_PATH",
+            "symbol": "FILE_LOG_PATH",
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 47
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.FILE_LOG_PATH",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "FILE_LOG_PATH",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 13,
+            "column": 25,
+            "initializer": "\"/var/log/acme/file-security.log\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"/var/log/acme/file-security.log\"",
+            "value": "/var/log/acme/file-security.log",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0005",
+      "file": "com/acme/app/AuditSecurityReporter.java",
+      "line": 11,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = LogDestinations.LOG_DEST)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "AuditSecurityReporter",
+        "fqn": "com.acme.app.AuditSecurityReporter",
+        "file": "com/acme/app/AuditSecurityReporter.java",
+        "line": 12
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LogDestinations.LOG_DEST",
+        "file": "com/acme/app/AuditSecurityReporter.java",
+        "line": 11,
+        "column": 11
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "kafka://audit-bus.acme.internal:9092/security-events",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LogDestinations.LOG_DEST",
+            "file": "com/acme/app/AuditSecurityReporter.java",
+            "line": 11,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "LogDestinations.LOG_DEST",
+            "symbol": "LogDestinations.LOG_DEST",
+            "file": "com/acme/app/AuditSecurityReporter.java",
+            "line": 11,
+            "column": 25
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "initializer": "DEFAULT_SINK"
+          },
+          {
+            "step": "reference",
+            "expression": "DEFAULT_SINK",
+            "symbol": "DEFAULT_SINK",
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 19,
+            "column": 43
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "initializer": "AUDIT_TOPIC"
+          },
+          {
+            "step": "reference",
+            "expression": "AUDIT_TOPIC",
+            "symbol": "AUDIT_TOPIC",
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 47
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.AUDIT_TOPIC",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "AUDIT_TOPIC",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 13,
+            "column": 25,
+            "initializer": "\"kafka://audit-bus.acme.internal:9092/security-events\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"kafka://audit-bus.acme.internal:9092/security-events\"",
+            "value": "kafka://audit-bus.acme.internal:9092/security-events",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0006",
+      "file": "com/acme/app/DirectLiteralReporter.java",
+      "line": 8,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = \"/var/log/acme/direct-literal.log\")",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "DirectLiteralReporter",
+        "fqn": "com.acme.app.DirectLiteralReporter",
+        "file": "com/acme/app/DirectLiteralReporter.java",
+        "line": 9
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "\"/var/log/acme/direct-literal.log\"",
+        "file": "com/acme/app/DirectLiteralReporter.java",
+        "line": 8,
+        "column": 11
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "/var/log/acme/direct-literal.log",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "\"/var/log/acme/direct-literal.log\"",
+            "file": "com/acme/app/DirectLiteralReporter.java",
+            "line": 8,
+            "column": 11
+          },
+          {
+            "step": "literal",
+            "expression": "\"/var/log/acme/direct-literal.log\"",
+            "value": "/var/log/acme/direct-literal.log",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0007",
+      "file": "com/acme/app/ExternalImportReporter.java",
+      "line": 10,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = LogSinks.CLOUD_AUDIT)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "ExternalImportReporter",
+        "fqn": "com.acme.app.ExternalImportReporter",
+        "file": "com/acme/app/ExternalImportReporter.java",
+        "line": 11
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LogSinks.CLOUD_AUDIT",
+        "file": "com/acme/app/ExternalImportReporter.java",
+        "line": 10,
+        "column": 11
+      },
+      "status": "external_unresolved",
+      "attribution": {
+        "status": "external_unresolved",
+        "value": null,
+        "value_type": null,
+        "reason": "external_symbol_not_in_index",
+        "external_symbols": [
+          "com.thirdparty.observability.LogSinks.CLOUD_AUDIT"
+        ],
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LogSinks.CLOUD_AUDIT",
+            "file": "com/acme/app/ExternalImportReporter.java",
+            "line": 10,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "LogSinks.CLOUD_AUDIT",
+            "symbol": "LogSinks.CLOUD_AUDIT",
+            "file": "com/acme/app/ExternalImportReporter.java",
+            "line": 10,
+            "column": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0008",
+      "file": "com/acme/app/ExternalQualifiedReporter.java",
+      "line": 10,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = com.thirdparty.observability.LogSinks.CLOUD_SECURITY)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "ExternalQualifiedReporter",
+        "fqn": "com.acme.app.ExternalQualifiedReporter",
+        "file": "com/acme/app/ExternalQualifiedReporter.java",
+        "line": 11
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "com.thirdparty.observability.LogSinks.CLOUD_SECURITY",
+        "file": "com/acme/app/ExternalQualifiedReporter.java",
+        "line": 10,
+        "column": 11
+      },
+      "status": "external_unresolved",
+      "attribution": {
+        "status": "external_unresolved",
+        "value": null,
+        "value_type": null,
+        "reason": "external_symbol_not_in_index",
+        "external_symbols": [
+          "com.thirdparty.observability.LogSinks.CLOUD_SECURITY"
+        ],
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "com.thirdparty.observability.LogSinks.CLOUD_SECURITY",
+            "file": "com/acme/app/ExternalQualifiedReporter.java",
+            "line": 10,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "com.thirdparty.observability.LogSinks.CLOUD_SECURITY",
+            "symbol": "com.thirdparty.observability.LogSinks.CLOUD_SECURITY",
+            "file": "com/acme/app/ExternalQualifiedReporter.java",
+            "line": 10,
+            "column": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0009",
+      "file": "com/acme/app/FileSecurityReporter.java",
+      "line": 11,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = LogDestinations.LOG_DEST)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "FileSecurityReporter",
+        "fqn": "com.acme.app.FileSecurityReporter",
+        "file": "com/acme/app/FileSecurityReporter.java",
+        "line": 12
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LogDestinations.LOG_DEST",
+        "file": "com/acme/app/FileSecurityReporter.java",
+        "line": 11,
+        "column": 11
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "/var/log/acme/file-security.log",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LogDestinations.LOG_DEST",
+            "file": "com/acme/app/FileSecurityReporter.java",
+            "line": 11,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "LogDestinations.LOG_DEST",
+            "symbol": "LogDestinations.LOG_DEST",
+            "file": "com/acme/app/FileSecurityReporter.java",
+            "line": 11,
+            "column": 25
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "initializer": "DEFAULT_SINK"
+          },
+          {
+            "step": "reference",
+            "expression": "DEFAULT_SINK",
+            "symbol": "DEFAULT_SINK",
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 19,
+            "column": 43
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "initializer": "FILE_LOG_PATH"
+          },
+          {
+            "step": "reference",
+            "expression": "FILE_LOG_PATH",
+            "symbol": "FILE_LOG_PATH",
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 47
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.FILE_LOG_PATH",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "FILE_LOG_PATH",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 13,
+            "column": 25,
+            "initializer": "\"/var/log/acme/file-security.log\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"/var/log/acme/file-security.log\"",
+            "value": "/var/log/acme/file-security.log",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0010",
+      "file": "com/acme/app/LocalConstantReporter.java",
+      "line": 12,
+      "column": 5,
+      "annotation_expression": "@LogRoute(destination = LOCAL_LOG_DEST)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "method",
+        "name": "reportSecurityEvent",
+        "fqn": "com.acme.app.LocalConstantReporter.reportSecurityEvent",
+        "file": "com/acme/app/LocalConstantReporter.java",
+        "line": 13
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LOCAL_LOG_DEST",
+        "file": "com/acme/app/LocalConstantReporter.java",
+        "line": 12,
+        "column": 15
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "/var/log/acme/local-constant.log",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LOCAL_LOG_DEST",
+            "file": "com/acme/app/LocalConstantReporter.java",
+            "line": 12,
+            "column": 15
+          },
+          {
+            "step": "reference",
+            "expression": "LOCAL_LOG_DEST",
+            "symbol": "LOCAL_LOG_DEST",
+            "file": "com/acme/app/LocalConstantReporter.java",
+            "line": 12,
+            "column": 29
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.app.LocalConstantReporter.LOCAL_LOG_DEST",
+            "owner_fqn": "com.acme.app.LocalConstantReporter",
+            "name": "LOCAL_LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "private",
+              "static"
+            ],
+            "file": "com/acme/app/LocalConstantReporter.java",
+            "line": 10,
+            "column": 26,
+            "initializer": "\"/var/log/acme/local-constant.log\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"/var/log/acme/local-constant.log\"",
+            "value": "/var/log/acme/local-constant.log",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0011",
+      "file": "com/acme/app/RuntimeExpressionReporter.java",
+      "line": 10,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = System.getProperty(\"acme.log.destination\", \"/var/log/acme/runtime-fallback.log\"))",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "RuntimeExpressionReporter",
+        "fqn": "com.acme.app.RuntimeExpressionReporter",
+        "file": "com/acme/app/RuntimeExpressionReporter.java",
+        "line": 12
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "System.getProperty(\"acme.log.destination\", \"/var/log/acme/runtime-fallback.log\")",
+        "file": "com/acme/app/RuntimeExpressionReporter.java",
+        "line": 10,
+        "column": 11
+      },
+      "status": "unresolvable",
+      "attribution": {
+        "status": "unresolvable",
+        "value": null,
+        "value_type": null,
+        "reason": "runtime_expression_not_constant",
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "System.getProperty(\"acme.log.destination\", \"/var/log/acme/runtime-fallback.log\")",
+            "file": "com/acme/app/RuntimeExpressionReporter.java",
+            "line": 10,
+            "column": 11
+          },
+          {
+            "step": "runtime_expression",
+            "expression": "System.getProperty(\"acme.log.destination\", \"/var/log/acme/runtime-fallback.log\")"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0012",
+      "file": "com/acme/app/StaticImportAuditReporter.java",
+      "line": 10,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = LOG_DEST)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.audit.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.audit",
+            "file": "com/acme/policy/audit/LogRoute.java",
+            "line": 16,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "StaticImportAuditReporter",
+        "fqn": "com.acme.app.StaticImportAuditReporter",
+        "file": "com/acme/app/StaticImportAuditReporter.java",
+        "line": 11
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LOG_DEST",
+        "file": "com/acme/app/StaticImportAuditReporter.java",
+        "line": 10,
+        "column": 11
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "kafka://audit-bus.acme.internal:9092/security-events",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LOG_DEST",
+            "file": "com/acme/app/StaticImportAuditReporter.java",
+            "line": 10,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "LOG_DEST",
+            "symbol": "LOG_DEST",
+            "file": "com/acme/app/StaticImportAuditReporter.java",
+            "line": 10,
+            "column": 25
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "initializer": "DEFAULT_SINK"
+          },
+          {
+            "step": "reference",
+            "expression": "DEFAULT_SINK",
+            "symbol": "DEFAULT_SINK",
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 19,
+            "column": 43
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "initializer": "AUDIT_TOPIC"
+          },
+          {
+            "step": "reference",
+            "expression": "AUDIT_TOPIC",
+            "symbol": "AUDIT_TOPIC",
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 16,
+            "column": 47
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.audit.LogDestinations.AUDIT_TOPIC",
+            "owner_fqn": "com.acme.policy.audit.LogDestinations",
+            "name": "AUDIT_TOPIC",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/audit/LogDestinations.java",
+            "line": 13,
+            "column": 25,
+            "initializer": "\"kafka://audit-bus.acme.internal:9092/security-events\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"kafka://audit-bus.acme.internal:9092/security-events\"",
+            "value": "kafka://audit-bus.acme.internal:9092/security-events",
+            "value_type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "F0013",
+      "file": "com/acme/app/StaticImportFileReporter.java",
+      "line": 9,
+      "column": 1,
+      "annotation_expression": "@LogRoute(destination = LOG_DEST)",
+      "annotation": {
+        "as_written": "LogRoute",
+        "status": "resolved",
+        "candidates": [
+          {
+            "kind": "annotation",
+            "fqn": "com.acme.policy.file.LogRoute",
+            "name": "LogRoute",
+            "package": "com.acme.policy.file",
+            "file": "com/acme/policy/file/LogRoute.java",
+            "line": 17,
+            "column": 8
+          }
+        ],
+        "external_symbols": [],
+        "reason": "name_resolved"
+      },
+      "target": {
+        "kind": "type",
+        "name": "StaticImportFileReporter",
+        "fqn": "com.acme.app.StaticImportFileReporter",
+        "file": "com/acme/app/StaticImportFileReporter.java",
+        "line": 10
+      },
+      "parameter": {
+        "name": "destination",
+        "via": "explicit",
+        "expression": "LOG_DEST",
+        "file": "com/acme/app/StaticImportFileReporter.java",
+        "line": 9,
+        "column": 11
+      },
+      "status": "decidable",
+      "attribution": {
+        "status": "decidable",
+        "value": "/var/log/acme/file-security.log",
+        "value_type": "string",
+        "reason": null,
+        "trace": [
+          {
+            "step": "annotation_parameter",
+            "parameter": "destination",
+            "expression": "LOG_DEST",
+            "file": "com/acme/app/StaticImportFileReporter.java",
+            "line": 9,
+            "column": 11
+          },
+          {
+            "step": "reference",
+            "expression": "LOG_DEST",
+            "symbol": "LOG_DEST",
+            "file": "com/acme/app/StaticImportFileReporter.java",
+            "line": 9,
+            "column": 25
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.LOG_DEST",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "LOG_DEST",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 19,
+            "column": 25,
+            "initializer": "DEFAULT_SINK"
+          },
+          {
+            "step": "reference",
+            "expression": "DEFAULT_SINK",
+            "symbol": "DEFAULT_SINK",
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 19,
+            "column": 43
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.DEFAULT_SINK",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "DEFAULT_SINK",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 25,
+            "initializer": "FILE_LOG_PATH"
+          },
+          {
+            "step": "reference",
+            "expression": "FILE_LOG_PATH",
+            "symbol": "FILE_LOG_PATH",
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 16,
+            "column": 47
+          },
+          {
+            "step": "declaration",
+            "kind": "field",
+            "fqn": "com.acme.policy.file.LogDestinations.FILE_LOG_PATH",
+            "owner_fqn": "com.acme.policy.file.LogDestinations",
+            "name": "FILE_LOG_PATH",
+            "type": "String",
+            "modifiers": [
+              "final",
+              "public",
+              "static"
+            ],
+            "file": "com/acme/policy/file/LogDestinations.java",
+            "line": 13,
+            "column": 25,
+            "initializer": "\"/var/log/acme/file-security.log\""
+          },
+          {
+            "step": "literal",
+            "expression": "\"/var/log/acme/file-security.log\"",
+            "value": "/var/log/acme/file-security.log",
+            "value_type": "string"
+          }
+        ]
+      }
+    }
+  ]
+}
