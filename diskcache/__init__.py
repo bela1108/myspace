@@ -6,6 +6,9 @@ The :doc:`tutorial` provides a helpful walkthrough of most methods.
 """
 
 from .core import (
+    AUDIT_ORPHAN,
+    AUDIT_PENDING,
+    AUDIT_REFERENCED,
     DEFAULT_SETTINGS,
     ENOVAL,
     EVICTION_POLICY,
@@ -14,6 +17,7 @@ from .core import (
     Disk,
     EmptyDirWarning,
     JSONDisk,
+    ReclaimPlan,
     Timeout,
     UnknownFileWarning,
 )
@@ -30,6 +34,9 @@ from .recipes import (
 )
 
 __all__ = [
+    'AUDIT_ORPHAN',
+    'AUDIT_PENDING',
+    'AUDIT_REFERENCED',
     'Averager',
     'BoundedSemaphore',
     'Cache',
@@ -43,6 +50,7 @@ __all__ = [
     'Index',
     'JSONDisk',
     'Lock',
+    'ReclaimPlan',
     'RLock',
     'Timeout',
     'UNKNOWN',

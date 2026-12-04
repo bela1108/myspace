@@ -565,6 +565,181 @@ def test_least_frequently_used(cache):
     assert len(cache.check()) == 0
 
 
+def test_audit_reclaim(cache):
+    value = b'x' * cache.disk_min_file_size
+    cache.set('protected', value)
+    with cache.get('protected', read=True) as reader:
+        protected_path = reader.name
+
+    orphan_path = op.join(cache.directory, 'orphan.val')
+    with open(orphan_path, 'wb') as writer:
+        writer.write(b'orphan')
+
+    plan = cache.audit()
+
+    assert isinstance(plan, dc.ReclaimPlan)
+    assert plan[protected_path]['state'] == dc.AUDIT_REFERENCED
+    assert plan.protection(protected_path) == [
+        plan[protected_path]['records'][0]
+    ]
+    assert plan.protection(protected_path)[0]['generation'] == 1
+    assert plan.protection(protected_path)[0]['table'] == 'Cache'
+    assert plan[orphan_path]['state'] == dc.core.AUDIT_ORPHAN
+    assert plan.orphans() == [orphan_path]
+
+    with pytest.raises(TypeError):
+        plan[protected_path] = {}
+
+    assert cache.reclaim(plan) == [orphan_path]
+    assert not op.exists(orphan_path)
+    assert op.exists(protected_path)
+
+
+def test_audit_rechecks_changed_paths(cache):
+    orphan_path = op.join(cache.directory, 'orphan.val')
+    with open(orphan_path, 'wb') as writer:
+        writer.write(b'orphan')
+
+    plan = cache.audit()
+    relative_path = plan[orphan_path]['relative_path']
+    cache.set('protected', b'x' * cache.disk_min_file_size)
+
+    with cache.transact():
+        row = cache._sql(
+            'SELECT rowid, filename FROM Cache WHERE key = ?',
+            (cache._disk.put('protected')[0],),
+        ).fetchone()
+        cache._sql(
+            'UPDATE Cache SET filename = ? WHERE rowid = ?',
+            (relative_path, row[0]),
+        )
+
+    assert cache.reclaim(plan) == []
+    assert op.exists(orphan_path)
+    refreshed = cache.audit()
+    assert refreshed[orphan_path]['state'] == dc.AUDIT_REFERENCED
+    assert refreshed.protection(orphan_path)[0]['table'] == 'Cache'
+
+
+def test_audit_reclaim_skips_replaced_path(cache):
+    orphan_path = op.join(cache.directory, 'replaced.val')
+    with open(orphan_path, 'wb') as writer:
+        writer.write(b'old')
+
+    plan = cache.audit()
+    replacement = orphan_path + '.new'
+    with open(replacement, 'wb') as writer:
+        writer.write(b'new')
+    os.replace(replacement, orphan_path)
+
+    assert cache.reclaim(plan) == []
+    assert open(orphan_path, 'rb').read() == b'new'
+
+
+def test_audit_tracks_file_generation_across_handles(cache):
+    cache.reset('cull_limit', 0)
+    other = dc.Cache(cache.directory, cull_limit=0)
+    value = b'a' * cache.disk_min_file_size
+    cache.set('key', value)
+
+    with cache.get('key', read=True) as reader:
+        old_path = reader.name
+
+    pre_commit = threading.Event()
+    resume_commit = threading.Event()
+    post_commit = threading.Event()
+    pre_cleanup = threading.Event()
+    resume_cleanup = threading.Event()
+    cache._commit_hook = lambda: (pre_commit.set(), resume_commit.wait(5))
+    cache._post_commit_hook = post_commit.set
+    def wait_for_old_cleanup(path):
+        if op.join(cache.directory, path) == old_path:
+            pre_cleanup.set()
+            resume_cleanup.wait(5)
+
+    cache._pre_cleanup_hook = wait_for_old_cleanup
+
+    writer = threading.Thread(
+        target=cache.set,
+        args=('key', b'b' * cache.disk_min_file_size),
+    )
+    writer.start()
+    assert pre_commit.wait(5)
+
+    pre_plan = other.audit()
+    pending_path = next(path for path in pre_plan if path != old_path)
+    pending_record = pre_plan.protection(pending_path)[0]
+    assert pre_plan[pending_path]['state'] == dc.AUDIT_PENDING
+    assert pending_record['table'] == 'CacheWrites'
+    assert pre_plan.protection(old_path)[0]['table'] == 'Cache'
+    assert other.reclaim(pre_plan) == []
+
+    resume_commit.set()
+    assert post_commit.wait(5)
+    assert pre_cleanup.wait(5)
+
+    committed_plan = other.audit()
+    with other.get('key', read=True) as reader:
+        new_path = reader.name
+    assert committed_plan[new_path]['state'] == dc.AUDIT_REFERENCED
+    assert committed_plan.protection(new_path)[0]['table'] == 'Cache'
+    assert committed_plan[old_path]['state'] == dc.AUDIT_ORPHAN
+    assert op.exists(old_path)
+
+    resume_cleanup.set()
+    writer.join()
+
+    post_plan = other.audit()
+    assert post_plan[new_path]['state'] == dc.AUDIT_REFERENCED
+    assert post_plan.protection(new_path)[0]['table'] == 'Cache'
+    assert post_plan.protection(new_path)[0]['generation'] == 1
+    assert old_path not in post_plan
+    other.close()
+
+
+def test_audit_reclaims_rollback_pending_file(cache):
+    cache.reset('cull_limit', 0)
+    other = dc.Cache(cache.directory, cull_limit=0)
+    cache.set('key', b'a' * cache.disk_min_file_size)
+    with cache.get('key', read=True) as reader:
+        old_path = reader.name
+
+    def interrupt_commit():
+        raise RuntimeError('rollback')
+
+    cache._commit_hook = interrupt_commit
+    with pytest.raises(RuntimeError, match='rollback'):
+        cache.set('key', b'b' * cache.disk_min_file_size)
+
+    plan = other.audit()
+    pending_files = [
+        path
+        for path, entry in plan.items()
+        if entry['state'] == dc.AUDIT_PENDING
+    ]
+    assert pending_files == []
+
+    refreshed = other.audit()
+    assert refreshed.orphans() == []
+    assert other.reclaim(refreshed) == []
+    assert op.exists(old_path)
+    assert refreshed.protection(old_path)[0]['table'] == 'Cache'
+    other.close()
+
+
+def test_audit_reclaims_nested_transaction_rollback_file(cache):
+    cache.reset('cull_limit', 0)
+    with pytest.raises(RuntimeError, match='rollback'):
+        with cache.transact():
+            cache.push(b'x' * cache.disk_min_file_size)
+            raise RuntimeError('rollback')
+
+    plan = cache.audit()
+    assert plan.orphans() == []
+    assert cache.reclaim(plan) == []
+    assert len(cache.check()) == 0
+
+
 def test_check(cache):
     blob = b'a' * 2**20
     keys = (0, 1, 1234, 56.78, 'hello', b'world', None)

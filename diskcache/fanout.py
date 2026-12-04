@@ -9,7 +9,14 @@ import sqlite3
 import tempfile
 import time
 
-from .core import DEFAULT_SETTINGS, ENOVAL, Cache, Disk, Timeout
+from .core import (
+    DEFAULT_SETTINGS,
+    ENOVAL,
+    Cache,
+    Disk,
+    ReclaimPlan,
+    Timeout,
+)
 from .persistent import Deque, Index
 
 
@@ -407,6 +414,32 @@ class FanoutCache:
         """
         warnings = (shard.check(fix, retry) for shard in self._shards)
         return functools.reduce(operator.iadd, warnings, [])
+
+    def audit(self):
+        """Return combined read-only inventories from every cache shard."""
+        plan = ReclaimPlan(self)
+        for shard in self._shards:
+            for path, entry in shard.audit().items():
+                plan._add(path, entry)
+        return plan
+
+    def reclaim(self, plan, retry=False):
+        """Reclaim orphaned files from a previous shard inventory."""
+        if not isinstance(plan, ReclaimPlan):
+            raise TypeError('plan must be a ReclaimPlan')
+        if op.realpath(plan.cache_directory) != op.realpath(self._directory):
+            raise ValueError('plan belongs to a different cache directory')
+
+        removed = []
+        for shard in self._shards:
+            shard_plan = ReclaimPlan(shard)
+            shard_directory = op.realpath(shard.directory)
+            shard_prefix = shard_directory + op.sep
+            for path, entry in plan.items():
+                if op.realpath(path).startswith(shard_prefix):
+                    shard_plan._add(path, entry)
+            removed.extend(shard.reclaim(shard_plan, retry))
+        return removed
 
     def expire(self, retry=False):
         """Remove expired items from cache.

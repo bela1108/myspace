@@ -23,6 +23,12 @@ Read the :ref:`FanoutCache tutorial <tutorial-fanoutcache>` for example usage.
    :special-members:
    :exclude-members: __weakref__
 
+ReclaimPlan
+-----------
+
+.. autoclass:: diskcache.ReclaimPlan
+   :members:
+
 DjangoCache
 -----------
 
@@ -97,7 +103,21 @@ Read the :ref:`Settings tutorial <tutorial-settings>` for details.
    * `disk_min_file_size` (int, in bytes) default 32 kilobytes - values with
      greater size are stored in files.
    * `disk_pickle_protocol` (int) default highest Pickle protocol - the Pickle
-     protocol to use for data types that are not natively supported.
+      protocol to use for data types that are not natively supported.
+
+.. data:: diskcache.AUDIT_ORPHAN
+
+   Audit state for a file with neither a committed Cache row nor a live
+   CacheWrites row.
+
+.. data:: diskcache.AUDIT_PENDING
+
+   Audit state for a file protected by a live CacheWrites row before its main
+   Cache transaction has committed.
+
+.. data:: diskcache.AUDIT_REFERENCED
+
+   Audit state for a file protected by a committed Cache row.
 
 .. data:: diskcache.EVICTION_POLICY
 

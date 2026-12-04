@@ -11,11 +11,13 @@ import os
 import os.path as op
 import pickle
 import pickletools
+import sys
 import sqlite3
 import struct
 import tempfile
 import threading
 import time
+import types
 import warnings
 import zlib
 
@@ -44,6 +46,10 @@ MODE_RAW = 1
 MODE_BINARY = 2
 MODE_TEXT = 3
 MODE_PICKLE = 4
+
+AUDIT_ORPHAN = 'orphan'
+AUDIT_PENDING = 'pending'
+AUDIT_REFERENCED = 'referenced'
 
 DEFAULT_SETTINGS = {
     'statistics': 0,  # False
@@ -384,6 +390,82 @@ class EmptyDirWarning(UserWarning):
     """Warning used by Cache.check for empty directories."""
 
 
+class ReclaimPlan(dict):
+    """Read-only mapping of cache files to their audit state."""
+
+    def __init__(self, cache):
+        self._cache_directory = cache.directory
+
+    def _add(self, path, entry):
+        frozen_entry = dict(entry)
+        frozen_entry['records'] = tuple(entry['records'])
+        super().__setitem__(path, types.MappingProxyType(frozen_entry))
+
+    @property
+    def cache_directory(self):
+        """Directory containing the audited cache."""
+        return self._cache_directory
+
+    def orphans(self):
+        """Return paths with neither a committed nor pending reference."""
+        return [
+            path
+            for path, entry in self.items()
+            if entry['state'] == AUDIT_ORPHAN
+        ]
+
+    def protection(self, path):
+        """Return records that protect `path` from reclamation."""
+        entry = self.get(path)
+        if entry is None:
+            return []
+        return list(entry['records'])
+
+    def __setitem__(self, key, value):
+        raise TypeError('reclaim plans are read-only')
+
+    def __delitem__(self, key):
+        raise TypeError('reclaim plans are read-only')
+
+    def clear(self):
+        raise TypeError('reclaim plans are read-only')
+
+    def pop(self, *args):
+        raise TypeError('reclaim plans are read-only')
+
+    def popitem(self):
+        raise TypeError('reclaim plans are read-only')
+
+    def setdefault(self, key, default=None):
+        raise TypeError('reclaim plans are read-only')
+
+    def update(self, *args, **kwargs):
+        raise TypeError('reclaim plans are read-only')
+
+
+def _process_alive(pid):
+    if sys.platform == 'win32':
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = ctypes.windll.kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+        )
+        if handle == 0:
+            return False
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+    return True
+
+
 def args_to_key(base, args, kwargs, typed, ignore):
     """Create cache key out of function arguments.
 
@@ -441,6 +523,9 @@ class Cache:
         self._timeout = 0  # Manually handle retries during initialization.
         self._local = threading.local()
         self._txn_id = None
+        self._commit_hook = None
+        self._post_commit_hook = None
+        self._pre_cleanup_hook = None
 
         if not op.isdir(directory):
             try:
@@ -522,6 +607,16 @@ class Cache:
             ' mode INTEGER DEFAULT 0,'
             ' filename TEXT,'
             ' value BLOB)'
+        )
+
+        sql(
+            'CREATE TABLE IF NOT EXISTS CacheWrites ('
+            ' generation INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' filename TEXT NOT NULL,'
+            ' pid INTEGER NOT NULL,'
+            ' thread_id INTEGER NOT NULL,'
+            ' state TEXT NOT NULL,'
+            ' created REAL NOT NULL)'
         )
 
         sql(
@@ -674,6 +769,53 @@ class Cache:
 
         return _execute_with_retry
 
+    def _begin_write(self, filename, transactional=True):
+        if filename is None:
+            return None
+
+        sql = self._sql
+        if transactional:
+            sql('BEGIN IMMEDIATE')
+        cursor = sql(
+            'INSERT INTO CacheWrites (filename, pid, thread_id, state,'
+            ' created) VALUES (?, ?, ?, ?, ?)',
+            (
+                filename,
+                os.getpid(),
+                threading.get_ident(),
+                AUDIT_PENDING,
+                time.time(),
+            ),
+        )
+        if transactional:
+            sql('COMMIT')
+        return cursor.lastrowid
+
+    def _finish_thread_writes(self, sql, commit=False):
+        try:
+            if commit:
+                sql('BEGIN IMMEDIATE')
+            sql(
+                'DELETE FROM CacheWrites WHERE pid = ? AND thread_id = ?',
+                (os.getpid(), threading.get_ident()),
+            )
+            if commit:
+                sql('COMMIT')
+        except sqlite3.OperationalError:
+            if not commit:
+                raise
+
+    def _remove_file(self, filename):
+        if self._pre_cleanup_hook is not None and filename is not None:
+            self._pre_cleanup_hook(filename)
+        self._disk.remove(filename)
+
+    def _transaction_filenames(self):
+        filenames = getattr(self._local, 'transaction_filenames', None)
+        if filenames is None:
+            filenames = self._local.transaction_filenames = []
+        return filenames
+
     @cl.contextmanager
     def transact(self, retry=False):
         """Context manager to perform a transaction by locking the cache.
@@ -709,42 +851,86 @@ class Cache:
     def _transact(self, retry=False, filename=None):
         sql = self._sql
         filenames = []
-        _disk_remove = self._disk.remove
+        _disk_remove = self._remove_file
         tid = threading.get_ident()
         txn_id = self._txn_id
+        transaction_filenames = self._transaction_filenames()
+        if filename is not None:
+            transaction_filenames.append(filename)
 
         if tid == txn_id:
             begin = False
         else:
             while True:
+                write_registered = False
                 try:
+                    if filename is not None:
+                        self._begin_write(filename)
+                        write_registered = True
                     sql('BEGIN IMMEDIATE')
                     begin = True
                     self._txn_id = tid
                     break
                 except sqlite3.OperationalError:
                     if retry:
+                        if write_registered:
+                            self._finish_thread_writes(sql, commit=True)
                         continue
                     if filename is not None:
+                        self._finish_thread_writes(sql, commit=True)
                         _disk_remove(filename)
                     raise Timeout from None
 
         try:
+            if filename is not None and not begin:
+                try:
+                    self._begin_write(filename, transactional=False)
+                except sqlite3.OperationalError:
+                    _disk_remove(filename)
+                    raise Timeout from None
             yield sql, filenames.append
         except BaseException:
+            failed = True
             if begin:
                 assert self._txn_id == tid
                 self._txn_id = None
                 sql('ROLLBACK')
+                self._finish_thread_writes(sql, commit=True)
+            elif filename is not None:
+                self._finish_thread_writes(sql, commit=True)
             raise
         else:
+            failed = False
             if begin:
-                assert self._txn_id == tid
-                self._txn_id = None
-                sql('COMMIT')
-            for name in filenames:
-                if name is not None:
+                try:
+                    assert self._txn_id == tid
+                    self._txn_id = None
+                    if self._commit_hook is not None:
+                        self._commit_hook()
+                    self._finish_thread_writes(sql)
+                    sql('COMMIT')
+                    if self._post_commit_hook is not None:
+                        self._post_commit_hook()
+                except BaseException:
+                    failed = True
+                    sql('ROLLBACK')
+                    self._finish_thread_writes(sql, commit=True)
+                    raise
+            elif filename is not None:
+                self._finish_thread_writes(sql, commit=True)
+        finally:
+            if not failed:
+                for name in filenames:
+                    if name is not None:
+                        _disk_remove(name)
+            elif begin:
+                for name in transaction_filenames:
                     _disk_remove(name)
+                transaction_filenames.clear()
+            elif filename is not None:
+                _disk_remove(filename)
+            if begin and not failed:
+                transaction_filenames.clear()
 
     def set(self, key, value, expire=None, read=False, tag=None, retry=False):
         """Set `key` and `value` item in cache.
@@ -1055,9 +1241,11 @@ class Cache:
                     raise KeyError(key)
 
                 value = default + delta
-                columns = (None, None) + self._disk.store(
-                    value, False, key=key
+                stored = self._disk.store(value, False, key=key)
+                self._begin_write(
+                    stored[2], self._txn_id != threading.get_ident()
                 )
+                columns = (None, None) + stored
                 self._row_insert(db_key, raw, now, columns)
                 self._cull(now, sql, cleanup)
                 return value
@@ -1069,9 +1257,11 @@ class Cache:
                     raise KeyError(key)
 
                 value = default + delta
-                columns = (None, None) + self._disk.store(
-                    value, False, key=key
+                stored = self._disk.store(value, False, key=key)
+                self._begin_write(
+                    stored[2], self._txn_id != threading.get_ident()
                 )
+                columns = (None, None) + stored
                 self._row_update(rowid, now, columns)
                 self._cull(now, sql, cleanup)
                 cleanup(filename)
@@ -1886,6 +2076,200 @@ class Cache:
             return wrapper
 
         return decorator
+
+    def _audit_files(self):
+        plan = ReclaimPlan(self)
+        sql = self._sql
+
+        rows = sql(
+            'SELECT rowid, key, raw, filename, store_time FROM Cache'
+            ' WHERE filename IS NOT NULL'
+        ).fetchall()
+
+        for rowid, db_key, raw, filename, store_time in rows:
+            full_path = op.join(self._directory, filename)
+            try:
+                key = self._disk.get(db_key, raw)
+            except Exception:  # pylint: disable=broad-except
+                key = None
+            record = {
+                'generation': rowid,
+                'table': 'Cache',
+                'rowid': rowid,
+                'key': key,
+                'filename': filename,
+                'store_time': store_time,
+                'state': AUDIT_REFERENCED,
+            }
+            entry = plan.get(full_path)
+            if entry is None:
+                plan._add(
+                    full_path,
+                    {
+                        'path': full_path,
+                        'relative_path': filename,
+                        'exists': op.exists(full_path),
+                        'device': None,
+                        'inode': None,
+                        'state': AUDIT_REFERENCED,
+                        'records': [record],
+                    },
+                )
+            else:
+                updated = dict(entry)
+                updated['records'] = list(entry['records'])
+                updated['records'].append(record)
+                plan._add(full_path, updated)
+
+        rows = sql(
+            'SELECT generation, filename, pid, thread_id, state, created'
+            ' FROM CacheWrites'
+        ).fetchall()
+
+        for generation, filename, pid, thread_id, state, created in rows:
+            full_path = op.join(self._directory, filename)
+            alive = _process_alive(pid)
+            record = {
+                'generation': generation,
+                'table': 'CacheWrites',
+                'pid': pid,
+                'thread_id': thread_id,
+                'filename': filename,
+                'store_time': created,
+                'state': state,
+                'stale': not alive,
+            }
+            entry = plan.get(full_path)
+            if entry is None:
+                plan._add(
+                    full_path,
+                    {
+                        'path': full_path,
+                        'relative_path': filename,
+                        'exists': op.exists(full_path),
+                        'device': None,
+                        'inode': None,
+                        'state': AUDIT_PENDING if alive else AUDIT_ORPHAN,
+                        'records': [record],
+                    },
+                )
+            else:
+                updated = dict(entry)
+                updated['records'] = list(entry['records'])
+                updated['records'].append(record)
+                if alive:
+                    updated['state'] = AUDIT_PENDING
+                plan._add(full_path, updated)
+
+        for dirpath, _, files in os.walk(self._directory):
+            for name in files:
+                full_path = op.join(dirpath, name)
+                if DBNAME in full_path or full_path in plan:
+                    continue
+
+                relative_path = op.relpath(full_path, self._directory)
+                file_stat = os.stat(full_path)
+                plan._add(
+                    full_path,
+                    {
+                        'path': full_path,
+                        'relative_path': relative_path,
+                        'exists': True,
+                        'device': file_stat.st_dev,
+                        'inode': file_stat.st_ino,
+                        'state': AUDIT_ORPHAN,
+                        'records': [],
+                    },
+                )
+
+        return plan
+
+    def audit(self):
+        """Return a read-only inventory of files and their protecting records.
+
+        The inventory is a point-in-time snapshot. Passing an older inventory
+        to :meth:`reclaim` causes the referenced paths to be rechecked before
+        anything is removed.
+
+        :return: ReclaimPlan mapping file paths to audit entries
+
+        """
+        return self._audit_files()
+
+    def reclaim(self, plan, retry=False):
+        """Reclaim orphaned files identified by a previous audit.
+
+        Every path is rechecked inside a write transaction. Files that have
+        since become referenced by either a committed Cache row or a pending
+        CacheWrites row are protected and left in place.
+
+        :param ReclaimPlan plan: result of :meth:`audit`
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: list of removed file paths
+        :raises TypeError: when plan is not a ReclaimPlan
+        :raises ValueError: when plan belongs to a different cache directory
+
+        """
+        if not isinstance(plan, ReclaimPlan):
+            raise TypeError('plan must be a ReclaimPlan')
+        if op.realpath(plan.cache_directory) != op.realpath(self._directory):
+            raise ValueError('plan belongs to a different cache directory')
+
+        removed = []
+        candidates = [
+            entry['relative_path']
+            for entry in plan.values()
+            if entry['state'] == AUDIT_ORPHAN
+        ]
+
+        with self._transact(retry) as (sql, _):
+            for relative_path in candidates:
+                full_path = op.join(self._directory, relative_path)
+                pending = ()
+                try:
+                    current_stat = os.stat(full_path)
+                except FileNotFoundError:
+                    continue
+                referenced = sql(
+                    'SELECT 1 FROM Cache WHERE filename = ? LIMIT 1',
+                    (relative_path,),
+                ).fetchall()
+                pending = sql(
+                    'SELECT 1 FROM CacheWrites WHERE filename = ? LIMIT 1',
+                    (relative_path,),
+                ).fetchall()
+
+                if pending:
+                    rows = sql(
+                        'SELECT DISTINCT pid FROM CacheWrites WHERE filename = ?',
+                        (relative_path,),
+                    ).fetchall()
+                    if any(_process_alive(pid) for (pid,) in rows):
+                        continue
+                    sql(
+                        'DELETE FROM CacheWrites WHERE filename = ?',
+                        (relative_path,),
+                    )
+
+                if referenced or pending:
+                    continue
+                planned_stat = (current_stat.st_dev, current_stat.st_ino)
+                audit_stat = (
+                    plan[full_path].get('device'),
+                    plan[full_path].get('inode'),
+                )
+                if audit_stat != (None, None) and planned_stat != audit_stat:
+                    continue
+
+                with cl.suppress(OSError):
+                    os.remove(full_path)
+                    removed.append(full_path)
+
+                full_dir, _ = op.split(full_path)
+                with cl.suppress(OSError):
+                    os.removedirs(full_dir)
+
+        return removed
 
     def check(self, fix=False, retry=False):
         """Check database and file system consistency.

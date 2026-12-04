@@ -52,6 +52,25 @@ def test_init_path(cache):
     assert cache.directory == other.directory
 
 
+def test_audit_reclaim(cache):
+    cache.reset('disk_min_file_size', 2**10)
+    cache.set('protected', b'x' * 2**10)
+    orphan_path = op.join(cache.directory, '000', 'orphan.val')
+    os.makedirs(op.dirname(orphan_path), exist_ok=True)
+    with open(orphan_path, 'wb') as writer:
+        writer.write(b'orphan')
+
+    plan = cache.audit()
+    assert isinstance(plan, dc.ReclaimPlan)
+    protected_path = next(
+        path for path, entry in plan.items() if entry['records']
+    )
+    assert plan.protection(protected_path)[0]['table'] == 'Cache'
+    assert plan.orphans() == [orphan_path]
+    assert cache.reclaim(plan) == [orphan_path]
+    assert not op.exists(orphan_path)
+
+
 def test_set_get_delete(cache):
     for value in range(100):
         cache.set(value, value)
