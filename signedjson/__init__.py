@@ -12,6 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from signedjson.delivery import (
+    DeliveryRequest,
+    TicketAssessment,
+    TicketError,
+    TicketRecoveryResult,
+    assess_ticket,
+    create_delivery_request,
+    export_ticket,
+    import_ticket,
+    issue_ticket,
+    recover_tickets,
+    sign_approval_merge,
+    verify_ticket,
+)
+
 try:
     from importlib.metadata import PackageNotFoundError, version
 except ImportError:  # pragma: nocover
@@ -25,3 +40,18 @@ try:
 except PackageNotFoundError:  # pragma: nocover
     # package is not installed
     pass
+
+__all__ = [
+    "DeliveryRequest",
+    "TicketAssessment",
+    "TicketError",
+    "TicketRecoveryResult",
+    "assess_ticket",
+    "create_delivery_request",
+    "export_ticket",
+    "import_ticket",
+    "issue_ticket",
+    "recover_tickets",
+    "sign_approval_merge",
+    "verify_ticket",
+]

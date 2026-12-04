@@ -68,4 +68,53 @@ Format
     }
 
 
+Material delivery approval tickets
+----------------------------------
+
+The ``signedjson.delivery`` helpers build request-bound approval tickets for
+offline distribution.  The request id, material id, material digest, role and
+optional delegated post are all protected by the issuer signature::
+
+    from signedjson.delivery import (
+        assess_ticket,
+        create_delivery_request,
+        export_ticket,
+        issue_ticket,
+        recover_tickets,
+    )
+    from signedjson.key import generate_signing_key, get_verify_key
+
+    key = generate_signing_key("publisher")
+    verify_key = get_verify_key(key)
+
+    request_a = create_delivery_request(
+        "material-42", "sha256:...", ("legal", "security")
+    )
+    request_b = create_delivery_request(
+        "material-42", "sha256:...", ("legal",)
+    )
+
+    ticket_b = issue_ticket(request_b, "legal", "publisher", key)
+    offline_copy = export_ticket(ticket_b)
+
+    # B's signature is valid, but it does not approve A.
+    assessment = assess_ticket(request_a, ticket_b, "publisher", verify_key)
+    assert assessment.signature_valid
+    assert not assessment.request_bound
+
+    result_a = recover_tickets(
+        request_a, [offline_copy], "publisher", verify_key
+    )
+    assert not result_a.approved
+    assert result_a.missing_roles == ("legal", "security")
+
+``recover_tickets`` counts exact duplicate deliveries once, reports missing
+roles instead of raising, and rejects conflicts where different payloads
+reuse the same ``ticket_id``.  Legacy tickets without ``type`` or ``version``
+remain readable and verifiable; new tickets always carry the request binding
+explicitly.
+
+To perform the final merge signature, pass the recovery result through
+``sign_approval_merge``.  A negative result can be signed too, and its record
+contains ``approved: false`` and the missing roles.
 
