@@ -25,3 +25,27 @@ try:
 except PackageNotFoundError:  # pragma: nocover
     # package is not installed
     pass
+
+from signedjson.merge import (  # noqa: E402,F401
+    IdentityMap,
+    KeyRegistry,
+    MaterialInput,
+    MergeCheckReport,
+    MergeFinding,
+    MergeResult,
+    Testimony,
+    check_signature_merge,
+    merge_signatures,
+)
+
+__all__ = [
+    "IdentityMap",
+    "KeyRegistry",
+    "MaterialInput",
+    "MergeCheckReport",
+    "MergeFinding",
+    "MergeResult",
+    "Testimony",
+    "check_signature_merge",
+    "merge_signatures",
+]
