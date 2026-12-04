@@ -21,6 +21,7 @@ Contents:
    configuration
    migration-guide
    decorators
+   explaining
    nonce
    trusted_types
    reports

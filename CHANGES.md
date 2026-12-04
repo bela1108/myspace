@@ -1,6 +1,21 @@
 CHANGES
 =======
 
+Unreleased
+==========
+
+## Features
+
+- Add the offline `csp.explain.explain_policy()` entry point. It rebuilds a
+  response's effective CSP decision from Django settings, view decorator
+  attributes, nonce state and header-write guards, and exposes a per-directive
+  reason tree. Directives without a fallback relationship are reported as
+  `not_applicable`; fetch directives with an empty fallback chain are reported
+  as `missing_evidence`.
+- Add `examples/offline_explanation/`, a local-only three-view example where
+  identical effective `script-src` values are traced to a view directive,
+  `default-src` inheritance, and Django settings respectively.
+
 4.0
 ===
 

@@ -81,43 +81,60 @@ def build_policy(
             config = getattr(settings, "CONTENT_SECURITY_POLICY", {})
             config = default_config(config.get("DIRECTIVES", {})) if config else None
 
-    # If config is still `None`, return empty policy.
+    policy_parts = merge_policy(config=config, update=update, replace=replace, nonce=nonce)
+    return "; ".join([f"{k} {val}".strip() for k, val in policy_parts.items()])
+
+
+def _normalize_value(value: Any) -> tuple[Any, ...]:
+    value = copy.copy(value)
+    if isinstance(value, set):
+        value = sorted(value)
+    if not isinstance(value, (list, tuple)):
+        value = (value,)
+    return tuple(value)
+
+
+def merge_policy(
+    config: DIRECTIVES_T | None = None,
+    update: DIRECTIVES_T | None = None,
+    replace: DIRECTIVES_T | None = None,
+    nonce: str | None = None,
+) -> dict[str, str]:
+    """Merge the settings-level config with per-view replace/update parts.
+
+    Returns the directives that would be serialized into the CSP header, keyed
+    by directive name. Boolean directives map to an empty string and the
+    ``report-uri`` directive is moved to the end, matching :func:`build_policy`.
+    """
+
+    # If no config is available, no policy can be built.
     if config is None:
-        return ""
+        return {}
 
     update = update if update is not None else {}
     replace = replace if replace is not None else {}
 
-    csp = {}
+    csp: dict[str, tuple[Any, ...]] = {}
 
-    for k in set(chain(config, replace)):
-        if k in replace:
-            v = replace[k]
+    for key in set(chain(config, replace)):
+        if key in replace:
+            raw_value = replace[key]
         else:
-            v = config[k]
-        if v is not None:
-            v = copy.copy(v)
-            if isinstance(v, set):
-                v = sorted(v)
-            if not isinstance(v, (list, tuple)):
-                v = (v,)
-            csp[k] = v
+            raw_value = config[key]
+        if raw_value is not None:
+            csp[key] = _normalize_value(raw_value)
 
-    for k, v in update.items():
-        if v is not None:
-            v = copy.copy(v)
-            if isinstance(v, set):
-                v = sorted(v)
-            if not isinstance(v, (list, tuple)):
-                v = (v,)
-            if csp.get(k) is None:
-                csp[k] = v
+    for key, raw_value in update.items():
+        if raw_value is not None:
+            value = _normalize_value(raw_value)
+            if csp.get(key) is None:
+                csp[key] = value
             else:
-                csp[k] += tuple(v)
+                csp[key] += value
 
     report_uri = csp.pop("report-uri", None)
 
-    policy_parts = {}
+    policy_parts: dict[str, str] = {}
 
     for key, value in csp.items():
         # Check for boolean directives.
@@ -127,19 +144,18 @@ def build_policy(
             continue
         if NONCE in value:
             if nonce:
-                value = [f"'nonce-{nonce}'" if v == NONCE else v for v in value]
+                value = tuple(f"'nonce-{nonce}'" if item == NONCE else item for item in value)
             else:
                 # Strip the `NONCE` sentinel value if no nonce is provided.
-                value = [v for v in value if v != NONCE]
+                value = tuple(item for item in value if item != NONCE)
 
-        value = list(dict.fromkeys(value))  # Deduplicate
+        value = tuple(dict.fromkeys(value))  # Deduplicate
         policy_parts[key] = " ".join(value)
 
     if report_uri:
-        report_uri = map(force_str, report_uri)
-        policy_parts["report-uri"] = " ".join(report_uri)
+        policy_parts["report-uri"] = " ".join(map(force_str, report_uri))
 
-    return "; ".join([f"{k} {val}".strip() for k, val in policy_parts.items()])
+    return policy_parts
 
 
 def _default_attr_mapper(attr_name: str, val: str) -> str:
