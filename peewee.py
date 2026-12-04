@@ -138,6 +138,7 @@ __all__ = [
     'QualifiedNames',
     'QueryEvent',
     'SchemaManager',
+    'SecurityProjection',
     'SmallIntegerField',
     'Select',
     'SQL',
@@ -9323,10 +9324,217 @@ class ModelCursorWrapper(BaseModelCursorWrapper):
         return objects[self.model]
 
 
+class SecurityProjection(object):
+    """Explicit allow-list of columns for a secured eager-load graph.
+
+    An internal-audit query only selects desensitized fields on the root
+    model, but prefetch and Load build their relation queries from the
+    related model's full projection by default, which hydrates sensitive
+    columns onto the related objects. A SecurityProjection is the single
+    explicit contract threaded from the root query through every prefetched
+    relation and into row materialization:
+
+    * fields maps each model (or model alias) to the columns and expressions
+      that may appear in that query's SELECT and on the materialized
+      instances;
+    * the join keys required to link rows and de-duplicate repeated
+      references are added to the SQL projection automatically
+      (include_keys=True), so bucketing and identity de-duplication keep
+      working;
+    * every column outside the contract -- notably sensitive fields -- is
+      never selected, so it cannot be hydrated onto the returned objects.
+
+    Custom selections, aliased expressions, model aliases and empty
+    (NULL or missing) relations keep working; the projection only narrows
+    the columns that are fetched.
+    """
+    def __init__(self, fields=None, include_keys=True):
+        self.include_keys = include_keys
+        self._columns = {}
+        if fields is not None:
+            self.set(fields)
+
+    def set(self, fields):
+        if isinstance(fields, dict):
+            for model, columns in fields.items():
+                self._columns[_projection_model_key(model)] = tuple(
+                    _normalize_model_select(columns))
+        else:
+            columns = tuple(_normalize_model_select(fields))
+            grouped = {}
+            for column in columns:
+                owner = _projection_node_model(column)
+                if owner is None:
+                    raise ValueError(
+                        'A flat SecurityProjection field sequence can only '
+                        'contain model fields; pass a {Model: [columns]} '
+                        'mapping to include expressions and aliases.')
+                grouped.setdefault(owner, []).append(column)
+            for model, model_columns in grouped.items():
+                self._columns[model] = tuple(model_columns)
+        return self
+
+    def columns_for(self, model):
+        return self._columns.get(_projection_model_key(model))
+
+    def apply(self, query, required_keys=()):
+        # Query modifiers (where/order/joins/...) live on the clone returned
+        # by select() and are preserved; only the projection is narrowed.
+        if not _query_uses_full_projection(query):
+            # The caller already supplied an explicit/custom projection
+            # (possibly with computed aliases); keep it and only ensure the
+            # internal linking keys are selected.
+            return _augment_projection_keys(query, required_keys)
+        declared = self.columns_for(query.model)
+        base = tuple(declared if declared is not None
+                     else query._returning)
+        if declared is not None:
+            base = tuple(_bind_projection_to_source(column, query.model)
+                         for column in declared)
+        extra = tuple(required_keys) if self.include_keys else ()
+        merged = _merge_projection_columns(base, extra)
+        return query.select(*merged)
+
+
+def _coerce_security_projection(projection):
+    if projection is None or isinstance(projection, SecurityProjection):
+        return projection
+    return SecurityProjection(projection)
+
+
+def _projection_model_key(model):
+    return model.model if isinstance(model, ModelAlias) else model
+
+
+def _query_uses_full_projection(query):
+    if getattr(query, '_is_default', False):
+        return True
+    model = getattr(query, 'model', None)
+    if isinstance(model, ModelAlias):
+        # ModelAlias.select() with no fields expands every alias-bound field
+        # but marks the query non-default; recognize the full expansion so a
+        # security projection can still narrow it.
+        fields = model.model._meta.sorted_fields
+        returning = tuple(query._returning)
+        return (len(returning) == len(fields) and
+                all(isinstance(node, FieldAlias) and node.field is field
+                    for node, field in zip(returning, fields)))
+    return False
+
+
+def _bind_projection_to_source(column, source):
+    # A contract written with canonical model fields must render against an
+    # aliased FROM clause as alias-qualified columns.
+    if isinstance(source, ModelAlias) and isinstance(column, Field) and \
+            not isinstance(column, FieldAlias):
+        return _source_bound_field(source, column)
+    return column
+
+
+def _projection_node_model(node):
+    node = node.unwrap() if hasattr(node, 'unwrap') else node
+    if isinstance(node, FieldAlias):
+        return node.field.model
+    if isinstance(node, Field):
+        return node.model
+    return None
+
+
+def _projection_column_identity(node):
+    node = node.unwrap() if hasattr(node, 'unwrap') else node
+    if isinstance(node, FieldAlias):
+        return ('field-alias', id(node.source), node.field.column_name)
+    if isinstance(node, Field):
+        return ('field', getattr(node.model, '__name__', id(node.model)),
+                node.column_name)
+    if isinstance(node, Alias) or (hasattr(node, 'is_alias') and
+                                  node.is_alias()):
+        return ('alias', getattr(node, '_alias', id(node)))
+    return ('node', id(node))
+
+
+def _projection_signature(columns):
+    return tuple(_projection_column_identity(column) for column in columns)
+
+
+def _merge_projection_columns(base, extra):
+    merged = list(base)
+    seen = {_projection_column_identity(column) for column in merged}
+    for column in extra:
+        identity = _projection_column_identity(column)
+        if identity not in seen:
+            seen.add(identity)
+            merged.append(column)
+    return tuple(merged)
+
+
+def _source_bound_field(source, field):
+    # Resolve a canonical model field against the query's source so an
+    # aliased FROM clause renders the alias-qualified column.
+    return getattr(source, field.name)
+
+
+def _augment_projection_keys(query, required_keys):
+    if not required_keys:
+        return query
+    merged = _merge_projection_columns(tuple(query._returning),
+                                       required_keys)
+    if _projection_signature(merged) == _projection_signature(
+            query._returning):
+        return query
+    return query.select(*merged)
+
+
+def _apply_projection_to_prefetch(fixed_queries, projection):
+    # Determine the key columns each PrefetchQuery's bucketing reads from its
+    # own rows and from its parent's materialized rows.
+    required = [[] for _ in fixed_queries]
+    for index, pq in enumerate(fixed_queries):
+        model_cls = _projection_model_key(pq.model)
+        for pk in model_cls._meta.get_primary_keys():
+            required[index].append(_source_bound_field(pq.model, pk))
+        if pq.fields and not pq.is_backref:
+            # Normal FK relation: this query's rows carry the foreign key
+            # that store_instance() buckets on.
+            required[index].extend(pq.fields)
+        elif pq.fields and pq.is_backref and pq.parent_index is not None:
+            # Back-reference flip: the parent rows carry the FK that
+            # populate_instance() reads while linking the relation.
+            parent = fixed_queries[pq.parent_index]
+            for fk in pq.fields:
+                required[pq.parent_index].append(
+                    _source_bound_field(parent.model, fk))
+
+    secured = []
+    for index, pq in enumerate(fixed_queries):
+        if projection.columns_for(pq.model) is not None:
+            query = projection.apply(pq.query, required[index])
+        elif index == 0:
+            # The root query carries the caller's explicit audit projection;
+            # preserve it and only make sure linking keys are selected.
+            query = _augment_projection_keys(pq.query, required[index])
+        elif getattr(pq.query, '_is_default', True):
+            model_cls = _projection_model_key(pq.model)
+            raise ValueError(
+                'SecurityProjection declares no allowed columns for %s, but '
+                'its prefetch query selects the full row. Add %s fields to '
+                'the projection (or pass an explicitly projected relation '
+                'query).' % (model_cls.__name__, model_cls.__name__))
+        else:
+            # The relation query already has a custom projection; keep its
+            # selections and add any keys bucketing still requires.
+            query = _augment_projection_keys(pq.query, required[index])
+        secured.append(PrefetchQuery(
+            query, pq.fields, pq.is_backref, pq.rel_models,
+            pq.field_to_name, pq.parent_index))
+    return secured
+
+
 class PrefetchQuery(collections.namedtuple('_PrefetchQuery', (
-    'query', 'fields', 'is_backref', 'rel_models', 'field_to_name', 'model'))):
+    'query', 'fields', 'is_backref', 'rel_models', 'field_to_name', 'model',
+    'parent_index'))):
     def __new__(cls, query, fields=None, is_backref=None, rel_models=None,
-                field_to_name=None):
+                field_to_name=None, parent_index=None):
         if fields:
             if is_backref:
                 if rel_models is None:
@@ -9339,7 +9547,8 @@ class PrefetchQuery(collections.namedtuple('_PrefetchQuery', (
             field_to_name = list(zip(fields, foreign_key_attrs))
         model = query.model
         return super(PrefetchQuery, cls).__new__(
-            cls, query, fields, is_backref, rel_models, field_to_name, model)
+            cls, query, fields, is_backref, rel_models, field_to_name, model,
+            parent_index)
 
     def populate_instance(self, instance, id_map):
         if self.is_backref:
@@ -9449,12 +9658,14 @@ def prefetch_add_subquery(sq, subqueries, prefetch_type):
         if fks:
             subquery = _relate(subquery, last_query, list(zip(fks, pks)),
                                prefetch_type)
-            fixed_queries.append(PrefetchQuery(subquery, fks, False, dest))
+            fixed_queries.append(PrefetchQuery(subquery, fks, False, dest,
+                                               parent_index=j))
         elif backrefs:
             pairs = [(getattr(subquery_model, backref.rel_field.name),
                       getattr(last_obj, backref.name)) for backref in backrefs]
             subquery = _relate(subquery, last_query, pairs, prefetch_type)
-            fixed_queries.append(PrefetchQuery(subquery, backrefs, True, dest))
+            fixed_queries.append(PrefetchQuery(subquery, backrefs, True, dest,
+                                               parent_index=j))
 
     return fixed_queries
 
@@ -9463,6 +9674,7 @@ def prefetch(sq, *subqueries, **kwargs):
     if not subqueries:
         return sq
     prefetch_type = kwargs.pop('prefetch_type', PREFETCH_TYPE.WHERE)
+    projection = _coerce_security_projection(kwargs.pop('projection', None))
     if kwargs:
         raise ValueError('Unrecognized arguments: %s' % kwargs)
     if prefetch_type == PREFETCH_TYPE.MATERIALIZE:
@@ -9473,6 +9685,9 @@ def prefetch(sq, *subqueries, **kwargs):
         raise ValueError('prefetch_type must be a PREFETCH_TYPE value.')
 
     fixed_queries = prefetch_add_subquery(sq, subqueries, prefetch_type)
+    if projection is not None:
+        fixed_queries = _apply_projection_to_prefetch(fixed_queries,
+                                                      projection)
     deps = {}
     rel_map = {}
     for pq in reversed(fixed_queries):
@@ -9524,7 +9739,7 @@ def _bucket(field, is_backref, children, parents):
 
 class Load(Node):
     def __init__(self, rel, query=None, strategy=PREFETCH_TYPE.WHERE,
-                 per_parent=None):
+                 per_parent=None, projection=None):
         self._field, self._is_backref = self._resolve(rel)
         rel_model = (self._field.model if self._is_backref
                      else self._field.rel_model)
@@ -9539,6 +9754,7 @@ class Load(Node):
         self._query = query
         self._strategy = strategy
         self._per_parent = per_parent
+        self._projection = _coerce_security_projection(projection)
         self._children = ()
 
     @staticmethod
@@ -9559,7 +9775,16 @@ class Load(Node):
 
     def _base(self, rel_model):
         # Modifiers (where/order/limit/joins) live on the supplied query.
-        return self._query if self._query is not None else rel_model.select()
+        query = self._query if self._query is not None else rel_model.select()
+        if self._projection is not None:
+            # Narrow the relation SELECT to the agreed projection while
+            # retaining the FK/PK columns used to link and de-duplicate.
+            if self._is_backref:
+                required_keys = (self._field,)
+            else:
+                required_keys = rel_model._meta.get_primary_keys()
+            query = self._projection.apply(query, required_keys=required_keys)
+        return query
 
     @staticmethod
     def _distinct(parents, get_key):

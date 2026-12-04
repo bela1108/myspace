@@ -1295,3 +1295,66 @@ Use **eager loading** when:
 
 .. seealso::
    :meth:`~ModelSelect.with_related`.
+
+
+.. _security-projection:
+
+Security projection (field allow-list)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When an audit or compliance query may only expose desensitized columns,
+selecting a narrow projection on the root model is not enough: the prefetch
+and Load APIs build the related queries from the related model's full
+projection by default, so sensitive columns are still sent by the database
+and hydrated onto the related objects.
+
+SecurityProjection is the explicit allow-list threaded from the root query
+through relation prefetch and object materialization. Pass it as the
+projection argument to prefetch() or to Load():
+
+.. code-block:: python
+
+   safe_employee = SecurityProjection({
+       Employee: [Employee.id, Employee.name, Employee.masked_phone],
+   })
+
+   audits = prefetch(
+       AuditRecord.select(AuditRecord.id, AuditRecord.action,
+                          AuditRecord.summary, AuditRecord.employee),
+       Employee,
+       projection=safe_employee,
+   )
+
+Each relation query selects only the contracted columns. The primary key and
+foreign-key columns used to link rows and de-duplicate repeated references
+are added to the SQL projection automatically (include_keys=True), so
+bucketing and identity de-duplication keep working; these internal join keys
+may appear on the materialized instances. Every other column -- in particular
+salary or identity-document fields -- is absent from the executed SQL and
+from the returned objects' data mapping.
+
+The same projection works with the declarative with_related() / Load() API,
+which names the relation direction explicitly. This is the form to use for a
+self-referential superior:
+
+.. code-block:: python
+
+   employees = (Employee
+                .select(Employee.id, Employee.name,
+                        Employee.masked_phone, Employee.manager)
+                .where(Employee.id << [zhang_id, li_id])
+                .with_related(Load(Employee.manager,
+                                  projection=safe_employee)))
+
+Two records whose manager points at the same employee share the de-duplicated
+superior instance; because the superior query is projected, the repeated
+reference cannot bring sensitive columns back. A NULL relation materializes
+as None (or an empty collection) without an extra query.
+
+Custom selections are respected: a relation query supplied to Load() keeps
+its own columns and aliased expressions, and the projection only adds any
+missing join keys. Model aliases render alias-qualified columns. Passing a
+projection that does not cover a default (full-row) relation raises
+ValueError instead of silently fetching all columns. Acceptance should
+inspect both the executed SQL (via a query hook or the peewee logger) and the
+materialized instances' __data__ mapping.

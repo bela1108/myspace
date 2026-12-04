@@ -7,6 +7,12 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+* Add SecurityProjection, an explicit field allow-list threaded through
+  prefetch() and Load/with_related(): relation queries select only the
+  contracted columns plus the internal join keys needed for linking and
+  de-duplication, so sensitive columns can no longer be hydrated onto
+  prefetched or self-referential related objects.
+
 * Don't cache ``None`` on unselected FK join trees, see #3083.
 * Some fixes for edge-cases around non-unique aliases and unicode aliases,
   see #3081 and #3078.

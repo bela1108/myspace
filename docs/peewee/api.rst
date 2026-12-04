@@ -2840,13 +2840,16 @@ Model
              (DQ(status='draft') | DQ(status='published')),
              timestamp__gte=datetime.date(2023, 1, 1))
 
-   .. method:: prefetch(*subqueries, prefetch_type=PREFETCH_TYPE.WHERE)
+   .. method:: prefetch(*subqueries, prefetch_type=PREFETCH_TYPE.WHERE, projection=None)
 
       :param subqueries: A list of :class:`Model` classes or select
           queries to prefetch. Each element may also be a ``(query, target_model)``
           tuple: the ``target_model`` names which previously-listed model
           should be joined through when more than one candidate exists.
       :param prefetch_type: Query type to use for the subqueries.
+      :param projection: Optional SecurityProjection (or a mapping of model
+          to allowed columns) narrowing the prefetched queries to the
+          contracted fields; internal join keys are retained automatically.
       :return: a list of models with selected relations prefetched.
 
       Execute the query, prefetching the given additional resources. Same as
@@ -6595,7 +6598,7 @@ Queries
       nrows = query.execute(database)
 
 
-.. function:: prefetch(sq, *subqueries, prefetch_type=PREFETCH_TYPE.WHERE)
+.. function:: prefetch(sq, *subqueries, prefetch_type=PREFETCH_TYPE.WHERE, projection=None)
 
    :param sq: Query to use as starting-point.
    :param subqueries: One or more models or :class:`ModelSelect` queries
@@ -6603,6 +6606,11 @@ Queries
         tuple: the ``target_model`` names which previously-listed model
         should be joined through when more than one candidate exists.
    :param prefetch_type: Query type to use for the subqueries.
+   :param projection: Optional SecurityProjection (or a mapping of model to
+       the allowed columns) used as the explicit field allow-list for every
+       query in the prefetch graph. Join keys required for linking and
+       de-duplication are added to the SELECT automatically; any column not
+       in the contract (for example sensitive fields) is never fetched.
    :return: a list of models with selected relations prefetched. When called
        with no subqueries returns ``sq`` unmodified.
 
@@ -6656,13 +6664,17 @@ Queries
    mapped correctly.
 
 
-.. class:: Load(rel[, query=None[, strategy=PREFETCH_TYPE.WHERE[, per_parent=None]]])
+.. class:: Load(rel[, query=None[, strategy=PREFETCH_TYPE.WHERE[, per_parent=None[, projection=None]]]])
 
    :param rel: A foreign-key field (``Load(Tweet.user)``) or a back-reference
        (``Load(User.tweets)``) naming the relationship to load.
    :param query: An ordinary query used to fetch this relation's rows. It must
        select from the related model. Defaults to a select over the related
        model.
+   :param projection: Optional SecurityProjection (or mapping of the relation
+       model to its allowed columns) narrowing this relation query's
+       projection; the foreign-key/primary-key columns needed for bucketing
+       and de-duplication are kept.
    :param strategy: How each relation is filtered against the parents already
        fetched. ``PREFETCH_TYPE.WHERE`` (the default) embeds the parent query as
        an ``IN`` subquery. ``PREFETCH_TYPE.JOIN`` joins the relation against the
