@@ -54,6 +54,7 @@ Table of Contents
 
     concepts
     serializer
+    archive
     signer
     exceptions
     timed

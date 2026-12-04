@@ -5,6 +5,14 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   Add ``itsdangerous.archive.ArchiveReader``, a read-only archival entry
+    point that separates signature verification, payload decoding, and
+    business-record interpretation. When a legacy payload codec is
+    unregistered or retired, the valid signature scope is retained and
+    the immutable ``ArchiveReport`` carries a ``DecoderRecovery`` that
+    names the decoding configuration to restore; unrecognized material
+    is never published downstream. ``Serializer.loads`` keeps its
+    original behavior.
 
 
 Version 2.2.0

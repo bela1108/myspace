@@ -1,3 +1,15 @@
+from .archive import archive_inspect as archive_inspect
+from .archive import ArchiveReader as ArchiveReader
+from .archive import ArchiveReport as ArchiveReport
+from .archive import CodecRegistry as CodecRegistry
+from .archive import DecodeOutcome as DecodeOutcome
+from .archive import DecoderConfig as DecoderConfig
+from .archive import DecoderRecovery as DecoderRecovery
+from .archive import DecodeStatus as DecodeStatus
+from .archive import RecordOutcome as RecordOutcome
+from .archive import RecordStatus as RecordStatus
+from .archive import SignatureCheck as SignatureCheck
+from .archive import SignatureStatus as SignatureStatus
 from .encoding import base64_decode as base64_decode
 from .encoding import base64_encode as base64_encode
 from .encoding import want_bytes as want_bytes
