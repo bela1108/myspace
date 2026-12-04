@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI: Use trusted publishing to create PyPI and GitHub releases.
 - Documentation: Quickstart examples are tested to ensure the sample output matches reality.
 - Add support for Python 3.15, PyPy 3.12
+- Add queue-boundary RecordSnapshot audit support (pythonjsonlogger.governance): SnapshotQueueHandler freezes field values and per-field governance decisions at the queue boundary, GovernedJsonFormatter merges them with a stricter downstream publishing policy and emits per-field decision provenance, with configurable lazy-value evaluation timing.
 
 ### Removed
 - `STYLE_STRING_FORMAT_REGEX`, which is no longer used to find `{` style fields. [#75](https://github.com/nhairs/python-json-logger/pull/75)
