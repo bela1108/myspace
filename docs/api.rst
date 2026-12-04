@@ -69,6 +69,53 @@ Recipes
 
 .. autodecorator:: diskcache.memoize_stampede
 
+Budget Ledger
+-------------
+
+Reservation, settlement and traceable reclamation of display budget on top
+of FanoutCache.  The ledger keeps refundable reserved holds separate from
+immutable published-consumption records and converges after worker exits or
+cross-shard partial failures through idempotent expiry sweeps and account
+reconciliation.  Two FanoutCache handles opened on the same directory with
+the same shard count emulate two local workers.
+
+.. autoclass:: diskcache.BudgetLedger
+   :members:
+
+.. autoclass:: diskcache.BudgetReport
+   :members:
+
+.. autoclass:: diskcache.ReservationState
+   :members:
+
+.. autoclass:: diskcache.Reservation
+   :members:
+
+.. autoclass:: diskcache.PublishedConsumption
+   :members:
+
+.. autoclass:: diskcache.ReclamationRecord
+   :members:
+
+.. autoclass:: diskcache.OperationReport
+   :members:
+
+.. autoclass:: diskcache.ReconcileReport
+   :members:
+
+.. autoclass:: diskcache.RecoveryReport
+   :members:
+
+.. autoexception:: diskcache.BudgetError
+
+.. autoexception:: diskcache.BudgetNotFound
+
+.. autoexception:: diskcache.BudgetExhausted
+
+.. autoexception:: diskcache.BudgetLockTimeout
+
+.. autoexception:: diskcache.ReservationStateError
+
 .. _constants:
 
 Constants

@@ -5,6 +5,27 @@ DiskCache API Reference
 The :doc:`tutorial` provides a helpful walkthrough of most methods.
 """
 
+from .budget import (
+    Account,
+    BudgetError,
+    BudgetExhausted,
+    BudgetLedger,
+    BudgetLockTimeout,
+    BudgetNotFound,
+    BudgetReport,
+    BudgetSpec,
+    ConflictRecord,
+    OperationReport,
+    PublishedConsumption,
+    ReclamationRecord,
+    ReconcileItem,
+    ReconcileReport,
+    RecoveryReport,
+    Reservation,
+    ReservationState,
+    ReservationStateError,
+    render_budget_report,
+)
 from .core import (
     DEFAULT_SETTINGS,
     ENOVAL,
@@ -30,9 +51,18 @@ from .recipes import (
 )
 
 __all__ = [
+    'Account',
     'Averager',
     'BoundedSemaphore',
+    'BudgetError',
+    'BudgetExhausted',
+    'BudgetLedger',
+    'BudgetLockTimeout',
+    'BudgetNotFound',
+    'BudgetReport',
+    'BudgetSpec',
     'Cache',
+    'ConflictRecord',
     'DEFAULT_SETTINGS',
     'Deque',
     'Disk',
@@ -44,12 +74,22 @@ __all__ = [
     'JSONDisk',
     'Lock',
     'RLock',
+    'OperationReport',
+    'PublishedConsumption',
+    'ReclamationRecord',
+    'ReconcileItem',
+    'ReconcileReport',
+    'RecoveryReport',
+    'Reservation',
+    'ReservationState',
+    'ReservationStateError',
     'Timeout',
     'UNKNOWN',
     'UnknownFileWarning',
     'barrier',
     'memoize_stampede',
     'throttle',
+    'render_budget_report',
 ]
 
 try:
