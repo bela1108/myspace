@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+* Explicit hash verification API in `securesystemslib.hash`:
+  `HashStatus`, `VerifiedHash`, `verify_fileobject()` and
+  `verify_filename()` distinguish proven-stable content, content that could
+  not be proven stable while it was read (e.g. a file another stage appends
+  to), and read failures. Results record the hash algorithm and the actual
+  hashed byte range; unstable or failed digests cannot be retrieved as
+  confirmed artifacts. The lightweight `digest()`, `digest_fileobject()` and
+  `digest_filename()` helpers are unchanged.
+
 ## 1.6.0
 
 ### Changed

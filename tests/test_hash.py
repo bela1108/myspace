@@ -24,6 +24,8 @@ import unittest
 
 import securesystemslib.exceptions
 import securesystemslib.hash
+from securesystemslib.hash import HashStatus
+from securesystemslib.storage import FilesystemBackend
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +244,168 @@ class TestHash(unittest.TestCase):
             "sha256",
             "badlib",
         )
+
+    def _make_temp_file(self, data):
+        fd, filename = tempfile.mkstemp()
+        os.write(fd, data)
+        os.close(fd)
+        self.addCleanup(os.remove, filename)
+        return filename
+
+    def test_verify_filename_stable(self):
+        data = b"abcdefgh" * 4096
+        filename = self._make_temp_file(data)
+
+        result = securesystemslib.hash.verify_filename(filename)
+
+        self.assertIs(result.status, HashStatus.STABLE)
+        self.assertTrue(result.is_stable())
+        self.assertEqual(result.algorithm, "sha256")
+        self.assertEqual((result.start, result.end), (0, len(data)))
+
+        truth = securesystemslib.hash.digest("sha256", "hashlib")
+        truth.update(data)
+        self.assertEqual(result.hexdigest(), truth.hexdigest())
+
+    def test_verify_filename_records_algorithm_and_range(self):
+        data = b"x" * 10000
+        filename = self._make_temp_file(data)
+
+        result = securesystemslib.hash.verify_filename(filename, "sha512", "hashlib")
+
+        self.assertEqual(result.algorithm, "sha512")
+        self.assertEqual((result.start, result.end), (0, len(data)))
+        truth = securesystemslib.hash.digest("sha512", "hashlib")
+        truth.update(data)
+        self.assertEqual(result.digest, truth.hexdigest())
+
+    def test_verify_filename_growth_is_unstable(self):
+        # The file is written in two segments: the first segment is available
+        # while hashing begins, and a controlled callback appends the second
+        # segment while the read is in progress.
+        chunk_size = securesystemslib.hash.DEFAULT_CHUNK_SIZE
+        first_segment = b"a" * (chunk_size * 3)
+        second_segment = b"b" * chunk_size
+        filename = self._make_temp_file(first_segment)
+        original_size = os.path.getsize(filename)
+        appended = []
+
+        def append_second_segment(file_object, data, bytes_read):
+            if not appended and bytes_read == chunk_size:
+                appended.append(True)
+                with open(filename, "ab") as writable:
+                    writable.write(second_segment)
+                    writable.flush()
+                    os.fsync(writable.fileno())
+
+        result = securesystemslib.hash.verify_filename(
+            filename, on_data_read=append_second_segment
+        )
+
+        # The file changed during reading, so the digest cannot be confirmed.
+        self.assertIs(result.status, HashStatus.UNSTABLE)
+        self.assertFalse(result.is_stable())
+        self.assertEqual(result.algorithm, "sha256")
+        self.assertTrue(appended)
+        # The reader continues into the appended segment and eventually reads
+        # the whole grown file, but the recorded range must document the actual
+        # hashed bytes rather than the size that was assumed up front.
+        self.assertEqual(
+            (result.start, result.end),
+            (0, original_size + len(second_segment)),
+        )
+
+        truth = securesystemslib.hash.digest("sha256", "hashlib")
+        truth.update(first_segment + second_segment)
+        self.assertEqual(result.digest, truth.hexdigest())
+
+        # The unstable digest must not be handed out as a confirmed artifact.
+        with self.assertRaises(securesystemslib.exceptions.Error):
+            result.hexdigest()
+
+        # The file on disk now contains both segments.
+        self.assertEqual(
+            os.path.getsize(filename),
+            original_size + len(second_segment),
+        )
+
+    def test_verify_filename_missing_file_fails(self):
+        result = securesystemslib.hash.verify_filename(
+            os.path.join(tempfile.gettempdir(), "no-such-hash-file")
+        )
+
+        self.assertIs(result.status, HashStatus.FAILED)
+        self.assertIsNone(result.digest)
+        self.assertEqual(result.algorithm, "sha256")
+        with self.assertRaises(securesystemslib.exceptions.Error):
+            result.hexdigest()
+
+    def test_verify_fileobject_stream_cannot_be_proven_stable(self):
+        data = b"stream" * 1000
+        stream = io.BytesIO(data)
+
+        result = securesystemslib.hash.verify_fileobject(stream)
+
+        self.assertIs(result.status, HashStatus.UNSTABLE)
+        self.assertEqual((result.start, result.end), (0, len(data)))
+        truth = securesystemslib.hash.digest("sha256", "hashlib")
+        truth.update(data)
+        self.assertEqual(result.digest, truth.hexdigest())
+        with self.assertRaises(securesystemslib.exceptions.Error):
+            result.hexdigest()
+
+    def test_verify_fileobject_stable_with_expected_size(self):
+        data = b"q" * 5000
+        stream = io.BytesIO(data)
+
+        def report_size(file_object, chunk, bytes_read):
+            return len(data)
+
+        result = securesystemslib.hash.verify_fileobject(
+            stream, on_data_read=report_size
+        )
+
+        self.assertIs(result.status, HashStatus.STABLE)
+        self.assertEqual((result.start, result.end), (0, len(data)))
+        truth = securesystemslib.hash.digest("sha256", "hashlib")
+        truth.update(data)
+        self.assertEqual(result.hexdigest(), truth.hexdigest())
+
+    def test_verify_fileobject_preserves_start_offset(self):
+        data = b"0123456789" * 1000
+        stream = io.BytesIO(data)
+        stream.seek(100)
+
+        result = securesystemslib.hash.verify_fileobject(stream)
+
+        self.assertIs(result.status, HashStatus.UNSTABLE)
+        self.assertEqual(result.start, 100)
+        self.assertEqual(result.end, len(data))
+
+    class _FailingReadStream(io.BytesIO):
+        def read(self, size=-1):
+            raise OSError("simulated read failure")
+
+    def test_verify_fileobject_read_failure(self):
+        result = securesystemslib.hash.verify_fileobject(
+            self._FailingReadStream(b"data")
+        )
+
+        self.assertIs(result.status, HashStatus.FAILED)
+        self.assertIsNone(result.digest)
+        self.assertEqual((result.start, result.end), (0, 0))
+
+    def test_verify_filename_uses_storage_backend(self):
+        backend = FilesystemBackend()
+        data = b"backend bytes" * 1000
+        filename = self._make_temp_file(data)
+
+        result = securesystemslib.hash.verify_filename(
+            filename, storage_backend=backend
+        )
+
+        self.assertIs(result.status, HashStatus.STABLE)
+        self.assertEqual(result.end, len(data))
 
 
 # Run unit test.
