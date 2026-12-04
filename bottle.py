@@ -70,6 +70,7 @@ if __name__ == '__main__':
 
 import base64, calendar, email.utils, functools, hmac, itertools, \
     mimetypes, os, re, tempfile, threading, time, warnings, weakref, hashlib
+from fnmatch import fnmatchcase
 
 from types import FunctionType
 from datetime import date as datedate, datetime, timedelta
@@ -284,6 +285,9 @@ class Router:
         self.static = {}  # Search structure for static routes
         self.dyna_routes = {}
         self.dyna_regexes = {}  # Search structure for dynamic routes
+        #: Optional callable that can veto a matched (or unmatched) request.
+        #: Bottle uses this to apply maintenance rules before a route is called.
+        self.maintenance = None
         #: If true, static routes are no longer checked first.
         self.strict_order = strict
         self.filters = {
@@ -427,8 +431,8 @@ class Router:
         except KeyError as E:
             raise RouteBuildError('Missing URL argument: %r' % E.args[0])
 
-    def match(self, environ):
-        """ Return a (target, url_args) tuple or raise HTTPError(400/404/405). """
+    def _match(self, environ):
+        """ Match a request without applying maintenance rules. """
         verb = environ['REQUEST_METHOD'].upper()
         path = environ['PATH_INFO'] or '/'
 
@@ -462,6 +466,37 @@ class Router:
 
         # No matching route and no alternative method found. We give up
         raise HTTPError(404, "Not found: " + repr(path))
+
+    def match(self, environ):
+        """ Return a (target, url_args) tuple or raise HTTPError(400/404/405).
+
+        If a maintenance callback is installed, it receives ``(environ,
+        target)`` before the request is dispatched. ``target`` is ``None``
+        when no route matched. The callback may raise an HTTPError to replace
+        the normal routing result.
+        """
+        try:
+            target, args = self._match(environ)
+        except HTTPError:
+            self._check_maintenance(environ, None)
+            raise
+        environ['route.handle'] = target
+        environ['bottle.route'] = target
+        environ['route.url_args'] = args
+        self._check_maintenance(environ, target)
+        return target, args
+
+    def _check_maintenance(self, environ, target):
+        hook = self.maintenance
+        if hook is None or hook is False:
+            return
+        if hasattr(hook, 'check'):
+            hook.check(environ, target)
+        elif callable(hook):
+            hook(environ, target)
+        elif hook:
+            raise HTTPError(503, 'Service temporarily unavailable ' +
+                            '(maintenance).')
 
 
 class Route:
@@ -575,6 +610,656 @@ class Route:
             self.method, self.rule, cb.__module__, getattr(cb, '__name__', '?')
         )
 
+
+class MaintenanceStatus(dict):
+    """ Result object returned by :attr:`Bottle.maintenance_status`.
+
+    It behaves like a dictionary and also exposes its keys as attributes. A
+    truthy value means that maintenance is enabled for at least one app in the
+    mount chain (even if the current request is explicitly allowed).
+    """
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __bool__(self):
+        return bool(self.get('active'))
+
+    def __eq__(self, other):
+        if isinstance(other, bool):
+            return bool(self) == other
+        if isinstance(other, int):
+            return self.get('status_code') == other
+        return dict.__eq__(self, other)
+
+    __hash__ = None
+
+    def __repr__(self):
+        state = 'blocked' if self.get('blocked') else (
+            'allowed' if self.get('active') else 'inactive')
+        return '<MaintenanceStatus %s %s>' % (state, self.get('path'))
+
+
+class MaintenanceStatusQuery:
+    """ Callable proxy returned by :attr:`Bottle.maintenance_status`.
+
+    This keeps both ``app.maintenance_status()`` and ``if
+    app.maintenance_status:`` working as expected.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    def __call__(self, *args, **kwargs):
+        return self.app._maintenance_state.status(*args, **kwargs)
+
+    def __bool__(self):
+        return bool(self())
+
+    def __getattr__(self, name):
+        return getattr(self(), name)
+
+    def __getitem__(self, key):
+        return self()[key]
+
+    def __eq__(self, other):
+        return self() == other
+
+    __hash__ = None
+
+    def __repr__(self):
+        return repr(self())
+
+
+class MaintenanceScope(tuple):
+    """ Tuple of scope entries that can also be called to replace the scope. """
+
+    def __new__(cls, state, values):
+        obj = tuple.__new__(cls, values)
+        obj._state = state
+        return obj
+
+    def __call__(self, value=_UNSET):
+        if value is not _UNSET:
+            self._state.scope = value
+        return self._state.scope
+
+    def __eq__(self, other):
+        if isinstance(other, (list, tuple, set, frozenset)):
+            return tuple(self) == tuple(other)
+        return tuple.__eq__(self, other)
+
+    __hash__ = tuple.__hash__
+
+
+class MaintenanceState:
+    """ Maintenance configuration and decision helper for one application.
+
+    The object is available as :attr:`Bottle.maintenance`. Assigning a boolean,
+    a scope, or a configuration dictionary to that attribute updates the
+    maintenance state. Applications can also call :meth:`enable` and
+    :meth:`disable` explicitly.
+
+    ``scope`` is an iterable of route names, route rules, path patterns or
+    predicate callables that remain available while maintenance is enabled. A
+    glob pattern such as ``'/health/*'`` and a mount prefix such as
+    ``'/api/'`` are both supported. Without a scope, every route is protected.
+
+    Route decorators can override the scope for individual routes with
+    ``maintenance=True`` (always available) or ``maintenance=False`` (always
+    protected). ``readonly=True`` is an alias for ``maintenance=True``.
+    """
+
+    DEFAULT_MESSAGE = 'Service temporarily unavailable (maintenance).'
+    DEFAULT_REASON = 'Service Unavailable'
+    DEFAULT_STATUS = 503
+    _ALLOW_WORDS = ('allow', 'allowed', 'open', 'readonly', 'read-only',
+                    'read_only', 'read')
+    _DENY_WORDS = ('deny', 'denied', 'block', 'blocked', 'closed', 'protect',
+                   'protected')
+    _OFF_WORDS = ('', '0', 'false', 'no', 'off', 'none', 'disabled')
+    _ON_WORDS = ('1', 'true', 'yes', 'on', 'enabled')
+
+    def __init__(self, app):
+        self.app = app
+        self._enabled = _UNSET
+        self._scope = _UNSET
+        self._methods = _UNSET
+        self._message = _UNSET
+        self._reason = _UNSET
+        self._retry_after = _UNSET
+        self._status_code = _UNSET
+
+    def __bool__(self):
+        return self.enabled
+
+    def __eq__(self, other):
+        if isinstance(other, bool):
+            return self.enabled == other
+        return NotImplemented
+
+    __hash__ = None
+
+    @staticmethod
+    def _as_bool(value):
+        if isinstance(value, str):
+            return value.strip().lower() not in MaintenanceState._OFF_WORDS
+        return bool(value)
+
+    @staticmethod
+    def _normalize_terms(value):
+        if value is _UNSET or value is None:
+            return _UNSET
+        if isinstance(value, (str, bytes, Route)) or callable(value) \
+                or hasattr(value, 'search'):
+            return (value,)
+        try:
+            return tuple(value)
+        except TypeError:
+            return (value,)
+
+    @staticmethod
+    def _config_value(app, keys, default=_UNSET):
+        for key in keys:
+            if key in app.config:
+                return app.config[key]
+        return default
+
+    def _bare_config(self):
+        return self._config_value(self.app, ('maintenance',))
+
+    def _config_options(self, keys, default=_UNSET):
+        value = self._config_value(self.app, keys, _UNSET)
+        if value is not _UNSET:
+            return value
+        bare = self._bare_config()
+        if isinstance(bare, dict):
+            for key in keys:
+                short = key.split('.')[-1]
+                if short in bare:
+                    return bare[short]
+        return default
+
+    @property
+    def enabled(self):
+        if self._enabled is not _UNSET:
+            return bool(self._enabled)
+        value = False
+        config_value = self._config_options(
+            ('maintenance.enable', 'maintenance.enabled', 'maintenance_mode'),
+            _UNSET)
+        if config_value is _UNSET:
+            bare = self._bare_config()
+            if isinstance(bare, dict):
+                config_value = bare.get('enabled', bare.get('enable', _UNSET))
+                if config_value is _UNSET and any(
+                        key in bare for key in ('scope', 'allow', 'routes')):
+                    config_value = True
+            elif bare is not _UNSET:
+                config_value = bare
+        if config_value is not _UNSET:
+            value = self._as_bool(config_value)
+        return bool(value)
+
+    @enabled.setter
+    def enabled(self, value):
+        self._enabled = bool(value)
+
+    @property
+    def active(self):
+        return self.enabled
+
+    @active.setter
+    def active(self, value):
+        self.enabled = value
+
+    @property
+    def scope(self):
+        if self._scope is not _UNSET:
+            return MaintenanceScope(self, self._scope)
+        value = self._config_options(
+            ('maintenance.scope', 'maintenance.allow', 'maintenance.routes',
+             'maintenance_scope', 'maintenance_allow'),
+            _UNSET)
+        if value is _UNSET:
+            bare = self._bare_config()
+            if isinstance(bare, (list, tuple, set, frozenset)) \
+                    or callable(bare) or hasattr(bare, 'search') \
+                    or isinstance(bare, Route):
+                value = bare
+        if value is _UNSET:
+            return MaintenanceScope(self, ())
+        return MaintenanceScope(self, self._normalize_terms(value))
+
+    @scope.setter
+    def scope(self, value):
+        self._scope = self._normalize_terms(value)
+
+    @property
+    def methods(self):
+        if self._methods is not _UNSET:
+            return self._methods
+        value = self._config_options(
+            ('maintenance.methods', 'maintenance.method'), _UNSET)
+        return _UNSET if value is _UNSET else self._normalize_terms(value)
+
+    @methods.setter
+    def methods(self, value):
+        if value is _UNSET or value is None:
+            self._methods = _UNSET
+        elif isinstance(value, str):
+            self._methods = (value.upper(),)
+        else:
+            self._methods = tuple(str(v).upper() for v in value)
+
+    def _option(self, name, config_keys, default):
+        value = getattr(self, name)
+        if value is not _UNSET:
+            return value
+        value = self._config_options(config_keys, _UNSET)
+        return default if value is _UNSET else value
+
+    @property
+    def message(self):
+        return self._option('_message', ('maintenance.message',),
+                            self.DEFAULT_MESSAGE)
+
+    @message.setter
+    def message(self, value):
+        self._message = value
+
+    @property
+    def reason(self):
+        return self._option('_reason', ('maintenance.reason',),
+                            self.DEFAULT_REASON)
+
+    @reason.setter
+    def reason(self, value):
+        self._reason = value
+
+    @property
+    def retry_after(self):
+        return self._option('_retry_after', ('maintenance.retry_after',), None)
+
+    @retry_after.setter
+    def retry_after(self, value):
+        self._retry_after = value
+
+    @property
+    def status_code(self):
+        return self._option('_status_code',
+                            ('maintenance.status', 'maintenance.status_code'),
+                            self.DEFAULT_STATUS)
+
+    @status_code.setter
+    def status_code(self, value):
+        self._status_code = int(value)
+
+    def _set_options(self, **options):
+        aliases = {
+            'allow': 'scope', 'allowed': 'scope', 'routes': 'scope',
+            'allowlist': 'scope', 'paths': 'scope', 'rules': 'scope',
+            'method': 'methods',
+            'status': 'status_code', 'code': 'status_code',
+            'retry-after': 'retry_after', 'retry_after': 'retry_after',
+        }
+        for key, value in options.items():
+            if key in aliases:
+                setattr(self, aliases[key], value)
+            elif key in ('message', 'reason', 'scope', 'methods'):
+                setattr(self, key, value)
+            elif key in ('enabled', 'enable', 'active'):
+                self.enabled = value
+
+    def configure(self, value=True, **options):
+        """ Update the maintenance state from a simple value or dict. """
+        if isinstance(value, MaintenanceState):
+            self._enabled = value._enabled
+            self._scope = value._scope
+            self._methods = value._methods
+            self._message = value._message
+            self._reason = value._reason
+            self._retry_after = value._retry_after
+            self._status_code = value._status_code
+        elif isinstance(value, dict):
+            self._enabled = bool(value.get('enabled', value.get('enable', True)))
+            self._set_options(**value)
+        elif value is None:
+            self._enabled = False
+        elif isinstance(value, str) and value.strip().lower() in self._OFF_WORDS:
+            self._enabled = False
+        elif isinstance(value, str) and value.strip().lower() in self._ON_WORDS:
+            self._enabled = True
+        elif isinstance(value, str) and value.strip().lower() in (
+                'readonly', 'read-only', 'read_only'):
+            self._enabled = True
+            if self._scope is _UNSET:
+                self.scope = ('*',)
+            self.methods = ('GET', 'HEAD', 'OPTIONS')
+        elif isinstance(value, (list, tuple, set, frozenset)) \
+                or callable(value) or hasattr(value, 'search') \
+                or isinstance(value, Route):
+            self.scope = value
+            self._enabled = True
+        elif isinstance(value, str):
+            self.scope = (value,)
+            self._enabled = True
+        else:
+            self._enabled = bool(value)
+        self._set_options(**options)
+        return self
+
+    def __call__(self, enabled=True, scope=_UNSET, **options):
+        if scope is not _UNSET:
+            options.setdefault('scope', scope)
+        self.configure(enabled, **options)
+        return self.status()
+
+    def enable(self, scope=_UNSET, **options):
+        """ Enable maintenance mode and optionally update its scope. """
+        if scope is not _UNSET:
+            options.setdefault('scope', scope)
+        self._enabled = True
+        self._set_options(**options)
+        return self
+
+    def disable(self):
+        """ Disable maintenance mode for this application. """
+        self._enabled = False
+        return self
+
+    def _route_option(self, route):
+        if not isinstance(route, Route):
+            return _UNSET, _UNSET
+        if getattr(route, 'app', None) is not self.app:
+            return _UNSET, _UNSET
+        cfg = route.config
+        virtual = getattr(cfg, '_virtual_keys', ())
+        for key in ('maintenance', 'maintenance_allow', 'maintenance_scope',
+                    'allow_during_maintenance', 'skip_maintenance',
+                    'maintenance_exempt'):
+            if key in cfg and key not in virtual:
+                value = cfg[key]
+                methods = _UNSET
+                if isinstance(value, dict):
+                    methods = value.get('methods', _UNSET)
+                    value = value.get('allow', value.get('enabled', True))
+                return self._route_option_value(value, route), methods
+        for key in ('readonly', 'read_only'):
+            if key in cfg and key not in virtual:
+                return self._route_option_value(cfg[key], route), _UNSET
+        return _UNSET, _UNSET
+
+    def _route_option_value(self, value, route):
+        if value is None:
+            return _UNSET
+        if isinstance(value, str):
+            word = value.strip().lower()
+            if word in self._ALLOW_WORDS:
+                return True
+            if word in self._DENY_WORDS:
+                return False
+            return bool(word)
+        if callable(value):
+            try:
+                return bool(value(route))
+            except TypeError:
+                return bool(value())
+        return bool(value)
+
+    @staticmethod
+    def _strip_prefix(path, prefix):
+        if prefix and path.startswith(prefix.rstrip('/')):
+            return path[len(prefix.rstrip('/')):] or '/'
+        return path
+
+    def _scope_matches(self, entry, route, environ, path, method):
+        if entry is None:
+            return False
+        if isinstance(entry, bytes):
+            entry = entry.decode('utf8', 'replace')
+        if isinstance(entry, str):
+            value = entry.strip()
+            if not value:
+                return False
+            word = value.lower()
+            if word in ('*', 'all', 'any', 'everything'):
+                return True
+            if word in ('none', 'nothing', '!', '-'):
+                return False
+            name = getattr(route, 'name', None) if route is not None else None
+            rule = getattr(route, 'rule', None) if route is not None else None
+            if word.startswith('name:'):
+                return bool(name) and fnmatchcase(name, value[5:])
+            if word.startswith('rule:'):
+                return bool(rule) and fnmatchcase(rule, value[5:])
+            if word.startswith('path:'):
+                return fnmatchcase(path, value[5:])
+            if word.startswith('re:'):
+                pattern = value[3:]
+                return bool(re.search(pattern, path)) or bool(
+                    rule and re.search(pattern, rule))
+            if value == name or value == rule or value == path:
+                return True
+            if fnmatchcase(path, value) or (rule and fnmatchcase(rule, value)):
+                return True
+            if value.endswith('/') and path.startswith(value):
+                return True
+            return False
+        if isinstance(entry, Route):
+            return route is entry or (
+                route is not None and entry.rule == getattr(route, 'rule', None)
+                and entry.app is getattr(route, 'app', None))
+        if hasattr(entry, 'search'):
+            rule = getattr(route, 'rule', '') if route is not None else ''
+            return bool(entry.search(path)) or bool(entry.search(rule))
+        if callable(entry):
+            return bool(self._call_scope_predicate(entry, route, environ, path))
+        return False
+
+    @staticmethod
+    def _call_scope_predicate(predicate, route, environ, path):
+        try:
+            sig = inspect.signature(predicate)
+            params = [param for param in sig.parameters.values()
+                      if param.kind in (param.POSITIONAL_ONLY,
+                                        param.POSITIONAL_OR_KEYWORD)]
+            if len(params) >= 3:
+                return predicate(route, environ, path)
+            if len(params) == 2:
+                return predicate(route, environ)
+            if len(params) == 1:
+                name = params[0].name.lower()
+                if 'path' in name or 'url' in name:
+                    return predicate(path)
+                if 'env' in name:
+                    return predicate(environ)
+                return predicate(route)
+            return predicate()
+        except (TypeError, ValueError):
+            for args in ((route, environ, path), (route, environ),
+                         (route,), (path,)):
+                try:
+                    return predicate(*args)
+                except (TypeError, AttributeError):
+                    continue
+            return False
+
+    def _method_allowed(self, method, methods=_UNSET):
+        methods = self.methods if methods is _UNSET else methods
+        if methods is _UNSET or not methods:
+            return True
+        method = (method or 'GET').upper()
+        methods = tuple(str(value).upper() for value in methods)
+        return method in methods or (method == 'HEAD' and 'GET' in methods)
+
+    def allows_request(self, route, environ, path=None):
+        """ Return True if the request is allowed during maintenance. """
+        if not self.enabled:
+            return True
+        environ = environ or {}
+        path = path if path is not None else environ.get('PATH_INFO', '/') or '/'
+        method = environ.get('REQUEST_METHOD', 'GET')
+        if not self._method_allowed(method):
+            return False
+        option, option_methods = self._route_option(route)
+        if option_methods is not _UNSET \
+                and not self._method_allowed(method, option_methods):
+            return False
+        if option is not _UNSET:
+            return bool(option)
+        scope = self.scope
+        if not scope:
+            return False
+        return any(self._scope_matches(entry, route, environ, path, method)
+                   for entry in scope)
+
+    def error(self, status=None):
+        status = status or self.status()
+        code = int(status.get('status_code') or self.status_code or 503)
+        if code == 200:
+            code = int(self.status_code or 503)
+        reason = status.get('reason') or self.reason or self.DEFAULT_REASON
+        message = status.get('message') or self.message or self.DEFAULT_MESSAGE
+        headers = {}
+        retry_after = status.get('retry_after')
+        if retry_after is not None:
+            headers['Retry-After'] = str(retry_after)
+        return MaintenanceError(message, status=code, reason=reason, **headers)
+
+    def _raw_route(self, environ, path):
+        return self._app_route(self.app, environ, path)
+
+    @staticmethod
+    def _app_route(app, environ, path):
+        match_environ = dict(environ or {})
+        match_environ.setdefault('REQUEST_METHOD', 'GET')
+        match_environ['PATH_INFO'] = path
+        try:
+            return app.router._match(match_environ)[0]
+        except HTTPError:
+            return None
+
+    def _app_chain(self, route):
+        apps = [(self.app, None)]
+
+        def add(app, prefix=None):
+            if not isinstance(app, Bottle):
+                return
+            if any(existing is app for existing, _ in apps):
+                return
+            apps.append((app, prefix))
+
+        def add_lineage(app, prefix=None):
+            lineage = []
+            current = app
+            while isinstance(current, Bottle) and current is not self.app:
+                own_prefix = prefix if prefix is not None \
+                    else current.config.get('_mount.prefix')
+                lineage.append((current, own_prefix))
+                prefix = None
+                current = current.config.get('_mount.app')
+            for item in reversed(lineage):
+                add(*item)
+
+        if isinstance(route, Route):
+            add_lineage(route.app)
+            mountpoint = route.config.get('mountpoint')
+            if isinstance(mountpoint, dict):
+                target = mountpoint.get('target')
+                add_lineage(target, mountpoint.get('prefix'))
+            elif 'mountpoint.target' in route.config:
+                add_lineage(route.config['mountpoint.target'],
+                            route.config.get('mountpoint.prefix'))
+        return apps
+
+    def status(self, environ=None, path=None, route=None, method=None):
+        """ Return a :class:`MaintenanceStatus` for the current request or path.
+
+        With no arguments, the currently bound request is inspected. A path,
+        environ and/or a route may be passed explicitly for health checks and
+        admin tooling. The result is usable as a boolean (maintenance active)
+        and exposes ``blocked``, ``allowed``, ``reason`` and ``status_code``.
+        """
+        if isinstance(environ, str):
+            path, environ = environ, None
+        if environ is None and path is None and route is None and method is None:
+            try:
+                environ = request.environ
+            except (RuntimeError, KeyError, AttributeError):
+                environ = None
+        if environ is None and path is not None:
+            environ = {'PATH_INFO': path,
+                       'REQUEST_METHOD': (method or 'GET')}
+        if path is None:
+            if environ is not None:
+                path = environ.get('PATH_INFO', '/') or '/'
+            elif route is not None:
+                path = getattr(route, 'rule', '/') or '/'
+            else:
+                path = '/'
+        method = method or (environ.get('REQUEST_METHOD', 'GET')
+                            if environ else 'GET')
+        if route is None and environ is not None:
+            route = environ.get('bottle.route')
+        if route is None:
+            route = self._raw_route(environ, path)
+
+        active = False
+        blocked = False
+        owner = blocking = first_active = None
+        route = route if isinstance(route, Route) else route
+        local_path = path
+        chain = self._app_chain(route)
+        for app, prefix in chain:
+            local_path = self._strip_prefix(local_path, prefix)
+            state = getattr(app, '_maintenance_state', None)
+            if state is None or not state.enabled:
+                continue
+            active = True
+            first_active = first_active or state
+            app_route = route if getattr(route, 'app', self.app) is app else None
+            if app_route is None:
+                app_route = self._app_route(app, environ, local_path)
+            if not state.allows_request(app_route, environ, local_path):
+                blocked = True
+                if blocking is None:
+                    blocking = owner = state
+
+        source = blocking or first_active
+        result = MaintenanceStatus({
+            'active': active,
+            'enabled': active,
+            'maintenance': active,
+            'state': 'maintenance' if active else 'normal',
+            'blocked': blocked,
+            'allowed': active and not blocked,
+            'path': path,
+            'method': method,
+            'route': route,
+            'app': owner.app if owner else None,
+            'owner': owner.app if owner else None,
+            'reason': source.reason if source else None,
+            'message': source.message if source else None,
+            'retry_after': source.retry_after if source else None,
+            'status_code': 503 if blocked else 200,
+            'request_status_code': 503 if blocked else 200,
+            'maintenance_status_code': 503 if active else 200,
+            'code': 503 if blocked else 200,
+            'status': 503 if blocked else 200,
+            'scope': source.scope if source else (),
+        })
+        return result
+
+    def check(self, environ, target=None):
+        """ Router hook: raise a maintenance error if the request is blocked. """
+        status = self.status(environ, route=target)
+        if status.blocked:
+            raise self.error(status)
+
 ###############################################################################
 # Application Object ###########################################################
 ###############################################################################
@@ -623,6 +1308,8 @@ class Bottle:
 
         self.routes = []  # List of installed :class:`Route` instances.
         self.router = Router()  # Maps requests to :class:`Route` instances.
+        self._maintenance_state = MaintenanceState(self)
+        self.router.maintenance = self._maintenance_state.check
         self.error_handler = {}
 
         # Core plugins
@@ -632,6 +1319,135 @@ class Bottle:
 
     #: If true, most exceptions are caught and returned as :exc:`HTTPError`
     catchall = DictProperty('config', 'catchall')
+
+    @property
+    def maintenance(self):
+        """ Maintenance controller and state for this application.
+
+        Assign ``True``, ``False``, a scope, or a configuration dict to switch
+        modes. Calling the object, e.g. ``app.maintenance(True)``, also updates
+        the state and returns a :class:`MaintenanceStatus`.
+        """
+        return self._maintenance_state
+
+    @maintenance.setter
+    def maintenance(self, value):
+        self._maintenance_state.configure(value)
+
+    @property
+    def maintenance_scope(self):
+        """ Routes that remain available while maintenance is enabled. """
+        return self._maintenance_state.scope
+
+    @maintenance_scope.setter
+    def maintenance_scope(self, value):
+        self._maintenance_state.scope = value
+
+    @property
+    def maintenance_allow(self):
+        return self._maintenance_state.scope
+
+    @maintenance_allow.setter
+    def maintenance_allow(self, value):
+        self._maintenance_state.scope = value
+
+    @property
+    def maintenance_enabled(self):
+        return self._maintenance_state.enabled
+
+    @maintenance_enabled.setter
+    def maintenance_enabled(self, value):
+        self._maintenance_state.enabled = value
+
+    @property
+    def maintenance_mode(self):
+        return self._maintenance_state.enabled
+
+    @maintenance_mode.setter
+    def maintenance_mode(self, value):
+        self._maintenance_state.enabled = value
+
+    @property
+    def in_maintenance(self):
+        return self._maintenance_state.enabled
+
+    @property
+    def maintenance_methods(self):
+        """ Optional HTTP method allow-list for maintenance requests. """
+        return self._maintenance_state.methods
+
+    @maintenance_methods.setter
+    def maintenance_methods(self, value):
+        self._maintenance_state.methods = value
+
+    @property
+    def maintenance_message(self):
+        return self._maintenance_state.message
+
+    @maintenance_message.setter
+    def maintenance_message(self, value):
+        self._maintenance_state.message = value
+
+    @property
+    def maintenance_reason(self):
+        return self._maintenance_state.reason
+
+    @maintenance_reason.setter
+    def maintenance_reason(self, value):
+        self._maintenance_state.reason = value
+
+    @property
+    def maintenance_retry_after(self):
+        return self._maintenance_state.retry_after
+
+    @maintenance_retry_after.setter
+    def maintenance_retry_after(self, value):
+        self._maintenance_state.retry_after = value
+
+    @property
+    def maintenance_status_code(self):
+        return self._maintenance_state.status_code
+
+    @maintenance_status_code.setter
+    def maintenance_status_code(self, value):
+        self._maintenance_state.status_code = value
+
+    @property
+    def maintenance_status(self):
+        """ Query maintenance state for the current request, path or route.
+
+        The returned object can be called like a method::
+
+            status = app.maintenance_status('/health')
+
+        and also used directly as a boolean (maintenance active). The
+        :class:`MaintenanceStatus` result exposes ``blocked``, ``allowed``,
+        ``reason`` and ``status_code``. A single string argument is treated as
+        a path.
+        """
+        return MaintenanceStatusQuery(self)
+
+    def is_maintenance(self, environ=None, path=None, route=None, method=None):
+        """ Return True if maintenance is active for the queried request. """
+        return bool(self.maintenance_status(environ, path, route, method))
+
+    def is_maintenance_blocked(self, environ=None, path=None, route=None,
+                               method=None):
+        """ Return True if the queried request is protected right now. """
+        return self.maintenance_status(
+            environ, path, route, method).get('blocked', False)
+
+    def enable_maintenance(self, scope=_UNSET, **options):
+        """ Enable maintenance mode and optionally define a scope. """
+        return self._maintenance_state.enable(scope, **options)
+
+    def disable_maintenance(self):
+        """ Disable maintenance mode for this application. """
+        return self._maintenance_state.disable()
+
+    def set_maintenance(self, value=True, **options):
+        """ Shortcut for assigning :attr:`maintenance`. """
+        return self._maintenance_state.configure(value, **options)
 
     __hook_names = 'before_request', 'after_request', 'app_reset', 'config'
     __hook_reversed = {'after_request'}
@@ -828,7 +1644,8 @@ class Bottle:
     def match(self, environ):
         """ Search for a matching route and return a (:class:`Route`, urlargs)
             tuple. The second value is a dictionary with parameters extracted
-            from the URL. Raise :exc:`HTTPError` (404/405) on a non-match."""
+            from the URL. Raise :exc:`HTTPError` (404/405) on a non-match, or
+            503 when maintenance protects the request."""
         return self.router.match(environ)
 
     def get_url(self, routename, **kargs):
@@ -1942,6 +2759,26 @@ class HTTPError(HTTPResponse):
         self.exception = exception
         self.traceback = traceback
         super(HTTPError, self).__init__(body, status, **more_headers)
+
+
+class MaintenanceError(HTTPError):
+    """ HTTP error raised for requests that are protected by maintenance.
+
+    This is a normal :class:`HTTPError` (status 503 by default), so app-specific
+    503 error handlers and the default error page handle it consistently.
+    """
+
+    def __init__(self, body=None, status=503, reason=None, retry_after=None,
+                 **more_headers):
+        if isinstance(status, str):
+            status_line = status
+        else:
+            status_line = '%d %s' % (
+                int(status), reason or 'Service Unavailable')
+        if retry_after is not None:
+            more_headers['Retry-After'] = str(retry_after)
+        super(MaintenanceError, self).__init__(
+            status=status_line, body=body, **more_headers)
 
 ###############################################################################
 # Plugins ######################################################################

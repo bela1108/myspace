@@ -158,6 +158,66 @@ Raising an exception from this callback will prevent the change and preserve the
 The hook callbacks cannot *change* the value that is to be stored to the dictionary. That is what filters are for.
 
 
+.. _maintenance-mode:
+
+Maintenance mode
+================
+
+Applications can enter maintenance mode without replacing their routes. Turn
+maintenance on and declare which routes remain available through an explicit
+scope::
+
+    app.maintenance = True
+    app.maintenance_scope = ['/health', '/status', '/read/']
+
+Scope entries may be route names, route rules, path prefixes, glob patterns,
+compiled regular expressions or predicates. Mount prefixes work as path
+prefixes, and a child application may enter maintenance independently of the
+application that mounts it. A child that is in maintenance blocks protected
+routes even while its parent is still serving normally, and the parent's
+scope must also allow a route before it reaches the child.
+
+Individual routes can opt in or out of the scope declaratively::
+
+    @app.route('/health', maintenance=True)
+    def health():
+        return 'ok'
+
+    @app.route('/admin', maintenance=False)
+    def admin():
+        ...
+
+Protected requests receive a regular ``503 Service Unavailable`` HTTP error,
+so app-specific ``@app.error(503)`` handlers and error pages are used. The
+default reason is the same for direct, mounted and unmatched routes.
+
+Use :attr:`Bottle.maintenance_status` for an in-process status query::
+
+    status = app.maintenance_status('/health')
+    if status.blocked:
+        ...
+
+The returned mapping is truthy while maintenance is active and exposes
+``blocked``, ``allowed``, ``status_code``, ``reason``, ``message`` and
+``scope``. ``app.is_maintenance()`` and ``app.is_maintenance_blocked()`` are
+shortcuts. Leaving maintenance mode is simply::
+
+    app.maintenance = False
+
+Without an explicit scope, every route is protected. ``app.maintenance =
+'readonly'`` additionally limits requests to ``GET``, ``HEAD`` and
+``OPTIONS``. Use ``maintenance_methods``, ``maintenance_message``,
+``maintenance_retry_after`` or a configuration dictionary for finer control::
+
+    app.maintenance = {
+        'scope': ['/health'],
+        'message': 'Archive is being updated.',
+        'retry_after': 120,
+    }
+
+Existing applications need no changes: maintenance is disabled by default.
+
+
 .. _conf-meta:
 
 Filters and other Meta Data
