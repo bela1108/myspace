@@ -1,0 +1,1 @@
+客服准备把 HTTP 互动的只读调试副本交给外部值班组，业务 cookie 必须保留原始调用语义。协调 Session、CookieJar 和 PreparedRequest 的副本所有权，明确哪些 Cookie 字段可进入脱敏重放记录，并让后续取样对轮换的策略有清楚的边界。开发者调试要继续可定位设置来源。同一 Cookie 名的不同作用域可以在本地正常请求生效，外部记录只显示批准的范围且不会影响 Session 内真实 Cookie。
