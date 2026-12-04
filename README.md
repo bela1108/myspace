@@ -24,6 +24,25 @@ If you don't trust the input YAML stream, you should use:
 
     >>> yaml.safe_load(stream)
 
+## Source receipts (optional provenance)
+
+For configurations built with YAML anchors and the `<<` merge key, PyYAML can
+optionally attach an in-memory source receipt. The regular loaders are
+unchanged, so existing configurations keep loading exactly as before:
+
+    >>> data, provenance = yaml.safe_load_with_provenance(stream)
+    >>> receipt = provenance.field('release', 'export_pii')
+    >>> receipt.source.approval_id   # approved statement introducing the value
+    >>> receipt.source.inherited      # True when supplied through a merge
+    >>> receipt.history               # every overridden definition in order
+
+Approved statements are declared inline with a configurable key (default
+`x-approval`) or supplied externally through `declarations=`. Tracked types are
+plain mappings, sequences and the safe scalar leaves; `!!set`, `!!omap` and
+`!!pairs` are located but not given inner field receipts. See
+`examples/provenance/merge_order_report.py` for a merge-order report where the
+effective values are identical but the approving statement differs.
+
 ## Testing
 
 PyYAML includes a comprehensive test suite.
