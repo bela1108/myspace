@@ -36,14 +36,16 @@ from dissect.etl.exceptions import (
 )
 from dissect.etl.headers.logfile import LogfileHeader
 from dissect.etl.headers.utils import select_event_header
+from dissect.etl.projection import project_event
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from datetime import datetime
     from types import ModuleType
     from uuid import UUID
 
     from dissect.etl.headers.headers import Header
+    from dissect.etl.projection import EventProjection
 
 
 class ETL:
@@ -286,6 +288,18 @@ class Event:
         event_values.update(struct_events)
         event_values.update(update_event)
         return event_values
+
+    def project(self, fields: Iterable[str] | None = None, *, include_values: bool = False) -> EventProjection:
+        """Project the event payload onto the offsets of its manifest template fields.
+
+        This is an optional, redacted view of the parse result: it locates
+        fields using the manifest and the parsed event data and records the
+        manifest version as provenance. Fields that are missing or of an
+        indeterminate type yield an explanatory summary. Field values are
+        only captured when ``include_values`` is set and never appear in the
+        string representation of the projection.
+        """
+        return project_event(self, fields, include_values=include_values)
 
     def __repr__(self) -> str:
         symbol = self._event.symbol if self._event else None
