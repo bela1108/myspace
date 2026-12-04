@@ -14,6 +14,14 @@ from django.utils.functional import SimpleLazyObject, empty
 
 from csp.constants import HEADER, HEADER_REPORT_ONLY
 from csp.exceptions import CSPNonceError
+from csp.exemptions import (
+    TARGET_ENFORCED,
+    TARGET_REPORT_ONLY,
+    ExemptionDecision,
+    ExemptionGrant,
+    exemption_registry,
+    grants_from_policy_config,
+)
 from csp.utils import DIRECTIVES_T, build_policy
 
 if TYPE_CHECKING:
@@ -81,6 +89,8 @@ class CSPMiddleware(MiddlewareMixin):
 
         policy_parts = self.get_policy_parts(request=request, response=response)
         csp = build_policy(**asdict(policy_parts))
+        exemption_decision = self.get_exemption_decision(request, response, report_only=False)
+        exemption_exempt = exemption_decision.exempt if exemption_decision is not None else False
         if csp:
             # Only set header if not already set and not an excluded prefix and not exempted.
             is_not_exempt = getattr(response, "_csp_exempt", False) is False
@@ -88,11 +98,13 @@ class CSPMiddleware(MiddlewareMixin):
             policy = getattr(settings, "CONTENT_SECURITY_POLICY", None) or {}
             prefixes = policy.get("EXCLUDE_URL_PREFIXES", None) or ()
             is_not_excluded = not request.path_info.startswith(tuple(prefixes))
-            if no_header and is_not_exempt and is_not_excluded:
+            if no_header and is_not_exempt and not exemption_exempt and is_not_excluded:
                 response[HEADER] = csp
 
         policy_parts_ro = self.get_policy_parts(request=request, response=response, report_only=True)
         csp_ro = build_policy(**asdict(policy_parts_ro), report_only=True)
+        exemption_decision_ro = self.get_exemption_decision(request, response, report_only=True)
+        exemption_exempt_ro = exemption_decision_ro.exempt if exemption_decision_ro is not None else False
         if csp_ro:
             # Only set header if not already set and not an excluded prefix and not exempted.
             is_not_exempt = getattr(response, "_csp_exempt_ro", False) is False
@@ -100,7 +112,7 @@ class CSPMiddleware(MiddlewareMixin):
             policy = getattr(settings, "CONTENT_SECURITY_POLICY_REPORT_ONLY", None) or {}
             prefixes = policy.get("EXCLUDE_URL_PREFIXES", None) or ()
             is_not_excluded = not request.path_info.startswith(tuple(prefixes))
-            if no_header and is_not_exempt and is_not_excluded:
+            if no_header and is_not_exempt and not exemption_exempt_ro and is_not_excluded:
                 response[HEADER_REPORT_ONLY] = csp_ro
 
         # Once we've written the header, accessing the `request.csp_nonce` will no longer trigger
@@ -110,6 +122,51 @@ class CSPMiddleware(MiddlewareMixin):
             setattr(request, "csp_nonce", CheckableLazyObject(self._csp_nonce_post_response))
 
         return response
+
+    def get_exemption_decision(
+        self,
+        request: HttpRequest,
+        response: HttpResponseBase,
+        report_only: bool = False,
+    ) -> ExemptionDecision | None:
+        """Evaluate the shared exemption state machine for this request.
+
+        Combines the time-bound grant attached by the csp_exemption decorator
+        (response attribute) with grants declared in the active policy settings,
+        evaluates them against the injectable clock, records the verdict in the
+        registry audit trail and stashes it on request._csp_exemption_decisions
+        for alert-time inspection.
+        """
+        target = "report_only" if report_only else "enforced"
+        attached_attr = "_csp_exemption_ro" if report_only else "_csp_exemption"
+
+        attached_grant = getattr(response, attached_attr, None)
+        # Collect grants from both policy settings; each grant target routes it
+        # to the enforced/report-only/both channel inside the state machine.
+        candidate_grants: list[ExemptionGrant] = []
+        for setting_name, default_target in (
+            ("CONTENT_SECURITY_POLICY", TARGET_ENFORCED),
+            ("CONTENT_SECURITY_POLICY_REPORT_ONLY", TARGET_REPORT_ONLY),
+        ):
+            policy_config = getattr(settings, setting_name, None) or {}
+            candidate_grants.extend(grants_from_policy_config(policy_config, target=default_target))
+        if isinstance(attached_grant, ExemptionGrant):
+            candidate_grants.append(attached_grant)
+
+        decision = exemption_registry.evaluate(
+            request.path_info,
+            target=target,
+            grants=candidate_grants,
+        )
+
+        decisions = getattr(request, "_csp_exemption_decisions", None)
+        if not isinstance(decisions, dict):
+            decisions = {}
+            setattr(request, "_csp_exemption_decisions", decisions)
+        if decision is not None:
+            decisions[target] = decision
+
+        return decision
 
     def build_policy(self, request: HttpRequest, response: HttpResponseBase) -> str:
         warnings.warn("deprecated in favor of get_policy_parts", DeprecationWarning)

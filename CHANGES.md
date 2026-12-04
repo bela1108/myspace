@@ -1,6 +1,27 @@
 CHANGES
 =======
 
+Unreleased
+==========
+
+## New Features and Improvements
+
+- **Time-bounded CSP exemptions**: Added a shared exemption state machine in
+  ``csp.exemptions`` that is evaluated by ``CSPMiddleware``
+  and the new ``@csp_exemption`` view decorator. Grants carry an id,
+  reason, ticket/owner metadata, a segment-aware sub-path scope and a half-open
+  window ``[valid_from, valid_until)`` with an injectable clock; states
+  are ``pending``, ``active``, ``expired`` and
+  ``revoked``. Every decision is recorded with a stable reason code and
+  correlated with the response header. Declare grants via the new
+  ``EXEMPTIONS`` policy-setting key or the decorator; deployment review
+  is supported by the ``csp.E003``/``csp.W003`` checks and
+  the ``csp_exemptions`` management command. The existing
+  ``@csp_exempt()`` decorator, ``_csp_exempt`` response
+  attributes and ``EXCLUDE_URL_PREFIXES`` keep working unchanged.
+  See ``docs/exemptions.rst`` and
+  ``examples/callback_exemption_demo.py``.
+
 4.0
 ===
 

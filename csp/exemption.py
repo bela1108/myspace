@@ -1,0 +1,73 @@
+"""Compatibility alias for the time-bounded exemption state machine.
+
+The canonical implementation lives in csp.exemptions; this module re-exports its
+public API so both csp.exemptions and csp.exemption import paths work.
+"""
+
+from __future__ import annotations
+
+from csp.exemptions import (
+    DEFAULT_MAX_EXEMPTION_DURATION,
+    REASON_ACTIVE,
+    REASON_EXPIRED,
+    REASON_PENDING,
+    REASON_REVOKED,
+    SOURCE_DECORATOR,
+    SOURCE_REGISTRY,
+    SOURCE_SETTINGS,
+    TARGET_BOTH,
+    TARGET_ENFORCED,
+    TARGET_REPORT_ONLY,
+    VALID_TARGETS,
+    Clock,
+    ExemptionDecision,
+    ExemptionGrant,
+    ExemptionRegistry,
+    ExemptionState,
+    FakeClock,
+    SystemClock,
+    clock_now,
+    coerce_datetime,
+    evaluate_exemption,
+    exemption_registry,
+    grant_from_dict,
+    grants_from_policy_config,
+    normalize_path_prefix,
+    override_clock,
+    path_matches_prefix,
+    set_clock,
+    settings_exemption_grants,
+)
+
+__all__ = [
+    "DEFAULT_MAX_EXEMPTION_DURATION",
+    "REASON_ACTIVE",
+    "REASON_EXPIRED",
+    "REASON_PENDING",
+    "REASON_REVOKED",
+    "SOURCE_DECORATOR",
+    "SOURCE_REGISTRY",
+    "SOURCE_SETTINGS",
+    "TARGET_BOTH",
+    "TARGET_ENFORCED",
+    "TARGET_REPORT_ONLY",
+    "VALID_TARGETS",
+    "Clock",
+    "ExemptionDecision",
+    "ExemptionGrant",
+    "ExemptionRegistry",
+    "ExemptionState",
+    "FakeClock",
+    "SystemClock",
+    "clock_now",
+    "coerce_datetime",
+    "evaluate_exemption",
+    "exemption_registry",
+    "grant_from_dict",
+    "grants_from_policy_config",
+    "normalize_path_prefix",
+    "override_clock",
+    "path_matches_prefix",
+    "set_clock",
+    "settings_exemption_grants",
+]

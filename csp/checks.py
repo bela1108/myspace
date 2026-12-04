@@ -7,11 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.core import checks
-from django.core.checks import Error, register
+from django.core.checks import CheckMessage, Error, register
 
 from packaging.version import Version
 
 from csp.constants import NONCE
+from csp.exceptions import CSPExemptionIssuanceError
+from csp.exemptions import DEFAULT_MAX_EXEMPTION_DURATION, grants_from_policy_config
 
 if TYPE_CHECKING:
     from django.apps.config import AppConfig
@@ -127,3 +129,47 @@ def check_exclude_url_prefixes_is_not_string(app_configs: Sequence[AppConfig] | 
             )
 
     return errors
+
+
+@register(checks.Tags.security)
+def check_exemption_grants(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:
+    """Validate time-bounded EXEMPTIONS declarations before deployment.
+
+    Malformed grant configuration (bad window, missing id/reason, non-list
+    EXEMPTIONS) is an error (csp.E003) so deployment review/CI fails fast.
+    Unusually long-lived grants raise a warning (csp.W003) encouraging the
+    short-window, auto-recovering pattern.
+    """
+    messages: list[CheckMessage] = []
+    policy_settings = (
+        ("CONTENT_SECURITY_POLICY", "enforced"),
+        ("CONTENT_SECURITY_POLICY_REPORT_ONLY", "report_only"),
+    )
+    for setting_key, target in policy_settings:
+        config = getattr(settings, setting_key, None)
+        if not isinstance(config, dict) or "EXEMPTIONS" not in config:
+            continue
+        try:
+            grants = grants_from_policy_config(config, target=target)
+        except CSPExemptionIssuanceError as exc:
+            messages.append(
+                Error(
+                    f"{setting_key} EXEMPTIONS configuration is invalid: {exc}",
+                    id="csp.E003",
+                )
+            )
+            continue
+        max_days = DEFAULT_MAX_EXEMPTION_DURATION.total_seconds() / 86400
+        for grant in grants:
+            duration_hours = grant.duration.total_seconds() / 3600
+            if grant.duration > DEFAULT_MAX_EXEMPTION_DURATION:
+                messages.append(
+                    checks.Warning(
+                        f"Exemption grant {grant.id!r} in {setting_key} is valid for "
+                        f"{duration_hours:.1f} hours (longer than {max_days:.0f} days). "
+                        "Short-lived exemptions should be reviewed before deployment and "
+                        "rely on valid_until for automatic CSP recovery.",
+                        id="csp.W003",
+                    )
+                )
+    return messages

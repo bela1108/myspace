@@ -44,6 +44,39 @@ or ``_csp_exempt_ro`` attribute on the response to ``True``:
         return response
 
 
+``@csp_exemption``
+====================
+
+The ``@csp_exemption`` decorator declares a **time-bounded** exemption
+backed by the shared exemption state machine (see :ref:`exemptions-chapter`
+for the full specification, issuance rules, clock boundaries and override order).
+Unlike ``@csp_exempt()``, which is unconditional and permanent, the grant
+only suppresses the header while the clock reports the window as
+``active``; before ``valid_from`` and at/after
+``valid_until`` the normal policy is applied again and the decision
+reason is recorded.
+
+.. code-block:: python
+
+    from csp.decorators import csp_exemption
+
+
+    @csp_exemption(
+        id="CS-CALLBACK-20261205-01",
+        reason="客服回访页第三方回拨脚本维护窗口",
+        ticket="OPS-20261205-07",
+        paths=["/support/callback/"],
+        valid_from="2026-12-05T10:10:00+08:00",
+        valid_until="2026-12-05T11:10:00+08:00",
+    )
+    def callback_view(request):
+        return render(request, "support/callback.html")
+
+The decorator also accepts a ready `:class:`~csp.exemptions.ExemptionGrant`
+or a grant mapping, and ``REPORT_ONLY=True`` targets the report-only
+channel.
+
+
 ``@csp_update``
 ===============
 

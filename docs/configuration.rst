@@ -109,6 +109,18 @@ policy.
        Scripting flaw on, e.g., ``excluded-page/`` can therefore be leveraged to access everything
        on the same origin.
 
+``EXEMPTIONS``
+    A ``list`` of time-bounded exemption grant dictionaries evaluated by the
+    exemption state machine. Each grant requires ``id``, ``reason``,
+    ``valid_from`` and ``valid_until``, and may set segment-aware
+    ``paths``, ``ticket``, ``issued_by`` and
+    ``target`` (``"enforced"``, ``"report_only"`` or
+    ``"both"``). A grant suppresses the header only while
+    ``valid_from <= now < valid_until``; it recovers automatically at
+    ``valid_until`` and every decision is recorded with a reason code. See
+    :ref:`exemptions-chapter` for the issuance rules, sub-path scope, clock boundaries and
+    the precedence relative to ``EXCLUDE_URL_PREFIXES`` and the view decorators.
+
 ``REPORT_PERCENTAGE``
     Percentage of requests that should see the ``report-uri`` directive.  Use this to throttle the
     number of CSP violation reports made to your ``report-uri``. A **float** between 0.0 and 100.0
