@@ -156,3 +156,19 @@ exception,
 
 The ``javalang.parse`` module also provides convenience methods for parsing more
 common types of code snippets.
+
+Relocating marked calls
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Call relocation works without invoking the Java compiler. Pass the old marked
+position and both source versions to ``javalang.relocate.relocate`` and the
+result connects the call through its method chain, local class scope,
+qualifier, and arguments. Equivalent structural matches are returned as
+candidates instead of being selected by name alone::
+
+    >>> from javalang.relocate import relocate
+    >>> finding = relocate((6, 17), before_source, after_source)
+    >>> finding.status
+    u'located'
+    >>> finding.target['position']
+    {'line': 12, 'column': 17}

@@ -1,6 +1,7 @@
 
 from . import parser
 from . import parse
+from . import relocate
 from . import tokenizer
 from . import javadoc
 
