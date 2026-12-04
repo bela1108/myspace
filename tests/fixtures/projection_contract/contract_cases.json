@@ -1,0 +1,107 @@
+{
+  "schema": "ijson.projection_contract.contract_cases/v1",
+  "description": "Short offline fixtures: one snapshot for parse/items/kvitems oracle checks plus baseline/variant pairs that change array elements.",
+  "cases": [
+    {
+      "id": "index_snapshot",
+      "path": "$",
+      "paths": [
+        "$",
+        "$.service",
+        "$.items[*]",
+        "$.items[*].id",
+        "$.items[*].score",
+        "$.events[*].seq",
+        "$.events[*].kind",
+        "$.groups[*].name",
+        "$.groups[*].members[*].id",
+        "docs.item.meta.key"
+      ],
+      "document": {
+        "service": "search-index",
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": 20},
+          {"id": 3, "score": 30}
+        ],
+        "events": [
+          {"seq": 1, "kind": "open"},
+          {"seq": 2, "kind": "close"}
+        ],
+        "groups": [
+          {"name": "alpha", "members": [{"id": 10}]},
+          {"name": "beta", "members": [{"id": 11}, {"id": 12}]}
+        ],
+        "docs": [
+          {"meta": {"key": "value"}},
+          {"meta": null}
+        ]
+      }
+    },
+    {
+      "id": "array_leaf_value_change",
+      "path": "$.items[*].score",
+      "baseline": {
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": 20}
+        ]
+      },
+      "variant": {
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": 21}
+        ]
+      }
+    },
+    {
+      "id": "array_leaf_type_change",
+      "path": "$.items[*].score",
+      "baseline": {
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": 20}
+        ]
+      },
+      "variant": {
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": "twenty"}
+        ]
+      }
+    },
+    {
+      "id": "array_element_added",
+      "path": "$.items[*]",
+      "baseline": {
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": 20}
+        ]
+      },
+      "variant": {
+        "items": [
+          {"id": 1, "score": 10},
+          {"id": 2, "score": 20},
+          {"id": 3, "score": 30}
+        ]
+      }
+    },
+    {
+      "id": "nested_array_element_change",
+      "path": "$.groups[*].members[*].id",
+      "baseline": {
+        "groups": [
+          {"name": "alpha", "members": [{"id": 10}]},
+          {"name": "beta", "members": [{"id": 11}, {"id": 12}]}
+        ]
+      },
+      "variant": {
+        "groups": [
+          {"name": "alpha", "members": [{"id": 10}]},
+          {"name": "beta", "members": [{"id": 11}, {"id": 99}]}
+        ]
+      }
+    }
+  ]
+}

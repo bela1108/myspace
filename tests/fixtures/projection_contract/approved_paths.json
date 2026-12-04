@@ -1,0 +1,16 @@
+{
+  "schema": "ijson.projection_contract.approved_paths/v1",
+  "description": "Security-approved JSON paths handed to the indexing service. [*] compiles to the ijson 'item' array segment.",
+  "paths": [
+    "$",
+    "$.service",
+    "$.items[*]",
+    "$.items[*].id",
+    "$.items[*].score",
+    "$.events[*].seq",
+    "$.events[*].kind",
+    "$.groups[*].name",
+    "$.groups[*].members[*].id",
+    "docs.item.meta.key"
+  ]
+}

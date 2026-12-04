@@ -1,0 +1,1399 @@
+{
+  "tool": "ijson.projection_contract",
+  "generated_at": "2026-12-05T03:15:17+08:00",
+  "offline": true,
+  "ijson_version": "3.6.0",
+  "python_version": "3.12.13",
+  "backends_available": [
+    "python"
+  ],
+  "backends_checked": [
+    "python"
+  ],
+  "config": {
+    "use_float": false,
+    "multiple_values": false,
+    "allow_comments": false,
+    "note": "Contract scope is the default, standards-compliant configuration; use_float=True is probed separately."
+  },
+  "matrix": [
+    {
+      "api": "parse",
+      "semantic": "event tuple shape",
+      "summary_zh": "三元组 (prefix, event, value) 与 8 类事件名",
+      "status": "guaranteed",
+      "guarantee_zh": "所有后端输出相同的事件元组形状与事件词汇；prefix 由共享的 common.parse_basecoro 计算，yajl2_c 为 C 等价重写。",
+      "basis": "src/ijson/common.py:parse_basecoro; src/ijson/backends/ext/_yajl2/parse_basecoro.c; 后端经 common.enrich_backend 装配",
+      "evidence": "tests/test_parse.py::test_parse; tests/test_projection_contract.py::test_contract_check_report_passes"
+    },
+    {
+      "api": "parse",
+      "semantic": "prefix dialect and document order",
+      "summary_zh": "点分前缀、数组元素固定为 item、根前缀为空串、事件按文档顺序",
+      "status": "guaranteed",
+      "guarantee_zh": "前缀规则是投影契约本身；oracle_parse_events 用独立 json 遍历复现同一规则并在检查中逐事件比对。",
+      "basis": "README.rst prefix section; src/ijson/common.py:parse_basecoro",
+      "evidence": "tests/test_projection_contract.py::test_oracle_parse_events_matches_golden; tests/test_base.py:JSON_PARSE_EVENTS"
+    },
+    {
+      "api": "items",
+      "semantic": "exact-prefix selection and object construction",
+      "summary_zh": "按前缀选中节点并增量构建完整 dict/list/标量",
+      "status": "guaranteed",
+      "guarantee_zh": "python/yajl2/yajl2_cffi/yajl 直接共用 common.items_basecoro 与 ObjectBuilder；yajl2_c 使用 C 版 items_basecoro，语义相同并由上游参数化测试覆盖。",
+      "basis": "src/ijson/common.py:items_basecoro,ObjectBuilder; src/ijson/backends/ext/_yajl2/items_basecoro.c",
+      "evidence": "tests/test_items.py::test_items; tests/test_projection_contract.py::test_contract_check_report_passes"
+    },
+    {
+      "api": "kvitems",
+      "semantic": "member (key, value) pairs",
+      "summary_zh": "前缀指向对象（含 item 通配的多个对象）时按文档顺序产出成员对",
+      "status": "guaranteed",
+      "guarantee_zh": "四个非 C 后端共用 common.kvitems_basecoro；yajl2_c 为 C 等价实现；oracle_kvitems 以 stdlib json 导航独立核对。",
+      "basis": "src/ijson/common.py:kvitems_basecoro; src/ijson/backends/ext/_yajl2/kvitems_basecoro.c",
+      "evidence": "tests/test_kvitems.py::test_kvitems; tests/test_projection_contract.py::test_contract_check_report_passes"
+    },
+    {
+      "api": "parse/items/kvitems",
+      "semantic": "number types under default use_float=False",
+      "summary_zh": "整数词法 → int；含 . / e / E 的词法 → decimal.Decimal(原始词法)",
+      "status": "guaranteed-with-evidence",
+      "guarantee_zh": "纯 Python 走 common.integer_or_decimal；ctypes yajl 回调显式调用同一函数；yajl2_c 的 number 回调按相同规则（含点/e 即 Decimal，否则 PyLong_FromString）实现。检查器对每个本地后端执行数字探针并写入报告。",
+      "basis": "src/ijson/common.py:integer_or_decimal; src/ijson/backends/_yajl2_ctypes_common.py:29; src/ijson/backends/ext/_yajl2/basic_parse_basecoro.c:70",
+      "evidence": "tests/test_projection_contract.py::test_number_types_default_contract; report.number_evidence"
+    },
+    {
+      "api": "parse/items/kvitems",
+      "semantic": "number types with use_float=True",
+      "summary_zh": "可选浮点模式：python 整数仍为任意精度 int、小数为 float；yajl 系走 C long long/double（int64/float64，可能溢出）",
+      "status": "conditional",
+      "guarantee_zh": "该选项改变数字表示且跨后端不完全一致（capabilities.int64 因后端而异）；投影契约只承诺默认配置，use_float 探针仅记录本地观测值，生产后端应运行同一检查。",
+      "basis": "README.rst options section; src/ijson/backends/ext/_yajl2/basic_parse_basecoro.c:210; src/ijson/common.py:integer_or_float",
+      "evidence": "tests/test_projection_contract.py::test_number_types_use_float_observation; report.number_evidence"
+    },
+    {
+      "api": "parse/items/kvitems",
+      "semantic": "early termination / lazy pull",
+      "summary_zh": "消费方 break 或 close 后立即停止管线，不再读取源块，已产出结果不变",
+      "status": "guaranteed-with-evidence",
+      "guarantee_zh": "所有同步生成器都是拉取式：coros2gen 捕获 GeneratorExit 并关闭协程链，file_source 不再调用 read；计数读取器探针证明 close 期间零额外 read。",
+      "basis": "src/ijson/utils.py:coros2gen; src/ijson/common.py:file_source",
+      "evidence": "tests/test_projection_contract.py::test_early_stop_does_not_read_beyond_close; report.early_stop_evidence"
+    },
+    {
+      "api": "path grammar",
+      "semantic": "approved-path expressibility",
+      "summary_zh": "支持 $、点分键、[*]→item、引号括号键；数字下标与对象成员通配不在前缀方言内",
+      "status": "guaranteed-with-check",
+      "guarantee_zh": "检查器先编译批准路径；越界路径标记 unsupported 并不进入投影一致性结论，数组具体下标由差异标注器在报告中给出。",
+      "basis": "README.rst prefix section; src/ijson/common.py:parse_basecoro",
+      "evidence": "tests/test_projection_contract.py::test_approved_path_grammar_and_scope"
+    },
+    {
+      "api": "all",
+      "semantic": "malformed input and non-standard JSON",
+      "summary_zh": "注释、多顶层值、前导零、截断 token 等错误类型/消息不在契约内",
+      "status": "out-of-scope",
+      "guarantee_zh": "后端能力矩阵（BackendCapabilities）不同，异常类型与消息可能不同；契约检查只使用合法短夹具，生产环境如需这些特性应按 capabilities 单独核对。",
+      "basis": "src/ijson/common.py:BackendCapabilities; src/ijson/backends/python.py:basic_parse_basecoro; README.rst capabilities section",
+      "evidence": "tests/test_generators.py（非法/截断夹具）; tests/conftest.py 后端参数化"
+    }
+  ],
+  "paths": [
+    {
+      "raw": "$",
+      "canonical": "$",
+      "ijson_prefix": "",
+      "supported": true,
+      "reasons": [],
+      "segments": []
+    },
+    {
+      "raw": "$.service",
+      "canonical": "$.service",
+      "ijson_prefix": "service",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "service"
+        }
+      ]
+    },
+    {
+      "raw": "$.items[*]",
+      "canonical": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "items"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        }
+      ]
+    },
+    {
+      "raw": "$.items[*].id",
+      "canonical": "$.items[*].id",
+      "ijson_prefix": "items.item.id",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "items"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "id"
+        }
+      ]
+    },
+    {
+      "raw": "$.items[*].score",
+      "canonical": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "items"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "score"
+        }
+      ]
+    },
+    {
+      "raw": "$.events[*].seq",
+      "canonical": "$.events[*].seq",
+      "ijson_prefix": "events.item.seq",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "events"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "seq"
+        }
+      ]
+    },
+    {
+      "raw": "$.events[*].kind",
+      "canonical": "$.events[*].kind",
+      "ijson_prefix": "events.item.kind",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "events"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "kind"
+        }
+      ]
+    },
+    {
+      "raw": "$.groups[*].name",
+      "canonical": "$.groups[*].name",
+      "ijson_prefix": "groups.item.name",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "groups"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "name"
+        }
+      ]
+    },
+    {
+      "raw": "$.groups[*].members[*].id",
+      "canonical": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "groups"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "members"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "id"
+        }
+      ]
+    },
+    {
+      "raw": "docs.item.meta.key",
+      "canonical": "$.docs[*].meta.key",
+      "ijson_prefix": "docs.item.meta.key",
+      "supported": true,
+      "reasons": [],
+      "segments": [
+        {
+          "kind": "key",
+          "name": "docs"
+        },
+        {
+          "kind": "array_item",
+          "name": null
+        },
+        {
+          "kind": "key",
+          "name": "meta"
+        },
+        {
+          "kind": "key",
+          "name": "key"
+        }
+      ]
+    }
+  ],
+  "allowlist_checks": [
+    {
+      "path": "$",
+      "canonical": "$",
+      "ijson_prefix": "",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.service",
+      "canonical": "$.service",
+      "ijson_prefix": "service",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.items[*]",
+      "canonical": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.items[*].id",
+      "canonical": "$.items[*].id",
+      "ijson_prefix": "items.item.id",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.items[*].score",
+      "canonical": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.events[*].seq",
+      "canonical": "$.events[*].seq",
+      "ijson_prefix": "events.item.seq",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.events[*].kind",
+      "canonical": "$.events[*].kind",
+      "ijson_prefix": "events.item.kind",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.groups[*].name",
+      "canonical": "$.groups[*].name",
+      "ijson_prefix": "groups.item.name",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "$.groups[*].members[*].id",
+      "canonical": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "supported": true,
+      "allowed": true
+    },
+    {
+      "path": "docs.item.meta.key",
+      "canonical": "$.docs[*].meta.key",
+      "ijson_prefix": "docs.item.meta.key",
+      "supported": true,
+      "allowed": true
+    }
+  ],
+  "checks": [
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "ee1ff7448a35e1b7",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "9621e6998e9bc4cc",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "80fd865681815e86",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.service",
+      "ijson_prefix": "service",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "913c2e24b697781d",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.service",
+      "ijson_prefix": "service",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "0c0c9ca10efb7842",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "3043c2206ebc20cc",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.items[*].id",
+      "ijson_prefix": "items.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "7ec347ddc126d39f",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.items[*].id",
+      "ijson_prefix": "items.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "2ec1f74cc14233e9",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.events[*].seq",
+      "ijson_prefix": "events.item.seq",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "a9b48f64902cfe5c",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.events[*].seq",
+      "ijson_prefix": "events.item.seq",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.events[*].kind",
+      "ijson_prefix": "events.item.kind",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "10432161becae377",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.events[*].kind",
+      "ijson_prefix": "events.item.kind",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.groups[*].name",
+      "ijson_prefix": "groups.item.name",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "c459eb2e93c80fcd",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.groups[*].name",
+      "ijson_prefix": "groups.item.name",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "aaa5b968f32c361e",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "items",
+      "path": "docs.item.meta.key",
+      "ijson_prefix": "docs.item.meta.key",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "ca37f735677817b4",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "index_snapshot",
+      "side": "document",
+      "api": "kvitems",
+      "path": "docs.item.meta.key",
+      "ijson_prefix": "docs.item.meta.key",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_value_change",
+      "side": "baseline",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "14feed90c4f5a21e",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_value_change",
+      "side": "baseline",
+      "api": "items",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "dba360b1d2e40671",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_value_change",
+      "side": "baseline",
+      "api": "kvitems",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_value_change",
+      "side": "variant",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "9c27e53399d80b66",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_value_change",
+      "side": "variant",
+      "api": "items",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "e8d20054bfa6c5dc",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_value_change",
+      "side": "variant",
+      "api": "kvitems",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_type_change",
+      "side": "baseline",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "14feed90c4f5a21e",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_type_change",
+      "side": "baseline",
+      "api": "items",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "dba360b1d2e40671",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_type_change",
+      "side": "baseline",
+      "api": "kvitems",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_type_change",
+      "side": "variant",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "0914ab9fd2696f9c",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_type_change",
+      "side": "variant",
+      "api": "items",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "b5a9dbf8ad16a169",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_leaf_type_change",
+      "side": "variant",
+      "api": "kvitems",
+      "path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_element_added",
+      "side": "baseline",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "14feed90c4f5a21e",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_element_added",
+      "side": "baseline",
+      "api": "items",
+      "path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "8a36617668dbdc8f",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_element_added",
+      "side": "baseline",
+      "api": "kvitems",
+      "path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "f2d94911ecde2d10",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_element_added",
+      "side": "variant",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "fd563368a0c47a70",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_element_added",
+      "side": "variant",
+      "api": "items",
+      "path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "0c0c9ca10efb7842",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "array_element_added",
+      "side": "variant",
+      "api": "kvitems",
+      "path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "3043c2206ebc20cc",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "nested_array_element_change",
+      "side": "baseline",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "faddd67714512693",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "nested_array_element_change",
+      "side": "baseline",
+      "api": "items",
+      "path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "aaa5b968f32c361e",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "nested_array_element_change",
+      "side": "baseline",
+      "api": "kvitems",
+      "path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "nested_array_element_change",
+      "side": "variant",
+      "api": "parse",
+      "path": "$",
+      "ijson_prefix": "",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "5474c95555af8fca",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "nested_array_element_change",
+      "side": "variant",
+      "api": "items",
+      "path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "953db6addbaf2870",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    },
+    {
+      "case_id": "nested_array_element_change",
+      "side": "variant",
+      "api": "kvitems",
+      "path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "oracle_match": true,
+      "fingerprint": "cb92dd8102afa778",
+      "error": null,
+      "outcome": "ok",
+      "cross_backend_agreement": null
+    }
+  ],
+  "number_evidence": {
+    "rule": "With use_float=False (the default), integer lexemes map to int and lexemes containing . / e / E map to decimal.Decimal(raw lexeme), matching ijson.common.integer_or_decimal; use_float=True changes the mapping and is outside the cross-backend guarantee.",
+    "runs": [
+      {
+        "backend": "python",
+        "use_float": false,
+        "rows": [
+          {
+            "lexeme": "0",
+            "type": "int",
+            "repr": "0",
+            "expected_default_type": "int",
+            "default_contract_ok": true
+          },
+          {
+            "lexeme": "-7",
+            "type": "int",
+            "repr": "-7",
+            "expected_default_type": "int",
+            "default_contract_ok": true
+          },
+          {
+            "lexeme": "42",
+            "type": "int",
+            "repr": "42",
+            "expected_default_type": "int",
+            "default_contract_ok": true
+          },
+          {
+            "lexeme": "10000000000",
+            "type": "int",
+            "repr": "10000000000",
+            "expected_default_type": "int",
+            "default_contract_ok": true
+          },
+          {
+            "lexeme": "0.5",
+            "type": "Decimal",
+            "repr": "Decimal('0.5')",
+            "expected_default_type": "Decimal",
+            "default_contract_ok": true
+          },
+          {
+            "lexeme": "1.0e+2",
+            "type": "Decimal",
+            "repr": "Decimal('1.0E+2')",
+            "expected_default_type": "Decimal",
+            "default_contract_ok": true
+          },
+          {
+            "lexeme": "1E-3",
+            "type": "Decimal",
+            "repr": "Decimal('0.001')",
+            "expected_default_type": "Decimal",
+            "default_contract_ok": true
+          }
+        ]
+      },
+      {
+        "backend": "python",
+        "use_float": true,
+        "rows": [
+          {
+            "lexeme": "0",
+            "type": "int",
+            "repr": "0",
+            "expected_default_type": "int",
+            "default_contract_ok": null
+          },
+          {
+            "lexeme": "-7",
+            "type": "int",
+            "repr": "-7",
+            "expected_default_type": "int",
+            "default_contract_ok": null
+          },
+          {
+            "lexeme": "42",
+            "type": "int",
+            "repr": "42",
+            "expected_default_type": "int",
+            "default_contract_ok": null
+          },
+          {
+            "lexeme": "10000000000",
+            "type": "int",
+            "repr": "10000000000",
+            "expected_default_type": "int",
+            "default_contract_ok": null
+          },
+          {
+            "lexeme": "0.5",
+            "type": "float",
+            "repr": "0.5",
+            "expected_default_type": "Decimal",
+            "default_contract_ok": null
+          },
+          {
+            "lexeme": "1.0e+2",
+            "type": "float",
+            "repr": "100.0",
+            "expected_default_type": "Decimal",
+            "default_contract_ok": null
+          },
+          {
+            "lexeme": "1E-3",
+            "type": "float",
+            "repr": "0.001",
+            "expected_default_type": "Decimal",
+            "default_contract_ok": null
+          }
+        ]
+      }
+    ],
+    "default_contract_ok": true
+  },
+  "early_stop_evidence": {
+    "rule": "ijson generators are pull-driven: breaking or calling close() tears down the coroutine pipeline without pulling more source chunks, so the counting reader must show zero read calls during/after close.",
+    "rows": [
+      {
+        "api": "parse",
+        "prefix": null,
+        "stop_after": 4,
+        "emitted": 4,
+        "read_calls_at_stop": 3,
+        "read_calls_during_close": 0,
+        "read_calls_after_stop": 3,
+        "bytes_remaining_at_close": 145,
+        "ok": true,
+        "backend": "python"
+      },
+      {
+        "api": "items",
+        "prefix": "events.item",
+        "stop_after": 2,
+        "emitted": 2,
+        "read_calls_at_stop": 10,
+        "read_calls_during_close": 0,
+        "read_calls_after_stop": 10,
+        "bytes_remaining_at_close": 96,
+        "ok": true,
+        "backend": "python"
+      },
+      {
+        "api": "kvitems",
+        "prefix": "events.item",
+        "stop_after": 2,
+        "emitted": 2,
+        "read_calls_at_stop": 6,
+        "read_calls_during_close": 0,
+        "read_calls_after_stop": 6,
+        "bytes_remaining_at_close": 124,
+        "ok": true,
+        "backend": "python"
+      }
+    ],
+    "ok": true
+  },
+  "diffs": [
+    {
+      "path": "$.items[*].score",
+      "canonical_path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "baseline_event_count": 2,
+      "variant_event_count": 2,
+      "difference_count": 1,
+      "event_class_counts": {
+        "number": 1
+      },
+      "code_counts": {
+        "value_changed": 1
+      },
+      "differences": [
+        {
+          "code": "value_changed",
+          "path": "$.items[*].score",
+          "event_class": "number",
+          "variant_event_class": "number",
+          "prefix": "items.item.score",
+          "location": [
+            "items",
+            1,
+            "score"
+          ],
+          "location_path": "$.items[1].score",
+          "array_index": 1,
+          "baseline": {
+            "type": "int",
+            "repr": "20"
+          },
+          "variant": {
+            "type": "int",
+            "repr": "21"
+          },
+          "message": "同一路径 $.items[*].score 在位置 $.items[1].score（数组下标 1） 的 number 事件值发生变化：20 → 21；差异归因于 number 事件。"
+        }
+      ],
+      "case_id": "array_leaf_value_change",
+      "allowlist_match": true
+    },
+    {
+      "path": "$.items[*].score",
+      "canonical_path": "$.items[*].score",
+      "ijson_prefix": "items.item.score",
+      "backend": "python",
+      "baseline_event_count": 2,
+      "variant_event_count": 2,
+      "difference_count": 1,
+      "event_class_counts": {
+        "number": 1
+      },
+      "code_counts": {
+        "event_class_changed": 1
+      },
+      "differences": [
+        {
+          "code": "event_class_changed",
+          "path": "$.items[*].score",
+          "event_class": "number",
+          "variant_event_class": "string",
+          "prefix": "items.item.score",
+          "location": [
+            "items",
+            1,
+            "score"
+          ],
+          "location_path": "$.items[1].score",
+          "array_index": 1,
+          "baseline": {
+            "type": "int",
+            "repr": "20"
+          },
+          "variant": {
+            "type": "str",
+            "repr": "'twenty'"
+          },
+          "message": "同一路径 $.items[*].score 在位置 $.items[1].score（数组下标 1） 的事件类不一致：基线为 number 事件，变体为 string 事件；差异来自 number 与 string 两类事件的替换。"
+        }
+      ],
+      "case_id": "array_leaf_type_change",
+      "allowlist_match": true
+    },
+    {
+      "path": "$.items[*]",
+      "canonical_path": "$.items[*]",
+      "ijson_prefix": "items.item",
+      "backend": "python",
+      "baseline_event_count": 12,
+      "variant_event_count": 18,
+      "difference_count": 6,
+      "event_class_counts": {
+        "end_map": 1,
+        "map_key": 2,
+        "number": 2,
+        "start_map": 1
+      },
+      "code_counts": {
+        "event_added": 6
+      },
+      "differences": [
+        {
+          "code": "event_added",
+          "path": "$.items[*]",
+          "event_class": "start_map",
+          "variant_event_class": null,
+          "prefix": "items.item",
+          "location": [
+            "items",
+            2
+          ],
+          "location_path": "$.items[2]",
+          "array_index": 2,
+          "baseline": null,
+          "variant": {
+            "type": "NoneType",
+            "repr": "None"
+          },
+          "message": "变体在同一路径 $.items[*] 的位置 $.items[2]（数组下标 2） 新增 start_map 事件；差异来自新增的 start_map 事件。"
+        },
+        {
+          "code": "event_added",
+          "path": "$.items[*]",
+          "event_class": "map_key",
+          "variant_event_class": null,
+          "prefix": "items.item",
+          "location": [
+            "items",
+            2
+          ],
+          "location_path": "$.items[2]",
+          "array_index": 2,
+          "baseline": null,
+          "variant": {
+            "type": "str",
+            "repr": "'id'"
+          },
+          "message": "变体在同一路径 $.items[*] 的位置 $.items[2]（数组下标 2） 新增 map_key 事件；差异来自新增的 map_key 事件。"
+        },
+        {
+          "code": "event_added",
+          "path": "$.items[*]",
+          "event_class": "number",
+          "variant_event_class": null,
+          "prefix": "items.item.id",
+          "location": [
+            "items",
+            2,
+            "id"
+          ],
+          "location_path": "$.items[2].id",
+          "array_index": 2,
+          "baseline": null,
+          "variant": {
+            "type": "int",
+            "repr": "3"
+          },
+          "message": "变体在同一路径 $.items[*] 的位置 $.items[2].id（数组下标 2） 新增 number 事件；差异来自新增的 number 事件。"
+        },
+        {
+          "code": "event_added",
+          "path": "$.items[*]",
+          "event_class": "map_key",
+          "variant_event_class": null,
+          "prefix": "items.item",
+          "location": [
+            "items",
+            2
+          ],
+          "location_path": "$.items[2]",
+          "array_index": 2,
+          "baseline": null,
+          "variant": {
+            "type": "str",
+            "repr": "'score'"
+          },
+          "message": "变体在同一路径 $.items[*] 的位置 $.items[2]（数组下标 2） 新增 map_key 事件；差异来自新增的 map_key 事件。"
+        },
+        {
+          "code": "event_added",
+          "path": "$.items[*]",
+          "event_class": "number",
+          "variant_event_class": null,
+          "prefix": "items.item.score",
+          "location": [
+            "items",
+            2,
+            "score"
+          ],
+          "location_path": "$.items[2].score",
+          "array_index": 2,
+          "baseline": null,
+          "variant": {
+            "type": "int",
+            "repr": "30"
+          },
+          "message": "变体在同一路径 $.items[*] 的位置 $.items[2].score（数组下标 2） 新增 number 事件；差异来自新增的 number 事件。"
+        },
+        {
+          "code": "event_added",
+          "path": "$.items[*]",
+          "event_class": "end_map",
+          "variant_event_class": null,
+          "prefix": "items.item",
+          "location": [
+            "items",
+            2
+          ],
+          "location_path": "$.items[2]",
+          "array_index": 2,
+          "baseline": null,
+          "variant": {
+            "type": "NoneType",
+            "repr": "None"
+          },
+          "message": "变体在同一路径 $.items[*] 的位置 $.items[2]（数组下标 2） 新增 end_map 事件；差异来自新增的 end_map 事件。"
+        }
+      ],
+      "case_id": "array_element_added",
+      "allowlist_match": true
+    },
+    {
+      "path": "$.groups[*].members[*].id",
+      "canonical_path": "$.groups[*].members[*].id",
+      "ijson_prefix": "groups.item.members.item.id",
+      "backend": "python",
+      "baseline_event_count": 3,
+      "variant_event_count": 3,
+      "difference_count": 1,
+      "event_class_counts": {
+        "number": 1
+      },
+      "code_counts": {
+        "value_changed": 1
+      },
+      "differences": [
+        {
+          "code": "value_changed",
+          "path": "$.groups[*].members[*].id",
+          "event_class": "number",
+          "variant_event_class": "number",
+          "prefix": "groups.item.members.item.id",
+          "location": [
+            "groups",
+            1,
+            "members",
+            1,
+            "id"
+          ],
+          "location_path": "$.groups[1].members[1].id",
+          "array_index": 1,
+          "baseline": {
+            "type": "int",
+            "repr": "12"
+          },
+          "variant": {
+            "type": "int",
+            "repr": "99"
+          },
+          "message": "同一路径 $.groups[*].members[*].id 在位置 $.groups[1].members[1].id（数组下标 1） 的 number 事件值发生变化：12 → 99；差异归因于 number 事件。"
+        }
+      ],
+      "case_id": "nested_array_element_change",
+      "allowlist_match": true
+    }
+  ],
+  "diff_errors": [],
+  "summary": {
+    "status": "pass",
+    "paths_total": 10,
+    "paths_supported": 10,
+    "allowlist_ok": true,
+    "checks_total": 45,
+    "checks_failed": 0,
+    "diff_cases": 4,
+    "diff_differences": 9,
+    "number_default_contract_ok": true,
+    "early_stop_ok": true
+  }
+}

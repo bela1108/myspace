@@ -536,6 +536,32 @@ with the following exceptions:
 * The ``python`` backend doesn't support ``c_comments``.
 
 
+Projection contract checks
+==========================
+
+For teams that only allow an approved list of JSON paths to reach an
+indexing service, and that run the pure-Python backend in development
+while production may use another already-installed backend, ijson ships
+an offline projection contract checker in ijson.projection_contract.
+It compiles approved paths to the prefix dialect, runs parse/items/kvitems
+against every locally importable backend, cross-checks the projections
+with a small standard-library json oracle, records evidence for number
+types and early stopping, and attributes array-element changes to the
+exact event class (for example number) and concrete array index
+(for example $.items[1].score).
+
+Run it offline from the repository root::
+
+    python -m ijson.projection_contract --paths tests/fixtures/projection_contract/approved_paths.json --cases tests/fixtures/projection_contract/contract_cases.json --report-json notes/projection_contract_report.json --report-md notes/projection_contract_report.md --strict
+
+The guarantee matrix, the number-type and early-stop evidence, and the
+event-attribution format are documented in notes/projection_contract.rst.
+A local run report snapshot is kept at
+notes/projection_contract_report.md and
+notes/projection_contract_report.json; regenerate it with the command
+above.
+
+
 Performance tips
 ================
 
