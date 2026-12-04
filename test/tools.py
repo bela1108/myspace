@@ -9,6 +9,7 @@ import wsgiref
 import wsgiref.util
 import wsgiref.validate
 import warnings
+import inspect
 
 import mimetypes
 import uuid
@@ -78,6 +79,115 @@ def api(introduced, deprecated=None, removed=None):
 def wsgistr(s):
     return s.encode('utf8').decode('latin1')
 
+
+def wsgi_call(app, path='/', method='GET', post='', env=None, crash=None):
+    """Call a WSGI application directly and collect status, headers and body."""
+    result = {'code': 0, 'status': 'error', 'header': {}, 'body': tob('')}
+
+    def start_response(status, header, exc_info=None):
+        if crash == "start_response":
+            raise RuntimeError("Unittest requested crash in start_response")
+        result['code'] = int(status.split()[0])
+        result['status'] = status.split(None, 1)[-1]
+        for name, value in header:
+            name = name.title()
+            if name in result['header']:
+                result['header'][name] += ', ' + value
+            else:
+                result['header'][name] = value
+
+    env = env if env else {}
+    wsgiref.util.setup_testing_defaults(env)
+    env['REQUEST_METHOD'] = wsgistr(method.upper().strip())
+    env['PATH_INFO'] = wsgistr(path)
+    env['QUERY_STRING'] = wsgistr('')
+    if post:
+        env['REQUEST_METHOD'] = 'POST'
+        env['CONTENT_LENGTH'] = str(len(tob(post)))
+        env['wsgi.input'].write(tob(post))
+        env['wsgi.input'].seek(0)
+    response = app(env, start_response)
+    try:
+        for part in response:
+            try:
+                result['body'] += part
+            except TypeError:
+                raise TypeError('WSGI app yielded non-byte object %s', type(part))
+    finally:
+        bottle._try_close(response)
+    return result
+
+
+def _response_headers(response):
+    return dict((name, list(values)) for name, values in response._headers.items())
+
+
+class ResponseHeaderAudit(object):
+    """Record every HTTPResponse.apply() call made during a local WSGI test.
+
+    The audit records the headers that existed before the rewrite, the headers
+    after it, and the headers that were dropped or changed. This makes it
+    possible to name the stage that lost privacy-relevant headers instead of
+    only comparing the final WSGI response.
+    """
+
+    def __init__(self):
+        self.events = []
+        self._original_apply = None
+
+    def __enter__(self):
+        self._original_apply = bottle.HTTPResponse.apply
+
+        def audit_apply(response, other):
+            before = _response_headers(other)
+            stage = self._stage(response)
+            self._original_apply(response, other)
+            after = _response_headers(other)
+            dropped = sorted(name for name in before if name not in after)
+            changed = sorted(name for name in before
+                         if name in after and before[name] != after[name])
+            self.events.append({
+                'stage': stage,
+                'response_type': type(response).__name__,
+                'before': before,
+                'after': after,
+                'dropped': dropped,
+                'changed': changed,
+            })
+
+        bottle.HTTPResponse.apply = audit_apply
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        bottle.HTTPResponse.apply = self._original_apply
+
+    def _stage(self, response):
+        frames = [frame.function for frame in inspect.stack()[2:8]]
+        if '_cast' in frames:
+            return 'return value conversion'
+        if '_handle' in frames:
+            if isinstance(response, bottle.HTTPError):
+                return 'HTTPError handler'
+            return 'route callback or plugin'
+        return frames[0] if frames else 'unknown'
+
+    def dropped_headers(self):
+        return [(event['stage'], name)
+                for event in self.events for name in event['dropped']]
+
+    def report(self):
+        lines = []
+        for event in self.events:
+            changes = []
+            if event['dropped']:
+                changes.append('dropped: %s' % ', '.join(event['dropped']))
+            if event['changed']:
+                changes.append('changed: %s' % ', '.join(event['changed']))
+            lines.append('%s (%s) %s' % (
+                event['stage'], event['response_type'],
+                '; '.join(changes) if changes else 'headers merged'))
+        return lines or ['no HTTPResponse.apply() rewrites']
+
 class ServerTestBase(unittest.TestCase):
     def setUp(self):
         ''' Create a new Bottle app set it as default_app '''
@@ -87,38 +197,7 @@ class ServerTestBase(unittest.TestCase):
         self.wsgiapp = wsgiref.validate.validator(self.app)
 
     def urlopen(self, path, method='GET', post='', env=None, crash=None):
-        result = {'code':0, 'status':'error', 'header':{}, 'body':tob('')}
-        def start_response(status, header, exc_info=None):
-            if crash == "start_response":
-                raise RuntimeError("Unittest requested crash in start_response")
-            result['code'] = int(status.split()[0])
-            result['status'] = status.split(None, 1)[-1]
-            for name, value in header:
-                name = name.title()
-                if name in result['header']:
-                    result['header'][name] += ', ' + value
-                else:
-                    result['header'][name] = value
-        env = env if env else {}
-        wsgiref.util.setup_testing_defaults(env)
-        env['REQUEST_METHOD'] = wsgistr(method.upper().strip())
-        env['PATH_INFO'] = wsgistr(path)
-        env['QUERY_STRING'] = wsgistr('')
-        if post:
-            env['REQUEST_METHOD'] = 'POST'
-            env['CONTENT_LENGTH'] = str(len(tob(post)))
-            env['wsgi.input'].write(tob(post))
-            env['wsgi.input'].seek(0)
-        response = self.wsgiapp(env, start_response)
-        try:
-            for part in response:
-                try:
-                    result['body'] += part
-                except TypeError:
-                    raise TypeError('WSGI app yielded non-byte object %s', type(part))
-        finally:
-            bottle._try_close(response)
-        return result
+        return wsgi_call(self.wsgiapp, path, method, post, env, crash)
 
     def postmultipart(self, path, fields, files):
         env = multipart_environ(fields, files)

@@ -981,11 +981,15 @@ class Bottle:
 
         return out
 
-    def _cast(self, out, peek=None):
+    def _cast(self, out, peek=None, already_applied=False):
         """ Try to convert the parameter into something WSGI compatible and set
             correct HTTP headers when possible.
             Support: False, bytes/bytearray, str, dict, HTTPResponse, HTTPError,
             file-like, iterable of bytes/bytearray or str instances.
+
+            The ``already_applied`` flag is for internal use. It tells this
+            method that an HTTPResponse or HTTPError returned by :meth:`_handle`
+            was already copied to the global response object.
         """
 
         # Empty output is done here
@@ -1007,12 +1011,12 @@ class Bottle:
         # HTTPError or HTTPException (recursive, because they may wrap anything)
         # TODO: Handle these explicitly in handle() or make them iterable.
         if isinstance(out, HTTPError):
-            out.apply(response)
+            if not already_applied: out.apply(response)
             out = self.error_handler.get(out.status_code,
                                          self.default_error_handler)(out)
             return self._cast(out)
         if isinstance(out, HTTPResponse):
-            out.apply(response)
+            if not already_applied: out.apply(response)
             return self._cast(out.body)
 
         # File-like objects.
@@ -1060,7 +1064,7 @@ class Bottle:
         """ The bottle WSGI-interface. """
         out = None
         try:
-            out = self._cast(self._handle(environ))
+            out = self._cast(self._handle(environ), already_applied=True)
             # rfc2616 section 4.3
             if response._status_code in (100, 101, 204, 304) \
                or environ['REQUEST_METHOD'] == 'HEAD':
@@ -1921,11 +1925,20 @@ class HTTPResponse(Response, BottleException):
         super(HTTPResponse, self).__init__(body, status, headers, **more_headers)
 
     def apply(self, other):
-        """ Copy the state of this response to a different :class:`Response` object. """
+        """ Copy the state of this response to a different :class:`Response` object.
+
+            Headers and cookies that are already present on the target response
+            are kept. Values defined by this response take precedence over
+            values with the same name on the target.
+        """
         other._status_code = self._status_code
         other._status_line = self._status_line
-        other._headers = self._headers
-        other._cookies = self._cookies
+        other._headers.update((k, v[:]) for (k, v) in self._headers.items())
+        if self._cookies:
+            if other._cookies is None:
+                other._cookies = SimpleCookie()
+            for name, morsel in self._cookies.items():
+                other._cookies[name] = morsel
         other.body = self.body
 
 
