@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import base64
 import collections
+import dataclasses
+import hashlib
+import hmac
 import io
 import json as _json
 import logging
@@ -65,6 +69,345 @@ _CHUNK_SIZE_RE = re.compile(rb"[0-9A-Fa-f]+")
 # preventing a malicious server from forcing unbounded buffering (memory exhaustion)
 # via an unterminated chunk-size line.
 _MAX_CHUNK_LINE_LENGTH = 2**16
+
+
+@dataclasses.dataclass(frozen=True)
+class ChunkSummary:
+    """An approved digest for one logical response-body chunk.
+
+    ``length`` may be supplied when the approved chunks don't have a uniform
+    size.  ``index`` is useful for sparse approval lists; when omitted, a
+    summary's position in the sequence is used as its index.
+    """
+
+    digest: bytes | str
+    length: int | None = None
+    index: int | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class ChunkEvidence:
+    """The digest evidence produced for one logical response-body chunk.
+
+    ``data`` and ``digest`` are tied to the logical chunk, not to the
+    underlying ``read_size`` used to consume the response.  ``verified`` is
+    ``None`` when no approved digest was supplied for this chunk.
+    """
+
+    index: int
+    offset: int
+    data: bytes
+    digest: bytes
+    expected: bytes | None = None
+    expected_length: int | None = None
+    final: bool = False
+    truncated: bool = False
+    hash_name: str = "sha256"
+
+    @property
+    def length(self) -> int:
+        return len(self.data)
+
+    @property
+    def size(self) -> int:
+        return self.length
+
+    @property
+    def chunk_index(self) -> int:
+        return self.index
+
+    @property
+    def digest_hex(self) -> str:
+        return self.digest.hex()
+
+    @property
+    def expected_digest(self) -> bytes | None:
+        return self.expected
+
+    @property
+    def digest_hexdigest(self) -> str:
+        return self.digest_hex
+
+    @property
+    def expected_hexdigest(self) -> str | None:
+        if self.expected is None:
+            return None
+        return self.expected.hex()
+
+    @property
+    def verified(self) -> bool | None:
+        if self.expected is None:
+            return None
+        return not self.truncated and hmac.compare_digest(self.digest, self.expected)
+
+    @property
+    def ok(self) -> bool | None:
+        return self.verified
+
+    @property
+    def is_verified(self) -> bool | None:
+        return self.verified
+
+    @property
+    def matches(self) -> bool | None:
+        return self.verified
+
+    @property
+    def mismatch(self) -> bool:
+        return self.verified is False
+
+    @property
+    def needs_review(self) -> bool:
+        return self.mismatch
+
+    @property
+    def is_final(self) -> bool:
+        return self.final
+
+    @property
+    def complete(self) -> bool:
+        return not self.truncated
+
+    def __bool__(self) -> bool:
+        return self.verified is True
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        return {
+            "index": self.index,
+            "offset": self.offset,
+            "length": self.length,
+            "digest": self.digest_hex,
+            "expected": self.expected_hexdigest,
+            "verified": self.verified,
+            "final": self.final,
+            "truncated": self.truncated,
+        }
+
+
+@dataclasses.dataclass(frozen=True)
+class ChunkVerificationReport:
+    """Aggregate result returned by :meth:`HTTPResponse.check_chunks`."""
+
+    chunks: tuple[ChunkEvidence, ...]
+    complete: bool
+    missing_indices: tuple[int, ...] = ()
+    hash_name: str = "sha256"
+
+    def __iter__(self) -> typing.Iterator[ChunkEvidence]:
+        return iter(self.chunks)
+
+    def __len__(self) -> int:
+        return len(self.chunks)
+
+    def __bool__(self) -> bool:
+        return self.verified
+
+    @property
+    def verified(self) -> bool:
+        return (
+            self.complete
+            and not self.missing_indices
+            and all(chunk.verified is not False for chunk in self.chunks)
+        )
+
+    @property
+    def ok(self) -> bool:
+        return self.verified
+
+    @property
+    def mismatches(self) -> tuple[ChunkEvidence, ...]:
+        return tuple(chunk for chunk in self.chunks if chunk.mismatch)
+
+    @property
+    def mismatched_indices(self) -> tuple[int, ...]:
+        return tuple(chunk.index for chunk in self.mismatches)
+
+    @property
+    def failed_indices(self) -> tuple[int, ...]:
+        return self.mismatched_indices
+
+    @property
+    def needs_review(self) -> tuple[int, ...]:
+        return self.mismatched_indices
+
+    @property
+    def review_indices(self) -> tuple[int, ...]:
+        return self.mismatched_indices
+
+    @property
+    def failed(self) -> tuple[ChunkEvidence, ...]:
+        return self.mismatches
+
+    @property
+    def unapproved_indices(self) -> tuple[int, ...]:
+        return tuple(chunk.index for chunk in self.chunks if chunk.expected is None)
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        return {
+            "verified": self.verified,
+            "complete": self.complete,
+            "mismatched_indices": list(self.mismatched_indices),
+            "needs_review": list(self.needs_review),
+            "missing_indices": list(self.missing_indices),
+            "unapproved_indices": list(self.unapproved_indices),
+            "mismatches": [chunk.to_dict() for chunk in self.mismatches],
+            "chunks": [chunk.to_dict() for chunk in self.chunks],
+        }
+
+
+@dataclasses.dataclass(frozen=True)
+class _ExpectedChunk:
+    digest: bytes | None
+    length: int | None
+
+
+def _normalize_digest(value: object, digest_size: int) -> bytes:
+    if hasattr(value, "hexdigest"):
+        value = value.hexdigest()  # type: ignore[union-attr]
+
+    if isinstance(value, str):
+        raw: bytes | str = value.strip()
+    elif isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+    else:
+        raise TypeError(f"Unsupported chunk digest type: {type(value).__name__}")
+
+    if isinstance(raw, str):
+        try:
+            decoded = bytes.fromhex(raw)
+        except ValueError:
+            try:
+                decoded = base64.b64decode(raw, validate=True)
+            except Exception as e:
+                raise ValueError("Chunk digest is neither hex nor base64") from e
+        if len(decoded) != digest_size:
+            raise ValueError("Chunk digest has the wrong length")
+        return decoded
+
+    if len(raw) == digest_size:
+        return raw
+
+    raw = raw.strip()
+    try:
+        decoded = bytes.fromhex(raw.decode("ascii"))
+    except (UnicodeDecodeError, ValueError):
+        try:
+            decoded = base64.b64decode(raw, validate=True)
+        except Exception as e:
+            raise ValueError("Chunk digest is neither raw, hex, nor base64") from e
+    if len(decoded) != digest_size:
+        raise ValueError("Chunk digest has the wrong length")
+    return decoded
+
+
+def _parse_expected_chunks(
+    expected: object,
+    digest_size: int,
+    chunk_size: int | None,
+) -> tuple[dict[int, _ExpectedChunk], int | None, bool]:
+    """Normalize approved chunk summaries into index -> digest/length."""
+    inferred_chunk_size = chunk_size
+    if isinstance(expected, typing.Mapping) and "chunks" in expected:
+        manifest = expected
+        expected = manifest["chunks"]
+        inferred_chunk_size = (
+            chunk_size
+            or manifest.get("chunk_size")  # type: ignore[union-attr]
+            or manifest.get("block_size")  # type: ignore[union-attr]
+        )
+
+    if expected is None:
+        return {}, inferred_chunk_size, False
+
+    if isinstance(expected, (str, bytes, ChunkSummary)) or hasattr(
+        expected, "hexdigest"
+    ):
+        expected = [expected]
+
+    entries: list[tuple[int, object]]
+    if isinstance(expected, typing.Mapping):
+        entries = []
+        for index, summary in expected.items():
+            if not isinstance(index, int) or index < 0:
+                raise ValueError("Chunk summary indices must be non-negative integers")
+            entries.append((index, summary))
+    elif isinstance(expected, typing.Iterable):
+        entries = []
+        for position, summary in enumerate(expected):
+            index = position
+            explicit_index = getattr(summary, "index", None)
+            if isinstance(summary, typing.Mapping):
+                explicit_index = summary.get("index", explicit_index)
+            if isinstance(explicit_index, int) and not isinstance(explicit_index, bool):
+                index = explicit_index
+            entries.append((index, summary))
+    else:
+        raise TypeError("expected chunks must be a sequence or a mapping")
+
+    normalized: dict[int, _ExpectedChunk] = {}
+    has_lengths = False
+    for index, summary in entries:
+        if index < 0:
+            raise ValueError("Chunk summary indices must be non-negative integers")
+
+        length: int | None = None
+        digest: object
+        if isinstance(summary, ChunkSummary):
+            digest = summary.digest
+            length = summary.length
+        elif isinstance(summary, typing.Mapping):
+            digest = next(
+                (
+                    summary[key]
+                    for key in ("digest", "hash", "sha256", "hexdigest", "checksum")
+                    if key in summary
+                ),
+                None,
+            )
+            if digest is None:
+                raise ValueError("Chunk summary mapping has no digest")
+            length = next(
+                (
+                    summary[key]
+                    for key in ("length", "size", "chunk_size")
+                    if key in summary
+                ),
+                None,
+            )
+        elif isinstance(summary, (tuple, list)):
+            if len(summary) != 2:
+                raise ValueError("Chunk summary tuples must be (length, digest)")
+            first, second = summary
+            if isinstance(first, int):
+                length, digest = first, second
+            elif isinstance(second, int):
+                digest, length = first, second
+            else:
+                raise ValueError("Chunk summary tuple has no length")
+        elif hasattr(summary, "digest"):
+            digest = getattr(summary, "digest")  # noqa: B009
+            length = next(
+                (
+                    getattr(summary, key)
+                    for key in ("length", "size", "chunk_size")
+                    if hasattr(summary, key)
+                ),
+                None,
+            )
+        else:
+            digest = summary
+
+        if length is not None:
+            if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+                raise ValueError("Chunk summary lengths must be positive integers")
+            has_lengths = True
+
+        normalized[index] = _ExpectedChunk(
+            digest=_normalize_digest(digest, digest_size),
+            length=length,
+        )
+
+    return normalized, inferred_chunk_size, has_lengths
 
 
 class ContentDecoder:
@@ -1317,6 +1660,234 @@ class HTTPResponse(BaseHTTPResponse):
                 if not data:
                     break
                 yield data
+
+    def _prepare_chunk_verification(
+        self,
+        expected: object,
+        chunk_size: int | None,
+        hash_name: str | typing.Callable[[], typing.Any],
+    ) -> tuple[
+        dict[int, _ExpectedChunk],
+        int | None,
+        str | typing.Callable[[], typing.Any],
+    ]:
+        if callable(hash_name):
+            try:
+                probe = hash_name()
+            except TypeError as e:
+                raise TypeError("hash_name callable must not require arguments") from e
+        else:
+            hash_name = hash_name.lower()
+            try:
+                probe = hashlib.new(hash_name)
+            except ValueError as e:
+                raise ValueError(f"Unknown hash algorithm: {hash_name}") from e
+
+        if chunk_size is not None:
+            if (
+                isinstance(chunk_size, bool)
+                or not isinstance(chunk_size, int)
+                or chunk_size <= 0
+            ):
+                raise ValueError("chunk_size must be a positive integer")
+
+        expected_chunks, chunk_size, _ = _parse_expected_chunks(
+            expected, probe.digest_size, chunk_size
+        )
+        if chunk_size is None and (
+            not expected_chunks
+            or any(chunk.length is None for chunk in expected_chunks.values())
+        ):
+            raise ValueError(
+                "chunk_size is required unless every chunk summary has a length"
+            )
+        return expected_chunks, chunk_size, hash_name
+
+    def _iter_chunk_evidence(
+        self,
+        expected_chunks: dict[int, _ExpectedChunk],
+        chunk_size: int | None,
+        read_size: int | None,
+        decode_content: bool | None,
+        hash_name: str | typing.Callable[[], typing.Any],
+    ) -> typing.Iterator[ChunkEvidence]:
+        def make_evidence(
+            index: int, offset: int, data: bytes, *, final: bool
+        ) -> ChunkEvidence:
+            hasher = hash_name() if callable(hash_name) else hashlib.new(hash_name)
+            hasher.update(data)
+            approved = expected_chunks.get(index)
+            expected_digest = approved.digest if approved is not None else None
+            expected_length = approved.length if approved is not None else None
+            return ChunkEvidence(
+                index=index,
+                offset=offset,
+                data=data,
+                digest=hasher.digest(),
+                expected=expected_digest,
+                expected_length=expected_length,
+                final=final,
+                truncated=expected_length is not None and len(data) < expected_length,
+                hash_name=hash_name if isinstance(hash_name, str) else "custom",
+            )
+
+        buffer = bytearray()
+        index = 0
+        offset = 0
+
+        body = self._body
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        body_offset = 0
+
+        while True:
+            approved = expected_chunks.get(index)
+            target_length = (
+                approved.length
+                if approved is not None and approved.length is not None
+                else chunk_size
+            )
+            if target_length is None:
+                # The approved summaries ended before the body did.  Treat
+                # everything left as one unapproved final chunk so its extent
+                # still doesn't depend on ``read_size``.
+                while True:
+                    if body is not None:
+                        amount = read_size
+                        end = None if amount is None else body_offset + amount
+                        data = body[body_offset:end]  # type: ignore[index]
+                        body_offset += len(data)
+                    else:
+                        data = self.read(read_size, decode_content=decode_content)
+                    if not data:
+                        break
+                    buffer.extend(data)
+                break
+
+            remaining = target_length - len(buffer)
+            amount = remaining if read_size is None else min(read_size, remaining)
+            if body is not None:
+                data = body[body_offset : body_offset + amount]  # type: ignore[index]
+                body_offset += len(data)
+            else:
+                data = self.read(amount, decode_content=decode_content)
+            if not data:
+                break
+
+            buffer.extend(data)
+            if len(buffer) == target_length:
+                yield make_evidence(index, offset, bytes(buffer), final=False)
+                index += 1
+                offset += target_length
+                buffer.clear()
+
+        if buffer:
+            yield make_evidence(index, offset, bytes(buffer), final=True)
+
+    def verify_chunks(
+        self,
+        expected: object = None,
+        chunk_size: int | None = None,
+        *,
+        read_size: int | None = _READ_CHUNK_SIZE,
+        amt: int | None = None,
+        decode_content: bool | None = None,
+        hash_name: str | typing.Callable[[], typing.Any] = "sha256",
+    ) -> typing.Iterator[ChunkEvidence]:
+        """Stream the response and yield evidence for each logical chunk.
+
+        :param expected:
+            Approved chunk summaries.  May be a sequence of digests, a mapping
+            from logical chunk index to digest, or :class:`ChunkSummary`
+            objects.  Digests may be raw bytes, hex, or base64.  When
+            summaries carry lengths, those lengths define the logical chunk
+            boundaries; otherwise ``chunk_size`` does.
+
+        :param chunk_size:
+            Size of each logical chunk when summaries don't carry lengths.
+
+        :param read_size:
+            Maximum size passed to the ordinary :meth:`read` interface.  It
+            only controls how the response is consumed and never changes
+            logical chunk boundaries, digests, or verdicts.
+
+        :param amt:
+            Alias for ``read_size`` kept for code already using urllib3's
+            chunk-oriented names.
+
+        :param decode_content:
+            Whether to hash decoded content.  Defaults to the response's
+            ``decode_content`` setting.
+
+        :param hash_name:
+            A :mod:`hashlib` algorithm name, or a zero-argument callable
+            returning a new hash object.
+
+        The final evidence record is emitted when the response body ends,
+        including when the last logical chunk is shorter than ``chunk_size``.
+        If the caller stops iterating early, no further body data is read and
+        no evidence is invented for an incomplete logical chunk.
+        """
+        if amt is not None:
+            read_size = amt
+        if read_size is not None and read_size <= 0:
+            raise ValueError("read_size must be a positive integer or None")
+
+        expected_chunks, chunk_size, hash_name = self._prepare_chunk_verification(
+            expected, chunk_size, hash_name
+        )
+        yield from self._iter_chunk_evidence(
+            expected_chunks,
+            chunk_size,
+            read_size,
+            decode_content,
+            hash_name,
+        )
+
+    def check_chunks(
+        self,
+        expected: object = None,
+        chunk_size: int | None = None,
+        *,
+        read_size: int | None = _READ_CHUNK_SIZE,
+        amt: int | None = None,
+        decode_content: bool | None = None,
+        hash_name: str | typing.Callable[[], typing.Any] = "sha256",
+    ) -> ChunkVerificationReport:
+        """Consume the body and return an aggregate chunk verification report."""
+        if amt is not None:
+            read_size = amt
+        if read_size is not None and read_size <= 0:
+            raise ValueError("read_size must be a positive integer or None")
+
+        expected_chunks, chunk_size, hash_name = self._prepare_chunk_verification(
+            expected, chunk_size, hash_name
+        )
+        chunks = tuple(
+            self._iter_chunk_evidence(
+                expected_chunks,
+                chunk_size,
+                read_size,
+                decode_content,
+                hash_name,
+            )
+        )
+        if chunks and not chunks[-1].final:
+            chunks = (*chunks[:-1], dataclasses.replace(chunks[-1], final=True))
+        seen = {chunk.index for chunk in chunks}
+        missing = tuple(sorted(set(expected_chunks) - seen))
+        return ChunkVerificationReport(
+            chunks=chunks,
+            complete=True,
+            missing_indices=missing,
+            hash_name=hash_name if isinstance(hash_name, str) else "custom",
+        )
+
+    iter_verified_chunks = verify_chunks
+    iter_chunk_evidence = verify_chunks
+    chunk_evidence = verify_chunks
+    verify_chunk_evidence = verify_chunks
+    check_chunk_evidence = check_chunks
 
     # Overrides from io.IOBase
     def readable(self) -> bool:

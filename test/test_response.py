@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import hashlib
 import http.client as httplib
 import socket
 import ssl
@@ -2342,6 +2343,91 @@ class TestResponse:
             resp = HTTPResponse(fp, status=204)
             resp.read(16)
         assert "Response may not contain content" in str(excinfo.value)
+
+
+class TestChunkEvidence:
+    body = bytes(range(27))
+    chunk_size = 8
+
+    @classmethod
+    def approved(cls) -> list[str]:
+        return [
+            hashlib.sha256(cls.body[offset : offset + cls.chunk_size]).hexdigest()
+            for offset in range(0, len(cls.body), cls.chunk_size)
+        ]
+
+    @staticmethod
+    def evidence_signature(
+        response: HTTPResponse, read_size: int | None
+    ) -> list[tuple]:
+        return [
+            (
+                evidence.index,
+                evidence.offset,
+                evidence.length,
+                evidence.digest_hex,
+                evidence.verified,
+                evidence.final,
+            )
+            for evidence in response.verify_chunks(
+                TestChunkEvidence.approved(),
+                TestChunkEvidence.chunk_size,
+                read_size=read_size,
+            )
+        ]
+
+    @pytest.mark.parametrize("read_size", [1, 3, 7, 8, 11, 32, None])
+    def test_read_size_does_not_change_evidence(self, read_size: int | None) -> None:
+        response = HTTPResponse(BytesIO(self.body), preload_content=False)
+        assert self.evidence_signature(response, read_size) == self.evidence_signature(
+            HTTPResponse(BytesIO(self.body), preload_content=False), 1
+        )
+
+    @pytest.mark.parametrize("read_size", [1, 5, 8, 32, None])
+    def test_changed_span_names_logical_chunk(self, read_size: int | None) -> None:
+        changed = self.body[:20] + b"XYZ" + self.body[23:]
+        response = HTTPResponse(BytesIO(changed), preload_content=False)
+        report = response.check_chunks(
+            self.approved(), self.chunk_size, read_size=read_size
+        )
+
+        assert report.complete
+        assert report.mismatched_indices == (2,)
+        assert report.needs_review == (2,)
+        assert report.to_dict()["mismatched_indices"] == [2]
+        assert report.verified is False
+
+    def test_final_partial_chunk_is_emitted_and_verified(self) -> None:
+        response = HTTPResponse(BytesIO(self.body), preload_content=False)
+        report = response.check_chunks(self.approved(), self.chunk_size, read_size=5)
+
+        assert report.verified
+        assert report.chunks[-1].length == 3
+        assert report.chunks[-1].final
+
+    def test_preloaded_body_can_be_verified(self) -> None:
+        response = HTTPResponse(BytesIO(self.body))
+
+        assert response.check_chunks(self.approved(), self.chunk_size).verified
+        assert response.data == self.body
+
+    def test_early_stop_does_not_consume_the_next_logical_chunk(self) -> None:
+        fp = BytesIO(self.body)
+        response = HTTPResponse(fp, preload_content=False)
+        iterator = response.verify_chunks(self.approved(), self.chunk_size)
+
+        first = next(iterator)
+        iterator.close()
+
+        assert first.index == 0
+        assert fp.tell() == self.chunk_size
+        assert response.read() == self.body[self.chunk_size :]
+
+    def test_ordinary_read_is_unchanged(self) -> None:
+        response = HTTPResponse(BytesIO(self.body), preload_content=False)
+
+        assert response.read(5) == self.body[:5]
+        assert response.read() == self.body[5:]
 
 
 class MockChunkedEncodingResponse:
