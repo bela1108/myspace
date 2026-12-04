@@ -77,6 +77,28 @@ you use a library such as `defusedxml` instead of the native `xml.etree.ElementT
         deserialized_bom = cast(Bom, Bom.from_xml(data=ElementTree.fromstring(input_xml.read())))
 
 
+Comparing BOM versions
+----------------------
+
+:mod:`cyclonedx.bom_diff` provides a read-only analysis layer for two release BOMs.
+Components are matched by a version-independent identity, while component versions,
+dependency edges, upstream/downstream evidence, and release scope remain available on
+each difference.
+
+Pass a target deployment BOM to check one deployment independently of release packaging.
+A component that remains present but moves from a direct to an indirect dependency is not
+eligible for closure review. Only components present in the new release but absent from the
+target deployment are returned as closure-review candidates.
+
+.. code-block:: python
+
+    from cyclonedx.bom_diff import diff_bom_versions
+
+    version_diff = diff_bom_versions(old_bom, new_bom, target_deployment_bom)
+    review_candidates = version_diff.closure_review_candidates
+
+This analysis does not change :class:`Bom <cyclonedx.model.bom.Bom>` serialization or the
+existing JSON/XML deserialization APIs.
 
 
 .. _CycloneDX Python: https://github.com/CycloneDX/cyclonedx-python

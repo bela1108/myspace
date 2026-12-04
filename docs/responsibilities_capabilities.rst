@@ -52,6 +52,8 @@ Capabilities
 * Builders for the following use cases:
    * Build a :class:`Component <cyclonedx.model.component.Component>` data model that represents this library
    * Build a :class:`Tool <cyclonedx.model.tool.Tool>` data model that represents this library
+* BOM version comparison with component, dependency-edge, release-scope and target-deployment evidence via
+  :mod:`Bom Diff <cyclonedx.bom_diff>`
 * Implementation of the `CycloneDX Specification`_ for the following versions:
    * ``1.7``
    * ``1.6``
