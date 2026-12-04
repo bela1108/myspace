@@ -1,0 +1,1003 @@
+{
+  "mode": "explicit_shadow_review",
+  "generated_at": "2026-12-04T16:33:27+00:00",
+  "safety": {
+    "candidate_influences_task": false,
+    "candidate_influences_business_result": false,
+    "raw_parameters_recorded": false,
+    "recorded_input": "allow-listed redacted features + sha256 fingerprint"
+  },
+  "adopted_policy": {
+    "version": "material-grading-v1",
+    "display_name_zh": "现行材料分级规则 v1（实际已采用）"
+  },
+  "candidate_policy": {
+    "version": "material-grading-v2-candidate",
+    "display_name_zh": "候选材料分级规则 v2（下周拟切换·仅影子审阅）"
+  },
+  "totals": {
+    "records": 10,
+    "tasks": 9,
+    "agreements": 5,
+    "disagreements": 5,
+    "candidate_missing": 0,
+    "candidate_stricter": 4,
+    "candidate_looser": 1
+  },
+  "return_status_counts": {
+    "error_then_retry": 1,
+    "succeeded": 8,
+    "failed": 1
+  },
+  "verdict_matrix": {
+    "block": {
+      "block": 1
+    },
+    "manual_review": {
+      "block": 1,
+      "restrict": 2,
+      "manual_review": 2,
+      "pass": 1
+    },
+    "pass": {
+      "pass": 1
+    },
+    "restrict": {
+      "block": 1,
+      "restrict": 1
+    }
+  },
+  "disagreements": [
+    {
+      "record_id": "sr_a68560e91422d622",
+      "sequence": 2,
+      "created_at": "2026-12-04T16:33:27+00:00",
+      "task_id": "30fe124e-3655-43af-b3c8-a75c87ef4e41",
+      "task_name": "grade_demo_material",
+      "attempt": 2,
+      "retry_index": 1,
+      "return_status": "succeeded",
+      "adopted_policy_version": "material-grading-v1",
+      "adopted_verdict": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.battery_packed"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "candidate_policy_version": "material-grading-v2-candidate",
+      "candidate_verdict": {
+        "code": "block",
+        "label_zh": "拦截",
+        "reasons": [
+          "v2.block.battery_high_value"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "agreement": false,
+      "shift": "candidate_stricter",
+      "severity_delta": 2,
+      "input_fingerprint": "6c6fa7981b87861095cf06b0535f437ee19e89d38099759980b297f0cdb30208",
+      "redacted_features": {
+        "category": "electronic",
+        "hazard_class": 1,
+        "flammable": false,
+        "toxic": false,
+        "corrosive": false,
+        "battery_packed": true,
+        "temperature_sensitive": false,
+        "value_band": "high"
+      },
+      "error_type": null,
+      "candidate_error": null
+    },
+    {
+      "record_id": "sr_25a2068e1a7262b9",
+      "sequence": 4,
+      "created_at": "2026-12-04T16:33:27+00:00",
+      "task_id": "9a4fa7a3-b2d1-43dc-8401-92f4e596ed0a",
+      "task_name": "grade_material",
+      "attempt": 1,
+      "retry_index": 0,
+      "return_status": "succeeded",
+      "adopted_policy_version": "material-grading-v1",
+      "adopted_verdict": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v1.restrict.hazard_class_2"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "candidate_policy_version": "material-grading-v2-candidate",
+      "candidate_verdict": {
+        "code": "block",
+        "label_zh": "拦截",
+        "reasons": [
+          "v2.block.flammable_hazard_2"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "agreement": false,
+      "shift": "candidate_stricter",
+      "severity_delta": 1,
+      "input_fingerprint": "4534b4628731f702aef5a6b25817638f2b260b5f9aabcb3011cc274deae55516",
+      "redacted_features": {
+        "category": "chemical",
+        "hazard_class": 2,
+        "flammable": true,
+        "toxic": false,
+        "corrosive": false,
+        "battery_packed": false,
+        "temperature_sensitive": false,
+        "value_band": "medium"
+      },
+      "error_type": null,
+      "candidate_error": null
+    },
+    {
+      "record_id": "sr_6fb66b6497ecce73",
+      "sequence": 5,
+      "created_at": "2026-12-04T16:33:27+00:00",
+      "task_id": "6dafd1bd-300c-43fc-8d92-4ebec38925a0",
+      "task_name": "grade_material",
+      "attempt": 1,
+      "retry_index": 0,
+      "return_status": "succeeded",
+      "adopted_policy_version": "material-grading-v1",
+      "adopted_verdict": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.temperature_sensitive"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "candidate_policy_version": "material-grading-v2-candidate",
+      "candidate_verdict": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v2.restrict.temperature_medium_high"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "agreement": false,
+      "shift": "candidate_stricter",
+      "severity_delta": 1,
+      "input_fingerprint": "0d8e112d62e1e0a974bc55824233c9e2294688cf85b012442f405d2c8e4c56a0",
+      "redacted_features": {
+        "category": "food",
+        "hazard_class": 0,
+        "flammable": false,
+        "toxic": false,
+        "corrosive": false,
+        "battery_packed": false,
+        "temperature_sensitive": true,
+        "value_band": "medium"
+      },
+      "error_type": null,
+      "candidate_error": null
+    },
+    {
+      "record_id": "sr_8f0e06770c2284a1",
+      "sequence": 6,
+      "created_at": "2026-12-04T16:33:27+00:00",
+      "task_id": "ad1abdbb-5f18-41d4-8ca4-760b207b6c3a",
+      "task_name": "grade_material",
+      "attempt": 1,
+      "retry_index": 0,
+      "return_status": "succeeded",
+      "adopted_policy_version": "material-grading-v1",
+      "adopted_verdict": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.battery_packed"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "candidate_policy_version": "material-grading-v2-candidate",
+      "candidate_verdict": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v2.restrict.battery_medium_value"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "agreement": false,
+      "shift": "candidate_stricter",
+      "severity_delta": 1,
+      "input_fingerprint": "c60b4da2bb8a9b9c598cc6ddf0c9ca8d2be804b2e26d358ef1927c554aef1bec",
+      "redacted_features": {
+        "category": "electronic",
+        "hazard_class": 0,
+        "flammable": false,
+        "toxic": false,
+        "corrosive": false,
+        "battery_packed": true,
+        "temperature_sensitive": false,
+        "value_band": "medium"
+      },
+      "error_type": null,
+      "candidate_error": null
+    },
+    {
+      "record_id": "sr_17b0eb17dea177ce",
+      "sequence": 9,
+      "created_at": "2026-12-04T16:33:27+00:00",
+      "task_id": "ebab08e7-c9aa-48d1-8cdf-78c7b81acaf4",
+      "task_name": "grade_material",
+      "attempt": 1,
+      "retry_index": 0,
+      "return_status": "succeeded",
+      "adopted_policy_version": "material-grading-v1",
+      "adopted_verdict": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.temperature_sensitive"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "candidate_policy_version": "material-grading-v2-candidate",
+      "candidate_verdict": {
+        "code": "pass",
+        "label_zh": "放行",
+        "reasons": [
+          "default_pass"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "agreement": false,
+      "shift": "candidate_looser",
+      "severity_delta": -1,
+      "input_fingerprint": "8f103105281626ac6d17ce19b9ada5e2324e8c73d547384f00d77551b2a11deb",
+      "redacted_features": {
+        "category": "food",
+        "hazard_class": 0,
+        "flammable": false,
+        "toxic": false,
+        "corrosive": false,
+        "battery_packed": false,
+        "temperature_sensitive": true,
+        "value_band": "low"
+      },
+      "error_type": null,
+      "candidate_error": null
+    }
+  ],
+  "task_reviews": [
+    {
+      "task_id": "30fe124e-3655-43af-b3c8-a75c87ef4e41",
+      "task_name": "grade_demo_material",
+      "execution_count": 2,
+      "attempts": [
+        {
+          "record_id": "sr_2065003917fe1d15",
+          "sequence": 1,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "30fe124e-3655-43af-b3c8-a75c87ef4e41",
+          "task_name": "grade_demo_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "error_then_retry",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "block",
+            "label_zh": "拦截",
+            "reasons": [
+              "v1.block.hazard_class_3"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "block",
+            "label_zh": "拦截",
+            "reasons": [
+              "v2.block.hazard_class_3"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": true,
+          "shift": "same",
+          "severity_delta": 0,
+          "input_fingerprint": "b1004fda654cb94bbfe56bf863fbd57f96d0c3ce2dad18a7f5d91626ec0870ea",
+          "redacted_features": {
+            "category": "chemical",
+            "hazard_class": 3,
+            "flammable": true,
+            "toxic": true,
+            "corrosive": true,
+            "battery_packed": false,
+            "temperature_sensitive": false,
+            "value_band": "high"
+          },
+          "error_type": "RuntimeError",
+          "candidate_error": null
+        },
+        {
+          "record_id": "sr_a68560e91422d622",
+          "sequence": 2,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "30fe124e-3655-43af-b3c8-a75c87ef4e41",
+          "task_name": "grade_demo_material",
+          "attempt": 2,
+          "retry_index": 1,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v1.review.battery_packed"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "block",
+            "label_zh": "拦截",
+            "reasons": [
+              "v2.block.battery_high_value"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": false,
+          "shift": "candidate_stricter",
+          "severity_delta": 2,
+          "input_fingerprint": "6c6fa7981b87861095cf06b0535f437ee19e89d38099759980b297f0cdb30208",
+          "redacted_features": {
+            "category": "electronic",
+            "hazard_class": 1,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": true,
+            "temperature_sensitive": false,
+            "value_band": "high"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [
+        {
+          "task_id": "30fe124e-3655-43af-b3c8-a75c87ef4e41",
+          "task_name": "grade_demo_material",
+          "from_attempt": 1,
+          "to_attempt": 2,
+          "from_return_status": "error_then_retry",
+          "to_return_status": "succeeded",
+          "adopted_policy_from": "material-grading-v1",
+          "adopted_policy_to": "material-grading-v1",
+          "adopted_from": "block",
+          "adopted_to": "manual_review",
+          "adopted_from_label_zh": "拦截",
+          "adopted_to_label_zh": "人工复核",
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "fingerprint_from": "b1004fda654cb94bbfe56bf863fbd57f96d0c3ce2dad18a7f5d91626ec0870ea",
+          "fingerprint_to": "6c6fa7981b87861095cf06b0535f437ee19e89d38099759980b297f0cdb30208",
+          "input_changed": true,
+          "adopted_policy_changed": false,
+          "classification_changed": true,
+          "cause": "input_change",
+          "cause_label_zh": "输入变化",
+          "candidate_at_to": "block",
+          "candidate_at_to_label_zh": "拦截",
+          "candidate_divergence_at_to": true,
+          "shift_at_to": "candidate_stricter"
+        }
+      ],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.battery_packed"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "block",
+        "label_zh": "拦截",
+        "reasons": [
+          "v2.block.battery_high_value"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": false
+    },
+    {
+      "task_id": "460e22c7-c631-4a2e-a419-8a7f4a5a8c3b",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_0e711bec0b7cc435",
+          "sequence": 3,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "460e22c7-c631-4a2e-a419-8a7f4a5a8c3b",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "pass",
+            "label_zh": "放行",
+            "reasons": [
+              "default_pass"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "pass",
+            "label_zh": "放行",
+            "reasons": [
+              "default_pass"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": true,
+          "shift": "same",
+          "severity_delta": 0,
+          "input_fingerprint": "f8bd07e0e9ea3de73c14e38f8a772af886f951641e25a240b8a63a7961d93387",
+          "redacted_features": {
+            "category": "textile",
+            "hazard_class": 0,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": false,
+            "temperature_sensitive": false,
+            "value_band": "low"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "pass",
+        "label_zh": "放行",
+        "reasons": [
+          "default_pass"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "pass",
+        "label_zh": "放行",
+        "reasons": [
+          "default_pass"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": true
+    },
+    {
+      "task_id": "9a4fa7a3-b2d1-43dc-8401-92f4e596ed0a",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_25a2068e1a7262b9",
+          "sequence": 4,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "9a4fa7a3-b2d1-43dc-8401-92f4e596ed0a",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "restrict",
+            "label_zh": "限制处置",
+            "reasons": [
+              "v1.restrict.hazard_class_2"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "block",
+            "label_zh": "拦截",
+            "reasons": [
+              "v2.block.flammable_hazard_2"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": false,
+          "shift": "candidate_stricter",
+          "severity_delta": 1,
+          "input_fingerprint": "4534b4628731f702aef5a6b25817638f2b260b5f9aabcb3011cc274deae55516",
+          "redacted_features": {
+            "category": "chemical",
+            "hazard_class": 2,
+            "flammable": true,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": false,
+            "temperature_sensitive": false,
+            "value_band": "medium"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v1.restrict.hazard_class_2"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "block",
+        "label_zh": "拦截",
+        "reasons": [
+          "v2.block.flammable_hazard_2"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": false
+    },
+    {
+      "task_id": "6dafd1bd-300c-43fc-8d92-4ebec38925a0",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_6fb66b6497ecce73",
+          "sequence": 5,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "6dafd1bd-300c-43fc-8d92-4ebec38925a0",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v1.review.temperature_sensitive"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "restrict",
+            "label_zh": "限制处置",
+            "reasons": [
+              "v2.restrict.temperature_medium_high"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": false,
+          "shift": "candidate_stricter",
+          "severity_delta": 1,
+          "input_fingerprint": "0d8e112d62e1e0a974bc55824233c9e2294688cf85b012442f405d2c8e4c56a0",
+          "redacted_features": {
+            "category": "food",
+            "hazard_class": 0,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": false,
+            "temperature_sensitive": true,
+            "value_band": "medium"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.temperature_sensitive"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v2.restrict.temperature_medium_high"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": false
+    },
+    {
+      "task_id": "ad1abdbb-5f18-41d4-8ca4-760b207b6c3a",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_8f0e06770c2284a1",
+          "sequence": 6,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "ad1abdbb-5f18-41d4-8ca4-760b207b6c3a",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v1.review.battery_packed"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "restrict",
+            "label_zh": "限制处置",
+            "reasons": [
+              "v2.restrict.battery_medium_value"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": false,
+          "shift": "candidate_stricter",
+          "severity_delta": 1,
+          "input_fingerprint": "c60b4da2bb8a9b9c598cc6ddf0c9ca8d2be804b2e26d358ef1927c554aef1bec",
+          "redacted_features": {
+            "category": "electronic",
+            "hazard_class": 0,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": true,
+            "temperature_sensitive": false,
+            "value_band": "medium"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.battery_packed"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v2.restrict.battery_medium_value"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": false
+    },
+    {
+      "task_id": "a990a0bd-2452-41d7-81fe-ddcc7bea4573",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_e253c4b662cfefa1",
+          "sequence": 7,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "a990a0bd-2452-41d7-81fe-ddcc7bea4573",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v1.review.high_value_band"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v2.review.high_value_band"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": true,
+          "shift": "same",
+          "severity_delta": 0,
+          "input_fingerprint": "5784ca344739621e2620cb6961fdf25394a2771bb26ef3ea006a7d56b22d100b",
+          "redacted_features": {
+            "category": "textile",
+            "hazard_class": 0,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": false,
+            "temperature_sensitive": false,
+            "value_band": "high"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.high_value_band"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v2.review.high_value_band"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": true
+    },
+    {
+      "task_id": "9df7e8e8-2557-4042-8f2e-e750ee99c9fb",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_20511b1e1e6ed9f7",
+          "sequence": 8,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "9df7e8e8-2557-4042-8f2e-e750ee99c9fb",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "restrict",
+            "label_zh": "限制处置",
+            "reasons": [
+              "v1.restrict.toxic_or_corrosive"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "restrict",
+            "label_zh": "限制处置",
+            "reasons": [
+              "v2.restrict.toxic_or_corrosive"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": true,
+          "shift": "same",
+          "severity_delta": 0,
+          "input_fingerprint": "41a68d87de124f12a2d8a88e251ef127f420011ed0c41a0651ab6df2d9d9cf5a",
+          "redacted_features": {
+            "category": "chemical",
+            "hazard_class": 1,
+            "flammable": false,
+            "toxic": true,
+            "corrosive": false,
+            "battery_packed": false,
+            "temperature_sensitive": false,
+            "value_band": "low"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v1.restrict.toxic_or_corrosive"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "restrict",
+        "label_zh": "限制处置",
+        "reasons": [
+          "v2.restrict.toxic_or_corrosive"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": true
+    },
+    {
+      "task_id": "ebab08e7-c9aa-48d1-8cdf-78c7b81acaf4",
+      "task_name": "grade_material",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_17b0eb17dea177ce",
+          "sequence": 9,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "ebab08e7-c9aa-48d1-8cdf-78c7b81acaf4",
+          "task_name": "grade_material",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "succeeded",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v1.review.temperature_sensitive"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "pass",
+            "label_zh": "放行",
+            "reasons": [
+              "default_pass"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": false,
+          "shift": "candidate_looser",
+          "severity_delta": -1,
+          "input_fingerprint": "8f103105281626ac6d17ce19b9ada5e2324e8c73d547384f00d77551b2a11deb",
+          "redacted_features": {
+            "category": "food",
+            "hazard_class": 0,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": false,
+            "temperature_sensitive": true,
+            "value_band": "low"
+          },
+          "error_type": null,
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "succeeded",
+      "latest_adopted": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.temperature_sensitive"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "pass",
+        "label_zh": "放行",
+        "reasons": [
+          "default_pass"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": false
+    },
+    {
+      "task_id": "5623ee51-7a39-4c00-b59a-7f07351d50bc",
+      "task_name": "grade_then_archive",
+      "execution_count": 1,
+      "attempts": [
+        {
+          "record_id": "sr_df4646ac280a11da",
+          "sequence": 10,
+          "created_at": "2026-12-04T16:33:27+00:00",
+          "task_id": "5623ee51-7a39-4c00-b59a-7f07351d50bc",
+          "task_name": "grade_then_archive",
+          "attempt": 1,
+          "retry_index": 0,
+          "return_status": "failed",
+          "adopted_policy_version": "material-grading-v1",
+          "adopted_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v1.review.battery_packed"
+            ],
+            "policy_version": "material-grading-v1"
+          },
+          "candidate_policy_version": "material-grading-v2-candidate",
+          "candidate_verdict": {
+            "code": "manual_review",
+            "label_zh": "人工复核",
+            "reasons": [
+              "v2.review.battery_any"
+            ],
+            "policy_version": "material-grading-v2-candidate"
+          },
+          "agreement": true,
+          "shift": "same",
+          "severity_delta": 0,
+          "input_fingerprint": "8a6138f0abd38ca2865292399119d3fee528ae7bcd45e123798552ed6b63928c",
+          "redacted_features": {
+            "category": "electronic",
+            "hazard_class": 0,
+            "flammable": false,
+            "toxic": false,
+            "corrosive": false,
+            "battery_packed": true,
+            "temperature_sensitive": false,
+            "value_band": "low"
+          },
+          "error_type": "RuntimeError",
+          "candidate_error": null
+        }
+      ],
+      "retry_transitions": [],
+      "latest_return_status": "failed",
+      "latest_adopted": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v1.review.battery_packed"
+        ],
+        "policy_version": "material-grading-v1"
+      },
+      "latest_candidate": {
+        "code": "manual_review",
+        "label_zh": "人工复核",
+        "reasons": [
+          "v2.review.battery_any"
+        ],
+        "policy_version": "material-grading-v2-candidate"
+      },
+      "latest_agreement": true
+    }
+  ],
+  "retry_changes": [
+    {
+      "task_id": "30fe124e-3655-43af-b3c8-a75c87ef4e41",
+      "task_name": "grade_demo_material",
+      "from_attempt": 1,
+      "to_attempt": 2,
+      "from_return_status": "error_then_retry",
+      "to_return_status": "succeeded",
+      "adopted_policy_from": "material-grading-v1",
+      "adopted_policy_to": "material-grading-v1",
+      "adopted_from": "block",
+      "adopted_to": "manual_review",
+      "adopted_from_label_zh": "拦截",
+      "adopted_to_label_zh": "人工复核",
+      "candidate_policy_version": "material-grading-v2-candidate",
+      "fingerprint_from": "b1004fda654cb94bbfe56bf863fbd57f96d0c3ce2dad18a7f5d91626ec0870ea",
+      "fingerprint_to": "6c6fa7981b87861095cf06b0535f437ee19e89d38099759980b297f0cdb30208",
+      "input_changed": true,
+      "adopted_policy_changed": false,
+      "classification_changed": true,
+      "cause": "input_change",
+      "cause_label_zh": "输入变化",
+      "candidate_at_to": "block",
+      "candidate_at_to_label_zh": "拦截",
+      "candidate_divergence_at_to": true,
+      "shift_at_to": "candidate_stricter"
+    }
+  ]
+}
