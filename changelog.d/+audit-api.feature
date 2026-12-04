@@ -1,0 +1,1 @@
+Add `signedjson.audit.verify_json_at`, a time-aware batch verification entry point that checks every signature on an object against a controlled key archive under an explicit source/purpose policy, classifying rejections as unknown identity, disabled by configuration, or digest mismatch, and producing deterministic, diffable reports.
