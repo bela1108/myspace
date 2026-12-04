@@ -297,6 +297,45 @@ SignXML supports signing and verifying documents using `XAdES <https://en.wikipe
         if isinstance(verify_result, XAdESVerifyResult):
             verify_result.signed_properties  # use this to access parsed XAdES properties
 
+Compliance review views and sealed packages
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``signxml.compliance`` module layers a compliance release workflow on top
+of an existing SignXML signing result. It publishes a redacted read-only review
+view (``review/review-view.json``) built from a stable, document-order index of
+signature summaries: algorithm identifiers, reference URIs and digests,
+certificate metadata and a fingerprint of each signature value, without the
+raw ``SignatureValue``. It also publishes a machine-verifiable sealed package
+(a directory or deterministic ZIP archive) with hash-pinned members, recorded
+delivery completeness and reference attribution to backend objects. The backend
+store is only read, so the original objects remain available for direct
+SignXML verification.
+
+.. code-block:: python
+
+    from signxml.compliance import ComplianceBackend, CompliancePublisher, verify_sealed_package
+
+    backend = ComplianceBackend({
+        "case-0001/payload": payload_xml,
+        "case-0001/review-document": signed_review_xml,  # result of XMLSigner().sign(...)
+    })
+    package = CompliancePublisher(backend, trusted_cert=cert_pem).publish(
+        "case-0001/review-document",
+        reference_object_map={"#signed-payload-0001": "case-0001/payload"},
+    )
+    package.write_directory("sealed-package")
+    package.write_archive("sealed-package.zip")
+
+    report = verify_sealed_package("sealed-package")  # offline member hashes + SignXML re-verification
+    assert report.valid and report.complete
+
+The offline re-check distinguishes the effect of omitting tags: removing the
+``ds:Signature`` tag yields ``CredentialImpact.SIGNATURE_TAG_MISSING`` (the
+verification credential itself is gone), whereas removing an ordinary
+decorative tag outside a signed reference leaves verification at
+``CredentialImpact.VERIFIED``. A CLI is available as
+``python -m signxml.compliance publish|verify|recheck``.
+
 Authors
 -------
 * `Andrey Kislyuk <https://github.com/kislyuk>`_ and SignXML contributors.
