@@ -431,6 +431,11 @@ Available hooks:
 ``response``:
     The response generated from a Request.
 
+``request``:
+    The prepared request immediately before it is sent. The keyword argument
+    ``redirect_auth`` describes the request's place in a redirect chain,
+    including whether the rebuilt request still has authorization headers.
+
 
 You can assign a hook function on a per-request basis by passing a
 ``{hook_name: callback_function}`` dictionary to the ``hooks`` request
@@ -482,6 +487,17 @@ be called on every request made to the session.  For example::
 
 A ``Session`` can have multiple hooks, which will be called in the order
 they are added.
+
+Redirect Authorization
+~~~~~~~~~~~~~~~~~~~~~~
+
+A redirect destination can require a separate approval from the original URL.
+Pass ``redirect_auth`` with a callable that receives the next prepared request
+and the same authorization context provided to ``request`` hooks. Returning
+``False`` closes the redirect response, raises
+:class:`RedirectAuthDenied <requests.RedirectAuthDenied>`, and prevents the next
+request from being sent. When the callable is omitted, redirect behavior is
+unchanged.
 
 .. _custom-auth:
 

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from . import _types as _t
     from .models import Response
 
-HOOKS: list[str] = ["response"]
+HOOKS: list[str] = ["response", "request"]
 
 
 def default_hooks() -> dict[str, list[_t.HookType]]:

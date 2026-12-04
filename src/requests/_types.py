@@ -40,7 +40,7 @@ class SupportsItems(Protocol[_KT_co, _VT_co]):
 
 
 # These are needed at runtime for default_hooks() return type
-HookType: TypeAlias = Callable[["Response"], Any]
+HookType: TypeAlias = Callable[..., Any]
 HooksInputType: TypeAlias = Mapping[str, Iterable[HookType] | HookType]
 
 
@@ -65,6 +65,19 @@ if TYPE_CHECKING:
     from .cookies import RequestsCookieJar
     from .models import PreparedRequest, Response
     from .structures import CaseInsensitiveDict
+
+    class RedirectAuthState(TypedDict, total=False):
+        """Authorization context for one request in a redirect chain."""
+
+        redirect_count: int
+        previous_request: PreparedRequest | None
+        previous_response: Response | None
+        previous_auth_header_present: bool
+        previous_proxy_auth_header_present: bool
+        auth_header_present: bool
+        proxy_auth_header_present: bool
+
+    RedirectAuthType: TypeAlias = Callable[[PreparedRequest, RedirectAuthState], bool]
 
     class _ValidatedRequest(PreparedRequest):
         """Subtype asserting a PreparedRequest has been fully prepared before calling.
@@ -173,16 +186,20 @@ if TYPE_CHECKING:
         params: ParamsType
         data: DataType
         json: JsonType
+        redirect_auth: RedirectAuthType
 
     class GetKwargs(BaseRequestKwargs, total=False):
         data: DataType
         json: JsonType
+        redirect_auth: RedirectAuthType
 
     class PostKwargs(BaseRequestKwargs, total=False):
         params: ParamsType
+        redirect_auth: RedirectAuthType
 
     class DataKwargs(BaseRequestKwargs, total=False):
         """kwargs for put(), patch()."""
 
         params: ParamsType
         json: JsonType
+        redirect_auth: RedirectAuthType

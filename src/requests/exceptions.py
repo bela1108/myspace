@@ -107,6 +107,10 @@ class TooManyRedirects(RequestException):
     """Too many redirects."""
 
 
+class RedirectAuthDenied(RequestException):
+    """A redirect destination was not authorized."""
+
+
 class MissingSchema(RequestException, ValueError):
     """The URL scheme (e.g. http or https) is missing."""
 

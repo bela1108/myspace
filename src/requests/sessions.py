@@ -31,6 +31,7 @@ from .exceptions import (
     ChunkedEncodingError,
     ContentDecodingError,
     InvalidSchema,
+    RedirectAuthDenied,
     TooManyRedirects,
 )
 from .hooks import default_hooks, dispatch_hook
@@ -193,10 +194,12 @@ class SessionRedirectMixin:
         cert: _t.CertType = None,
         proxies: dict[str, str] | None = None,
         yield_requests: bool = False,
+        redirect_auth: _t.RedirectAuthType | None = None,
         **adapter_kwargs: Any,
     ) -> Generator[Response, None, None]:
         """Receives a Response. Returns a generator of Responses or Requests."""
 
+        skip_request_hook = adapter_kwargs.pop("_skip_request_hook", False)
         hist: list[Response] = []  # keep track of history
 
         url = self.get_redirect_target(resp)
@@ -217,9 +220,6 @@ class SessionRedirectMixin:
                 raise TooManyRedirects(
                     f"Exceeded {self.max_redirects} redirects.", response=resp
                 )
-
-            # Release the connection back into the pool.
-            resp.close()
 
             # Handle redirection without scheme (see: RFC 1808 Section 4)
             if url.startswith("//"):
@@ -272,6 +272,36 @@ class SessionRedirectMixin:
             proxies = self.rebuild_proxies(prepared_request, proxies)
             self.rebuild_auth(prepared_request, resp)
 
+            auth_state = _redirect_auth_state(len(hist), req, resp, prepared_request)
+            try:
+                authorized = redirect_auth is None or redirect_auth(
+                    prepared_request, auth_state
+                )
+            except Exception:
+                resp.raw.close()
+                resp.close()
+                raise
+
+            if not authorized:
+                resp.raw.close()
+                resp.close()
+                raise RedirectAuthDenied(
+                    f"Redirect to {prepared_request.url} was not authorized.",
+                    request=prepared_request,
+                    response=resp,
+                )
+
+            resp.close()
+
+            if not skip_request_hook:
+                prepared_request = dispatch_hook(
+                    "request",
+                    prepared_request.hooks,
+                    prepared_request,
+                    redirect_auth=auth_state,
+                    **adapter_kwargs,
+                )
+
             # A failed tell() sets `_body_position` to `object()`. This non-None
             # value ensures `rewindable` will be True, allowing us to raise an
             # UnrewindableBodyError, instead of hanging the connection.
@@ -289,16 +319,21 @@ class SessionRedirectMixin:
             if yield_requests:
                 yield req  # type: ignore[misc]  # Internal use only, returns PreparedRequest
             else:
-                resp = self.send(
-                    req,
-                    stream=stream,
-                    timeout=timeout,
-                    verify=verify,
-                    cert=cert,
-                    proxies=proxies,
-                    allow_redirects=False,
-                    **adapter_kwargs,
-                )
+                request_hooks = prepared_request.hooks.get("request", [])
+                prepared_request.hooks["request"] = []
+                try:
+                    resp = self.send(
+                        req,
+                        stream=stream,
+                        timeout=timeout,
+                        verify=verify,
+                        cert=cert,
+                        proxies=proxies,
+                        allow_redirects=False,
+                        **adapter_kwargs,
+                    )
+                finally:
+                    prepared_request.hooks["request"] = request_hooks
 
                 extract_cookies_to_jar(self.cookies, prepared_request, resp.raw)
 
@@ -572,6 +607,7 @@ class Session(SessionRedirectMixin):
         verify: _t.VerifyType | None = None,
         cert: _t.CertType = None,
         json: _t.JsonType = None,
+        redirect_auth: _t.RedirectAuthType | None = None,
     ) -> Response:
         """Constructs a :class:`Request <Request>`, prepares it and sends it.
         Returns :class:`Response <Response>` object.
@@ -614,6 +650,8 @@ class Session(SessionRedirectMixin):
             may be useful during local development or testing.
         :param cert: (optional) if String, path to ssl client cert file (.pem).
             If Tuple, ('cert', 'key') pair.
+        :param redirect_auth: (optional) Callable used to approve each redirect
+            destination before the next request is sent.
         :rtype: requests.Response
         """
         if isinstance(url, bytes):
@@ -646,6 +684,7 @@ class Session(SessionRedirectMixin):
         send_kwargs = {
             "timeout": timeout,
             "allow_redirects": allow_redirects,
+            "redirect_auth": redirect_auth,
         }
         send_kwargs.update(settings)
         resp = self.send(prep, **send_kwargs)
@@ -771,6 +810,8 @@ class Session(SessionRedirectMixin):
 
         # Set up variables needed for resolve_redirects and dispatching of hooks
         allow_redirects = kwargs.pop("allow_redirects", True)
+        redirect_auth = kwargs.pop("redirect_auth", None)
+        skip_request_hook = kwargs.pop("_skip_request_hook", False)
         stream = kwargs.get("stream")
         hooks = request.hooks
 
@@ -779,6 +820,15 @@ class Session(SessionRedirectMixin):
 
         # Start time (approximately) of the request
         start = preferred_clock()
+
+        if not skip_request_hook:
+            request = dispatch_hook(
+                "request",
+                hooks,
+                request,
+                redirect_auth=_initial_redirect_auth_state(request),
+                **kwargs,
+            )
 
         # Send the request
         r = adapter.send(request, **kwargs)
@@ -801,7 +851,12 @@ class Session(SessionRedirectMixin):
         # Resolve redirects if allowed.
         if allow_redirects:
             # Redirect resolving generator.
-            gen = self.resolve_redirects(r, request, **kwargs)
+            gen = self.resolve_redirects(
+                r,
+                request,
+                redirect_auth=redirect_auth,
+                **kwargs,
+            )
             history = [resp for resp in gen]
         else:
             history = []
@@ -818,7 +873,14 @@ class Session(SessionRedirectMixin):
         if not allow_redirects:
             try:
                 r._next = next(  # type: ignore[assignment]  # yield_requests=True returns PreparedRequest
-                    self.resolve_redirects(r, request, yield_requests=True, **kwargs)
+                    self.resolve_redirects(
+                        r,
+                        request,
+                        yield_requests=True,
+                        redirect_auth=redirect_auth,
+                        _skip_request_hook=True,
+                        **kwargs,
+                    )
                 )
             except StopIteration:
                 pass
@@ -903,6 +965,39 @@ class Session(SessionRedirectMixin):
     def __setstate__(self, state: dict[str, Any]) -> None:
         for attr, value in state.items():
             setattr(self, attr, value)
+
+
+def _initial_redirect_auth_state(
+    request: PreparedRequest,
+) -> _t.RedirectAuthState:
+    return {
+        "redirect_count": 0,
+        "previous_request": None,
+        "previous_response": None,
+        "previous_auth_header_present": False,
+        "previous_proxy_auth_header_present": False,
+        "auth_header_present": "Authorization" in request.headers,
+        "proxy_auth_header_present": "Proxy-Authorization" in request.headers,
+    }
+
+
+def _redirect_auth_state(
+    redirect_count: int,
+    previous_request: PreparedRequest,
+    previous_response: Response,
+    request: PreparedRequest,
+) -> _t.RedirectAuthState:
+    return {
+        "redirect_count": redirect_count,
+        "previous_request": previous_request,
+        "previous_response": previous_response,
+        "previous_auth_header_present": "Authorization" in previous_request.headers,
+        "previous_proxy_auth_header_present": (
+            "Proxy-Authorization" in previous_request.headers
+        ),
+        "auth_header_present": "Authorization" in request.headers,
+        "proxy_auth_header_present": "Proxy-Authorization" in request.headers,
+    }
 
 
 def session() -> Session:

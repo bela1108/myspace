@@ -2638,6 +2638,43 @@ class RedirectSession(SessionRedirectMixin):
         return string
 
 
+class TrackingRaw(io.BytesIO):
+    def __init__(self):
+        super().__init__()
+        self.close_called = False
+
+    def close(self):
+        self.close_called = True
+        super().close()
+
+    def release_conn(self):
+        pass
+
+
+class MemoryAdapter(HTTPAdapter):
+    def __init__(self, redirect_url):
+        self.redirect_url = redirect_url
+        self.requests = []
+        self.responses = []
+
+    def send(self, request, *args, **kwargs):
+        self.requests.append(request)
+        response = requests.Response()
+        response.url = request.url
+        response.request = request
+        response.raw = TrackingRaw()
+        if len(self.requests) == 1:
+            response.status_code = 302
+            response.headers["Location"] = self.redirect_url
+        else:
+            response.status_code = 200
+        self.responses.append(response)
+        return response
+
+    def close(self):
+        pass
+
+
 def test_json_encodes_as_bytes():
     # urllib3 expects bodies as bytes-like objects
     body = {"key": "value"}
@@ -2665,6 +2702,98 @@ def test_requests_are_updated_each_time(httpbin):
         assert response.request.method == "GET"
         send_call = SendCall((response.request,), default_keyword_args)
         assert session.calls[-1] == send_call
+
+
+def test_redirect_authorization_denied_blocks_next_hop():
+    initial_url = "http://approved.example/audit-package"
+    redirect_url = "http://review-pending.example/audit-package"
+    adapter = MemoryAdapter(redirect_url)
+    session = requests.Session()
+    session.mount("http://", adapter)
+    hook_states = []
+
+    def send_hook(request, redirect_auth, **kwargs):
+        hook_states.append((request, redirect_auth))
+
+    def redirect_auth(request, state):
+        return request.url.startswith(initial_url)
+
+    with pytest.raises(requests.exceptions.RedirectAuthDenied) as exc_info:
+        session.get(
+            initial_url,
+            hooks={"request": send_hook},
+            redirect_auth=redirect_auth,
+        )
+
+    assert [request.url for request in adapter.requests] == [initial_url]
+    assert exc_info.value.response.raw.close_called
+    assert len(hook_states) == 1
+    assert hook_states[0][0].url == initial_url
+    assert hook_states[0][1] == {
+        "redirect_count": 0,
+        "previous_request": None,
+        "previous_response": None,
+        "previous_auth_header_present": False,
+        "previous_proxy_auth_header_present": False,
+        "auth_header_present": False,
+        "proxy_auth_header_present": False,
+    }
+
+
+def test_redirect_authorization_handed_to_each_hop():
+    initial_url = "http://approved.example/audit-package"
+    redirect_url = "http://approved.example/mirror/audit-package"
+    adapter = MemoryAdapter(redirect_url)
+    session = requests.Session()
+    session.mount("http://", adapter)
+    hook_states = []
+    auth_decisions = []
+
+    def send_hook(request, redirect_auth, **kwargs):
+        hook_states.append((request.url, redirect_auth))
+
+    def redirect_auth(request, state):
+        decision = request.url in (initial_url, redirect_url)
+        auth_decisions.append((request, state, decision))
+        return decision
+
+    response = session.get(
+        initial_url,
+        auth=("user", "pass"),
+        hooks={"request": send_hook},
+        redirect_auth=redirect_auth,
+    )
+
+    assert response.status_code == 200
+    assert [request.url for request in adapter.requests] == [
+        initial_url,
+        redirect_url,
+    ]
+    assert [url for url, _ in hook_states] == [initial_url, redirect_url]
+    assert hook_states[1][1]["redirect_count"] == 1
+    assert hook_states[1][1]["previous_request"].url == initial_url
+    assert hook_states[1][1]["previous_response"].status_code == 302
+    assert hook_states[1][1]["previous_auth_header_present"] is True
+    assert hook_states[1][1]["auth_header_present"] is True
+    assert auth_decisions[0][0].url == redirect_url
+    assert auth_decisions[0][2] is True
+
+
+def test_redirect_authorization_error_closes_previous_response():
+    initial_url = "http://approved.example/audit-package"
+    redirect_url = "http://review-pending.example/audit-package"
+    adapter = MemoryAdapter(redirect_url)
+    session = requests.Session()
+    session.mount("http://", adapter)
+
+    def redirect_auth(request, state):
+        raise RuntimeError("approval service unavailable")
+
+    with pytest.raises(RuntimeError, match="approval service unavailable"):
+        session.get(initial_url, redirect_auth=redirect_auth)
+
+    assert [request.url for request in adapter.requests] == [initial_url]
+    assert adapter.responses[0].raw.close_called
 
 
 @pytest.mark.parametrize(
