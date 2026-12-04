@@ -57,6 +57,11 @@ Feature
 
 - Add Request.remote_host, exposing REMOTE_HOST environment variable.
 
+- Add optional webob.form_receipt form validation receipts with stable field
+  identities for duplicate values and uploads, strict encoding-error locations,
+  controlled value archives, sanitized public reports, and a WSGI internal
+  review view. Request.POST behavior remains unchanged.
+
 - Added ``acceptparse.Accept.parse_offer`` to codify what types of offers
   are compatible with ``acceptparse.AcceptValidHeader.acceptable_offers``,
   ``acceptparse.AcceptMissingHeader.acceptable_offers``, and

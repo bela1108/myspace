@@ -823,6 +823,27 @@ class BaseRequest:
 
         return vars
 
+    def form_receipt(
+        self, catalog=None, archive=None, *, receipt_id=None, charset=None
+    ):
+        """Build an optional sanitized form validation receipt.
+
+        This does not change POST parsing. The receipt independently
+        enumerates wire occurrences, archives raw field bytes through
+        archive, and returns stable field identifiers and safe reports.
+        """
+        from webob.form_receipt import build_form_receipt
+
+        return build_form_receipt(
+            self,
+            catalog=catalog,
+            archive=archive,
+            receipt_id=receipt_id,
+            charset=charset,
+        )
+
+    form_validation_receipt = form_receipt
+
     @property
     def GET(self):
         """

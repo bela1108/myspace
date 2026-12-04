@@ -1,0 +1,82 @@
+Form Validation Receipt
+=======================
+
+.. automodule:: webob.form_receipt
+   :members:
+   :show-inheritance:
+
+The receipt API is opt-in and does not change Request.POST. It enumerates the
+wire form independently, preserves ordered occurrences, archives raw field
+bytes through a controlled archive, and returns sanitized public reports plus
+an internal review view.
+
+Stable field identifiers
+------------------------
+
+A normal field occurrence is identified by its wire name and zero-based order
+among fields with that same decoded name: field-name#0, field-name#1, and so
+on. The identifier is based on the wire field name, not a human-readable
+display label, so two different fields may share a display name while
+retaining distinct identifiers and disclosure clauses.
+
+For an uploaded file, the same field-name/occurrence locator is used. The
+filename and SHA-256 content digest are stored as metadata and archive
+references; the filename is not treated as the sole identity because it can
+be duplicated or spoofed. If a filename or field name cannot be decoded, its
+raw-byte digest and part index form a stable fallback identifier.
+
+When a value uses an invalid encoding, strict decoding records only the
+encoding name, byte range, and decoder reason. The raw bytes are archived and
+the issue is tied to the field stable identifier. Replacement characters
+from lenient decoding are never used as identity or as evidence.
+
+WSGI integration
+-----------------
+
+FormReceiptApplication is a complete WSGI entry point. It returns the public
+JSON error report with status 422 and an X-Form-Receipt-Id header when an
+error-severity issue exists. The internal review view is available at
+/_internal/form-receipts/<receipt-id> and should be protected with an
+authorizer. Reviewers can confirm a clause with a POST to
+/_internal/form-receipts/<receipt-id>/clause-confirmation.
+
+.. code-block:: python
+
+    from webob.form_receipt import (
+        DisclosureClause,
+        FieldBinding,
+        FormCatalog,
+        FormReceiptApplication,
+        InMemoryControlledArchive,
+    )
+
+    catalog = FormCatalog(
+        [
+            FieldBinding(
+                "director_name",
+                "负责人姓名",
+                DisclosureClause("DISCLOSURE-4.1", "董事披露"),
+            ),
+            FieldBinding(
+                "authorized_name",
+                "负责人姓名",
+                DisclosureClause("DISCLOSURE-4.2", "授权代表披露"),
+            ),
+        ],
+        shared_display_severity="error",
+    )
+    archive = InMemoryControlledArchive()
+
+    def authorize_reviewer(request, receipt):
+        return request.headers.get("X-Review-Role") == "reviewer"
+
+    application = FormReceiptApplication(
+        catalog=catalog,
+        archive=archive,
+        authorizer=authorize_reviewer,
+    )
+
+The default in-memory archive is useful for tests and short-lived processes.
+Production deployments can pass FileSystemControlledArchive or another
+ControlledArchive implementation. Public responses and logs contain stable
+field identifiers, issue codes, and clause IDs, but never archived values.

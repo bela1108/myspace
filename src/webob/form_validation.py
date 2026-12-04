@@ -1,0 +1,46 @@
+"""Compatibility alias for the optional form validation receipt API."""
+
+from webob.form_receipt import *  # noqa: F401,F403
+from webob.form_receipt import (  # noqa: F401
+    ArchiveRecord,
+    ClauseConfirmation,
+    ControlledArchive,
+    FieldBinding,
+    FieldIdentity,
+    FieldReceipt,
+    FileSystemControlledArchive,
+    FormCatalog,
+    FormIssue,
+    FormParseError,
+    FormReceipt,
+    FormReceiptApplication,
+    FormReceiptError,
+    FormReceiptMiddleware,
+    InMemoryControlledArchive,
+    ReceiptRegistry,
+    build_form_receipt,
+    build_receipt_wsgi_app,
+    stable_field_id,
+)
+
+__all__ = [
+    "ArchiveRecord",
+    "ClauseConfirmation",
+    "ControlledArchive",
+    "FieldBinding",
+    "FieldIdentity",
+    "FieldReceipt",
+    "FileSystemControlledArchive",
+    "FormCatalog",
+    "FormIssue",
+    "FormReceipt",
+    "FormReceiptApplication",
+    "FormReceiptError",
+    "FormReceiptMiddleware",
+    "FormParseError",
+    "InMemoryControlledArchive",
+    "ReceiptRegistry",
+    "build_form_receipt",
+    "build_receipt_wsgi_app",
+    "stable_field_id",
+]
