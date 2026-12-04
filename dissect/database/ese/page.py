@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import struct
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dissect.database.ese.c_ese import PAGE_FLAG, TAG_FLAG, c_ese
 
@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from dissect.database.ese.ese import ESE
+    from dissect.database.ese.traversal import TraversalReceipt
 
 
 class Page:
@@ -51,6 +52,17 @@ class Page:
 
     def __repr__(self) -> str:
         return f"<Page num={self.num:d} flags={self.flags.name} nodes={self.node_count}>"
+
+    def traverse_receipt(
+        self,
+        *,
+        receipt: TraversalReceipt | None = None,
+        **kwargs: Any,
+    ) -> TraversalReceipt:
+        """Build an optional offline traversal receipt starting at this page."""
+        from dissect.database.ese.traversal import traverse_offline
+
+        return traverse_offline(self, receipt=receipt, **kwargs)
 
     @cached_property
     def is_small_page(self) -> bool:

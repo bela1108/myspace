@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 import uuid
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dissect.database.ese.c_ese import CODEPAGE, IDBFLAG, IDXFLAG, JET_coltyp
 from dissect.database.ese.cursor import Cursor
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from dissect.database.ese.page import Node, Page
     from dissect.database.ese.record import Record
     from dissect.database.ese.table import Column, Table
+    from dissect.database.ese.traversal import TraversalReceipt
     from dissect.database.ese.util import RecordValue
 
 
@@ -70,9 +71,24 @@ class Index:
         """Return a list of all columns that are used in this index."""
         return [self.table._column_id_map[cid] for cid in self.column_ids]
 
-    def cursor(self) -> Cursor:
-        """Create a new cursor for this index."""
-        return Cursor(self)
+    def cursor(self, receipt: TraversalReceipt | None = None) -> Cursor:
+        """Create a new cursor for this index.
+
+        Args:
+            receipt: Optional offline traversal receipt to populate while reading records.
+        """
+        return Cursor(self, receipt=receipt)
+
+    def traverse_receipt(
+        self,
+        *,
+        receipt: TraversalReceipt | None = None,
+        **kwargs: Any,
+    ) -> TraversalReceipt:
+        """Build an optional offline traversal receipt along this index and its cursor."""
+        from dissect.database.ese.traversal import traverse_offline
+
+        return traverse_offline(self, receipt=receipt, **kwargs)
 
     def search(self, *args, **kwargs) -> Record:
         """Search the index for the requested values.

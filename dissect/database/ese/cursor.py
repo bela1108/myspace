@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from dissect.database.ese.ese import ESE
     from dissect.database.ese.index import Index
     from dissect.database.ese.page import Node, Page
+    from dissect.database.ese.traversal import TraversalReceipt
     from dissect.database.ese.util import RecordValue
 
 
@@ -23,10 +24,11 @@ class Cursor:
         index: The :class:`~dissect.database.ese.index.Index` to create the cursor for.
     """
 
-    def __init__(self, index: Index):
+    def __init__(self, index: Index, receipt: TraversalReceipt | None = None):
         self.index = index
         self.table = index.table
         self.db = index.db
+        self.receipt = receipt
 
         self._primary = RawCursor(self.db, index.root)
         self._secondary = None if index.is_primary else RawCursor(self.db, self.table.root)
@@ -57,7 +59,10 @@ class Cursor:
         Returns:
             A :class:`~dissect.database.ese.record.Record` object of the current record.
         """
-        return Record(self.table, self._node())
+        record = Record(self.table, self._node())
+        if self.receipt is not None:
+            self.receipt.observe_cursor_record(self, record)
+        return record
 
     def reset(self) -> Self:
         """Reset the internal state."""

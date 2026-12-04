@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from dissect.database.ese.cursor import Cursor
     from dissect.database.ese.ese import ESE
     from dissect.database.ese.page import Page
+    from dissect.database.ese.traversal import TraversalReceipt
     from dissect.database.ese.util import ColumnType, RecordValue
 
 
@@ -123,12 +124,25 @@ class Table:
                 return index
         return None
 
-    def cursor(self) -> Cursor | None:
-        """Create a new cursor for this table."""
+    def cursor(self, receipt: TraversalReceipt | None = None) -> Cursor | None:
+        """Create a new cursor for this table.
+
+        Args:
+            receipt: Optional offline traversal receipt to populate while reading records.
+        """
         primary_idx = self.primary_index
         if primary_idx:
-            return primary_idx.cursor()
+            return primary_idx.cursor(receipt=receipt)
         return None
+
+    def traverse_receipt(self, *, receipt: TraversalReceipt | None = None, **kwargs: Any) -> TraversalReceipt:
+        """Build an optional offline traversal receipt for this table.
+
+        Normal row iteration and cursor behavior remain unchanged unless a receipt is requested.
+        """
+        from dissect.database.ese.traversal import traverse_table
+
+        return traverse_table(self, receipt=receipt, **kwargs)
 
     def index(self, name: str) -> Index:
         """Return the index with the given ``name``.
