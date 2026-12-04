@@ -8,12 +8,13 @@ Core implementation of aiosqlite proxies
 import asyncio
 import logging
 import sqlite3
-from collections.abc import AsyncIterator, Generator, Iterable
+import sys
+from collections.abc import AsyncIterator, Callable, Generator, Iterable
 from functools import partial
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
 from threading import Thread
-from typing import Any, Callable, Literal, Optional, Union
+from typing import Any, Literal, Optional, Union
 from warnings import warn
 
 from .context import contextmanager
@@ -22,6 +23,9 @@ from .cursor import Cursor
 __all__ = ["connect", "Connection", "Cursor"]
 
 AuthorizerCallback = Callable[[int, str, str, str, str], int]
+ProgressCallback = Callable[[], Optional[int]]
+TraceCallback = Callable[[str], None]
+HookOwner = Any
 
 LOG = logging.getLogger("aiosqlite")
 
@@ -43,6 +47,103 @@ def set_exception(fut: asyncio.Future, e: BaseException) -> None:
 
 _STOP_RUNNING_SENTINEL = object()
 _TxQueue = SimpleQueue[tuple[Optional[asyncio.Future], Callable[[], Any]]]
+
+
+class _AuthorizerRegistry:
+    def __init__(self) -> None:
+        self._callbacks: dict[HookOwner, AuthorizerCallback] = {}
+
+    def register(self, owner: HookOwner, callback: AuthorizerCallback) -> None:
+        self._callbacks[owner] = callback
+
+    def unregister(self, owner: HookOwner) -> None:
+        self._callbacks.pop(owner, None)
+
+    def clear(self) -> None:
+        self._callbacks.clear()
+
+    def __bool__(self) -> bool:
+        return bool(self._callbacks)
+
+    def __call__(
+        self,
+        action_code: int,
+        arg1: Optional[str],
+        arg2: Optional[str],
+        db_name: Optional[str],
+        trigger_name: Optional[str],
+    ) -> int:
+        result = sqlite3.SQLITE_OK
+        for callback in self._callbacks.values():
+            callback_result = callback(
+                action_code, arg1, arg2, db_name, trigger_name
+            )
+            if callback_result == sqlite3.SQLITE_DENY:
+                return sqlite3.SQLITE_DENY
+            if callback_result == sqlite3.SQLITE_IGNORE:
+                result = sqlite3.SQLITE_IGNORE
+        return result
+
+
+class _ProgressRegistry:
+    def __init__(self) -> None:
+        self._handlers: dict[HookOwner, ProgressCallback] = {}
+        self._intervals: dict[HookOwner, int] = {}
+
+    def register(
+        self, owner: HookOwner, handler: ProgressCallback, interval: int
+    ) -> None:
+        self._handlers[owner] = handler
+        self._intervals[owner] = interval
+
+    def unregister(self, owner: HookOwner) -> None:
+        self._handlers.pop(owner, None)
+        self._intervals.pop(owner, None)
+
+    def clear(self) -> None:
+        self._handlers.clear()
+        self._intervals.clear()
+
+    def __bool__(self) -> bool:
+        return bool(self._handlers)
+
+    @property
+    def interval(self) -> int:
+        return min(self._intervals.values())
+
+    def __call__(self) -> int:
+        for handler in self._handlers.values():
+            result = handler()
+            if result:
+                return result
+        return 0
+
+
+class _TraceRegistry:
+    def __init__(self) -> None:
+        self._callbacks: dict[HookOwner, TraceCallback] = {}
+
+    def register(self, owner: HookOwner, callback: TraceCallback) -> None:
+        self._callbacks[owner] = callback
+
+    def unregister(self, owner: HookOwner) -> None:
+        self._callbacks.pop(owner, None)
+
+    def clear(self) -> None:
+        self._callbacks.clear()
+
+    def __bool__(self) -> bool:
+        return bool(self._callbacks)
+
+    def __call__(self, statement: str) -> None:
+        for callback in list(self._callbacks.values()):
+            try:
+                callback(statement)
+            except Exception:
+                LOG.exception(
+                    "exception occurred while invoking trace callback %r",
+                    callback,
+                )
 
 
 def _connection_worker_thread(tx: _TxQueue):
@@ -88,6 +189,9 @@ class Connection:
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._authorizers = _AuthorizerRegistry()
+        self._progress_handlers = _ProgressRegistry()
+        self._trace_callbacks = _TraceRegistry()
 
         if loop is not None:
             warn(
@@ -121,6 +225,7 @@ class Connection:
             if self._connection is not None:
                 self._connection.close()
                 self._connection = None
+                self._clear_hooks()
             return _STOP_RUNNING_SENTINEL
 
         try:
@@ -158,6 +263,11 @@ class Connection:
         self._tx.put_nowait((future, function))
 
         return await future
+
+    def _clear_hooks(self) -> None:
+        self._authorizers.clear()
+        self._progress_handlers.clear()
+        self._trace_callbacks.clear()
 
     async def _connect(self) -> "Connection":
         """Connect to the actual sqlite database."""
@@ -209,6 +319,7 @@ class Connection:
             raise
         finally:
             self._connection = None
+            self._clear_hooks()
             future = self.stop()
             if future:
                 await future
@@ -320,15 +431,58 @@ class Connection:
         await self._execute(self._conn.load_extension, path)  # type: ignore
 
     async def set_progress_handler(
-        self, handler: Callable[[], Optional[int]], n: int
+        self,
+        handler: Optional[ProgressCallback],
+        n: int,
+        owner: HookOwner = None,
     ) -> None:
-        await self._execute(self._conn.set_progress_handler, handler, n)
+        """Register a progress handler for ``owner``.
 
-    async def set_trace_callback(self, handler: Callable) -> None:
-        await self._execute(self._conn.set_trace_callback, handler)
+        A non-zero result from any registered handler interrupts the SQLite
+        operation. Passing ``None`` removes only the handler for ``owner``; the
+        active interval is the smallest registered interval.
+        """
+        def update_progress_handler() -> None:
+            if handler is None:
+                self._progress_handlers.unregister(owner)
+            else:
+                self._progress_handlers.register(owner, handler, n)
+
+            if self._progress_handlers:
+                self._conn.set_progress_handler(
+                    self._progress_handlers, self._progress_handlers.interval
+                )
+            else:
+                self._conn.set_progress_handler(None, 0)
+
+        await self._execute(update_progress_handler)
+
+    async def set_trace_callback(
+        self, handler: Optional[TraceCallback], owner: HookOwner = None
+    ) -> None:
+        """Register a trace callback for ``owner``.
+
+        Callbacks receive each statement in registration order. A callback
+        exception is logged without preventing later callbacks or the query.
+        Passing ``None`` removes only the callback for ``owner``.
+        """
+        def update_trace_callback() -> None:
+            if handler is None:
+                self._trace_callbacks.unregister(owner)
+            else:
+                self._trace_callbacks.register(owner, handler)
+
+            if self._trace_callbacks:
+                self._conn.set_trace_callback(self._trace_callbacks)
+            else:
+                self._conn.set_trace_callback(None)
+
+        await self._execute(update_trace_callback)
 
     async def set_authorizer(
-        self, authorizer_callback: Optional[AuthorizerCallback]
+        self,
+        authorizer_callback: Optional[AuthorizerCallback],
+        owner: HookOwner = None,
     ) -> None:
         """
         Set an authorizer callback to control database access.
@@ -367,9 +521,26 @@ class Connection:
             - ``SQLITE_DENY`` (1): Deny the operation, raise ``sqlite3.DatabaseError``
             - ``SQLITE_IGNORE`` (2): Treat operation as no-op
 
-            Pass ``None`` to remove the authorizer.
+            Pass ``None`` to remove the authorizer registered by this owner.
+            On Python versions before 3.11, an empty authorizer proxy remains
+            installed because SQLite does not support clearing it after first use.
+
+        :param owner: An optional key used to identify the owning component. The
+            default owner preserves the legacy single-callback behavior. Named
+            owners can be removed independently without affecting other owners.
         """
-        await self._execute(self._conn.set_authorizer, authorizer_callback)
+        def update_authorizer() -> None:
+            if authorizer_callback is None:
+                self._authorizers.unregister(owner)
+            else:
+                self._authorizers.register(owner, authorizer_callback)
+
+            if self._authorizers or sys.version_info < (3, 11):
+                self._conn.set_authorizer(self._authorizers)
+            else:
+                self._conn.set_authorizer(None)
+
+        await self._execute(update_authorizer)
 
     async def iterdump(self) -> AsyncIterator[str]:
         """

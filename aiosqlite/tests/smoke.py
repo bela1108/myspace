@@ -2,13 +2,16 @@
 # Licensed under the MIT license
 
 import asyncio
+import gc
+import logging
 import sqlite3
 import sys
+import weakref
 from pathlib import Path
 from sqlite3 import OperationalError
 from tempfile import TemporaryDirectory
 from threading import Thread
-from unittest import IsolatedAsyncioTestCase, SkipTest
+from unittest import IsolatedAsyncioTestCase, SkipTest, skipUnless
 from unittest.mock import patch
 
 import aiosqlite
@@ -380,6 +383,216 @@ class SmokeTest(IsolatedAsyncioTestCase):
             await db.set_authorizer(raise_exception)
             with self.assertRaises(sqlite3.DatabaseError):
                 await db.execute("CREATE TABLE test_exception (id INTEGER)")
+
+    async def test_progress_handler_exception_matches_interruption(self):
+        def raise_exception():
+            raise ValueError("Test exception from progress handler")
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.set_progress_handler(raise_exception, 1)
+            with self.assertRaises(OperationalError):
+                await db.execute("CREATE TABLE test_progress_exception (id INTEGER)")
+
+    async def test_named_authorizer_removal_keeps_other_owner(self):
+        def permanent_restrictions(action_code, *_args):
+            if action_code == sqlite3.SQLITE_DROP_TABLE:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        def temporary_restrictions(action_code, *_args):
+            if action_code == sqlite3.SQLITE_INSERT:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE audit_log (id INTEGER)")
+            await db.set_authorizer(permanent_restrictions, owner="audit")
+            await db.set_authorizer(temporary_restrictions, owner="checker")
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.execute("INSERT INTO audit_log VALUES (1)")
+
+            await db.set_authorizer(None, owner="checker")
+            await db.execute("INSERT INTO audit_log VALUES (1)")
+            self.assertTrue(db.in_transaction)
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.execute("DROP TABLE audit_log")
+
+    async def test_named_trace_removal_keeps_other_owner(self):
+        events = []
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.set_trace_callback(
+                lambda statement: events.append(("audit", statement)), owner="audit"
+            )
+            await db.set_trace_callback(
+                lambda statement: events.append(("checker", statement)),
+                owner="checker",
+            )
+            await db.execute("SELECT 1")
+            await db.set_trace_callback(None, owner="checker")
+            await db.execute("SELECT 2")
+
+        self.assertEqual(
+            events,
+            [
+                ("audit", "SELECT 1"),
+                ("checker", "SELECT 1"),
+                ("audit", "SELECT 2"),
+            ],
+        )
+
+    @skipUnless(
+        sys.version_info >= (3, 11),
+        "Python 3.11+ supports clearing authorizers",
+    )
+    async def test_legacy_authorizer_owner_is_separate_from_named_owner(self):
+        def deny_drops(action_code, *_args):
+            if action_code == sqlite3.SQLITE_DROP_TABLE:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        def deny_inserts(action_code, *_args):
+            if action_code == sqlite3.SQLITE_INSERT:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE owner_rules (id INTEGER)")
+            await db.set_authorizer(deny_drops)
+            await db.set_authorizer(deny_inserts, owner="checker")
+            await db.set_authorizer(None, owner="checker")
+
+            await db.execute("INSERT INTO owner_rules VALUES (1)")
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.execute("DROP TABLE owner_rules")
+
+    async def test_authorizers_combine_deny_ignore_and_ok(self):
+        def ignore_reads(action_code, *_args):
+            if action_code == sqlite3.SQLITE_READ:
+                return sqlite3.SQLITE_IGNORE
+            return sqlite3.SQLITE_OK
+
+        def deny_inserts(action_code, *_args):
+            if action_code == sqlite3.SQLITE_INSERT:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("CREATE TABLE combined_rules (id INTEGER, value TEXT)")
+            await db.execute("INSERT INTO combined_rules VALUES (1, 'kept')")
+            await db.set_authorizer(ignore_reads, owner="ignore-reads")
+            await db.set_authorizer(deny_inserts, owner="deny-inserts")
+
+            cursor = await db.execute("SELECT value FROM combined_rules")
+            self.assertEqual(await cursor.fetchall(), [(None,)])
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.execute("INSERT INTO combined_rules VALUES (2, 'denied')")
+
+    async def test_named_trace_callbacks_keep_registration_order(self):
+        events = []
+
+        def first_callback(statement):
+            events.append(("first", statement))
+
+        def second_callback(statement):
+            events.append(("second", statement))
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.set_trace_callback(first_callback, owner="first")
+            await db.set_trace_callback(second_callback, owner="second")
+            await db.execute("SELECT 1")
+            await db.set_trace_callback(None, owner="first")
+            await db.execute("SELECT 2")
+
+        self.assertEqual(
+            events,
+            [
+                ("first", "SELECT 1"),
+                ("second", "SELECT 1"),
+                ("second", "SELECT 2"),
+            ],
+        )
+
+    async def test_trace_callback_exception_is_diagnosed_and_isolated(self):
+        events = []
+
+        def failing_callback(_statement):
+            raise ValueError("trace callback failed")
+
+        def following_callback(statement):
+            events.append(statement)
+
+        with self.assertLogs("aiosqlite", level=logging.ERROR) as logs:
+            async with aiosqlite.connect(self.db) as db:
+                await db.set_trace_callback(failing_callback, owner="failing")
+                await db.set_trace_callback(following_callback, owner="following")
+                await db.execute("SELECT 1")
+
+        self.assertEqual(events, ["SELECT 1"])
+        self.assertIn("trace callback failed", "\n".join(logs.output))
+
+    async def test_named_progress_handler_removal_keeps_other_owner(self):
+        calls = []
+
+        def temporary_handler():
+            calls.append("temporary")
+            return 0
+
+        def permanent_handler():
+            calls.append("permanent")
+            return 1
+
+        async with aiosqlite.connect(self.db) as db:
+            await db.set_progress_handler(permanent_handler, 1, owner="audit")
+            await db.set_progress_handler(temporary_handler, 1, owner="checker")
+            with self.assertRaises(OperationalError):
+                await db.execute("CREATE TABLE progress_rules (id INTEGER)")
+
+            await db.set_progress_handler(None, 1, owner="checker")
+            calls.clear()
+            with self.assertRaises(OperationalError):
+                await db.execute("CREATE TABLE progress_rules (id INTEGER)")
+
+        self.assertIn("permanent", calls)
+
+    async def test_progress_handlers_use_smallest_owner_interval(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.set_progress_handler(lambda: 0, 100, owner="slow")
+            await db.set_progress_handler(lambda: 0, 1, owner="fast")
+            self.assertEqual(db._progress_handlers.interval, 1)
+
+            await db.set_progress_handler(None, 1, owner="fast")
+            self.assertEqual(db._progress_handlers.interval, 100)
+
+    async def test_closing_connection_releases_hook_references(self):
+        def authorizer_callback(*_args):
+            return sqlite3.SQLITE_OK
+
+        def progress_handler():
+            return 0
+
+        def trace_callback(_statement):
+            pass
+
+        db = await aiosqlite.connect(self.db)
+        authorizer_ref = weakref.ref(authorizer_callback)
+        progress_ref = weakref.ref(progress_handler)
+        trace_ref = weakref.ref(trace_callback)
+
+        await db.set_authorizer(authorizer_callback, owner="audit")
+        await db.set_progress_handler(progress_handler, 1, owner="audit")
+        await db.set_trace_callback(trace_callback, owner="audit")
+        await db.close()
+
+        del authorizer_callback, progress_handler, trace_callback
+        gc.collect()
+
+        self.assertIsNone(authorizer_ref())
+        self.assertIsNone(progress_ref())
+        self.assertIsNone(trace_ref())
 
     async def test_connect_error(self):
         bad_db = Path("/something/that/shouldnt/exist.db")
