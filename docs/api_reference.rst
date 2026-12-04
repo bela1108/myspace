@@ -49,6 +49,53 @@ API Reference
     :members:
 
 
+Parameter Commitment Tracing
+----------------------------
+
+Optional, opt-in review tracing for the named parameters carried by a hook
+call. Attach ParameterCommitmentAuditor to a PluginManager; every tracked call
+then yields a CommitmentReport that keeps the pre-call view, the declared
+allowed transformations and the post-call view apart and records, for each
+committed parameter, the ordered stages at which its value changed. The
+instrumentation runs the real hook and wrapper chain, so ordinary
+implementations, new-style wrappers, old-style hookwrappers and
+tryfirst/trylast ordering are preserved. Plain mappings and ordinary objects
+work without any commitment object.
+
+.. autoclass:: pluggy.ParameterCommitmentAuditor
+    :members:
+
+.. autoclass:: pluggy.ParameterCommitment
+    :members:
+
+.. autoclass:: pluggy.CommitmentReport
+    :members:
+
+.. autoclass:: pluggy.ParameterView
+    :members:
+
+.. autoclass:: pluggy.StageRecord
+    :members:
+
+.. autoclass:: pluggy.ParameterTrace
+    :members:
+
+.. autoclass:: pluggy.ParameterChange
+    :members:
+
+.. autoclass:: pluggy.TransformDeclaration
+    :members:
+
+.. autoclass:: pluggy.TransformDeclarationSet
+    :members:
+
+.. autoclass:: pluggy.CommittedParameters
+    :members:
+
+.. autoclass:: pluggy.TransformKind
+    :members:
+
+
 Warnings
 --------
 

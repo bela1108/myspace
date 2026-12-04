@@ -1,0 +1,10 @@
+Add an optional parameter-commitment tracing interface in the
+pluggy.commitment module for reviewers checking the approved parameters that
+hook implementations actually received. A new ParameterCommitmentAuditor
+records the pre-call view, the declared allowed transformations and the
+post-call view while following the existing hook and wrapper execution, and
+traces each parameter change to the exact implementation or wrapper stage
+that produced it. Plain mappings and uninstrumented hook calls keep working
+unchanged. A supplier-audit scenario script and a dedicated test suite
+demonstrate two implementations sharing one dictionary and per-parameter
+stage reporting.
