@@ -45,7 +45,13 @@ SECRET_KEY = "".join(random.choice(string.ascii_letters) for x in range(40))
 
 # Database specific
 
-DATABASES = {"default": env.db(default="sqlite:///")}
+DATABASES = {
+    "default": env.db(default="sqlite:///"),
+    # Two isolated local SQLite shards. In tests Django turns each empty
+    # SQLite NAME into its own shared in-memory database.
+    "approval_a": env.db("GUARDIAN_APPROVAL_A_DATABASE_URL", default="sqlite:///"),
+    "approval_b": env.db("GUARDIAN_APPROVAL_B_DATABASE_URL", default="sqlite:///"),
+}
 
 
 TEMPLATES = [

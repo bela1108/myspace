@@ -143,3 +143,29 @@ for project in projects:
     # No additional lookups needed to check permissions
     checker.has_perm('change_project', project)
 ```
+
+### Multiple databases (sharding)
+
+Guardian follows the database alias an object was loaded from. A queryset
+keeps its own database, and each model instance uses `instance._state.db`.
+This applies to direct permission models as well as generic
+`UserObjectPermission` / `GroupObjectPermission` rows. Pass `using=` when
+calling `prefetch_perms`, `has_perm`, `get_perms`, or `get_user_perms` /
+`get_group_perms` if you need to override the inferred alias explicitly.
+
+Prefetch groups querysets by `(database alias, model)`, so the number of
+queries depends on the number of databases and permission models, not on
+the number of objects. Cache entries also include the alias, which keeps
+the same primary key on two shards from sharing permissions.
+
+``` python
+checker = ObjectPermissionChecker(joe)
+checker.prefetch_perms([pending_a, approved_b])
+
+checker.has_perm("change_approval", pending_a)   # queries approval_a
+checker.has_perm("change_approval", approved_b)  # queries approval_b
+
+# Inspect routing decisions and the number of objects each query covered.
+for record in checker.get_query_log():
+    print(record["alias"], record["model"], record["operation"], record["objects"])
+```

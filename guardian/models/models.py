@@ -41,7 +41,8 @@ class BaseObjectPermission(models.Model):
             force_insert (bool): If True, the save will be forced to be an insert.
             force_update (bool): If True, the save will be forced to be an update.
         """
-        content_type = get_content_type(self.content_object)
+        using = kwargs.get("using") or self._state.db
+        content_type = get_content_type(self.content_object, using=using)
         if content_type != self.permission.content_type:
             raise ValidationError(
                 "Cannot persist permission not designed for "

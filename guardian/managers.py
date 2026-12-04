@@ -8,7 +8,7 @@ from django.db import models
 from django.db.models import Model, Q, QuerySet
 
 from guardian.conf import settings as guardian_settings
-from guardian.core import ObjectPermissionChecker
+from guardian.core import ObjectPermissionChecker, get_db_alias
 from guardian.ctypes import get_content_type, get_default_content_type
 from guardian.exceptions import ObjectNotPersisted
 
@@ -34,16 +34,20 @@ def _is_using_default_content_type() -> bool:
     return guardian_settings.GET_CONTENT_TYPE == _DEFAULT_CONTENT_TYPE_PATH
 
 
-def _ensure_permission(perm: _PermType, ctype: ContentType) -> Permission:
+def _ensure_permission(perm: _PermType, ctype: ContentType, using: str | None = None) -> Permission:
     if isinstance(perm, str):
-        perm = Permission.objects.get(content_type=ctype, codename=perm)
+        perm = Permission.objects.using(using).get(content_type=ctype, codename=perm)
+    elif using is not None and get_db_alias(perm) != using:
+        # A Permission loaded from another shard only carries a reusable PK;
+        # reload it on the target alias so Django's relation router accepts it.
+        perm = Permission.objects.using(using).get(pk=perm.pk)
 
     return perm
 
 
 def _get_perm_filter(perm: _PermType, model: Model | type[Model] | None = None, ctype: ContentType | None = None) -> Q:
     if isinstance(perm, Permission):
-        return Q(permission=perm)
+        return Q(permission_id=perm.pk)
 
     assert ctype is not None or model is not None
     if ctype is None and model is not None:
@@ -72,10 +76,12 @@ class BaseObjectPermissionManager(models.Manager):
         """Assigns permission with given `perm` for an instance `obj` and `user`."""
         if getattr(obj, "pk", None) is None:
             raise ObjectNotPersisted("Object %s needs to be persisted first" % obj)
-        ctype = get_content_type(obj)
-        permission = _ensure_permission(perm, ctype)
+        alias = get_db_alias(obj)
+        ctype = get_content_type(obj, using=alias)
+        permission = _ensure_permission(perm, ctype, using=alias)
 
-        kwargs = {"permission": permission, self.user_or_group_field: user_or_group}
+        identity_field = self.user_or_group_field
+        kwargs = {"permission": permission, f"{identity_field}_id": getattr(user_or_group, "pk", user_or_group)}
         if self.is_generic():
             kwargs["content_type"] = ctype
             kwargs["object_pk"] = obj.pk
@@ -83,7 +89,7 @@ class BaseObjectPermissionManager(models.Manager):
                 kwargs["defaults"] = {"content_object": obj}
         else:
             kwargs["content_object"] = obj
-        obj_perm, _ = self.get_or_create(**kwargs)
+        obj_perm, _ = self.using(alias).get_or_create(**kwargs)
         return obj_perm
 
     def bulk_assign_perm(
@@ -96,25 +102,31 @@ class BaseObjectPermissionManager(models.Manager):
         if isinstance(queryset, list):
             if not queryset:
                 return []
-            ctype = get_content_type(queryset[0])
+            alias = get_db_alias(queryset[0])
+            ctype = get_content_type(queryset[0], using=alias)
         else:
-            ctype = get_content_type(queryset.model)
+            alias = get_db_alias(queryset)
+            ctype = get_content_type(queryset.model, using=alias)
 
-        permission = _ensure_permission(perm, ctype)
+        permission = _ensure_permission(perm, ctype, using=alias)
         checker = ObjectPermissionChecker(user_or_group)
-        checker.prefetch_perms(queryset)
+        checker.prefetch_perms(queryset, using=alias)
 
         assigned_perms = []
         for instance in queryset:
             if not checker.has_perm(permission.codename, instance):
-                kwargs = {"permission": permission, self.user_or_group_field: user_or_group}
+                identity_field = self.user_or_group_field
+                kwargs = {
+                    "permission": permission,
+                    f"{identity_field}_id": getattr(user_or_group, "pk", user_or_group),
+                }
                 if self.is_generic():
                     kwargs["content_type"] = ctype
                     kwargs["object_pk"] = instance.pk
                 else:
                     kwargs["content_object"] = instance
                 assigned_perms.append(self.model(**kwargs))
-        self.model.objects.bulk_create(assigned_perms, ignore_conflicts=ignore_conflicts)
+        self.model.objects.using(alias).bulk_create(assigned_perms, ignore_conflicts=ignore_conflicts)
 
         return assigned_perms
 
@@ -124,8 +136,9 @@ class BaseObjectPermissionManager(models.Manager):
         """
         Bulk assigns given `perm` for the object `obj` to a set of users or a set of groups.
         """
-        ctype = get_content_type(obj)
-        permission = _ensure_permission(perm, ctype)
+        alias = get_db_alias(obj)
+        ctype = get_content_type(obj, using=alias)
+        permission = _ensure_permission(perm, ctype, using=alias)
 
         kwargs = {"permission": permission}
         if self.is_generic():
@@ -137,10 +150,10 @@ class BaseObjectPermissionManager(models.Manager):
         to_add = []
         field = self.user_or_group_field
         for user in users_or_groups:
-            kwargs[field] = user
+            kwargs[f"{field}_id"] = getattr(user, "pk", user)
             to_add.append(self.model(**kwargs))
 
-        return self.model.objects.bulk_create(to_add, ignore_conflicts=ignore_conflicts)
+        return self.model.objects.using(alias).bulk_create(to_add, ignore_conflicts=ignore_conflicts)
 
     def assign(self, perm: _PermType, user_or_group: Any, obj: Model) -> Any:
         """Depreciated function name left in for compatibility"""
@@ -160,13 +173,14 @@ class BaseObjectPermissionManager(models.Manager):
         if getattr(obj, "pk", None) is None:
             raise ObjectNotPersisted("Object %s needs to be persisted first" % obj)
 
-        filters = Q(**{self.user_or_group_field: user_or_group})
-        filters &= _get_perm_filter(perm, model=obj)
+        alias = get_db_alias(obj)
+        filters = Q(**{f"{self.user_or_group_field}_id": getattr(user_or_group, "pk", user_or_group)})
+        filters &= _get_perm_filter(perm, model=obj, ctype=get_content_type(obj, using=alias))
         if self.is_generic():
             filters &= Q(object_pk=obj.pk)
         else:
             filters &= Q(content_object__pk=obj.pk)
-        return self.filter(filters).delete()
+        return self.using(alias).filter(filters).delete()
 
     def bulk_remove_perm(self, perm: _PermType, user_or_group: Any, queryset: QuerySet | list) -> tuple[int, dict]:
         """
@@ -175,14 +189,16 @@ class BaseObjectPermissionManager(models.Manager):
         Uses `QuerySet.delete()`, which sends `pre_delete` and `post_delete`
         signals but does not call each object-permission instance's `delete()` method.
         """
-        filters = Q(**{self.user_or_group_field: user_or_group})
+        filters = Q(**{f"{self.user_or_group_field}_id": getattr(user_or_group, "pk", user_or_group)})
 
         if isinstance(queryset, list):
             if not queryset:
                 return (0, {})
-            ctype = get_content_type(queryset[0])
+            alias = get_db_alias(queryset[0])
+            ctype = get_content_type(queryset[0], using=alias)
         else:
-            ctype = get_content_type(queryset.model)
+            alias = get_db_alias(queryset)
+            ctype = get_content_type(queryset.model, using=alias)
 
         filters &= _get_perm_filter(perm, ctype=ctype)
         if self.is_generic():
@@ -193,13 +209,14 @@ class BaseObjectPermissionManager(models.Manager):
         else:
             filters &= Q(content_object__in=queryset)
 
-        return self.filter(filters).delete()
+        return self.using(alias).filter(filters).delete()
 
     def remove_perm_from_many(self, perm: _PermType, users_or_groups: Any, obj: Model) -> tuple[int, dict]:
         """
         Bulk removes given `perm` for the object `obj` from a set of users or a set of groups.
         """
-        ctype = get_content_type(obj)
+        alias = get_db_alias(obj)
+        ctype = get_content_type(obj, using=alias)
         filters = _get_perm_filter(perm, ctype=ctype)
         if self.is_generic():
             filters &= Q(object_pk=str(obj.pk))
@@ -213,7 +230,7 @@ class BaseObjectPermissionManager(models.Manager):
 
         filters &= Q(**{f"{self.user_or_group_field}_id__in": to_remove})
 
-        return self.filter(filters).delete()
+        return self.using(alias).filter(filters).delete()
 
 
 class UserObjectPermissionManager(BaseObjectPermissionManager):

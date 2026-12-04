@@ -21,6 +21,15 @@ class Post(models.Model):
         return self.title
 
 
+class Approval(models.Model):
+    """Minimal model used to exercise the same PK on different shards."""
+
+    status = models.CharField(max_length=32)
+
+    def __str__(self):
+        return f"Approval {self.pk}: {self.status}"
+
+
 class DynamicAccessor:
     def __init__(self):
         pass
