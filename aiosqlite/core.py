@@ -17,7 +17,7 @@ from typing import Any, Callable, Literal, Optional, Union
 from warnings import warn
 
 from .context import contextmanager
-from .cursor import Cursor
+from .cursor import Cursor, OperationToken
 
 __all__ = ["connect", "Connection", "Cursor"]
 
@@ -42,7 +42,9 @@ def set_exception(fut: asyncio.Future, e: BaseException) -> None:
 
 
 _STOP_RUNNING_SENTINEL = object()
-_TxQueue = SimpleQueue[tuple[Optional[asyncio.Future], Callable[[], Any]]]
+_TxQueue = SimpleQueue[
+    tuple[Optional[asyncio.Future], Callable[[], Any], Optional[OperationToken]]
+]
 
 
 def _connection_worker_thread(tx: _TxQueue):
@@ -56,7 +58,13 @@ def _connection_worker_thread(tx: _TxQueue):
         # even after connection is closed (so we can finalize all
         # futures)
 
-        future, function = tx.get()
+        future, function, token = tx.get()
+
+        if token is not None and token.cancelled:
+            error = sqlite3.ProgrammingError(token.error_message)
+            if future:
+                future.get_loop().call_soon_threadsafe(set_exception, future, error)
+            continue
 
         try:
             LOG.debug("executing %s", function)
@@ -73,6 +81,10 @@ def _connection_worker_thread(tx: _TxQueue):
             LOG.debug("returning exception %s", e)
             if future:
                 future.get_loop().call_soon_threadsafe(set_exception, future, e)
+            else:
+                LOG.debug(
+                    "ignoring exception from background operation %s", function
+                )
 
 
 class Connection:
@@ -128,7 +140,7 @@ class Connection:
         except Exception:
             future = None
 
-        self._tx.put_nowait((future, close_and_stop))
+        self._tx.put_nowait((future, close_and_stop, None))
         return future
 
     @property
@@ -155,7 +167,7 @@ class Connection:
         function = partial(fn, *args, **kwargs)
         future = asyncio.get_event_loop().create_future()
 
-        self._tx.put_nowait((future, function))
+        self._tx.put_nowait((future, function, None))
 
         return await future
 
@@ -164,7 +176,7 @@ class Connection:
         if self._connection is None:
             try:
                 future = asyncio.get_event_loop().create_future()
-                self._tx.put_nowait((future, self._connector))
+                self._tx.put_nowait((future, self._connector, None))
                 self._connection = await future
             except BaseException:
                 self.stop()

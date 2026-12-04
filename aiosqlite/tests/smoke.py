@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from sqlite3 import OperationalError
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from unittest import IsolatedAsyncioTestCase, SkipTest
 from unittest.mock import patch
 
@@ -450,6 +450,175 @@ class SmokeTest(IsolatedAsyncioTestCase):
                 await task
             except sqlite3.ProgrammingError:
                 pass
+
+    async def test_owned_cursor_cancels_queued_fetches(self):
+        db = await aiosqlite.connect(":memory:")
+        before_fetch = Event()
+        release_fetch = Event()
+
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+
+        original_fetchmany = cursor._cursor.fetchmany
+
+        def blocked_fetchmany(size):
+            before_fetch.set()
+            release_fetch.wait(5)
+            return original_fetchmany(size)
+
+        fetch_task = asyncio.ensure_future(cursor._fetch(blocked_fetchmany, 1))
+        await asyncio.sleep(0)
+        before_fetch.wait(5)
+        self.assertTrue(before_fetch.is_set())
+        queued_fetch = asyncio.ensure_future(cursor.fetchmany(1))
+        await asyncio.sleep(0)
+        self.assertFalse(fetch_task.done())
+        self.assertFalse(queued_fetch.done())
+
+        cursor.cancel()
+        release_fetch.set()
+
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor cancelled"):
+            await queued_fetch
+        with self.assertRaises(sqlite3.ProgrammingError):
+            await fetch_task
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor cancelled"):
+            await cursor.fetchmany(1)
+        self.assertEqual(await db.execute_fetchall("select 2"), [(2,)])
+        await db.close()
+
+    async def test_owned_cursor_close_does_not_block_public_query(self):
+        db = await aiosqlite.connect(":memory:")
+        before_fetch = Event()
+        release_fetch = Event()
+
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+        original_fetchmany = cursor._cursor.fetchmany
+
+        def blocked_fetchmany(size):
+            before_fetch.set()
+            release_fetch.wait(5)
+            return original_fetchmany(size)
+
+        fetch_task = asyncio.ensure_future(cursor._fetch(blocked_fetchmany, 1))
+        await asyncio.sleep(0)
+        before_fetch.wait(5)
+
+        await cursor.close()
+        self.assertTrue(cursor._close_queued)
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor closed"):
+            await cursor.fetchmany(1)
+
+        public_query = asyncio.ensure_future(db.execute_fetchall("select 2"))
+        await asyncio.sleep(0)
+        self.assertFalse(public_query.done())
+        release_fetch.set()
+        with self.assertRaises(sqlite3.ProgrammingError):
+            await fetch_task
+        self.assertEqual(await public_query, [(2,)])
+        await db.close()
+
+    async def test_owned_cursor_keeps_returned_rows_after_cancel(self):
+        db = await aiosqlite.connect(":memory:")
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+
+        rows = await cursor.fetchmany(1)
+        self.assertEqual(rows, [(1,)])
+
+        cursor.cancel()
+        self.assertEqual(rows, [(1,)])
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor cancelled"):
+            await cursor.fetchmany(1)
+
+        await db.close()
+
+    async def test_owned_cursor_completed_fetch_is_not_retroactively_cancelled(self):
+        db = await aiosqlite.connect(":memory:")
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+
+        fetch_task = asyncio.ensure_future(cursor.fetchmany(1))
+        rows = await fetch_task
+        fetch_task.cancel()
+        await asyncio.sleep(0)
+
+        self.assertEqual(rows, [(1,)])
+        self.assertEqual(await cursor.fetchmany(1), [])
+        await db.close()
+
+    async def test_owned_cursor_distinguishes_cancel_and_close_errors(self):
+        db = await aiosqlite.connect(":memory:")
+        unowned_cursor = await db.execute("select 1")
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "not owned"):
+            unowned_cursor.cancel()
+
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+        cursor.cancel()
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor cancelled"):
+            await cursor.fetchmany(1)
+
+        await cursor.close()
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor closed"):
+            cursor.cancel()
+        await db.close()
+
+    async def test_owned_cursor_consumer_cancellation_invalidates_fetch(self):
+        db = await aiosqlite.connect(":memory:")
+        before_fetch = Event()
+        release_fetch = Event()
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+        original_fetchmany = cursor._cursor.fetchmany
+
+        def blocked_fetchmany(size):
+            before_fetch.set()
+            release_fetch.wait(5)
+            return original_fetchmany(size)
+
+        fetch_task = asyncio.ensure_future(cursor._fetch(blocked_fetchmany, 1))
+        await asyncio.sleep(0)
+        before_fetch.wait(5)
+        fetch_task.cancel()
+        release_fetch.set()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await fetch_task
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor cancelled"):
+            await cursor.fetchmany(1)
+        self.assertEqual(await db.execute_fetchall("select 2"), [(2,)])
+        await db.close()
+
+    async def test_owned_cursor_close_rejects_queued_fetch(self):
+        db = await aiosqlite.connect(":memory:")
+        before_fetch = Event()
+        release_fetch = Event()
+        cursor = await db.execute("select 1")
+        cursor.take_ownership()
+        original_fetchmany = cursor._cursor.fetchmany
+
+        def blocked_fetchmany(size):
+            before_fetch.set()
+            release_fetch.wait(5)
+            return original_fetchmany(size)
+
+        fetch_task = asyncio.ensure_future(cursor._fetch(blocked_fetchmany, 1))
+        await asyncio.sleep(0)
+        before_fetch.wait(5)
+        queued_fetch = asyncio.ensure_future(cursor.fetchmany(1))
+        await asyncio.sleep(0)
+
+        await cursor.close()
+        release_fetch.set()
+
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor closed"):
+            await queued_fetch
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "Cursor closed"):
+            await fetch_task
+        self.assertEqual(await db.execute_fetchall("select 2"), [(2,)])
+        await db.close()
 
     async def test_close_blocking_until_transaction_queue_empty(self):
         db = await aiosqlite.connect(self.db)

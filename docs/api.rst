@@ -18,6 +18,12 @@ Cursors
 .. autoclass:: aiosqlite.cursor.Cursor
     :special-members: __aiter__, __anext__, __aenter__, __aexit__
 
+Call :meth:`~aiosqlite.Cursor.take_ownership` to opt a cursor into explicit
+fetch ownership. Owned cursors reject queued and future fetches with
+:class:`sqlite3.ProgrammingError` after :meth:`~aiosqlite.Cursor.cancel`, while
+:meth:`~aiosqlite.Cursor.close` reports the distinct ``Cursor closed`` error.
+Rows already returned to the caller remain valid after cancellation.
+
 Errors
 ------
 
@@ -48,4 +54,3 @@ Advanced
 .. autofunction:: register_adapter
 
 .. autofunction:: register_converter
-
