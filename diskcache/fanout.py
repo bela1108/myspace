@@ -372,6 +372,45 @@ class FanoutCache:
         except Timeout:
             return False
 
+    def claim(self, key, default=None, retry=False):
+        """Declare an exclusive, single-use claim for `key` in its shard.
+
+        If database timeout occurs then returns `default` unless `retry` is
+        set to `True` (default `False`).
+
+        :param key: key for item
+        :param default: value to return if key is missing or already claimed
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: :class:`diskcache.Claim` for the item or `default`
+
+        """
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        try:
+            return shard.claim(key, default, retry)
+        except Timeout:
+            return default
+
+    def consume(self, key, default=None, read=False, retry=False):
+        """Retrieve and confirm a one-time value in its shard.
+
+        If database timeout occurs then returns `default` unless `retry` is
+        set to `True` (default `False`).
+
+        :param key: key for item
+        :param default: value to return if key is missing or already claimed
+        :param bool read: if True, return a file handle for binary values
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: claimed value or `default`
+
+        """
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        try:
+            return shard.consume(key, default, read, retry)
+        except Timeout:
+            return default
+
     def __delitem__(self, key):
         """Delete corresponding item for `key` from cache.
 

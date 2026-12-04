@@ -67,6 +67,14 @@ METADATA = {
     'misses': 0,
 }
 
+# Rows with an active claim are reserved for the holder of the claim token.
+# The subquery is appended to normal cache lookups so that a claimed value is
+# not visible through the ordinary get/pop/queue APIs.
+UNCLAIMED = (
+    ' AND NOT EXISTS (SELECT 1 FROM Claims'
+    ' WHERE Claims.key = Cache.key AND Claims.raw = Cache.raw)'
+)
+
 EVICTION_POLICY = {
     'none': {
         'init': None,
@@ -384,6 +392,344 @@ class EmptyDirWarning(UserWarning):
     """Warning used by Cache.check for empty directories."""
 
 
+class Claim:
+    """Exclusive, single-use claim on a cache value.
+
+    A claim is created with :meth:`Cache.claim`.  It deliberately separates
+    the three phases of one-time use: declaration, body retrieval, and final
+    confirmation.  Reading the body marks the claim as learned.  If the claim
+    is abandoned before the body is read then the value becomes available to
+    another claimant.  Abandoning after the body is read consumes the value
+    and it is never exposed again.
+
+    Claim objects are handles; they must not be shared between threads or
+    processes.  The underlying reservation is stored in SQLite so concurrent
+    handles and separate :class:`Cache` instances observe the same claim.
+    """
+
+    def __init__(
+        self,
+        cache,
+        key,
+        token,
+        rowid,
+        store_time,
+        expire_time,
+        tag,
+        size,
+        mode,
+        filename,
+        value,
+        claimed_at,
+    ):
+        self._cache = cache
+        self._key = key
+        self._token = token
+        self._rowid = rowid
+        self._store_time = store_time
+        self._expire_time = expire_time
+        self._tag = tag
+        self._size = size
+        self._mode = mode
+        self._filename = filename
+        self._value = value
+        self._claimed_at = claimed_at
+        self._result = ENOVAL
+        self._read = False
+        self._confirmed = False
+        self._abandoned = False
+        self._closed = False
+
+    def __repr__(self):
+        return '<Claim key=%r token=%r active=%r>' % (
+            self._key,
+            self._token,
+            self.active,
+        )
+
+    def __bool__(self):
+        return self.active
+
+    @property
+    def key(self):
+        """Key reserved by this claim."""
+        return self._key
+
+    @property
+    def token(self):
+        """Opaque token identifying this reservation."""
+        return self._token
+
+    @property
+    def expire_time(self):
+        """Expiration time captured by the claim."""
+        return self._expire_time
+
+    @property
+    def tag(self):
+        """Tag captured by the claim."""
+        return self._tag
+
+    @property
+    def size(self):
+        """Size captured by the claim."""
+        return self._size
+
+    @property
+    def claimed_at(self):
+        """Time at which the claim was declared."""
+        return self._claimed_at
+
+    @property
+    def active(self):
+        """True while the claim can still be read or confirmed."""
+        return not (self._closed or self._confirmed or self._abandoned)
+
+    @property
+    def has_body(self):
+        """True after the body has been learned by this handle."""
+        return self._read
+
+    @property
+    def confirmed(self):
+        """True after the claim has been finally confirmed."""
+        return self._confirmed
+
+    @property
+    def abandoned(self):
+        """True after the claim has been abandoned."""
+        return self._abandoned
+
+    @property
+    def value(self):
+        """Return the claimed value, retrieving the body if necessary."""
+        return self.read()
+
+    def read(self, default=None, read=False, retry=False):
+        """Retrieve the body of the claimed value.
+
+        The database reservation is marked as read before the value is
+        fetched.  If fetching fails because the backing file disappeared, the
+        mark is cleared so that an explicit :meth:`abandon` can still release
+        a value that was never learned.  Repeated reads on the same handle
+        return the same result.
+
+        :param default: value returned when the claim is no longer active
+        :param bool read: if True, return a file handle for binary values
+        :param bool retry: retry if the database timeout occurs (default False)
+        :return: claimed value or `default`
+        """
+        if not self.active:
+            return default
+
+        if self._result is not ENOVAL:
+            return self._result
+
+        cache = self._cache
+        now = time.time()
+
+        with cache._transact(retry) as (sql, cleanup):
+            rows = sql(
+                'SELECT expire_time, mode, filename, value FROM Claims'
+                ' WHERE token = ?',
+                (self._token,),
+            ).fetchall()
+
+            if not rows:
+                self._closed = True
+                return default
+
+            ((expire_time, mode, filename, value),) = rows
+
+            if expire_time is not None and expire_time < now:
+                rows = sql(
+                    'SELECT rowid, store_time, filename FROM Cache'
+                    ' WHERE rowid = ?',
+                    (self._rowid,),
+                ).fetchall()
+
+                if rows:
+                    ((rowid, store_time, db_filename),) = rows
+
+                    if store_time == self._store_time:
+                        sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
+                        cleanup(db_filename or filename)
+                    else:
+                        cleanup(filename)
+                else:
+                    cleanup(filename)
+
+                sql('DELETE FROM Claims WHERE token = ?', (self._token,))
+                self._closed = True
+                return default
+
+            sql(
+                'UPDATE Claims SET read = 1 WHERE token = ?',
+                (self._token,),
+            )
+
+        try:
+            result = cache._disk.fetch(mode, filename, value, read)
+        except IOError:
+            with cache._transact(retry) as (sql, _):
+                sql(
+                    'UPDATE Claims SET read = 0 WHERE token = ?',
+                    (self._token,),
+                )
+            return default
+
+        self._read = True
+        if not (read and hasattr(result, 'read')):
+            self._result = result
+        return result
+
+    def get(self, default=None, read=False, retry=False):
+        """Alias for :meth:`read`."""
+        return self.read(default, read, retry)
+
+    def fetch(self, default=None, read=False, retry=False):
+        """Alias for :meth:`read`."""
+        return self.read(default, read, retry)
+
+    def body(self, default=None, read=False, retry=False):
+        """Alias for :meth:`read`."""
+        return self.read(default, read, retry)
+
+    def confirm(self, retry=False):
+        """Finalize the claim and remove the claimed item from the cache.
+
+        Confirmation is idempotent.  If the underlying cache row was replaced
+        after the claim was declared, the replacement is left in place and
+        only the stale reservation is removed.
+
+        :param bool retry: retry if the database timeout occurs (default False)
+        :return: True if the reservation was confirmed
+        """
+        if self._confirmed:
+            return True
+
+        if self._abandoned:
+            return False
+
+        cache = self._cache
+
+        with cache._transact(retry) as (sql, cleanup):
+            rows = sql(
+                'SELECT rowid, store_time, filename FROM Claims'
+                ' WHERE token = ?',
+                (self._token,),
+            ).fetchall()
+
+            if not rows:
+                self._closed = True
+                return False
+
+            ((rowid, store_time, filename),) = rows
+            rows = sql(
+                'SELECT rowid, store_time FROM Cache WHERE rowid = ?',
+                (rowid,),
+            ).fetchall()
+
+            if rows:
+                ((db_rowid, db_store_time),) = rows
+
+                if db_store_time == store_time:
+                    sql('DELETE FROM Cache WHERE rowid = ?', (db_rowid,))
+
+            sql('DELETE FROM Claims WHERE token = ?', (self._token,))
+            cleanup(filename)
+
+        self._confirmed = True
+        return True
+
+    def abandon(self, retry=False):
+        """Give up the claim.
+
+        When called before the body is learned the reservation is released and
+        the value remains available to the next claimant.  When called after
+        the body is learned the value is consumed instead, so another handle
+        can never receive it.
+
+        :param bool retry: retry if the database timeout occurs (default False)
+        :return: True if the reservation was abandoned
+        """
+        if self._confirmed:
+            return False
+
+        if self._abandoned:
+            return True
+
+        cache = self._cache
+
+        with cache._transact(retry) as (sql, cleanup):
+            rows = sql(
+                'SELECT rowid, store_time, filename, read FROM Claims'
+                ' WHERE token = ?',
+                (self._token,),
+            ).fetchall()
+
+            if not rows:
+                self._closed = True
+                return False
+
+            ((rowid, store_time, filename, was_read),) = rows
+
+            if was_read:
+                rows = sql(
+                    'SELECT rowid, store_time, filename FROM Cache'
+                    ' WHERE rowid = ?',
+                    (rowid,),
+                ).fetchall()
+
+                if rows:
+                    ((db_rowid, db_store_time, db_filename),) = rows
+
+                    if db_store_time == store_time:
+                        sql('DELETE FROM Cache WHERE rowid = ?', (db_rowid,))
+                        cleanup(db_filename or filename)
+                    else:
+                        cleanup(filename)
+                else:
+                    cleanup(filename)
+
+            sql('DELETE FROM Claims WHERE token = ?', (self._token,))
+
+        self._abandoned = True
+        return True
+
+    commit = confirm
+    ack = confirm
+    acknowledge = confirm
+    finish = confirm
+    complete = confirm
+
+    release = abandon
+    cancel = abandon
+    rollback = abandon
+    discard = abandon
+    give_up = abandon
+    return_ = abandon
+
+    def retry(self, retry=True):
+        """Try to obtain a new claim after this handle was closed."""
+        if self.active:
+            return self
+
+        return self._cache.claim(self._key, retry=retry)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if self._confirmed or self._abandoned:
+            return False
+
+        # An unconfirmed body is consumed rather than silently released.  An
+        # unread body is safe to release for the next claimant.
+        self.abandon(retry=True)
+        return False
+
+
 def args_to_key(base, args, kwargs, typed, ignore):
     """Create cache key out of function arguments.
 
@@ -532,6 +878,32 @@ class Cache:
         sql(
             'CREATE INDEX IF NOT EXISTS Cache_expire_time ON'
             ' Cache (expire_time) WHERE expire_time IS NOT NULL'
+        )
+
+        # Reservations for the explicit one-time-use interface.  Cache rows
+        # remain in place until confirmation so their files and metadata
+        # continue to use the ordinary SQLite and disk value machinery.
+
+        sql(
+            'CREATE TABLE IF NOT EXISTS Claims ('
+            ' token TEXT PRIMARY KEY,'
+            ' key BLOB NOT NULL,'
+            ' raw INTEGER NOT NULL,'
+            ' rowid INTEGER NOT NULL,'
+            ' store_time REAL,'
+            ' expire_time REAL,'
+            ' tag BLOB,'
+            ' size INTEGER DEFAULT 0,'
+            ' mode INTEGER DEFAULT 0,'
+            ' filename TEXT,'
+            ' value BLOB,'
+            ' read INTEGER DEFAULT 0,'
+            ' claim_time REAL)'
+        )
+
+        sql(
+            'CREATE UNIQUE INDEX IF NOT EXISTS Claims_key_raw ON'
+            ' Claims(key, raw)'
         )
 
         query = EVICTION_POLICY[self.eviction_policy]['init']
@@ -794,6 +1166,10 @@ class Cache:
         # need cleanup.
 
         with self._transact(retry, filename) as (sql, cleanup):
+            sql(
+                'DELETE FROM Claims WHERE key = ? AND raw = ?',
+                (db_key, raw),
+            )
             rows = sql(
                 'SELECT rowid, filename FROM Cache'
                 ' WHERE key = ? AND raw = ?',
@@ -888,16 +1264,16 @@ class Cache:
             ' ORDER BY expire_time LIMIT ?'
         )
 
-        select_expired = select_expired_template % 'filename'
+        select_expired = select_expired_template % 'rowid, filename'
         rows = sql(select_expired, (now, cull_limit)).fetchall()
 
         if rows:
-            delete_expired = 'DELETE FROM Cache WHERE rowid IN (%s)' % (
-                select_expired_template % 'rowid'
-            )
-            sql(delete_expired, (now, cull_limit))
+            rowids = ','.join(str(row[0]) for row in rows)
+            delete_expired = 'DELETE FROM Cache WHERE rowid IN (%s)' % rowids
+            sql(delete_expired)
+            sql('DELETE FROM Claims WHERE rowid IN (%s)' % rowids)
 
-            for (filename,) in rows:
+            for _, filename in rows:
                 cleanup(filename)
 
             cull_limit -= len(rows)
@@ -912,16 +1288,18 @@ class Cache:
         if select_policy is None or self.volume() < self.size_limit:
             return
 
-        select_filename = select_policy.format(fields='filename', now=now)
+        select_filename = select_policy.format(
+            fields='rowid, filename', now=now
+        )
         rows = sql(select_filename, (cull_limit,)).fetchall()
 
         if rows:
-            delete = 'DELETE FROM Cache WHERE rowid IN (%s)' % (
-                select_policy.format(fields='rowid', now=now)
-            )
-            sql(delete, (cull_limit,))
+            rowids = ','.join(str(row[0]) for row in rows)
+            delete = 'DELETE FROM Cache WHERE rowid IN (%s)' % rowids
+            sql(delete)
+            sql('DELETE FROM Claims WHERE rowid IN (%s)' % rowids)
 
-            for (filename,) in rows:
+            for _, filename in rows:
                 cleanup(filename)
 
     def touch(self, key, expire=None, retry=False):
@@ -1006,6 +1384,10 @@ class Cache:
                     cleanup(filename)
                     return False
 
+                sql(
+                    'DELETE FROM Claims WHERE key = ? AND raw = ?',
+                    (db_key, raw),
+                )
                 cleanup(old_filename)
                 self._row_update(rowid, now, columns)
             else:
@@ -1120,6 +1502,140 @@ class Cache:
         """
         return self.incr(key, -delta, default, retry)
 
+    def claim(self, key, default=None, retry=False):
+        """Declare an exclusive, single-use claim for `key`.
+
+        The claim is atomic and is stored in SQLite, so separate handles and
+        separate cache instances sharing the same directory can claim a value
+        at most once.  A claimed value is hidden from ordinary reads, pops,
+        pulls, and iteration until the claim is confirmed or abandoned.
+
+        This method performs only the declaration phase.  Use the returned
+        :class:`Claim` to retrieve the body with :meth:`Claim.read`, then
+        confirm with :meth:`Claim.confirm`, or release an unread claim with
+        :meth:`Claim.abandon`.
+
+        Raises :exc:`Timeout` error when database timeout occurs and `retry` is
+        `False` (default).
+
+        :param key: key for item
+        :param default: value to return if key is missing or already claimed
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: :class:`Claim` for the item or `default`
+        :raises Timeout: if database timeout occurs
+
+        """
+        db_key, raw = self._disk.put(key)
+        now = time.time()
+        token = codecs.encode(os.urandom(16), 'hex').decode('utf-8')
+        select = (
+            'SELECT rowid, store_time, expire_time, tag, size, mode,'
+            ' filename, value FROM Cache'
+            ' WHERE key = ? AND raw = ?'
+            ' AND (expire_time IS NULL OR expire_time > ?)'
+        ) + UNCLAIMED
+
+        with self._transact(retry) as (sql, _):
+            rows = sql(select, (db_key, raw, now)).fetchall()
+
+            if not rows:
+                return default
+
+            (
+                (rowid, store_time, expire_time, tag, size, mode, filename,
+                 value),
+            ) = rows  # noqa: E127
+
+            try:
+                sql(
+                    'INSERT INTO Claims('
+                    ' token, key, raw, rowid, store_time, expire_time, tag,'
+                    ' size, mode, filename, value, read, claim_time'
+                    ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (
+                        token,
+                        db_key,
+                        raw,
+                        rowid,
+                        store_time,
+                        expire_time,
+                        tag,
+                        size,
+                        mode,
+                        filename,
+                        value,
+                        0,
+                        now,
+                    ),
+                )
+            except sqlite3.IntegrityError:
+                return default
+
+        return Claim(
+            self,
+            key,
+            token,
+            rowid,
+            store_time,
+            expire_time,
+            tag,
+            size,
+            mode,
+            filename,
+            value,
+            now,
+        )
+
+    claim_once = claim
+    declare = claim
+    reserve = claim
+    acquire = claim
+    lease = claim
+    checkout = claim
+
+    def consume(self, key, default=None, read=False, retry=False):
+        """Retrieve and confirm a one-time value in a single call.
+
+        This is a convenience wrapper around :meth:`claim`, :meth:`Claim.read`,
+        and :meth:`Claim.confirm`.  Use the explicit phases when the caller
+        may cancel while waiting or needs to decide whether to confirm.
+
+        :param key: key for item
+        :param default: value to return if key is missing or already claimed
+        :param bool read: if True, return a file handle for binary values
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: claimed value or `default`
+        :raises Timeout: if database timeout occurs
+
+        """
+        claimed = self.claim(key, default=ENOVAL, retry=retry)
+
+        if claimed is ENOVAL:
+            return default
+
+        value = claimed.read(default=ENOVAL, read=read, retry=retry)
+
+        if value is ENOVAL:
+            claimed.abandon(retry=retry)
+            return default
+
+        claimed.confirm(retry=retry)
+        return value
+
+    get_once = consume
+
+    def confirm(self, claim, retry=False):
+        """Confirm a :class:`Claim` returned by :meth:`claim`."""
+        return claim.confirm(retry=retry)
+
+    def release(self, claim, retry=False):
+        """Abandon a :class:`Claim` returned by :meth:`claim`."""
+        return claim.abandon(retry=retry)
+
+    commit = confirm
+    ack = confirm
+    abandon = release
+
     def get(
         self,
         key,
@@ -1152,7 +1668,7 @@ class Cache:
             'SELECT rowid, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
-        )
+        ) + UNCLAIMED
 
         if expire_time and tag:
             default = (default, None, None)
@@ -1265,7 +1781,7 @@ class Cache:
             'SELECT rowid FROM Cache'
             ' WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
-        )
+        ) + UNCLAIMED
 
         rows = sql(select, (db_key, raw, time.time())).fetchall()
 
@@ -1298,7 +1814,7 @@ class Cache:
             'SELECT rowid, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
-        )
+        ) + UNCLAIMED
 
         if expire_time and tag:
             default = default, None, None
@@ -1360,6 +1876,7 @@ class Cache:
 
             ((rowid, filename),) = rows
             sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
+            sql('DELETE FROM Claims WHERE rowid = ?', (rowid,))
             cleanup(filename)
 
             return True
@@ -1557,6 +2074,7 @@ class Cache:
         select = (
             'SELECT rowid, key, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE ? < key AND key < ? AND raw = 1'
+        ) + UNCLAIMED + (
             ' ORDER BY key %s LIMIT 1'
         ) % order[side]
 
@@ -1672,6 +2190,7 @@ class Cache:
         select = (
             'SELECT rowid, key, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE ? < key AND key < ? AND raw = 1'
+        ) + UNCLAIMED + (
             ' ORDER BY key %s LIMIT 1'
         ) % order[side]
 
@@ -1744,7 +2263,9 @@ class Cache:
         order = ('ASC', 'DESC')
         select = (
             'SELECT rowid, key, raw, expire_time, tag, mode, filename, value'
-            ' FROM Cache ORDER BY rowid %s LIMIT 1'
+            ' FROM Cache WHERE 1 = 1'
+        ) + UNCLAIMED + (
+            ' ORDER BY rowid %s LIMIT 1'
         ) % order[last]
 
         while True:
@@ -2129,7 +2650,9 @@ class Cache:
         if select_policy is None:
             return 0
 
-        select_filename = select_policy.format(fields='filename', now=now)
+        select_filename = select_policy.format(
+            fields='rowid, filename', now=now
+        )
 
         try:
             while self.volume() > self.size_limit:
@@ -2140,13 +2663,12 @@ class Cache:
                         break
 
                     count += len(rows)
-                    delete = (
-                        'DELETE FROM Cache WHERE rowid IN (%s)'
-                        % select_policy.format(fields='rowid', now=now)
-                    )
-                    sql(delete, (10,))
+                    rowids = ','.join(str(row[0]) for row in rows)
+                    delete = 'DELETE FROM Cache WHERE rowid IN (%s)' % rowids
+                    sql(delete)
+                    sql('DELETE FROM Claims WHERE rowid IN (%s)' % rowids)
 
-                    for (filename,) in rows:
+                    for _, filename in rows:
                         cleanup(filename)
         except Timeout:
             raise Timeout(count) from None
@@ -2194,7 +2716,9 @@ class Cache:
                         break
 
                     count += len(rows)
-                    sql(delete % ','.join(str(row[0]) for row in rows))
+                    rowids = ','.join(str(row[0]) for row in rows)
+                    sql(delete % rowids)
+                    sql('DELETE FROM Claims WHERE rowid IN (%s)' % rowids)
 
                     for row in rows:
                         args[arg_index] = row[row_index]
@@ -2226,22 +2750,26 @@ class Cache:
 
         if reverse:
             select = (
-                'SELECT key, raw FROM Cache'
+                'SELECT key, raw FROM Cache WHERE 1 = 1'
+            ) + UNCLAIMED + (
                 ' ORDER BY key DESC, raw DESC LIMIT 1'
             )
             iterate = (
                 'SELECT key, raw FROM Cache'
-                ' WHERE key = ? AND raw < ? OR key < ?'
+                ' WHERE (key = ? AND raw < ? OR key < ?)'
+            ) + UNCLAIMED + (
                 ' ORDER BY key DESC, raw DESC LIMIT ?'
             )
         else:
             select = (
-                'SELECT key, raw FROM Cache'
+                'SELECT key, raw FROM Cache WHERE 1 = 1'
+            ) + UNCLAIMED + (
                 ' ORDER BY key ASC, raw ASC LIMIT 1'
             )
             iterate = (
                 'SELECT key, raw FROM Cache'
-                ' WHERE key = ? AND raw > ? OR key > ?'
+                ' WHERE (key = ? AND raw > ? OR key > ?)'
+            ) + UNCLAIMED + (
                 ' ORDER BY key ASC, raw ASC LIMIT ?'
             )
 
@@ -2279,6 +2807,7 @@ class Cache:
         select = (
             'SELECT rowid, key, raw FROM Cache'
             ' WHERE ? < rowid AND rowid < ?'
+        ) + UNCLAIMED + (
             ' ORDER BY rowid %s LIMIT ?'
         ) % ('ASC' if ascending else 'DESC')
 

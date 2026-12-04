@@ -13,6 +13,16 @@ Read the :ref:`Cache tutorial <tutorial-cache>` for example usage.
    :special-members:
    :exclude-members: __weakref__
 
+Claim
+-----
+
+Returned by :meth:`diskcache.Cache.claim` for explicit single-use access.
+
+.. autoclass:: diskcache.Claim
+   :members:
+   :special-members:
+   :exclude-members: __weakref__
+
 FanoutCache
 -----------
 
