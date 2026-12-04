@@ -207,6 +207,41 @@ class LogEntryManager(models.Manager):
 
         return self.filter(content_type=content_type)
 
+    def get_for_redaction_key(self, key):
+        """
+        Get log entries carrying an approved redaction clue. This is the restricted
+        entry point used to correlate entries whose actor identifiers were withdrawn.
+
+        :param key: The redaction clue, as computed by
+            :py:func:~auditlog.redaction.compute_redaction_key.
+        :type key: str
+        :return: QuerySet of log entries carrying the given redaction clue.
+        :rtype: QuerySet
+        """
+        if not key:
+            return self.none()
+
+        return self.filter(actor_redaction_key=key)
+
+    def get_for_actor_clue(self, actor):
+        """
+        Get log entries for a single actor identity, both the rows that still carry
+        the actor reference and the rows whose identifiers were withdrawn and now
+        only carry the redaction clue. The clue is derived from the actor's primary
+        key, never from the display name, so same-named accounts are never mixed up.
+
+        :param actor: The user to get the log entries for.
+        :return: QuerySet of log entries for the given actor identity.
+        :rtype: QuerySet
+        """
+        from auditlog.redaction import compute_redaction_key
+
+        if actor is None or actor.pk is None:
+            return self.none()
+
+        key = compute_redaction_key(actor.pk, getattr(actor, "email", None))
+        return self.filter(Q(actor=actor) | Q(actor_redaction_key=key))
+
     def _get_pk_value(self, instance):
         """
         Get the primary key field value for a model instance.
@@ -387,6 +422,13 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    actor_redaction_key = models.CharField(
+        blank=True,
+        null=True,
+        max_length=64,
+        db_index=True,
+        verbose_name=_("actor redaction key"),
+    )
 
     objects = LogEntryManager()
 
@@ -396,6 +438,12 @@ class AbstractLogEntry(models.Model):
         ordering = ["-timestamp"]
         verbose_name = _("log entry")
         verbose_name_plural = _("log entries")
+        permissions = [
+            (
+                "view_actor_redaction_clue",
+                _("Can view actor redaction clues"),
+            )
+        ]
 
     def __str__(self):
         if self.action == self.Action.CREATE:
@@ -408,6 +456,22 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    @property
+    def actor_display(self):
+        """
+        :return: A displayable actor label that never leaks withdrawn identifiers.
+            Redacted entries only show the configured label; the clue itself is
+            reserved for restricted views via
+            :py:func:~auditlog.redaction.get_redacted_actor_label.
+        """
+        from auditlog.redaction import get_redacted_actor_label
+
+        if self.actor_id:
+            return smart_str(self.actor)
+        if self.actor_redaction_key:
+            return get_redacted_actor_label()
+        return str(_("system"))
 
     @property
     def changes_dict(self):

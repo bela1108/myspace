@@ -15,6 +15,7 @@ from django.utils.timezone import is_aware, localtime
 from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
+from auditlog.redaction import get_redacted_actor_label
 from auditlog.render import get_field_verbose_name, render_logentry_changes_html
 from auditlog.signals import accessed
 
@@ -44,7 +45,25 @@ class LogEntryAdminMixin:
                 return "%s" % (obj.actor)
             return format_html('<a href="{}">{}</a>', link, obj.actor)
 
+        if obj.actor_redaction_key:
+            if self._can_view_redaction_clue():
+                url = self._add_query_parameter(
+                    "actor_redaction_key", obj.actor_redaction_key
+                )
+                label = get_redacted_actor_label(obj.actor_redaction_key)
+                return format_html('<a href="{}">{}</a>', url, label)
+            # General lists only get the plain label, never the clue.
+            return get_redacted_actor_label()
+
         return "system"
+
+    def _can_view_redaction_clue(self):
+        request = getattr(self, "request", None)
+        if request is None:
+            return False
+        opts = LogEntry._meta
+        permission = f"{opts.app_label}.view_actor_redaction_clue"
+        return request.user.has_perm(permission)
 
     @admin.display(description=_("Resource"))
     def resource_url(self, obj):

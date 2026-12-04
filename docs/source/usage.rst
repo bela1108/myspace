@@ -646,6 +646,42 @@ log entries prior to a given date. This may be used to implement time based rete
 
     Using the ``auditlogflush`` command deletes log entries permanently and irreversibly from the database.
 
+Actor redaction
+---------------
+
+Internal privacy requests can require that directly displayable actor identifiers are withdrawn from the
+log entries, while investigators still need to correlate the affected changes through an approved clue.
+
+The ``auditlogredactactor`` management command withdraws the actor reference, actor email and remote
+address information from all log entries of one actor and stamps them with a redaction clue::
+
+    python manage.py auditlogredactactor --user-id 123
+
+For accounts that were already deleted, pass the approved email clue as well, since only the stored
+email remains on those entries::
+
+    python manage.py auditlogredactactor --user-id 123 --email user@example.com
+
+The clue is a keyed hash of the actor's primary key and email, never of the display name, so two
+same-named accounts never share a clue and a clue lookup can not be mis-attributed to another person
+with the same name. Re-running the command is idempotent: already redacted entries are left untouched
+and new entries for the same identity receive the same clue.
+
+Redacted entries can be correlated through the restricted entry points only:
+
+- :py:meth:`LogEntryManager.get_for_redaction_key` returns the entries carrying one approved clue.
+- :py:meth:`LogEntryManager.get_for_actor_clue` returns both the redacted entries and the entries that
+  still carry the actor reference for one identity.
+- The Django admin shows the clue and allows filtering by it for users with the
+  ``view_actor_redaction_clue`` permission only. General lists only show the configured label and keep
+  the event order and changed objects.
+
+Two settings control the policy:
+
+- ``AUDITLOG_REDACTION_SALT``: salt used to derive the clue. Defaults to ``SECRET_KEY``.
+- ``AUDITLOG_REDACTED_ACTOR_LABEL``: label shown in place of a redacted actor. Defaults to
+  ``"redacted"``.
+
 Django Admin integration
 ------------------------
 
@@ -675,4 +711,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

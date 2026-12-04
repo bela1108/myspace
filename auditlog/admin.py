@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
-from auditlog.filters import CIDFilter, ResourceTypeFilter
+from auditlog.filters import ActorRedactionKeyFilter, CIDFilter, ResourceTypeFilter
 from auditlog.mixins import LogEntryAdminMixin
 
 LogEntry = get_logentry_model()
@@ -31,7 +31,7 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
         "actor__last_name",
         f"actor__{get_user_model().USERNAME_FIELD}",
     ]
-    list_filter = ["action", ResourceTypeFilter, CIDFilter]
+    list_filter = ["action", ResourceTypeFilter, CIDFilter, ActorRedactionKeyFilter]
     readonly_fields = ["created", "resource_url", "action", "user_url", "msg"]
     fieldsets = [
         (None, {"fields": ["created", "user_url", "resource_url", "cid"]}),

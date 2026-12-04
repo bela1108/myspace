@@ -2,6 +2,12 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add actor redaction for privacy requests: the auditlogredactactor command withdraws directly
+  displayable actor identifiers and stamps entries with a pseudonymous redaction clue, so redacted
+  rows can still be correlated through restricted entry points
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

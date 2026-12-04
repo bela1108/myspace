@@ -76,3 +76,13 @@ settings.AUDITLOG_USE_BASE_MANAGER = getattr(
 settings.AUDITLOG_USE_FK_STRING_REPRESENTATION = getattr(
     settings, "AUDITLOG_USE_FK_STRING_REPRESENTATION", False
 )
+
+# Actor redaction (privacy withdrawal of directly displayable actor identifiers)
+
+# Salt used to derive the pseudonymous redaction clue. Falls back to SECRET_KEY.
+settings.AUDITLOG_REDACTION_SALT = getattr(settings, "AUDITLOG_REDACTION_SALT", None)
+
+# Label shown in place of a redacted actor.
+settings.AUDITLOG_REDACTED_ACTOR_LABEL = getattr(
+    settings, "AUDITLOG_REDACTED_ACTOR_LABEL", "redacted"
+)
