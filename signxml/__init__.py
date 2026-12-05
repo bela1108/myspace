@@ -4,6 +4,15 @@ See `SignXML documentation <#synopsis>`_ for examples.
 """
 
 from .algorithms import CanonicalizationMethod, DigestAlgorithm, SignatureConstructionMethod, SignatureMethod
+from .composite_contract import (
+    CompositeContract,
+    CompositeContractBuilder,
+    CompositeContractSegment,
+    SegmentReleaseFailure,
+    SegmentReleasePolicy,
+    build_composite_contract,
+    composite_contract_segment,
+)
 from .exceptions import InvalidCertificate, InvalidDigest, InvalidInput, InvalidSignature
 from .external import ExternalSigningKey, SigningRequest
 from .processor import XMLSignatureProcessor

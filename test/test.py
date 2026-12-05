@@ -27,18 +27,23 @@ from lxml import etree
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from signxml import (
     CanonicalizationMethod,
+    CompositeContractBuilder,
     DigestAlgorithm,
     ExternalSigningKey,
     InvalidCertificate,
     InvalidDigest,
     InvalidInput,
     InvalidSignature,
+    SegmentReleaseFailure,
+    SegmentReleasePolicy,
     SignatureConfiguration,
     SignatureConstructionMethod,
     SignatureMethod,
     SignatureReference,
     SigningRequest,
     VerifyResult,
+    build_composite_contract,
+    composite_contract_segment,
     XMLSignatureProcessor,
     XMLSigner,
     XMLVerifier,
@@ -132,6 +137,158 @@ parser = etree.XMLParser(load_dtd=True)
 parser.resolvers.add(URIResolver())
 
 interop_dir = os.path.join(os.path.dirname(__file__), "interop")
+
+
+class TestCompositeContract(unittest.TestCase):
+    config = SignatureConfiguration(require_x509=False)
+
+    def sign_verified_segment(self, name: str, required_permissions=frozenset(), depends_on=frozenset()):
+        element = etree.fromstring(
+            f'<section xmlns="urn:contract" id="{name}"><detail>{name} value</detail></section>'.encode()
+        )
+        signed = XMLSigner(signature_algorithm=SignatureMethod.HMAC_SHA256).sign(element, key=b"secret")
+        result = XMLVerifier().verify(signed, hmac_key=b"secret", expect_config=self.config)
+        self.assertIsInstance(result, VerifyResult)
+        return composite_contract_segment(
+            result,
+            name,
+            required_permissions=required_permissions,
+            depends_on=depends_on,
+        )
+
+    def test_independent_segment_is_released_when_dependent_segment_lacks_permission(self):
+        purchase = self.sign_verified_segment("purchase")
+        reimbursement = self.sign_verified_segment(
+            "reimbursement",
+            required_permissions={"reimbursement:publish"},
+            depends_on={"purchase"},
+        )
+        source = etree.fromstring(
+            b'<purchase-order xmlns="urn:contract">'
+            b"<private-section>internal negotiation</private-section>"
+            b"</purchase-order>"
+        )
+
+        contract = build_composite_contract(
+            [purchase, reimbursement],
+            permissions={"purchase:publish"},
+            root_tag="{urn:contract}purchase-order",
+        )
+
+        self.assertEqual(
+            purchase.verify_result.signed_data,
+            b'<section xmlns="urn:contract" id="purchase"><detail>purchase value</detail></section>',
+        )
+        self.assertEqual(
+            reimbursement.verify_result.signed_data,
+            b'<section xmlns="urn:contract" id="reimbursement"><detail>reimbursement value</detail></section>',
+        )
+        self.assertEqual(contract.released_segments, (purchase,))
+        self.assertEqual(contract.failures[0].segment, "reimbursement")
+        self.assertEqual(contract.failures[0].missing_permissions, frozenset({"reimbursement:publish"}))
+        self.assertFalse(contract.is_complete)
+        public_data = contract.public_data
+        self.assertIn(b"purchase value", public_data)
+        self.assertNotIn(b"reimbursement value", public_data)
+        self.assertNotIn(b"internal negotiation", public_data)
+        self.assertNotIn(b"ds:Signature", public_data)
+        self.assertIsNone(contract.public_xml.getparent())
+        self.assertNotIn(source, contract.public_xml.iter())
+
+    def test_dependency_failure_is_reported_and_does_not_block_independent_release(self):
+        purchase = self.sign_verified_segment("purchase")
+        reimbursement = self.sign_verified_segment("reimbursement", depends_on={"purchase"})
+        audit = self.sign_verified_segment("audit", depends_on={"reimbursement"})
+
+        builder = CompositeContractBuilder(
+            permission_checker=lambda segment, permissions: segment.name != "reimbursement"
+        )
+        contract = builder.build([purchase, reimbursement, audit], permissions={"purchase:publish"})
+
+        self.assertEqual([segment.name for segment in contract.released_segments], ["purchase"])
+        self.assertEqual([failure.segment for failure in contract.failures], ["reimbursement", "audit"])
+        self.assertEqual(contract.failures[1].missing_dependencies, frozenset({"reimbursement"}))
+
+    def test_complete_contract_reports_no_failures(self):
+        purchase = self.sign_verified_segment("purchase", required_permissions={"purchase:publish"})
+        reimbursement = self.sign_verified_segment(
+            "reimbursement",
+            required_permissions={"reimbursement:publish"},
+            depends_on={"purchase"},
+        )
+        contract = build_composite_contract(
+            [purchase, reimbursement],
+            permissions={"purchase:publish", "reimbursement:publish"},
+        )
+
+        self.assertTrue(contract.is_complete)
+        self.assertEqual(contract.failures, ())
+        self.assertEqual([segment.name for segment in contract.released_segments], ["purchase", "reimbursement"])
+        self.assertEqual(len(contract.public_xml), 2)
+
+    def test_release_policy_normalizes_iterable_input(self):
+        policy = SegmentReleasePolicy("reimbursement", ["reimbursement:publish"], ["purchase"])
+
+        self.assertEqual(policy.required_permissions, frozenset({"reimbursement:publish"}))
+        self.assertEqual(policy.depends_on, frozenset({"purchase"}))
+
+    def test_rejects_duplicate_and_non_xml_verified_segments(self):
+        purchase = self.sign_verified_segment("purchase")
+        duplicate = composite_contract_segment(purchase.verify_result, "purchase")
+        with self.assertRaisesRegex(InvalidInput, "Duplicate verified segment name"):
+            build_composite_contract([purchase, duplicate])
+
+        binary_result = VerifyResult(
+            signed_data=b"not xml",
+            signed_xml=None,
+            signature_xml=purchase.verify_result.signature_xml,
+            signature_key=b"key",
+        )
+        with self.assertRaisesRegex(InvalidInput, "did not verify as XML"):
+            build_composite_contract([composite_contract_segment(binary_result, "binary")])
+
+    def test_rejects_unknown_dependency_and_policy_mismatch(self):
+        purchase = self.sign_verified_segment("purchase", depends_on={"missing"})
+        with self.assertRaisesRegex(InvalidInput, "unknown segments"):
+            build_composite_contract([purchase])
+
+        cyclic_purchase = self.sign_verified_segment("purchase", depends_on={"reimbursement"})
+        cyclic_reimbursement = self.sign_verified_segment("reimbursement", depends_on={"purchase"})
+        with self.assertRaisesRegex(InvalidInput, "cycle"):
+            build_composite_contract([cyclic_purchase, cyclic_reimbursement])
+
+        policy = SegmentReleasePolicy("different-name")
+        with self.assertRaisesRegex(InvalidInput, "Expected a CompositeContractSegment"):
+            build_composite_contract([type("InvalidSegment", (), {"policy": policy})()])
+
+    def test_empty_contract_has_no_local_failures(self):
+        contract = build_composite_contract([])
+
+        self.assertEqual(contract.public_xml.tag, "contract")
+        self.assertEqual(len(contract.public_xml), 0)
+        self.assertEqual(contract.released_segments, ())
+        self.assertEqual(contract.failures, ())
+        self.assertTrue(contract.is_complete)
+
+    def test_repeated_composition_uses_independent_verified_copies(self):
+        purchase = self.sign_verified_segment("purchase")
+        first_contract = build_composite_contract([purchase])
+        second_contract = build_composite_contract([purchase])
+
+        self.assertEqual(len(first_contract.public_xml), 1)
+        self.assertEqual(len(second_contract.public_xml), 1)
+        self.assertIsNot(first_contract.public_xml[0], purchase.verify_result.signed_xml)
+        self.assertIsNot(first_contract.public_xml[0], second_contract.public_xml[0])
+        self.assertEqual(first_contract.public_data, second_contract.public_data)
+
+    def test_failure_dataclass_contains_local_results_only(self):
+        purchase = self.sign_verified_segment("purchase")
+        reimbursement = self.sign_verified_segment("reimbursement", required_permissions={"reimbursement:publish"})
+        contract = build_composite_contract([purchase, reimbursement])
+
+        self.assertIsInstance(contract.failures[0], SegmentReleaseFailure)
+        self.assertEqual(contract.failures[0].reason, "Required publication permissions are missing")
+        self.assertEqual(contract.permissions, frozenset())
 
 
 class LoadExampleKeys:

@@ -142,6 +142,38 @@ Assuming ``metadata.xml`` contains SAML metadata for the assertion source:
     )
     verified_data = XMLVerifier().verify(data, expect_config=config).signed_xml
 
+Composing independently signed contract segments
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When different departments sign separate XML subtrees, verify every signature first and compose only the returned
+:class:`~signxml.VerifyResult` objects. The composite contract builder never reads the original source tree, so unsigned
+or private source nodes cannot be published through it. Each segment declares the permissions it requires and the other
+segments on which it depends. A local permission failure is reported without preventing publication of independent,
+valid segments.
+
+.. code-block:: python
+
+    from signxml import XMLVerifier, SignatureConfiguration, build_composite_contract, composite_contract_segment
+
+    config = SignatureConfiguration(require_x509=False)
+    purchase_result = XMLVerifier().verify(purchase_signature, hmac_key=key, expect_config=config)
+    reimbursement_result = XMLVerifier().verify(reimbursement_signature, hmac_key=key, expect_config=config)
+
+    segments = [
+        composite_contract_segment(purchase_result, "purchase"),
+        composite_contract_segment(
+            reimbursement_result,
+            "reimbursement",
+            required_permissions=["reimbursement:publish"],
+            depends_on=["purchase"],
+        ),
+    ]
+    contract = build_composite_contract(segments, permissions=["purchase:publish"])
+
+    # Contains only the independently valid purchase segment.
+    public_xml = contract.public_xml
+    # contract.failures explains why the reimbursement segment was withheld.
+
 Signing with external private keys
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
