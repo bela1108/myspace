@@ -417,6 +417,60 @@ to give users more fine-grained control over certain operations:
   This should be a dict-like type supporting item assignment.
 
 
+Reviewing line-framed event archives
+====================================
+
+Some JSON archives write one event per line.  If a writer fails, the archive
+can contain a half-written object immediately followed by a valid record.  A
+normal parser cannot tell where the abandoned object ends, so it must not be
+asked to guess: only the external line boundary is allowed to restart parsing.
+
+``ijson.review_frames`` provides a read-only, event-level review for this
+layout.  It reads in bounded chunks, gives every line a fresh pure-Python
+ijson parser, and yields either a ``TrustedRecord`` or a ``DamagedFrame``:
+
+.. code-block:: python
+
+    for result in ijson.review_frames(open('events.jsonl', 'rb'), buf_size=4096):
+        if result.kind == 'trusted':
+            print(result.identity, result.value)
+            for event in result.annotated_events():
+                print(event.frame.start, event.prefix, event.event, event.value)
+        else:
+            print(result.frame.start, result.frame.end, result.reason)
+            print(result.expected_prefix, result.half_event)
+
+``TrustedRecord.frame`` is the absolute byte span of the line, and
+``TrustedRecord.identity`` is deliberately separate: it contains the accepted
+record sequence, the physical frame index, and the archive-provided content id
+(``id`` by default; use ``identity_field`` for another path).  ``resume_at`` is
+the next trusted boundary, so review can resume without rescanning earlier
+bytes:
+
+.. code-block:: python
+
+    for result in ijson.review_frames(source, resume_from=last_result):
+        ...
+
+A damaged frame has no ``value`` and no ``events`` attribute.  The last event
+and the prefix where the next token was expected are exposed only as
+``last_event``, ``last_prefix``, ``expected_prefix`` and ``half_event``; they
+are diagnostics, never evidence.  The next line is parsed independently, so a
+half event cannot leak into the following verified record.  ``review_events``
+yields ``RecordedEvent`` objects carrying ``frame``, ``prefix``, ``event``,
+``value`` and ``identity`` directly, with damaged frames acting as gap markers.
+
+All offsets and slices are byte-accurate, including UTF-8 characters split
+across reads.  The same bytes produce the same trusted records and damaged
+ranges for any ``buf_size``.  Use ``include_events=False`` and
+``build_value=False`` when only identities and damage spans are needed; the
+reviewer otherwise holds only the current frame's events, never the whole
+archive.  The canonical module is ``ijson.framed``; ``ijson.recovery`` is an
+alias module (as is ``ijson.frames``), and ``ijson.review_frames``,
+``ijson.recover_frames`` and ``ijson.audit_frames`` are equivalent top-level
+entry points.
+
+
 Events
 ======
 

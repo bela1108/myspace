@@ -2,6 +2,11 @@
 
 ## Development
 
+* Added ``ijson.review_frames`` / ``ijson.framed`` for read-only review of
+  line-framed event archives. Each frame is parsed independently, damaged
+  frames expose only diagnostics (never partial values or events), verified
+  record identities are separate from byte positions and parse prefixes, and
+  review can resume from a trusted frame boundary with bounded memory use.
 * Fixed handling of integers longer than `sys.get_int_max_str_digits()`:
   the `yajl2_c` backend no longer crashes on them, and all backends
   now raise the `ValueError` produced by `int()` (#188).

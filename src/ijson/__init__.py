@@ -58,3 +58,31 @@ items_async = backend.items_async
 kvitems_async = backend.kvitems_async
 backend_name = backend.backend_name
 backend = backend.backend
+
+# Read-only review of line-framed JSON event archives.  This is independent of
+# the default backend above and always uses the pure-Python parser so that a
+# damaged frame can be isolated and the next trusted frame restarted cleanly.
+from ijson.framed import (  # noqa: E402
+    FrameSpan,
+    RecordIdentity,
+    RecordedEvent,
+    HalfEventMarker,
+    TrustedRecord,
+    DamagedFrame,
+    FrameReview,
+    review_frames,
+    review_events,
+    trusted_records,
+    collect_review,
+    merge_damaged_ranges,
+    recover_frames,
+    recover_events,
+    audit_frames,
+    audit_events,
+    scan_frames,
+    read_frames,
+    resume_frames,
+    review,
+    recover,
+    audit,
+)
