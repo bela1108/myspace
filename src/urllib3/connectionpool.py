@@ -13,6 +13,15 @@ from types import TracebackType
 from ._base_connection import _TYPE_BODY
 from ._collections import HTTPHeaderDict
 from ._request_methods import RequestMethods
+from ._tickets import (
+    UNSET,
+    RequestNotSent,
+    Ticket,
+    TicketSession,
+    _UnsetType,
+    acquire_ticket,
+    reacquire_ticket_if_returned,
+)
 from .connection import (
     BaseSSLError,
     BrokenPipeError,
@@ -46,9 +55,8 @@ from .util.request import _TYPE_BODY_POSITION, set_file_position
 from .util.retry import Retry
 from .util.ssl_match_hostname import CertificateError
 from .util.timeout import _DEFAULT_TIMEOUT, _TYPE_DEFAULT, Timeout
-from .util.url import Url, _encode_target
+from .util.url import Url, _encode_target, parse_url
 from .util.url import _normalize_host as normalize_host
-from .util.url import parse_url
 from .util.util import to_str
 
 if typing.TYPE_CHECKING:
@@ -394,6 +402,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         preload_content: bool = True,
         decode_content: bool = True,
         enforce_content_length: bool = True,
+        ticket: Ticket | None = None,
     ) -> BaseHTTPResponse:
         """
         Perform a request on a given urllib connection object taken from our
@@ -464,102 +473,117 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         timeout_obj.start_connect()
         conn.timeout = Timeout.resolve_default_timeout(timeout_obj.connect_timeout)
 
-        try:
-            # Trigger any extra validation we need to do.
+        with TicketSession(ticket) as ticket_scope:
             try:
-                self._validate_conn(conn)
-            except (SocketTimeout, BaseSSLError) as e:
-                self._raise_timeout(err=e, url=url, timeout_value=conn.timeout)
+                # Trigger any extra validation we need to do.
+                try:
+                    self._validate_conn(conn)
+                except (SocketTimeout, BaseSSLError) as e:
+                    self._raise_timeout(err=e, url=url, timeout_value=conn.timeout)
+                    raise
+
+            # _validate_conn() starts the connection to an HTTPS proxy
+            # so we need to wrap errors with 'ProxyError' here too.
+            except (
+                OSError,
+                NewConnectionError,
+                TimeoutError,
+                BaseSSLError,
+                CertificateError,
+                SSLError,
+            ) as e:
+                new_e: Exception = e
+                if isinstance(e, (BaseSSLError, CertificateError)):
+                    new_e = SSLError(e)
+                # If the connection didn't successfully connect to it's proxy
+                # then there
+                if isinstance(
+                    new_e, (OSError, NewConnectionError, TimeoutError, SSLError)
+                ) and (conn and conn.proxy and not conn.has_connected_to_proxy):
+                    new_e = _wrap_proxy_error(new_e, conn.proxy.scheme)
+                raise new_e
+
+            # conn.request() calls http.client.*.request, not the method in
+            # urllib3.request. It also calls makefile (recv) on the socket.
+            try:
+                original_send = getattr(conn, "send", None) if ticket else None
+                if original_send is not None:
+
+                    def send_with_ticket(data: typing.Any, *args: typing.Any) -> None:
+                        ticket_scope.mark_request_started()
+                        original_send(data, *args)
+
+                    conn.send = send_with_ticket
+                try:
+                    conn.request(
+                        method,
+                        url,
+                        body=body,
+                        headers=headers,
+                        chunked=chunked,
+                        preload_content=preload_content,
+                        decode_content=decode_content,
+                        enforce_content_length=enforce_content_length,
+                    )
+                finally:
+                    if original_send is not None:
+                        conn.send = original_send
+            except BrokenPipeError:
+                ticket_scope.mark_request_failed()
+                pass
+            # We are swallowing BrokenPipeError (errno.EPIPE) since the server is
+            # legitimately able to close the connection after sending a valid response.
+            # With this behaviour, the received response is still readable.
+            except OSError as e:
+                # MacOS/Linux
+                # EPROTOTYPE and ECONNRESET are needed on macOS
+                # https://erickt.github.io/blog/2014/11/19/adventures-in-debugging-a-potential-osx-kernel-bug/
+                # Condition changed later to emit ECONNRESET instead of only EPROTOTYPE.
+                if e.errno != errno.EPROTOTYPE and e.errno != errno.ECONNRESET:
+                    raise
+                ticket_scope.mark_request_failed()
+
+            # Reset the timeout for the recv() on the socket
+            read_timeout = timeout_obj.read_timeout
+
+            if not conn.is_closed:
+                # In Python 3 socket.py will catch EAGAIN and return None when you
+                # try and read into the file pointer created by http.client, which
+                # instead raises a BadStatusLine exception. Instead of catching
+                # the exception and assuming all BadStatusLine exceptions are read
+                # timeouts, check for a zero timeout before making the request.
+                if read_timeout == 0:
+                    raise ReadTimeoutError(
+                        self, url, f"Read timed out. (read timeout={read_timeout})"
+                    )
+                conn.timeout = read_timeout
+
+            # Receive the response from the server
+            try:
+                response = conn.getresponse()
+            except (BaseSSLError, OSError) as e:
+                self._raise_timeout(err=e, url=url, timeout_value=read_timeout)
                 raise
+            ticket_scope.mark_response_received()
 
-        # _validate_conn() starts the connection to an HTTPS proxy
-        # so we need to wrap errors with 'ProxyError' here too.
-        except (
-            OSError,
-            NewConnectionError,
-            TimeoutError,
-            BaseSSLError,
-            CertificateError,
-            SSLError,
-        ) as e:
-            new_e: Exception = e
-            if isinstance(e, (BaseSSLError, CertificateError)):
-                new_e = SSLError(e)
-            # If the connection didn't successfully connect to it's proxy
-            # then there
-            if isinstance(
-                new_e, (OSError, NewConnectionError, TimeoutError, SSLError)
-            ) and (conn and conn.proxy and not conn.has_connected_to_proxy):
-                new_e = _wrap_proxy_error(new_e, conn.proxy.scheme)
-            raise new_e
+            # Set properties that are used by the pooling layer.
+            response.retries = retries
+            response._connection = response_conn  # type: ignore[attr-defined]
+            response._pool = self  # type: ignore[attr-defined]
 
-        # conn.request() calls http.client.*.request, not the method in
-        # urllib3.request. It also calls makefile (recv) on the socket.
-        try:
-            conn.request(
+            log.debug(
+                '%s://%s:%s "%s %s %s" %s %s',
+                self.scheme,
+                self.host,
+                self.port,
                 method,
                 url,
-                body=body,
-                headers=headers,
-                chunked=chunked,
-                preload_content=preload_content,
-                decode_content=decode_content,
-                enforce_content_length=enforce_content_length,
+                response.version_string,
+                response.status,
+                response.length_remaining,
             )
 
-        # We are swallowing BrokenPipeError (errno.EPIPE) since the server is
-        # legitimately able to close the connection after sending a valid response.
-        # With this behaviour, the received response is still readable.
-        except BrokenPipeError:
-            pass
-        except OSError as e:
-            # MacOS/Linux
-            # EPROTOTYPE and ECONNRESET are needed on macOS
-            # https://erickt.github.io/blog/2014/11/19/adventures-in-debugging-a-potential-osx-kernel-bug/
-            # Condition changed later to emit ECONNRESET instead of only EPROTOTYPE.
-            if e.errno != errno.EPROTOTYPE and e.errno != errno.ECONNRESET:
-                raise
-
-        # Reset the timeout for the recv() on the socket
-        read_timeout = timeout_obj.read_timeout
-
-        if not conn.is_closed:
-            # In Python 3 socket.py will catch EAGAIN and return None when you
-            # try and read into the file pointer created by http.client, which
-            # instead raises a BadStatusLine exception. Instead of catching
-            # the exception and assuming all BadStatusLine exceptions are read
-            # timeouts, check for a zero timeout before making the request.
-            if read_timeout == 0:
-                raise ReadTimeoutError(
-                    self, url, f"Read timed out. (read timeout={read_timeout})"
-                )
-            conn.timeout = read_timeout
-
-        # Receive the response from the server
-        try:
-            response = conn.getresponse()
-        except (BaseSSLError, OSError) as e:
-            self._raise_timeout(err=e, url=url, timeout_value=read_timeout)
-            raise
-
-        # Set properties that are used by the pooling layer.
-        response.retries = retries
-        response._connection = response_conn  # type: ignore[attr-defined]
-        response._pool = self  # type: ignore[attr-defined]
-
-        log.debug(
-            '%s://%s:%s "%s %s %s" %s %s',
-            self.scheme,
-            self.host,
-            self.port,
-            method,
-            url,
-            response.version_string,
-            response.status,
-            response.length_remaining,
-        )
-
-        return response
+            return response
 
     def close(self) -> None:
         """
@@ -596,6 +620,10 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         body_pos: _TYPE_BODY_POSITION | None = None,
         preload_content: bool = True,
         decode_content: bool = True,
+        ticket_contract_id: str | None = None,
+        ticket_approver: str | None = None,
+        ticket_task_id: str | None = None,
+        ticket: Ticket | None | _UnsetType = UNSET,
         **response_kw: typing.Any,
     ) -> BaseHTTPResponse:
         """
@@ -720,6 +748,18 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         if assert_same_host and not self.is_same_host(url):
             raise HostChangedError(self, url, retries)
 
+        if ticket is UNSET:
+            if ticket_contract_id and ticket_approver and ticket_task_id:
+                ticket = acquire_ticket(
+                    ticket_contract_id,
+                    ticket_approver,
+                    ticket_task_id,
+                )
+            else:
+                ticket = None
+        elif ticket is not None:
+            ticket = reacquire_ticket_if_returned(ticket)
+
         conn = None
 
         # Track whether `conn` needs to be released before
@@ -791,6 +831,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 response_conn=response_conn,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                ticket=ticket,
                 **response_kw,
             )
 
@@ -801,6 +842,10 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # Didn't get a connection from the pool, no need to clean up
             clean_exit = True
             release_this_conn = False
+            raise
+
+        except RequestNotSent:
+            clean_exit = False
             raise
 
         except (
@@ -887,6 +932,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                ticket=ticket,
                 **response_kw,
             )
 
@@ -943,6 +989,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                ticket=ticket,
                 **response_kw,
             )
 
@@ -975,6 +1022,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 body_pos=body_pos,
                 preload_content=preload_content,
                 decode_content=decode_content,
+                ticket=ticket,
                 **response_kw,
             )
 

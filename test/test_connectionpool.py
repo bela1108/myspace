@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import http.client as httplib
 import queue
 import ssl
@@ -8,13 +9,21 @@ from http.client import HTTPException
 from queue import Empty
 from socket import error as SocketError
 from ssl import SSLError as BaseSSLError
-from test import SHORT_TIMEOUT
 from unittest.mock import Mock, patch
 
 import pytest
 
 from dummyserver.socketserver import DEFAULT_CA
+from test import SHORT_TIMEOUT
 from urllib3 import Retry
+from urllib3._tickets import (
+    RequestCancelled,
+    TicketQuotaExhausted,
+    TicketRegistry,
+    TicketState,
+    reset_ticket_registry,
+    set_ticket_registry,
+)
 from urllib3.connection import HTTPConnection
 from urllib3.connectionpool import (
     HTTPConnectionPool,
@@ -463,6 +472,245 @@ class TestConnectionPool:
                     pool.request("GET", "/", retries=1, pool_timeout=SHORT_TIMEOUT)
             assert pool.pool is not None
             assert pool.pool.qsize() == POOL_SIZE
+
+    def test_cancelled_request_returns_ticket_before_send(self) -> None:
+        registry = TicketRegistry()
+        registry.configure("contract-a", "approver-a", 1)
+        token = set_ticket_registry(registry)
+
+        try:
+            with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+                conn = pool._get_conn()
+                pool._put_conn(conn)
+
+                with patch.object(
+                    conn, "request", side_effect=RequestCancelled()
+                ) as request:
+                    with pytest.raises(RequestCancelled):
+                        pool.urlopen(
+                            "GET",
+                            "/",
+                            retries=False,
+                            ticket_contract_id="contract-a",
+                            ticket_approver="approver-a",
+                            ticket_task_id="task-a",
+                        )
+
+                assert request.call_count == 1
+                assert registry.remaining("contract-a", "approver-a") == 1
+                tickets = registry.tickets("contract-a", "approver-a")
+                assert len(tickets) == 1
+                assert tickets[0].state is TicketState.RETURNED
+                assert pool.pool is not None
+                assert pool.pool.qsize() == 1
+
+                registry.configure("contract-a", "approver-a", 0)
+                with pytest.raises(TicketQuotaExhausted):
+                    pool.urlopen(
+                        "GET",
+                        "/",
+                        retries=False,
+                        ticket_contract_id="contract-a",
+                        ticket_approver="approver-a",
+                        ticket_task_id="task-b",
+                    )
+        finally:
+            reset_ticket_registry(token)
+
+    def test_reused_connection_does_not_share_task_ticket(self) -> None:
+        registry = TicketRegistry()
+        registry.configure("contract-a", "approver-a", 1)
+        registry.configure("contract-a", "approver-b", 0)
+        token = set_ticket_registry(registry)
+
+        try:
+            with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+                conn = pool._get_conn()
+                pool._put_conn(conn)
+                original_send = conn.send
+
+                with patch.object(conn, "request") as request:
+                    with patch.object(conn, "getresponse") as getresponse:
+                        getresponse.return_value = Mock(
+                            version_string="HTTP/1.1 200",
+                            status=200,
+                            length_remaining=0,
+                        )
+                        pool.urlopen(
+                            "GET",
+                            "/",
+                            retries=False,
+                            ticket_contract_id="contract-a",
+                            ticket_approver="approver-a",
+                            ticket_task_id="task-a",
+                        )
+
+                    assert request.call_count == 1
+                    assert conn.send is original_send
+                    assert registry.remaining("contract-a", "approver-a") == 1
+                    tickets = registry.tickets("contract-a", "approver-a")
+                    assert len(tickets) == 1
+                    assert tickets[0].state is TicketState.RETURNED
+
+                    with pytest.raises(TicketQuotaExhausted):
+                        pool.urlopen(
+                            "GET",
+                            "/",
+                            retries=False,
+                            ticket_contract_id="contract-a",
+                            ticket_approver="approver-b",
+                            ticket_task_id="task-b",
+                        )
+        finally:
+            reset_ticket_registry(token)
+
+    def test_send_failure_marks_ticket_uncertain(self) -> None:
+        registry = TicketRegistry()
+        registry.configure("contract-a", "approver-a", 1)
+        token = set_ticket_registry(registry)
+
+        try:
+            with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+                with patch.object(
+                    pool,
+                    "_get_conn",
+                    return_value=Mock(spec=HTTPConnection),
+                ) as get_conn:
+                    conn = get_conn.return_value
+
+                    def request_after_send(
+                        *args: typing.Any, **kwargs: typing.Any
+                    ) -> None:
+                        conn.send(b"partial")
+                        raise OSError(errno.ECONNRESET, "reset")
+
+                    conn.request.side_effect = request_after_send
+
+                    with pytest.raises(MaxRetryError):
+                        pool.urlopen(
+                            "GET",
+                            "/",
+                            retries=0,
+                            ticket_contract_id="contract-a",
+                            ticket_approver="approver-a",
+                            ticket_task_id="task-a",
+                        )
+
+                assert registry.remaining("contract-a", "approver-a") == 0
+                tickets = registry.tickets("contract-a", "approver-a")
+                assert len(tickets) == 1
+                assert tickets[0].state is TicketState.UNCERTAIN
+                assert get_conn.return_value.close.called
+        finally:
+            reset_ticket_registry(token)
+
+    def test_retry_reuses_ticket_across_pool_borrows(self) -> None:
+        registry = TicketRegistry()
+        registry.configure("contract-a", "approver-a", 1)
+        token = set_ticket_registry(registry)
+
+        try:
+            with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+                first_conn = Mock(spec=HTTPConnection)
+                first_conn.is_closed = True
+                first_conn.timeout = None
+                first_conn.proxy = None
+
+                def request_after_send(*args: typing.Any, **kwargs: typing.Any) -> None:
+                    first_conn.send(b"partial")
+                    raise OSError(errno.EIO, "reset")
+
+                first_conn.request.side_effect = request_after_send
+
+                second_conn = Mock(spec=HTTPConnection)
+                second_conn.is_closed = True
+                second_conn.timeout = None
+                second_conn.proxy = None
+                second_conn.getresponse.return_value = Mock(
+                    version_string="HTTP/1.1 200",
+                    status=200,
+                    length_remaining=0,
+                )
+
+                with patch.object(
+                    pool, "_get_conn", side_effect=[first_conn, second_conn]
+                ):
+                    with pytest.raises(MaxRetryError):
+                        pool.urlopen(
+                            "GET",
+                            "/",
+                            retries=1,
+                            ticket_contract_id="contract-a",
+                            ticket_approver="approver-a",
+                            ticket_task_id="task-a",
+                        )
+
+                assert registry.remaining("contract-a", "approver-a") == 0
+                tickets = registry.tickets("contract-a", "approver-a")
+                assert len(tickets) == 1
+                assert tickets[0].task_id == "task-a"
+                assert tickets[0].state is TicketState.UNCERTAIN
+        finally:
+            reset_ticket_registry(token)
+
+    def test_connection_failure_before_send_returns_ticket(self) -> None:
+        registry = TicketRegistry()
+        registry.configure("contract-a", "approver-a", 1)
+        token = set_ticket_registry(registry)
+
+        try:
+            with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+                conn = Mock(spec=HTTPConnection)
+                conn.is_closed = True
+                conn.timeout = None
+                conn.proxy = None
+                conn.has_connected_to_proxy = False
+
+                with (
+                    patch.object(pool, "_get_conn", return_value=conn),
+                    patch.object(
+                        pool,
+                        "_validate_conn",
+                        side_effect=OSError("connection failed"),
+                    ),
+                ):
+                    with pytest.raises(MaxRetryError):
+                        pool.urlopen(
+                            "GET",
+                            "/",
+                            retries=0,
+                            ticket_contract_id="contract-a",
+                            ticket_approver="approver-a",
+                            ticket_task_id="task-a",
+                        )
+
+                assert registry.remaining("contract-a", "approver-a") == 1
+                tickets = registry.tickets("contract-a", "approver-a")
+                assert len(tickets) == 1
+                assert tickets[0].state is TicketState.RETURNED
+        finally:
+            reset_ticket_registry(token)
+
+    def test_pool_without_ticket_registry_is_unchanged(self) -> None:
+        with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+            conn = pool._get_conn()
+            pool._put_conn(conn)
+            original_send = conn.send
+
+            with patch.object(conn, "request") as request:
+                with patch.object(conn, "getresponse") as getresponse:
+                    getresponse.return_value = Mock(
+                        version_string="HTTP/1.1 200",
+                        status=200,
+                        length_remaining=0,
+                    )
+                    response = pool.urlopen("GET", "/", retries=False)
+
+            assert response.status == 200
+            assert request.call_count == 1
+            assert conn.send is original_send
+            assert pool.pool is not None
+            assert pool.pool.qsize() == 1
 
     def test_empty_does_not_put_conn(self) -> None:
         """Do not put None back in the pool if the pool was empty"""
