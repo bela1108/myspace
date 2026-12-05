@@ -156,3 +156,32 @@ exception,
 
 The ``javalang.parse`` module also provides convenience methods for parsing more
 common types of code snippets.
+
+Approval annotation audit
+-------------------------
+
+The javalang.approval_audit module provides a small, execution-free static
+checker for form-field approval annotations. It parses Java sources with
+javalang, attributes same-named annotations to their real package/import
+declarations, merges explicit arguments with annotation-member defaults, traces
+cross-package meta-annotation templates, reports package-level threshold gates,
+and breaks annotation composition cycles. Cyclic-only templates never create an
+approval grant; an unrelated explicit annotation on the same field still does.
+
+Scan a project directory and print a human-readable report:
+
+.. code-block:: console
+
+    python -m javalang.approval_audit path/to/java-project
+
+Write machine-readable JSON:
+
+.. code-block:: console
+
+    python -m javalang.approval_audit path/to/java-project --json --output approval-report.json
+
+The in-process entry points are audit_sources with a path-to-source mapping and
+check_project with a directory path. The default naming conventions recognize
+annotations such as Approval and ApprovalThreshold and elements such as party,
+approver, role, threshold, and value; custom names and element names can be
+supplied through ApprovalPolicy or the repeatable CLI options.
