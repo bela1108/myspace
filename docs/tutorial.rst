@@ -366,6 +366,30 @@ and misses. Cache statistics must first be enabled.
     >>> (hits, misses)
     (100, 50)
 
+Statistics may also be read at a disclosure level. The default keeps the
+historical ``(hits, misses)`` return value. Public readings replace tag names
+with stable aliases and suppress groups that could identify a lone tag. The
+audit entry point returns the exact per-tag and per-shard hits and is the only
+way to inspect fine-grained tag data.
+
+    >>> cache.stats(enable=True)
+    (0, 0)
+    >>> _ = cache.set('secret', 'value', tag='customer-secret')
+    >>> _ = cache.get('secret')
+    >>> public = cache.tag_stats(level='public')
+    >>> (public.hits, public.tags)
+    (0, {})
+    >>> audit = cache.tag_stats(level='audit')
+    >>> audit.tags
+    {'customer-secret': 1}
+    >>> audit.aliases['customer-secret']
+    'tag-...'
+
+Reads never access cached values, so a statistics review cannot change
+least-recently-used or least-frequently-used eviction ordering. A reset clears
+hits, misses, and tag hits for every disclosure level and leaves alias
+assignment unchanged.
+
 Cache statistics are useful when evaluating different :ref:`eviction policies
 <tutorial-eviction-policies>`. By default, statistics are disabled as they
 incur an extra overhead on cache lookups. Increment and decrement operations

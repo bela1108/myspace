@@ -3,8 +3,10 @@
 
 import codecs
 import contextlib as cl
+import enum
 import errno
 import functools as ft
+import hashlib
 import io
 import json
 import os
@@ -38,6 +40,281 @@ class Constant(tuple):
 DBNAME = 'cache.db'
 ENOVAL = Constant('ENOVAL')
 UNKNOWN = Constant('UNKNOWN')
+
+
+class DisclosureLevel(str, enum.Enum):
+    """Visibility level for cache statistics.
+
+    ``PUBLIC`` returns only privacy-safe aggregates, ``AUDIT`` exposes the
+    fine-grained ledger, and ``INTERNAL`` is an exact total without raw tag
+    names.  The latter is useful for operational dashboards that need exact
+    counts but are not permitted to inspect customer tags.
+    """
+
+    PUBLIC = 'public'
+    AUDIT = 'audit'
+    INTERNAL = 'internal'
+
+
+PUBLIC = DisclosureLevel.PUBLIC.value
+AUDIT = DisclosureLevel.AUDIT.value
+INTERNAL = DisclosureLevel.INTERNAL.value
+
+# Public statistics suppress reports that could identify a lone tag.  The
+# defaults are intentionally small so ordinary shared traffic is still
+# visible while a tag used by a single cached object stays private.
+STATS_MIN_TAGS = 2
+STATS_MIN_KEYS = 2
+STATS_MIN_HITS = 2
+STATS_QUANTUM = 1
+
+
+def _tag_token(tag):
+    """Return a stable, type-preserving token for a cache tag."""
+
+    return pickle.dumps(tag, protocol=4)
+
+
+def _tag_alias(tag):
+    """Return the stable public alias for `tag`."""
+
+    digest = hashlib.sha256(_tag_token(tag)).hexdigest()[:16]
+    return 'tag-' + digest
+
+
+def _normalize_disclosure(level=None, disclosure=None, audit=None):
+    """Normalize a disclosure argument to a :class:`DisclosureLevel` value."""
+
+    if audit is True:
+        return AUDIT
+    if level is None:
+        level = disclosure
+    if level is None:
+        return None
+    if isinstance(level, bool):
+        return AUDIT if level else PUBLIC
+    if isinstance(level, int):
+        return (PUBLIC, AUDIT, INTERNAL)[min(max(level, 0), 2)]
+    if isinstance(level, DisclosureLevel):
+        return level.value
+
+    name = str(level).strip().lower().replace('-', '_')
+    aliases = {
+        'anonymous': PUBLIC,
+        'external': PUBLIC,
+        'public': PUBLIC,
+        'summary': PUBLIC,
+        'audit': AUDIT,
+        'exact': AUDIT,
+        'fine': AUDIT,
+        'raw': AUDIT,
+        'internal': INTERNAL,
+    }
+    try:
+        return aliases[name]
+    except KeyError:
+        raise ValueError('unknown disclosure level: %r' % (level,)) from None
+
+
+class StatsResult(tuple):
+    """Statistics result that also supports attribute and mapping access.
+
+    The first two tuple items remain ``(hits, misses)`` for backwards
+    compatibility.  Rich disclosures add named fields such as ``tags`` and
+    ``shards``.  String indexing can be used with either field names or tag
+    aliases/names.
+    """
+
+    def __new__(
+        cls,
+        hits,
+        misses,
+        *,
+        tags=None,
+        shards=None,
+        aliases=None,
+        level=PUBLIC,
+        total=None,
+        suppressed_hits=0,
+    ):
+        self = tuple.__new__(cls, (hits, misses))
+        self.hits = hits
+        self.misses = misses
+        self.total = hits if total is None else total
+        self.tags = {} if tags is None else tags
+        self.shards = {} if shards is None else shards
+        self.aliases = {} if aliases is None else aliases
+        self.level = level
+        self.suppressed_hits = suppressed_hits
+        self._fields = {
+            'hits': self.hits,
+            'misses': self.misses,
+            'total': self.total,
+            'tags': self.tags,
+            'shards': self.shards,
+            'aliases': self.aliases,
+            'level': self.level,
+        }
+        if level == AUDIT:
+            self._fields['suppressed_hits'] = suppressed_hits
+        return self
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            if key in self._fields:
+                return self._fields[key]
+            if key in self.tags:
+                return self.tags[key]
+            if key in self.aliases:
+                return self.aliases[key]
+            raise KeyError(key)
+        return tuple.__getitem__(self, key)
+
+    def __contains__(self, key):
+        if isinstance(key, str):
+            return (
+                key in self._fields
+                or key in self.tags
+                or key in self.aliases
+            )
+        return tuple.__contains__(self, key)
+
+    def __eq__(self, other):
+        if isinstance(other, StatsResult):
+            return tuple(self) == tuple(other)
+        if isinstance(other, dict):
+            fields = set(self._fields)
+            if other and set(other) <= fields:
+                return all(
+                    self._fields[key] == value
+                    for key, value in other.items()
+                )
+            return self.tags == other
+        if isinstance(other, (tuple, list)):
+            return tuple(self) == tuple(other)
+        return NotImplemented
+
+    __hash__ = tuple.__hash__
+
+    def keys(self):
+        """Return the named statistic fields."""
+
+        return self._fields.keys()
+
+    def values(self):
+        """Return the named statistic values."""
+
+        return self._fields.values()
+
+    def items(self):
+        """Return named statistic field/value pairs."""
+
+        return self._fields.items()
+
+    def get(self, key, default=None):
+        """Return a named field or tag value, else `default`."""
+
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __repr__(self):
+        return (
+            'StatsResult(hits=%r, misses=%r, level=%r, tags=%r)'
+            % (self.hits, self.misses, self.level, self.tags)
+        )
+
+
+def _raw_tag_map(snapshot):
+    """Return ``{tag: hits}`` for an internal stats snapshot."""
+
+    values = snapshot['tag_values']
+    return {
+        values[token]: hits
+        for token, hits in snapshot['tag_hits'].items()
+        if hits
+    }
+
+
+def _format_stats(
+    snapshot,
+    level,
+    min_tags=STATS_MIN_TAGS,
+    min_keys=STATS_MIN_KEYS,
+    min_hits=STATS_MIN_HITS,
+    quantum=STATS_QUANTUM,
+):
+    """Format an internal snapshot at the requested disclosure level."""
+
+    hits = snapshot['hits']
+    misses = snapshot['misses']
+    tag_hits = snapshot['tag_hits']
+    tag_keys = snapshot['tag_keys']
+    tag_values = snapshot['tag_values']
+    tokens = sorted(tag_hits)
+
+    if level == AUDIT:
+        tags = {tag_values[token]: tag_hits[token] for token in tokens}
+        aliases = {
+            tag_values[token]: _tag_alias(tag_values[token])
+            for token in tokens
+        }
+        shards = {}
+        shard_snapshots = snapshot.get('shards')
+        if shard_snapshots is None:
+            shard_snapshots = [snapshot]
+        for index, shard in enumerate(shard_snapshots):
+            shards[index] = {
+                'hits': shard['hits'],
+                'misses': shard['misses'],
+                'tags': _raw_tag_map(shard),
+            }
+        return StatsResult(
+            hits,
+            misses,
+            tags=tags,
+            shards=shards,
+            aliases=aliases,
+            level=AUDIT,
+            total=hits,
+        )
+
+    active = [token for token in tokens if tag_hits[token] > 0]
+    visible = {}
+
+    if level == INTERNAL:
+        for token in active:
+            alias = _tag_alias(tag_values[token])
+            visible[alias] = visible.get(alias, 0) + tag_hits[token]
+    elif len(active) < min_tags:
+        pass
+    else:
+        for token in active:
+            count = tag_hits[token]
+            if (
+                tag_keys.get(token, 0) < min_keys
+                or count < min_hits
+            ):
+                continue
+            alias = _tag_alias(tag_values[token])
+            if quantum > 1:
+                count -= count % quantum
+            if count:
+                visible[alias] = visible.get(alias, 0) + count
+
+    untagged = hits - sum(tag_hits.values())
+    public_hits = untagged + sum(visible.values())
+    visible = dict(sorted(visible.items()))
+    return StatsResult(
+        public_hits,
+        misses,
+        tags=visible,
+        shards={},
+        aliases=dict(visible),
+        level=level,
+        total=public_hits,
+    )
 
 MODE_NONE = 0
 MODE_RAW = 1
@@ -522,6 +799,12 @@ class Cache:
             ' mode INTEGER DEFAULT 0,'
             ' filename TEXT,'
             ' value BLOB)'
+        )
+
+        sql(
+            'CREATE TABLE IF NOT EXISTS TagStats ('
+            ' tag BLOB PRIMARY KEY,'
+            ' hits INTEGER NOT NULL DEFAULT 0)'
         )
 
         sql(
@@ -1205,6 +1488,18 @@ class Cache:
 
                 if self.statistics:
                     sql(cache_hit)
+                    if db_tag is not None:
+                        token = _tag_token(db_tag)
+                        sql(
+                            'INSERT OR IGNORE INTO TagStats (tag, hits)'
+                            ' VALUES (?, 0)',
+                            (token,),
+                        )
+                        sql(
+                            'UPDATE TagStats SET hits = hits + 1'
+                            ' WHERE tag = ?',
+                            (token,),
+                        )
 
                 now = time.time()
                 update = 'UPDATE Cache SET %s WHERE rowid = ?'
@@ -2308,24 +2603,199 @@ class Cache:
         next(iterator)
         return iterator
 
-    def stats(self, enable=True, reset=False):
+    def _stats_snapshot(self, reset=False):
+        """Read statistics without changing cache recency or access counts."""
+
+        hits = self.reset('hits')
+        misses = self.reset('misses')
+
+        rows = self._sql('SELECT tag, hits FROM TagStats').fetchall()
+        tag_hits = {}
+        tag_values = {}
+
+        for token, count in rows:
+            if not isinstance(token, (bytes, bytearray)):
+                token = _tag_token(token)
+            else:
+                token = bytes(token)
+            try:
+                tag = pickle.loads(token)
+            except Exception:  # pylint: disable=broad-except
+                continue
+            tag_values[token] = tag
+            tag_hits[token] = count
+
+        rows = self._sql(
+            'SELECT tag FROM Cache WHERE tag IS NOT NULL'
+        ).fetchall()
+        tag_keys = {}
+
+        for (tag,) in rows:
+            token = _tag_token(tag)
+            tag_keys[token] = tag_keys.get(token, 0) + 1
+
+        snapshot = {
+            'hits': hits,
+            'misses': misses,
+            'tag_hits': tag_hits,
+            'tag_keys': tag_keys,
+            'tag_values': tag_values,
+            'shards': None,
+        }
+
+        if reset:
+            self._reset_stats()
+
+        return snapshot
+
+    def _reset_stats(self):
+        """Reset all counters used by every disclosure level."""
+
+        self.reset('hits', 0)
+        self.reset('misses', 0)
+        self._sql_retry('DELETE FROM TagStats')
+
+    def stats(
+        self,
+        enable=True,
+        reset=False,
+        level=None,
+        disclosure=None,
+        audit=None,
+        visibility=None,
+        mode=None,
+        min_tags=None,
+        min_keys=None,
+        min_hits=None,
+        threshold=None,
+        k=None,
+    ):
         """Return cache statistics hits and misses.
 
         :param bool enable: enable collecting statistics (default True)
-        :param bool reset: reset hits and misses to 0 (default False)
-        :return: (hits, misses)
+        :param bool reset: reset hits, misses, and tag hits (default False)
+        :param level: disclosure level, one of ``public``, ``internal``, or
+            ``audit`` (default None, legacy exact tuple)
+        :param disclosure: alias for `level`
+        :param bool audit: when True, shorthand for ``level='audit'``
+        :param visibility: alias for `level`
+        :param mode: alias for `level`
+        :param min_tags: minimum distinct tags before public tag groups appear
+        :param min_keys: minimum cached keys behind a public tag group
+        :param min_hits: minimum hits behind a public tag group
+        :param threshold: shorthand for `min_keys` and `min_hits`
+        :param k: shorthand for `min_tags` and `min_keys`
+        :return: ``(hits, misses)`` or a :class:`StatsResult`
 
         """
-        # pylint: disable=E0203,W0201
-        result = (self.reset('hits'), self.reset('misses'))
+        if level is None:
+            level = disclosure
+        if level is None:
+            level = visibility
+        if level is None:
+            level = mode
 
-        if reset:
-            self.reset('hits', 0)
-            self.reset('misses', 0)
+        level = _normalize_disclosure(level, None, audit)
 
+        if min_tags is None:
+            min_tags = STATS_MIN_TAGS if k is None else k
+        if min_keys is None:
+            if threshold is not None:
+                min_keys = threshold
+            else:
+                min_keys = STATS_MIN_KEYS if k is None else k
+        if min_hits is None:
+            min_hits = STATS_MIN_HITS if threshold is None else threshold
+
+        snapshot = self._stats_snapshot(reset=reset)
         self.reset('statistics', enable)
 
-        return result
+        if level is None:
+            return snapshot['hits'], snapshot['misses']
+
+        return _format_stats(
+            snapshot,
+            level,
+            min_tags=min_tags,
+            min_keys=min_keys,
+            min_hits=min_hits,
+        )
+
+    def tag_stats(
+        self,
+        level=PUBLIC,
+        reset=False,
+        enable=None,
+        disclosure=None,
+        audit=None,
+        visibility=None,
+        mode=None,
+        min_tags=None,
+        min_keys=None,
+        min_hits=None,
+        threshold=None,
+        k=None,
+    ):
+        """Return tag hit statistics at the requested disclosure level.
+
+        Public output contains stable aliases only and suppresses groups that
+        could identify a lone tag.  Fine-grained tag names are available only
+        at the ``audit`` level.  Reading statistics never changes cache
+        recency, hit counts, or eviction ordering.
+
+        :param level: ``public`` (default), ``internal``, or ``audit``
+        :param bool reset: reset all statistics counters after reading
+        :param enable: optionally set statistics collection state
+        :return: :class:`StatsResult` with ``tags`` and ``shards`` fields
+
+        """
+        if level is None:
+            level = disclosure
+        if level is None:
+            level = visibility
+        if level is None:
+            level = mode
+
+        level = _normalize_disclosure(level, None, audit)
+
+        if min_tags is None:
+            min_tags = STATS_MIN_TAGS if k is None else k
+        if min_keys is None:
+            if threshold is not None:
+                min_keys = threshold
+            else:
+                min_keys = STATS_MIN_KEYS if k is None else k
+        if min_hits is None:
+            min_hits = STATS_MIN_HITS if threshold is None else threshold
+
+        snapshot = self._stats_snapshot(reset=reset)
+
+        if enable is not None:
+            self.reset('statistics', enable)
+
+        return _format_stats(
+            snapshot,
+            level,
+            min_tags=min_tags,
+            min_keys=min_keys,
+            min_hits=min_hits,
+        )
+
+    def stats_by_tag(self, *args, **kwargs):
+        """Alias for :meth:`tag_stats`."""
+
+        return self.tag_stats(*args, **kwargs)
+
+    def tag_hits(self, *args, **kwargs):
+        """Alias for :meth:`tag_stats`."""
+
+        return self.tag_stats(*args, **kwargs)
+
+    def audit_stats(self, *args, **kwargs):
+        """Return fine-grained statistics through the audit entry point."""
+
+        kwargs['level'] = AUDIT
+        return self.tag_stats(*args, **kwargs)
 
     def volume(self):
         """Return estimated total size of cache on disk.

@@ -299,15 +299,31 @@ class DjangoCache(BaseCache):
         """
         return self._cache.expire()
 
-    def stats(self, enable=True, reset=False):
+    def stats(self, enable=True, reset=False, **kwargs):
         """Return cache statistics hits and misses.
 
         :param bool enable: enable collecting statistics (default True)
         :param bool reset: reset hits and misses to 0 (default False)
+        :param kwargs: disclosure options passed to :meth:`FanoutCache.stats`
         :return: (hits, misses)
 
         """
-        return self._cache.stats(enable=enable, reset=reset)
+        return self._cache.stats(enable=enable, reset=reset, **kwargs)
+
+    def tag_stats(self, **kwargs):
+        """Return tag hit statistics at the requested disclosure level."""
+
+        return self._cache.tag_stats(**kwargs)
+
+    def stats_by_tag(self, **kwargs):
+        """Alias for :meth:`tag_stats`."""
+
+        return self._cache.tag_stats(**kwargs)
+
+    def audit_stats(self, **kwargs):
+        """Return fine-grained statistics through the audit entry point."""
+
+        return self._cache.audit_stats(**kwargs)
 
     def create_tag_index(self):
         """Create tag index on cache database.

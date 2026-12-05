@@ -9,7 +9,20 @@ import sqlite3
 import tempfile
 import time
 
-from .core import DEFAULT_SETTINGS, ENOVAL, Cache, Disk, Timeout
+from .core import (
+    AUDIT,
+    DEFAULT_SETTINGS,
+    ENOVAL,
+    PUBLIC,
+    STATS_MIN_HITS,
+    STATS_MIN_KEYS,
+    STATS_MIN_TAGS,
+    Cache,
+    Disk,
+    Timeout,
+    _format_stats,
+    _normalize_disclosure,
+)
 from .persistent import Deque, Index
 
 
@@ -491,18 +504,169 @@ class FanoutCache:
                     break
         return total
 
-    def stats(self, enable=True, reset=False):
+    def _stats_snapshot(self, reset=False):
+        """Read statistics from every shard without touching cache entries."""
+
+        snapshots = [
+            shard._stats_snapshot(reset=reset) for shard in self._shards
+        ]
+
+        merged = {
+            'hits': sum(snapshot['hits'] for snapshot in snapshots),
+            'misses': sum(snapshot['misses'] for snapshot in snapshots),
+            'tag_hits': {},
+            'tag_keys': {},
+            'tag_values': {},
+            'shards': snapshots,
+        }
+
+        for snapshot in snapshots:
+            for token, count in snapshot['tag_hits'].items():
+                merged['tag_hits'][token] = (
+                    merged['tag_hits'].get(token, 0) + count
+                )
+                merged['tag_values'][token] = snapshot['tag_values'][token]
+
+            for token, count in snapshot['tag_keys'].items():
+                merged['tag_keys'][token] = (
+                    merged['tag_keys'].get(token, 0) + count
+                )
+
+        return merged
+
+    def stats(
+        self,
+        enable=True,
+        reset=False,
+        level=None,
+        disclosure=None,
+        audit=None,
+        visibility=None,
+        mode=None,
+        min_tags=None,
+        min_keys=None,
+        min_hits=None,
+        threshold=None,
+        k=None,
+    ):
         """Return cache statistics hits and misses.
 
         :param bool enable: enable collecting statistics (default True)
-        :param bool reset: reset hits and misses to 0 (default False)
-        :return: (hits, misses)
+        :param bool reset: reset hits, misses, and tag hits (default False)
+        :param level: ``public``, ``internal``, or ``audit`` (default None)
+        :param disclosure: alias for `level`
+        :param bool audit: when True, shorthand for ``level='audit'``
+        :return: ``(hits, misses)`` or a :class:`StatsResult`
 
         """
-        results = [shard.stats(enable, reset) for shard in self._shards]
-        total_hits = sum(hits for hits, _ in results)
-        total_misses = sum(misses for _, misses in results)
-        return total_hits, total_misses
+        if level is None:
+            level = disclosure
+        if level is None:
+            level = visibility
+        if level is None:
+            level = mode
+
+        level = _normalize_disclosure(level, None, audit)
+
+        if level is None:
+            results = [shard.stats(enable, reset) for shard in self._shards]
+            total_hits = sum(hits for hits, _ in results)
+            total_misses = sum(misses for _, misses in results)
+            return total_hits, total_misses
+
+        if min_tags is None:
+            min_tags = STATS_MIN_TAGS if k is None else k
+        if min_keys is None:
+            if threshold is not None:
+                min_keys = threshold
+            else:
+                min_keys = STATS_MIN_KEYS if k is None else k
+        if min_hits is None:
+            min_hits = STATS_MIN_HITS if threshold is None else threshold
+
+        snapshot = self._stats_snapshot(reset=reset)
+
+        for shard in self._shards:
+            shard.reset('statistics', enable)
+
+        return _format_stats(
+            snapshot,
+            level,
+            min_tags=min_tags,
+            min_keys=min_keys,
+            min_hits=min_hits,
+        )
+
+    def tag_stats(
+        self,
+        level=PUBLIC,
+        reset=False,
+        enable=None,
+        disclosure=None,
+        audit=None,
+        visibility=None,
+        mode=None,
+        min_tags=None,
+        min_keys=None,
+        min_hits=None,
+        threshold=None,
+        k=None,
+    ):
+        """Return tag hit statistics at the requested disclosure level.
+
+        Shards are merged by a stable tag identity before aliases are
+        assigned, so shard order cannot change public output.  Fine-grained
+        shard and tag readings are available only at the ``audit`` level.
+
+        """
+        if level is None:
+            level = disclosure
+        if level is None:
+            level = visibility
+        if level is None:
+            level = mode
+
+        level = _normalize_disclosure(level, None, audit)
+
+        if min_tags is None:
+            min_tags = STATS_MIN_TAGS if k is None else k
+        if min_keys is None:
+            if threshold is not None:
+                min_keys = threshold
+            else:
+                min_keys = STATS_MIN_KEYS if k is None else k
+        if min_hits is None:
+            min_hits = STATS_MIN_HITS if threshold is None else threshold
+
+        snapshot = self._stats_snapshot(reset=reset)
+
+        if enable is not None:
+            for shard in self._shards:
+                shard.reset('statistics', enable)
+
+        return _format_stats(
+            snapshot,
+            level,
+            min_tags=min_tags,
+            min_keys=min_keys,
+            min_hits=min_hits,
+        )
+
+    def stats_by_tag(self, *args, **kwargs):
+        """Alias for :meth:`tag_stats`."""
+
+        return self.tag_stats(*args, **kwargs)
+
+    def tag_hits(self, *args, **kwargs):
+        """Alias for :meth:`tag_stats`."""
+
+        return self.tag_stats(*args, **kwargs)
+
+    def audit_stats(self, *args, **kwargs):
+        """Return fine-grained statistics through the audit entry point."""
+
+        kwargs['level'] = AUDIT
+        return self.tag_stats(*args, **kwargs)
 
     def volume(self):
         """Return estimated total size of cache on disk.

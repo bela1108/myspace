@@ -478,6 +478,50 @@ def test_stats(cache):
     assert len(cache.check()) == 0
 
 
+def test_tag_stats_aggregation(cache):
+    cache.stats(enable=True)
+
+    for value in range(20):
+        cache.set(value, value, tag='customer-%d' % (value % 2))
+
+    for value in range(20):
+        cache.get(value)
+
+    audit = cache.stats(level='audit')
+
+    assert audit.hits == 20
+    assert audit.tags == {'customer-0': 10, 'customer-1': 10}
+    assert sum(audit.tags.values()) == audit.hits
+    assert set(audit.shards) == set(range(cache._count))
+
+    public = cache.stats(level='public')
+    before = public.tags.copy()
+    cache._shards = tuple(reversed(cache._shards))
+    after = cache.stats(level='public').tags
+
+    assert before == after
+    assert all(alias.startswith('tag-') for alias in after)
+
+
+def test_tag_stats_hides_lone_tag(cache):
+    cache.stats(enable=True)
+
+    for value in range(20):
+        cache.set(value, value, tag='fictional-customer')
+
+    for value in range(20):
+        cache.get(value)
+
+    public = cache.stats(level='public')
+    audit = cache.stats(level='audit')
+
+    assert public.hits == 0
+    assert public.tags == {}
+    assert audit.tags == {'fictional-customer': 20}
+    assert sum(shard['tags'].get('fictional-customer', 0)
+               for shard in audit.shards.values()) == 20
+
+
 def test_volume(cache):
     volume = sum(shard.volume() for shard in cache._shards)
     assert volume == cache.volume()

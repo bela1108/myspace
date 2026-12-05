@@ -433,6 +433,82 @@ def test_stats(cache):
     assert len(cache.check()) == 0
 
 
+def test_stats_disclosure(cache):
+    cache.stats(enable=True)
+    cache.set('secret', 0, tag='customer-secret')
+
+    for _ in range(10):
+        cache.get('secret')
+
+    public = cache.stats(level='public')
+    audit = cache.stats(level='audit')
+
+    assert public == (0, 0)
+    assert public.tags == {}
+    assert 'customer-secret' not in public
+    assert audit == (10, 0)
+    assert audit.tags == {'customer-secret': 10}
+    assert audit['customer-secret'] == 10
+    assert audit.aliases['customer-secret'] != 'customer-secret'
+    assert cache.stats(level=dc.DisclosureLevel.PUBLIC) == (0, 0)
+    assert cache.stats(audit=True).tags == {'customer-secret': 10}
+
+
+def test_stats_public_is_stable(cache):
+    cache.stats(enable=True)
+    cache.set('secret', 0, tag='customer-secret')
+    cache.get('secret')
+
+    before = cache.tag_stats()
+    cache.get('secret')
+    after = cache.tag_stats()
+
+    assert before.tags == after.tags == {}
+    assert before.hits == after.hits == 0
+    assert before.shards == after.shards == {}
+
+
+def test_stats_reset_and_alias_stability(cache):
+    cache.stats(enable=True)
+    cache.set('secret', 0, tag='customer-secret')
+
+    cache.get('secret')
+    alias = cache.stats(level='audit').aliases['customer-secret']
+    previous = cache.stats(level='audit', reset=True)
+
+    assert previous.tags == {'customer-secret': 1}
+    assert cache.stats(level='audit').tags == {}
+
+    cache.get('secret')
+    audit = cache.stats(level='audit')
+
+    assert audit.tags == {'customer-secret': 1}
+    assert audit.aliases['customer-secret'] == alias
+
+
+def test_tag_stats_does_not_touch_eviction(tmp_path):
+    with dc.Cache(tmp_path, eviction_policy='least-recently-used') as cache:
+        cache.stats(enable=True)
+
+        for value in range(3):
+            cache.set(value, value, tag='shared')
+
+        cache.get(0)
+
+        select = (
+            'SELECT rowid, access_time, access_count FROM Cache'
+            ' ORDER BY rowid'
+        )
+        before = cache._sql(select).fetchall()
+
+        for _ in range(5):
+            cache.tag_stats(level='audit')
+
+        after = cache._sql(select).fetchall()
+
+        assert before == after
+
+
 def test_path(cache):
     cache[0] = 'abc'
     large_value = b'abc' * 2**20

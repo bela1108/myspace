@@ -76,6 +76,16 @@ Constants
 
 Read the :ref:`Settings tutorial <tutorial-settings>` for details.
 
+.. autoclass:: diskcache.DisclosureLevel
+   :members:
+
+.. data:: diskcache.PUBLIC
+.. data:: diskcache.INTERNAL
+.. data:: diskcache.AUDIT
+
+   Disclosure levels accepted by :meth:`Cache.stats <diskcache.Cache.stats>`
+   and :meth:`Cache.tag_stats <diskcache.Cache.tag_stats>`.
+
 .. data:: diskcache.DEFAULT_SETTINGS
 
    * `statistics` (int) default 0 - disabled when 0, enabled when 1.
