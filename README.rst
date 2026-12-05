@@ -67,5 +67,28 @@ Format
         }
     }
 
+Offline checks
+--------------
 
+``signedjson.offline`` can verify a signed object without a key server and
+compare the fields that were actually signed with a later index description.
+Blacklisted fields are removed from a review copy only; the input object is not
+modified.
+
+.. code:: python
+
+    from signedjson.offline import check_signed_json
+
+    signed_json["unsigned"] = {"handler": "Alice"}
+    result = check_signed_json(
+        signed_json,
+        "Alice",
+        verify_key,
+        blacklist=["handler"],
+        described_scope={"contract_type": "health", "handler": "Alice"},
+    )
+
+    # Fields under "unsigned", or added after signing, are reported in
+    # result.unconfirmed rather than result.signer_confirmed.
+    assert result.signer_confirmed == {"contract_type": "health"}
 

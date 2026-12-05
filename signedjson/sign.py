@@ -16,8 +16,9 @@
 # limitations under the License.
 
 
+import copy
 import logging
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple, Union
 
 from canonicaljson import encode_canonical_json
 from unpaddedbase64 import decode_base64, encode_base64
@@ -86,14 +87,120 @@ class SignatureVerifyException(Exception):
     pass
 
 
-def verify_signed_json(json_object, signature_name, verify_key):
-    # type: (JsonDict, str, VerifyKey) -> None
+def _normalise_path(path):
+    # type: (Union[str, int, Sequence[Union[str, int]]]) -> Tuple[Union[str, int], ...]
+    """Convert a field path into a tuple of keys/indexes."""
+    if isinstance(path, (str, int)):
+        return (path,)
+    return tuple(path)
+
+
+def _normalise_blacklist(blacklist):
+    # type: (Any) -> List[Tuple[Union[str, int], ...]]
+    """Normalise the accepted blacklist forms into a list of field paths.
+
+    A string or a tuple is treated as a single path. A list, set or mapping
+    is treated as a collection of paths. Use a list containing a tuple for
+    nested paths, for example ``[("documents", 0, "handler")]``.
+    """
+    if blacklist is None:
+        return []
+    if isinstance(blacklist, Mapping):
+        return [_normalise_path(path) for path in blacklist.keys()]
+    if isinstance(blacklist, (str, int, tuple)):
+        return [_normalise_path(blacklist)]
+    return [_normalise_path(path) for path in blacklist]
+
+
+def _remove_path(json_object, path):
+    # type: (Any, Tuple[Union[str, int], ...]) -> None
+    """Remove a path from a JSON value, if it exists."""
+    if not path:
+        return
+
+    parent = json_object
+    for part in path[:-1]:
+        if isinstance(parent, dict):
+            if part not in parent:
+                return
+            parent = parent[part]
+        elif isinstance(parent, list):
+            if not isinstance(part, int) or part < 0 or part >= len(parent):
+                return
+            parent = parent[part]
+        else:
+            return
+
+    last = path[-1]
+    if isinstance(parent, dict):
+        parent.pop(last, None)
+    elif isinstance(parent, list) and isinstance(last, int):
+        if 0 <= last < len(parent):
+            del parent[last]
+
+
+def _signed_payload_copy(json_object, blacklist=None):
+    # type: (JsonDict, Any) -> JsonDict
+    """Return the part of a signed object covered by its signature.
+
+    The original object is never modified. The blacklist is applied to this
+    review copy before the protected payload is extracted.
+    """
+    payload = copy.deepcopy(json_object)
+    payload.pop("signatures", None)
+    payload.pop("unsigned", None)
+
+    for path in _normalise_blacklist(blacklist):
+        _remove_path(payload, path)
+
+    return payload
+
+
+def _iter_json_paths(value, prefix=()):
+    # type: (Any, Tuple[Union[str, int], ...]) -> Iterable[Tuple[Tuple[Union[str, int], ...], Any]]
+    """Yield ``(path, value)`` pairs for every leaf in a JSON value."""
+    if isinstance(value, dict):
+        if not value:
+            if prefix:
+                yield prefix, value
+            return
+        for key, item in value.items():
+            for pair in _iter_json_paths(item, prefix + (key,)):
+                yield pair
+    elif isinstance(value, list):
+        if not value:
+            if prefix:
+                yield prefix, value
+            return
+        for index, item in enumerate(value):
+            for pair in _iter_json_paths(item, prefix + (index,)):
+                yield pair
+    else:
+        yield prefix, value
+
+
+def get_signed_json_scope(json_object, blacklist=None):
+    # type: (JsonDict, Any) -> Dict[Tuple[Union[str, int], ...], Any]
+    """Return the fields actually covered by the signature.
+
+    The returned mapping is keyed by JSON paths (tuples of keys/indexes).
+    ``signatures`` and ``unsigned`` are excluded, as are blacklisted paths.
+    The input object is not modified.
+    """
+    payload = _signed_payload_copy(json_object, blacklist)
+    return {path: value for path, value in _iter_json_paths(payload)}
+
+
+def verify_signed_json(json_object, signature_name, verify_key, blacklist=None):
+    # type: (JsonDict, str, VerifyKey, Any) -> None
     """Check a signature on a signed JSON object.
 
     Args:
         json_object: The signed JSON object to check.
         signature_name: The name of the signature to check.
         verify_key: The key to verify the signature.
+        blacklist: Optional field paths to remove from the review copy before
+            verification. The original object is left untouched.
 
     Raises:
         SignatureVerifyException: If the signature isn't valid
@@ -120,11 +227,7 @@ def verify_signed_json(json_object, signature_name, verify_key):
             "Invalid signature base64 for %s, %s" % (signature_name, key_id)
         )
 
-    json_object_copy = dict(json_object)
-    del json_object_copy["signatures"]
-    json_object_copy.pop("unsigned", None)
-
-    message = encode_canonical_json(json_object_copy)
+    message = encode_canonical_json(_signed_payload_copy(json_object, blacklist))
 
     # logger.debug("VERIFY: %s %s %s", signature_name, key_id, message)
 
