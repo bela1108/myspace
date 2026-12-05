@@ -1,0 +1,653 @@
+{
+  "earlier": {
+    "role": "earlier",
+    "source": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-005/backup_field_audit/evidence/backup_A_20261120.json",
+    "sha256": "a47489c3ed241cda53e05adb12ccf37f1eb517a37b7584b883829f6c2ad3e64d",
+    "rewrite_time": "2026-11-20T02:14:37+08:00",
+    "data": {
+      "records": {
+        "1": {
+          "case_no": "MY-2026-0101",
+          "title": "商户资质复核",
+          "id_card": "11010119900307123X",
+          "display_note": "材料已收讫"
+        },
+        "2": {
+          "case_no": "MY-2026-0102",
+          "title": "合同争议问询",
+          "id_card": "310104198511224517",
+          "display_note": "电话复核备注"
+        },
+        "3": {
+          "case_no": "MY-2026-0103",
+          "title": "账号注销申请",
+          "id_card": "440305199207150028",
+          "display_note": "用户要求回电"
+        },
+        "4": {
+          "case_no": "MY-2026-0104",
+          "title": "发票异常核查",
+          "id_card": "330106198801096621",
+          "display_note": "已补传凭证"
+        },
+        "5": {
+          "case_no": "MY-2026-0105",
+          "title": "违规内容处置",
+          "id_card": "510107199512303314",
+          "display_note": "待结案"
+        }
+      }
+    },
+    "backup_id": "backup_A_20261120"
+  },
+  "later": {
+    "role": "later",
+    "source": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-005/backup_field_audit/evidence/backup_B_20261202.json",
+    "sha256": "c36186363536c904a0d4d30f9589e5d8e3d028ce1c3f1ecd06c76d6e3727db84",
+    "rewrite_time": "2026-12-02T03:07:12+08:00",
+    "data": {
+      "records": {
+        "1": {
+          "case_no": "MY-2026-0101",
+          "title": "商户资质复核",
+          "id_card": "11010119900307123X",
+          "display_note": "材料已收讫"
+        },
+        "2": {
+          "case_no": "MY-2026-0102",
+          "title": "合同争议问询"
+        },
+        "3": {
+          "case_no": "MY-2026-0103",
+          "title": "账号注销申请"
+        },
+        "4": {
+          "case_no": "MY-2026-0104",
+          "title": "发票异常核查",
+          "id_card": "330106198801096621",
+          "display_note": "已补传凭证"
+        },
+        "6": {
+          "case_no": "MY-2026-0106",
+          "title": "新入驻商户登记",
+          "id_card": "120103199905057733",
+          "display_note": "自助注册"
+        }
+      }
+    },
+    "backup_id": "backup_B_20261202"
+  },
+  "approvals": [
+    {
+      "approval_no": "APPR-2026-1127-001",
+      "issued_at": "2026-11-27T10:05:00+08:00",
+      "approver_name": "林岚",
+      "approver_role": "数据治理审批人",
+      "status": "approved",
+      "scope": {
+        "table": "records",
+        "doc_ids": [
+          2,
+          3
+        ],
+        "fields": [
+          "display_note"
+        ],
+        "action": "field_remove"
+      },
+      "purpose": "清理超过展示期限的客服展示备注字段",
+      "window_start": "2026-11-27T09:00:00+08:00",
+      "window_end": "2026-11-30T18:00:00+08:00"
+    },
+    {
+      "approval_no": "APPR-2026-1201-002",
+      "issued_at": "2026-12-01T16:40:00+08:00",
+      "approver_name": "周审计",
+      "approver_role": "案卷移交负责人",
+      "status": "approved",
+      "scope": {
+        "table": "records",
+        "doc_ids": [
+          5
+        ],
+        "fields": null,
+        "action": "record_remove"
+      },
+      "purpose": "MY-2026-0105 结案后从在线库移除整条记录",
+      "window_start": "2026-12-01T16:40:00+08:00",
+      "window_end": "2026-12-02T02:00:00+08:00"
+    },
+    {
+      "approval_no": "APPR-2026-1128-003",
+      "issued_at": "2026-11-28T11:20:00+08:00",
+      "approver_name": "陈默",
+      "approver_role": "安全合规审批人",
+      "status": "approved",
+      "scope": {
+        "table": "records",
+        "doc_ids": [
+          7
+        ],
+        "fields": [
+          "id_card"
+        ],
+        "action": "field_remove"
+      },
+      "purpose": "对 doc_id=7 的在审记录执行身份证件号清理（两份备份中均无该记录）",
+      "window_start": "2026-11-28T11:20:00+08:00",
+      "window_end": "2026-11-29T18:00:00+08:00"
+    }
+  ],
+  "record_rows": [
+    {
+      "table": "records",
+      "doc_id": 1,
+      "case_no": "MY-2026-0101",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "persisted",
+      "matched_approvals": []
+    },
+    {
+      "table": "records",
+      "doc_id": 2,
+      "case_no": "MY-2026-0102",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "persisted",
+      "matched_approvals": []
+    },
+    {
+      "table": "records",
+      "doc_id": 3,
+      "case_no": "MY-2026-0103",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "persisted",
+      "matched_approvals": []
+    },
+    {
+      "table": "records",
+      "doc_id": 4,
+      "case_no": "MY-2026-0104",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "persisted",
+      "matched_approvals": []
+    },
+    {
+      "table": "records",
+      "doc_id": 5,
+      "case_no": "MY-2026-0105",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "record_removed",
+      "matched_approvals": [
+        "APPR-2026-1201-002"
+      ]
+    },
+    {
+      "table": "records",
+      "doc_id": 6,
+      "case_no": "MY-2026-0106",
+      "in_earlier": false,
+      "in_later": true,
+      "transition": "record_added",
+      "matched_approvals": []
+    }
+  ],
+  "field_rows": [
+    {
+      "table": "records",
+      "doc_id": 1,
+      "case_no": "MY-2026-0101",
+      "field": "case_no",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 1,
+      "case_no": "MY-2026-0101",
+      "field": "display_note",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 1,
+      "case_no": "MY-2026-0101",
+      "field": "id_card",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "protected_surviving_testimony",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 1,
+      "case_no": "MY-2026-0101",
+      "field": "title",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 2,
+      "case_no": "MY-2026-0102",
+      "field": "case_no",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 2,
+      "case_no": "MY-2026-0102",
+      "field": "display_note",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed",
+      "classification": "removed_approval_scoped_field",
+      "matched_approvals": [
+        "APPR-2026-1127-001"
+      ],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 2,
+      "case_no": "MY-2026-0102",
+      "field": "id_card",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed",
+      "classification": "removed_window_unattributed",
+      "matched_approvals": [],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 2,
+      "case_no": "MY-2026-0102",
+      "field": "title",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 3,
+      "case_no": "MY-2026-0103",
+      "field": "case_no",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 3,
+      "case_no": "MY-2026-0103",
+      "field": "display_note",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed",
+      "classification": "removed_approval_scoped_field",
+      "matched_approvals": [
+        "APPR-2026-1127-001"
+      ],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 3,
+      "case_no": "MY-2026-0103",
+      "field": "id_card",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed",
+      "classification": "removed_window_unattributed",
+      "matched_approvals": [],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 3,
+      "case_no": "MY-2026-0103",
+      "field": "title",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 4,
+      "case_no": "MY-2026-0104",
+      "field": "case_no",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 4,
+      "case_no": "MY-2026-0104",
+      "field": "display_note",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 4,
+      "case_no": "MY-2026-0104",
+      "field": "id_card",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "protected_surviving_testimony",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 4,
+      "case_no": "MY-2026-0104",
+      "field": "title",
+      "in_earlier": true,
+      "in_later": true,
+      "transition": "present_both",
+      "classification": "present_both",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 5,
+      "case_no": "MY-2026-0105",
+      "field": "case_no",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed_with_record",
+      "classification": "removed_approval_scoped_record",
+      "matched_approvals": [
+        "APPR-2026-1201-002"
+      ],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 5,
+      "case_no": "MY-2026-0105",
+      "field": "display_note",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed_with_record",
+      "classification": "removed_approval_scoped_record",
+      "matched_approvals": [
+        "APPR-2026-1201-002"
+      ],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 5,
+      "case_no": "MY-2026-0105",
+      "field": "id_card",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed_with_record",
+      "classification": "removed_approval_scoped_record",
+      "matched_approvals": [
+        "APPR-2026-1201-002"
+      ],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 5,
+      "case_no": "MY-2026-0105",
+      "field": "title",
+      "in_earlier": true,
+      "in_later": false,
+      "transition": "removed_with_record",
+      "classification": "removed_approval_scoped_record",
+      "matched_approvals": [
+        "APPR-2026-1201-002"
+      ],
+      "window_start": "2026-11-20T02:14:37+08:00",
+      "window_end": "2026-12-02T03:07:12+08:00",
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 6,
+      "case_no": "MY-2026-0106",
+      "field": "case_no",
+      "in_earlier": false,
+      "in_later": true,
+      "transition": "added_with_record",
+      "classification": "record_added",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 6,
+      "case_no": "MY-2026-0106",
+      "field": "display_note",
+      "in_earlier": false,
+      "in_later": true,
+      "transition": "added_with_record",
+      "classification": "record_added",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 6,
+      "case_no": "MY-2026-0106",
+      "field": "id_card",
+      "in_earlier": false,
+      "in_later": true,
+      "transition": "added_with_record",
+      "classification": "record_added",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    },
+    {
+      "table": "records",
+      "doc_id": 6,
+      "case_no": "MY-2026-0106",
+      "field": "title",
+      "in_earlier": false,
+      "in_later": true,
+      "transition": "added_with_record",
+      "classification": "record_added",
+      "matched_approvals": [],
+      "window_start": null,
+      "window_end": null,
+      "responsible": null,
+      "action_time": null
+    }
+  ],
+  "approval_rows": [
+    {
+      "approval": {
+        "approval_no": "APPR-2026-1127-001",
+        "issued_at": "2026-11-27T10:05:00+08:00",
+        "approver_name": "林岚",
+        "approver_role": "数据治理审批人",
+        "status": "approved",
+        "scope": {
+          "table": "records",
+          "doc_ids": [
+            2,
+            3
+          ],
+          "fields": [
+            "display_note"
+          ],
+          "action": "field_remove"
+        },
+        "purpose": "清理超过展示期限的客服展示备注字段",
+        "window_start": "2026-11-27T09:00:00+08:00",
+        "window_end": "2026-11-30T18:00:00+08:00"
+      },
+      "matched_changes": [
+        "records doc_id=2 字段 display_note 移除",
+        "records doc_id=3 字段 display_note 移除"
+      ]
+    },
+    {
+      "approval": {
+        "approval_no": "APPR-2026-1201-002",
+        "issued_at": "2026-12-01T16:40:00+08:00",
+        "approver_name": "周审计",
+        "approver_role": "案卷移交负责人",
+        "status": "approved",
+        "scope": {
+          "table": "records",
+          "doc_ids": [
+            5
+          ],
+          "fields": null,
+          "action": "record_remove"
+        },
+        "purpose": "MY-2026-0105 结案后从在线库移除整条记录",
+        "window_start": "2026-12-01T16:40:00+08:00",
+        "window_end": "2026-12-02T02:00:00+08:00"
+      },
+      "matched_changes": [
+        "records doc_id=5 整条记录移除",
+        "records doc_id=5 字段 case_no 随记录移除",
+        "records doc_id=5 字段 display_note 随记录移除",
+        "records doc_id=5 字段 id_card 随记录移除",
+        "records doc_id=5 字段 title 随记录移除"
+      ]
+    },
+    {
+      "approval": {
+        "approval_no": "APPR-2026-1128-003",
+        "issued_at": "2026-11-28T11:20:00+08:00",
+        "approver_name": "陈默",
+        "approver_role": "安全合规审批人",
+        "status": "approved",
+        "scope": {
+          "table": "records",
+          "doc_ids": [
+            7
+          ],
+          "fields": [
+            "id_card"
+          ],
+          "action": "field_remove"
+        },
+        "purpose": "对 doc_id=7 的在审记录执行身份证件号清理（两份备份中均无该记录）",
+        "window_start": "2026-11-28T11:20:00+08:00",
+        "window_end": "2026-11-29T18:00:00+08:00"
+      },
+      "matched_changes": []
+    }
+  ],
+  "generated_at": "2026-12-06T01:03:35.173157+08:00"
+}
