@@ -29,6 +29,7 @@ else:
     MonkeyPatch.patch_fromisoformat()
 
 from marshmallow import class_registry, types, utils, validate
+from marshmallow._validation_context import _LoadValidationContext
 from marshmallow.constants import missing as missing_
 from marshmallow.exceptions import (
     StringNotCollectionError,
@@ -275,11 +276,20 @@ class Field(typing.Generic[_InternalT]):
         check_key = attr if self.attribute is None else self.attribute
         return accessor_func(obj, check_key, default)
 
-    def _validate(self, value: typing.Any) -> None:
+    def _validate(
+        self,
+        value: typing.Any,
+        validation_context: _LoadValidationContext | None = None,
+        index: int | None = None,
+    ) -> None:
         """Perform validation on ``value``. Raise a :exc:`ValidationError` if validation
         does not succeed.
         """
-        self._validate_all(value)
+        if validation_context is None:
+            self._validate_all(value)
+        else:
+            with validation_context.field_context(self, index=index):
+                self._validate_all(value)
 
     @property
     def _validate_all(self) -> typing.Callable[[typing.Any], None]:
@@ -382,6 +392,9 @@ class Field(typing.Generic[_InternalT]):
             _miss = self.load_default
             return _miss() if callable(_miss) else _miss
 
+        validation_context = kwargs.get("_validation_context")
+        validation_index = kwargs.get("_validation_index")
+
         # Apply pre_load functions
         for func in self.pre_load:
             value = func(value)
@@ -391,7 +404,7 @@ class Field(typing.Generic[_InternalT]):
 
         output = self._deserialize(value, attr, data, **kwargs)
         # Apply validators
-        self._validate(output)
+        self._validate(output, validation_context, validation_index)
 
         # Apply post_load functions
         for func in self.post_load:
@@ -638,9 +651,15 @@ class Nested(Field):
         self,
         value: typing.Any,
         partial: bool | types.StrSequenceOrSet | None = None,  # noqa: FBT001
+        validation_context: _LoadValidationContext | None = None,
     ):
         try:
-            valid_data = self.schema.load(value, unknown=self.unknown, partial=partial)
+            valid_data = self.schema.load(
+                value,
+                unknown=self.unknown,
+                partial=partial,
+                validation_context=validation_context,
+            )
         except ValidationError as error:
             raise ValidationError(
                 error.messages, valid_data=error.valid_data
@@ -663,8 +682,15 @@ class Nested(Field):
         .. versionchanged:: 3.0.0
             Add ``partial`` parameter.
         """
+        validation_context = kwargs.pop("_validation_context", None)
         self._test_collection(value)
-        return self._load(value, partial=partial)
+        return self._load(
+            value,
+            partial=partial,
+            validation_context=validation_context.nested(self)
+            if validation_context is not None
+            else None,
+        )
 
 
 class Pluck(Nested):
@@ -726,7 +752,14 @@ class Pluck(Nested):
             value = [{self._field_data_key: v} for v in value]
         else:
             value = {self._field_data_key: value}
-        return self._load(value, partial=partial)
+        validation_context = kwargs.pop("_validation_context", None)
+        return self._load(
+            value,
+            partial=partial,
+            validation_context=validation_context.nested(self)
+            if validation_context is not None
+            else None,
+        )
 
 
 class List(Field[list[_InternalT | None]]):
@@ -784,8 +817,10 @@ class List(Field[list[_InternalT | None]]):
         result = []
         errors = {}
         for idx, each in enumerate(value):
+            element_kwargs = kwargs.copy()
+            element_kwargs["_validation_index"] = idx
             try:
-                result.append(self.inner.deserialize(each, **kwargs))
+                result.append(self.inner.deserialize(each, **element_kwargs))
             except ValidationError as error:
                 if error.valid_data is not None:
                     result.append(typing.cast("_InternalT", error.valid_data))
@@ -879,8 +914,10 @@ class Tuple(Field[tuple]):
         errors = {}
 
         for idx, (field, each) in enumerate(zip(self.tuple_fields, value, strict=True)):
+            element_kwargs = kwargs.copy()
+            element_kwargs["_validation_index"] = idx
             try:
-                result.append(field.deserialize(each, **kwargs))
+                result.append(field.deserialize(each, **element_kwargs))
             except ValidationError as error:
                 if error.valid_data is not None:
                     result.append(error.valid_data)

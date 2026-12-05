@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from itertools import zip_longest
 
 from marshmallow import class_registry, types
+from marshmallow._validation_context import _LoadValidationContext
 from marshmallow import fields as ma_fields
 from marshmallow.constants import EXCLUDE, INCLUDE, RAISE, missing
 from marshmallow.decorators import (
@@ -603,6 +604,7 @@ class Schema(metaclass=SchemaMeta):
         partial=None,
         unknown: types.UnknownOption = RAISE,
         index=None,
+        validation_context: _LoadValidationContext | None = None,
     ) -> typing.Any | list[typing.Any]:
         """Deserialize ``data``.
 
@@ -634,6 +636,7 @@ class Schema(metaclass=SchemaMeta):
                         partial=partial,
                         unknown=unknown,
                         index=idx,
+                        validation_context=validation_context,
                     )
                     for idx, d in enumerate(data)
                 ]
@@ -668,13 +671,22 @@ class Schema(metaclass=SchemaMeta):
                     d_kwargs["partial"] = partial
 
                 def getter(
-                    val, field_obj=field_obj, field_name=field_name, d_kwargs=d_kwargs
+                    val,
+                    field_obj=field_obj,
+                    field_name=field_name,
+                    d_kwargs=d_kwargs,
+                    validation_context=validation_context,
                 ):
+                    field_kwargs = d_kwargs.copy()
+                    if index is not None:
+                        field_kwargs["_validation_index"] = index
+                    if validation_context is not None:
+                        field_kwargs["_validation_context"] = validation_context
                     return field_obj.deserialize(
                         val,
                         field_name,
                         data,
-                        **d_kwargs,
+                        **field_kwargs,
                     )
 
                 value = self._call_and_store(
@@ -711,6 +723,9 @@ class Schema(metaclass=SchemaMeta):
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
+        validation_context: (
+            types.ValidationContextMapping | _LoadValidationContext | None
+        ) = None,
     ):
         """Deserialize a data structure to an object defined by this Schema's fields.
 
@@ -724,6 +739,8 @@ class Schema(metaclass=SchemaMeta):
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
+        :param validation_context: Mapping of field names or dotted nested field names
+            to lookup callables exposed during field validation only.
         :return: Deserialized data
 
         .. versionchanged:: 3.0.0b7
@@ -732,7 +749,12 @@ class Schema(metaclass=SchemaMeta):
             if invalid data are passed.
         """
         return self._do_load(
-            data, many=many, partial=partial, unknown=unknown, postprocess=True
+            data,
+            many=many,
+            partial=partial,
+            unknown=unknown,
+            postprocess=True,
+            validation_context=validation_context,
         )
 
     def loads(
@@ -743,6 +765,9 @@ class Schema(metaclass=SchemaMeta):
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
+        validation_context: (
+            types.ValidationContextMapping | _LoadValidationContext | None
+        ) = None,
         **kwargs,
     ):
         """Same as :meth:`load`, except it uses `marshmallow.Schema.Meta.render_module` to deserialize
@@ -758,6 +783,8 @@ class Schema(metaclass=SchemaMeta):
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
+        :param validation_context: Mapping of field names or dotted nested field names
+            to lookup callables exposed during field validation only.
         :return: Deserialized data
 
         .. versionchanged:: 3.0.0b7
@@ -768,7 +795,13 @@ class Schema(metaclass=SchemaMeta):
             Rename ``json_module`` parameter to ``s``.
         """
         data = self.opts.render_module.loads(s, **kwargs)
-        return self.load(data, many=many, partial=partial, unknown=unknown)
+        return self.load(
+            data,
+            many=many,
+            partial=partial,
+            unknown=unknown,
+            validation_context=validation_context,
+        )
 
     def _run_validator(
         self,
@@ -818,6 +851,9 @@ class Schema(metaclass=SchemaMeta):
         *,
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
+        validation_context: (
+            types.ValidationContextMapping | _LoadValidationContext | None
+        ) = None,
     ) -> dict[str, list[str]]:
         """Validate `data` against the schema, returning a dictionary of
         validation errors.
@@ -829,10 +865,18 @@ class Schema(metaclass=SchemaMeta):
             any fields declared. Propagates down to ``Nested`` fields as well. If
             its value is an iterable, only missing fields listed in that iterable
             will be ignored. Use dot delimiters to specify nested fields.
+        :param validation_context: Mapping of field names or dotted nested field names
+            to lookup callables exposed during field validation only.
         :return: A dictionary of validation errors.
         """
         try:
-            self._do_load(data, many=many, partial=partial, postprocess=False)
+            self._do_load(
+                data,
+                many=many,
+                partial=partial,
+                postprocess=False,
+                validation_context=validation_context,
+            )
         except ValidationError as exc:
             return typing.cast("dict[str, list[str]]", exc.messages)
         return {}
@@ -847,6 +891,9 @@ class Schema(metaclass=SchemaMeta):
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
         postprocess: bool = True,
+        validation_context: (
+            types.ValidationContextMapping | _LoadValidationContext | None
+        ) = None,
     ):
         """Deserialize `data`, returning the deserialized result.
         This method is private API.
@@ -870,6 +917,11 @@ class Schema(metaclass=SchemaMeta):
         unknown = self.unknown if unknown is None else unknown
         if partial is None:
             partial = self.partial
+        load_validation_context = (
+            validation_context
+            if isinstance(validation_context, _LoadValidationContext)
+            else _LoadValidationContext(validation_context)
+        )
         # Run preprocessors
         if self._hooks[PRE_LOAD]:
             try:
@@ -894,10 +946,14 @@ class Schema(metaclass=SchemaMeta):
                 many=many,
                 partial=partial,
                 unknown=unknown,
+                validation_context=load_validation_context,
             )
             # Run field-level validation
             self._invoke_field_validators(
-                error_store=error_store, data=result, many=many
+                error_store=error_store,
+                data=result,
+                many=many,
+                validation_context=load_validation_context,
             )
             # Run schema-level validation
             if self._hooks[VALIDATES_SCHEMA]:
@@ -1121,7 +1177,14 @@ class Schema(metaclass=SchemaMeta):
             unknown=unknown,
         )
 
-    def _invoke_field_validators(self, *, error_store: ErrorStore, data, many: bool):
+    def _invoke_field_validators(
+        self,
+        *,
+        error_store: ErrorStore,
+        data,
+        many: bool,
+        validation_context: _LoadValidationContext | None,
+    ):
         for attr_name, _, validator_kwargs in self._hooks[VALIDATES]:
             validator = getattr(self, attr_name)
 
@@ -1138,7 +1201,19 @@ class Schema(metaclass=SchemaMeta):
                 data_key = (
                     field_obj.data_key if field_obj.data_key is not None else field_name
                 )
-                do_validate = functools.partial(validator, data_key=data_key)
+                def do_validate(
+                    value,
+                    *,
+                    index: int | None = None,
+                    validator=validator,
+                    data_key=data_key,
+                    validation_context=validation_context,
+                    field_obj=field_obj,
+                ):
+                    if validation_context is None:
+                        return validator(value, data_key=data_key)
+                    with validation_context.field_context(field_obj, index=index):
+                        return validator(value, data_key=data_key)
 
                 if many:
                     for idx, item in enumerate(data):
@@ -1147,12 +1222,16 @@ class Schema(metaclass=SchemaMeta):
                         except KeyError:
                             pass
                         else:
+                            item_index = idx if self.opts.index_errors else None
+                            validate_value = functools.partial(
+                                do_validate, index=item_index
+                            )
                             validated_value = self._call_and_store(
-                                getter_func=do_validate,
+                                getter_func=validate_value,
                                 data=value,
                                 field_name=data_key,
                                 error_store=error_store,
-                                index=(idx if self.opts.index_errors else None),
+                                index=idx if self.opts.index_errors else None,
                             )
                             if validated_value is missing:
                                 item.pop(field_name, None)

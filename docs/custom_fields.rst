@@ -163,6 +163,44 @@ When (de)serializing, set the context by using `Context <marshmallow.experimenta
         print(result["likes_bikes"])  # => True
 
 
+Field validation lookups
+------------------------
+
+Use `ValidationContext <marshmallow.experimental.validation_context.ValidationContext>`
+when a field validator needs an explicit lookup, such as a public code table or an
+internal archive. Pass available lookups to `Schema.load <marshmallow.Schema.load>`
+as a mapping keyed by field name. Dotted names select fields inside nested schemas.
+
+A `FieldValidationContext <marshmallow.experimental.validation_context.FieldValidationContext>`
+is active only while the matching field validator runs. Pre-load processors,
+post-load processors, and schema validators cannot use it to access field lookups.
+Fields without a configured lookup receive a context whose ``has_query`` property is
+``False``, so validation can continue using only publicly checkable rules.
+
+.. code-block:: python
+
+    from marshmallow import Schema, ValidationError, fields
+    from marshmallow.experimental.validation_context import ValidationContext
+
+
+    def validate_code(value):
+        field_context = ValidationContext.get()
+        if not field_context.has_query:
+            raise ValidationError("Internal check unavailable.")
+        if field_context.query(value) is not True:
+            raise ValidationError("Unknown archive code.")
+
+
+    class ApprovalSchema(Schema):
+        code = fields.String(validate=validate_code)
+
+
+    ApprovalSchema().load(
+        {"code": "archived-code"},
+        validation_context={"code": archive.is_approved},
+    )
+
+
 Customizing error messages
 --------------------------
 

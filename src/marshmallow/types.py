@@ -16,6 +16,12 @@ StrSequenceOrSet: typing.TypeAlias = typing.Sequence[str] | typing.AbstractSet[s
 
 #: Type for validator functions
 Validator: typing.TypeAlias = typing.Callable[[typing.Any], typing.Any]
+#: Type for lookup callables passed to field validation contexts
+ValidationLookup: typing.TypeAlias = typing.Callable[[typing.Any], typing.Any]
+#: Mapping of field names or dotted nested field names to lookup callables
+ValidationContextMapping: typing.TypeAlias = typing.Mapping[
+    str, ValidationLookup
+]
 
 #: Type for a single error message value, which can be a string, list, or dict
 ErrorMessageValue: typing.TypeAlias = str | list | dict

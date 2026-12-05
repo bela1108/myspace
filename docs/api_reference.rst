@@ -10,6 +10,7 @@
     marshmallow.validate
     marshmallow.utils
     marshmallow.experimental.context
+    marshmallow.experimental.validation_context
     marshmallow.exceptions
 
 Private API
