@@ -147,6 +147,26 @@ class UnrewindableBodyError(RequestException):
     """Requests encountered an error when trying to rewind a body."""
 
 
+class ChannelError(RequestException):
+    """Base class for outbound channel identity commitment failures."""
+
+
+class ChannelConfigError(ChannelError):
+    """A channel configuration is missing, conflicting, or invalid."""
+
+
+class ChannelTargetError(ChannelError):
+    """The request target is not confirmed for the selected channel.
+
+    This is raised before any restricted credential material is borrowed
+    from the channel configuration.
+    """
+
+
+class IdentityCommitmentError(ChannelError):
+    """An identity commitment failed proxy or environment verification."""
+
+
 # Warnings
 
 

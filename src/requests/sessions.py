@@ -20,6 +20,7 @@ from ._internal_utils import to_native_string
 from ._types import is_prepared as _is_prepared
 from .adapters import HTTPAdapter
 from .auth import _basic_auth_str
+from .channels import IdentityCommitment
 from .compat import cookielib, urljoin, urlparse
 from .cookies import (
     RequestsCookieJar,
@@ -502,6 +503,14 @@ class Session(SessionRedirectMixin):
         self.mount("https://", HTTPAdapter())
         self.mount("http://", HTTPAdapter())
 
+        #: Optional registry of versioned outbound channels. When set and a
+        #: prepared request carries a channel designation, send creates an
+        #: identity commitment between adapter selection and dispatch.
+        self.channel_registry: Any = None
+
+        #: Clock used to timestamp identity commitments; tests may replace it.
+        self.channel_clock: Any = time.time
+
     def __enter__(self) -> Self:
         return self
 
@@ -572,6 +581,7 @@ class Session(SessionRedirectMixin):
         verify: _t.VerifyType | None = None,
         cert: _t.CertType = None,
         json: _t.JsonType = None,
+        channel: str | None = None,
     ) -> Response:
         """Constructs a :class:`Request <Request>`, prepares it and sends it.
         Returns :class:`Response <Response>` object.
@@ -614,6 +624,10 @@ class Session(SessionRedirectMixin):
             may be useful during local development or testing.
         :param cert: (optional) if String, path to ssl client cert file (.pem).
             If Tuple, ('cert', 'key') pair.
+        :param channel: (optional) Name of a configured outbound channel to
+            commit an identity for. Requires ``session.channel_registry``;
+            the commitment is created after adapter selection and pins the
+            channel permission for the transmission and its retries.
         :rtype: requests.Response
         """
         if isinstance(url, bytes):
@@ -635,6 +649,9 @@ class Session(SessionRedirectMixin):
         prep = self.prepare_request(req)
 
         assert _is_prepared(prep)
+
+        if channel is not None:
+            prep._channel_name = channel  # type: ignore[attr-defined]
 
         proxies = proxies or {}
 
@@ -777,6 +794,11 @@ class Session(SessionRedirectMixin):
         # Get the appropriate adapter to use
         adapter = self.get_adapter(url=request.url)
 
+        # Optional identity commitment: verify the channel, proxy selection
+        # and environment state, then pin the bound permission onto the
+        # adapter arguments before the adapter receives the request.
+        self._apply_channel_commitment(adapter, request, kwargs)
+
         # Start time (approximately) of the request
         start = preferred_clock()
 
@@ -879,6 +901,45 @@ class Session(SessionRedirectMixin):
 
         # Nothing matches :-/
         raise InvalidSchema(f"No connection adapters were found for {url!r}")
+
+    def _apply_channel_commitment(
+        self,
+        adapter: BaseAdapter,
+        request: PreparedRequest,
+        kwargs: dict[str, Any],
+    ) -> IdentityCommitment | None:
+        """Create or reuse the optional channel identity commitment.
+
+        This runs in the gap between adapter selection and
+        ``adapter.send``. A commitment already attached to the request (a
+        retry or redirect copy) is re-verified against the copied target and
+        re-applied so every transmission of one round keeps the permission
+        pinned when the first commitment was established.
+        """
+        commitment = getattr(request, "_identity_commitment", None)
+        if commitment is not None:
+            commitment.verify_hop(request.url or "", kwargs, self.trust_env)
+            commitment.apply(kwargs)
+            return commitment
+
+        channel_name = getattr(request, "_channel_name", None)
+        registry = self.channel_registry
+        if channel_name is None or registry is None:
+            return None
+
+        commitment = IdentityCommitment.establish(
+            registry=registry,
+            channel_name=channel_name,
+            url=request.url or "",
+            source_request=request,
+            send_kwargs=kwargs,
+            adapter=adapter,
+            trust_env=self.trust_env,
+            clock=getattr(self, "channel_clock", time.time),
+        )
+        request._identity_commitment = commitment  # type: ignore[attr-defined]
+        commitment.apply(kwargs)
+        return commitment
 
     def close(self) -> None:
         """Closes all adapters and as such the session"""

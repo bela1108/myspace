@@ -420,6 +420,11 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         self.hooks = default_hooks()
         #: integer denoting starting position of a readable file-like body.
         self._body_position = None
+        #: Optional outbound channel designation used by the identity
+        #: commitment layer (see requests.channels).
+        self._channel_name: str | None = None
+        #: Pinned IdentityCommitment attached by Session.send, if any.
+        self._identity_commitment: Any = None
 
     def prepare(
         self,
@@ -462,6 +467,8 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
         p.body = self.body
         p.hooks = self.hooks
         p._body_position = self._body_position
+        p._channel_name = self._channel_name
+        p._identity_commitment = self._identity_commitment
         return p
 
     def prepare_method(self, method: str | None) -> None:

@@ -4,7 +4,18 @@ Release History
 dev
 ---
 
-- \[Short description of non-trivial change.\]
+- Added optional outbound-channel identity commitments. A
+  :class:`~requests.channels.ChannelRegistry` holds versioned channel
+  configurations: the anonymous public channel never receives certificate
+  material, while a partner channel binds a service identity to confirmed
+  target sources. When a request is sent with ``channel=``, ``Session.send``
+  creates an :class:`~requests.channels.IdentityCommitment` between adapter
+  selection and ``adapter.send``, verifying proxy selection and environment
+  state and keeping a copy of the prepared request. Hot configuration
+  replacement advances the generation but existing commitments pin their
+  certificate handle for retries and redirects; target confirmation happens
+  before credential material is resolved. The subsystem is opt-in and sessions
+  without a registry keep the historical behaviour.
 
 
 2.34.2 (2026-05-14)

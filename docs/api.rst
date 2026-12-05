@@ -36,6 +36,10 @@ Exceptions
 .. autoexception:: requests.ReadTimeout
 .. autoexception:: requests.Timeout
 .. autoexception:: requests.JSONDecodeError
+.. autoexception:: requests.ChannelError
+.. autoexception:: requests.ChannelConfigError
+.. autoexception:: requests.ChannelTargetError
+.. autoexception:: requests.IdentityCommitmentError
 
 
 Request Sessions
@@ -45,6 +49,41 @@ Request Sessions
 
 .. autoclass:: Session
    :inherited-members:
+
+
+Outbound Channels and Identity Commitments
+------------------------------------------
+
+The optional channel subsystem separates anonymous public queries from
+partner traffic that presents a bound service identity.  A commitment is
+created inside ``Session.send`` after adapter selection and before the
+adapter receives the request; it verifies the proxy selection and
+environment state, confirms the target against the channel's bound sources,
+copies the prepared request, and pins the resolved certificate handle for
+the whole round (including retries and redirect hops).
+
+.. autoclass:: requests.channels.ChannelRegistry
+   :members:
+
+.. autoclass:: requests.channels.ChannelConfig
+   :members:
+
+.. autoclass:: requests.channels.Channel
+   :members:
+
+.. autoclass:: requests.channels.IdentityCommitment
+   :members:
+
+.. autoclass:: requests.channels.ChannelGateway
+   :members:
+
+.. autoclass:: requests.channels.ServiceIdentity
+
+.. autoclass:: requests.channels.CertHandle
+
+.. autoclass:: requests.channels.ProxyPolicy
+
+.. autoclass:: requests.channels.EnvironmentState
 
 
 Lower-Level Classes

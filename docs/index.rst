@@ -93,6 +93,7 @@ instructions for getting the most out of Requests.
    user/quickstart
    user/advanced
    user/authentication
+   user/channels
 
 
 The Community Guide
