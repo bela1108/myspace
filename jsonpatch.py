@@ -35,6 +35,8 @@
 import bisect
 import collections
 import copy
+from dataclasses import dataclass
+from enum import Enum
 import functools
 import json
 from collections.abc import (Mapping, MutableMapping, MutableSequence,
@@ -116,6 +118,31 @@ class JsonPatchTestFailed(JsonPatchException, AssertionError):
     """ A Test operation failed """
 
 
+class JsonPatchPermissionDenied(JsonPatchException):
+    """Raised when a patch is not allowed by a :class:`PatchPolicy`.
+
+    The exception deliberately carries no operation values or document
+    contents: a rejected ``test`` must not disclose the original value it
+    would have observed. Only structural, non-secret facts (the position and
+    type of the operation, the JSON Pointer and the required access) are
+    exposed, so the message is safe to show to the party that submitted the
+    patch.
+    """
+
+    def __init__(self, message, *, index, operation, path, required,
+                 op=None):
+        #: Position of the offending operation in the patch, starting at 0.
+        self.index = index
+        #: The ``op`` member of the offending operation, e.g. ``'replace'``.
+        self.operation = operation
+        #: The JSON Pointer the offending access targets.
+        self.path = path
+        #: The :class:`Access` the policy did not grant, as a string.
+        self.required = required.value if isinstance(required, Access) \
+            else required
+        super().__init__(message, op=op)
+
+
 def multidict(ordered_pairs):
     """Convert duplicate keys values to lists."""
     # read all values into lists
@@ -136,7 +163,7 @@ _jsonloads = functools.partial(json.loads, object_pairs_hook=multidict)
 
 
 def apply_patch(doc, patch, in_place=False, pointer_cls=JsonPointer,
-                atomic=False):
+                atomic=False, policy=None):
     """Apply patch operations to the specified JSON document.
 
     :param doc: JSON document, including arrays and scalar values.
@@ -157,6 +184,11 @@ def apply_patch(doc, patch, in_place=False, pointer_cls=JsonPointer,
                    either fully patched or left unchanged. See
                    :meth:`JsonPatch.apply`.
     :type atomic: bool
+
+    :param policy: An optional :class:`PatchPolicy` that authorizes the full
+                   patch trajectory before it is applied. See
+                   :meth:`JsonPatch.apply`.
+    :type policy: PatchPolicy or None
 
     :return: Resulting document, which may have a different type from ``doc``.
     :rtype: object
@@ -179,7 +211,7 @@ def apply_patch(doc, patch, in_place=False, pointer_cls=JsonPointer,
         patch = JsonPatch.from_string(patch, pointer_cls=pointer_cls)
     else:
         patch = JsonPatch(patch, pointer_cls=pointer_cls)
-    return patch.apply(doc, in_place, atomic=atomic)
+    return patch.apply(doc, in_place, atomic=atomic, policy=policy)
 
 
 def make_patch(src, dst, pointer_cls=JsonPointer, generate_test_ops=False):
@@ -1097,7 +1129,7 @@ class JsonPatch:
     def _ops(self):
         return tuple(map(self._get_operation, self.patch))
 
-    def apply(self, obj, in_place=False, atomic=False):
+    def apply(self, obj, in_place=False, atomic=False, policy=None):
         """Applies the patch to a given object.
 
         :param obj: JSON document, including arrays and scalar values.
@@ -1122,10 +1154,21 @@ class JsonPatch:
                        has no effect.
         :type atomic: bool
 
+        :param policy: An optional :class:`PatchPolicy`. When given, the full
+                       trajectory of the patch is authorized before anything
+                       is applied; a denied patch raises
+                       :class:`JsonPatchPermissionDenied` and leaves the
+                       document untouched, even if its final state would equal
+                       the original one.
+        :type policy: PatchPolicy or None
+
         :return: Resulting document. Use this return value even with
                  ``in_place=True``, because a root replacement returns a new
                  value rather than modifying the original container.
         """
+
+        if policy is not None:
+            policy.authorize(self)
 
         if not in_place:
             obj = copy.deepcopy(obj)
@@ -1178,6 +1221,325 @@ class JsonPatch:
 
         cls = self.operations[op]
         return cls(operation, pointer_cls=self.pointer_cls)
+
+
+class Access(Enum):
+    """The kind of access an operation needs at a JSON Pointer.
+
+    The four values are checked independently. In particular, a policy that
+    only grants :attr:`READ` lets a party inspect a location (with a ``test``,
+    or by reviewing a net difference) but never lets it execute an operation
+    that mutates that location.
+    """
+
+    READ = 'read'
+    """Observing a value without changing it (``test``, ``copy`` source,
+    move source, and a final-state comparison)."""
+
+    WRITE = 'write'
+    """Creating, replacing or deleting the value at a location
+    (``add``, ``remove``, ``replace`` and the target of ``copy``)."""
+
+    MOVE_READ = 'move-read'
+    """Detaching a value from its source as part of a ``move``."""
+
+    MOVE_WRITE = 'move-write'
+    """Attaching the moved value at the target of a ``move``."""
+
+
+@dataclass(frozen=True)
+class AccessRecord:
+    """One access that an operation performs on a JSON Pointer.
+
+    A whole patch expands into an ordered list of these records, one per
+    touched location. The list is the *trajectory* of the patch: a location
+    that is changed and later restored still appears on it, even though the
+    final document is identical to the original one.
+    """
+
+    index: int
+    """Position of the operation in the patch, starting at 0."""
+
+    operation: str
+    """The ``op`` member of the operation."""
+
+    path: str
+    """The JSON Pointer the access targets (``path`` or ``from``)."""
+
+    member: str
+    """Which operation member the pointer comes from (``'path'`` or
+    ``'from'``)."""
+
+    access: Access
+    """The kind of access the operation needs at :attr:`path`."""
+
+
+# The access each standard operation needs at its ``path`` member. Operations
+# with a ``from`` member (move, copy) are handled separately, as are unknown
+# operations, which are assumed to mutate and so require WRITE.
+_PATH_ACCESS = {
+    'add': Access.WRITE,
+    'remove': Access.WRITE,
+    'replace': Access.WRITE,
+    'append': Access.WRITE,
+    'test': Access.READ,
+}
+
+
+def iter_patch_access(patch, pointer_cls=JsonPointer):
+    """Yields every :class:`AccessRecord` in the trajectory of `patch`.
+
+    The patch is checked operation by operation, so an intermediate change
+    that is reverted later is still reported. The records use the access of
+    the operation type rather than the net difference between the original
+    and final documents:
+
+    - ``test`` only needs :attr:`Access.READ`;
+    - ``add``, ``remove`` and ``replace`` need :attr:`Access.WRITE`;
+    - ``move`` needs :attr:`Access.MOVE_READ` on ``from`` and
+      :attr:`Access.MOVE_WRITE` on ``path``, even for a move that ends in a
+      no-op or that restores a value another operation changed;
+    - ``copy`` needs :attr:`Access.READ` on ``from`` and :attr:`Access.WRITE`
+      on ``path``.
+
+    Custom (unknown) operations are treated as mutations and need
+    :attr:`Access.WRITE` on their ``path``.
+
+    :param patch: A :class:`JsonPatch` or an iterable of operation
+                  dictionaries.
+    :type patch: JsonPatch or iterable
+
+    :param pointer_cls: JSON pointer class used to validate the pointers.
+    :type pointer_cls: Type[JsonPointer]
+
+    :rtype: Iterator[AccessRecord]
+    """
+
+    if isinstance(patch, JsonPatch):
+        pointer_cls = patch.pointer_cls
+        operations = patch.patch
+    else:
+        operations = list(patch)
+
+    for index, operation in enumerate(operations):
+        op = operation['op']
+        path = operation['path']
+
+        if op == 'move':
+            yield AccessRecord(index, op, operation['from'], 'from',
+                               Access.MOVE_READ)
+            yield AccessRecord(index, op, path, 'path', Access.MOVE_WRITE)
+            continue
+
+        if op == 'copy':
+            yield AccessRecord(index, op, operation['from'], 'from',
+                               Access.READ)
+            yield AccessRecord(index, op, path, 'path', Access.WRITE)
+            continue
+
+        yield AccessRecord(index, op, path, 'path',
+                           _PATH_ACCESS.get(op, Access.WRITE))
+
+
+class PatchPolicy:
+    """An authorization policy for the locations a patch may touch.
+
+    Rules are JSON Prefixes: a rule for ``'/secret'`` covers ``'/secret'``
+    itself and everything below it, such as ``'/secret/key'``. A rule for
+    the empty pointer ``''`` covers the whole document. Each rule lists the
+    :class:`Access` values granted at and below its pointer.
+
+    Two modes are supported:
+
+    - With ``default_allow=True`` (the default), everything not covered by a
+      rule is allowed, and rules describe *frozen* or otherwise restricted
+      locations. This is the convenient form for protecting a few confidential
+      fields.
+    - With ``default_allow=False``, only the accesses listed in the rules are
+      granted and every other access is rejected.
+
+    The policy is purely static: it inspects the operations of the patch and
+    never applies it or reads document values. It therefore cannot leak the
+    original value observed by a ``test``.
+
+    >>> policy = PatchPolicy({
+    ...     '/secret': {Access.READ},
+    ... })
+    >>> policy.authorize([
+    ...     {'op': 'test', 'path': '/secret', 'value': 's3cr3t'},
+    ...     {'op': 'add', 'path': '/name', 'value': 'x'},
+    ... ])
+    >>> policy.authorize([
+    ...     {'op': 'replace', 'path': '/secret', 'value': 'leaked'},
+    ... ])  # doctest: +IGNORE_EXCEPTION_DETAIL
+    Traceback (most recent call last):
+    JsonPatchPermissionDenied: ...
+    """
+
+    def __init__(self, rules=None, *, default_allow=True,
+                 pointer_cls=JsonPointer):
+        """:param rules: A mapping of JSON Pointers to the accesses granted
+                        there. Accesses may be given as :class:`Access`
+                        members, strings or a collection of either.
+        :type rules: Mapping[str, Access or str or Iterable]
+
+        :param default_allow: When true (the default), accesses that no rule
+                              covers are allowed; when false, they are denied.
+        :type default_allow: bool
+
+        :param pointer_cls: JSON pointer class used to parse the rule
+                            pointers. It also becomes the default for
+                            :meth:`authorize` and :meth:`check_diff`.
+        :type pointer_cls: Type[JsonPointer]
+        """
+
+        self.default_allow = default_allow
+        self.pointer_cls = pointer_cls
+        self._rules = []
+        for path, allowed in (rules or {}).items():
+            parts = tuple(pointer_cls(path).parts)
+            self._rules.append((parts, frozenset(self._as_access(allowed))))
+
+    @staticmethod
+    def _as_access(allowed):
+        if isinstance(allowed, (str, Access)):
+            allowed = (allowed,)
+        for access in allowed:
+            yield access if isinstance(access, Access) else Access(access)
+
+    @staticmethod
+    def _matches(rule_parts, path_parts):
+        return path_parts[:len(rule_parts)] == rule_parts
+
+    def _granted(self, path, required, reaches_all=False):
+        path_parts = tuple(self.pointer_cls(path).parts)
+
+        granted = None
+        for rule_parts, allowed in self._rules:
+            if self._matches(rule_parts, path_parts):
+                # The most specific matching rule decides, so a rule can
+                # reopen a subtree of a broader, more restrictive rule.
+                if granted is None or len(rule_parts) > granted[0]:
+                    granted = (len(rule_parts), required in allowed)
+
+        if granted is not None:
+            return granted[1]
+
+        if self.default_allow:
+            return True
+
+        # No rule covers the location. A trajectory access of the whole
+        # document (an empty pointer, e.g. a root replacement) reaches every
+        # location, including the ones with their own rules, so it needs
+        # every rule to grant the access. A root-level *net difference* only
+        # discloses the whole document when an explicit root rule exists, and
+        # is otherwise an unlisted location like any other pointer. A more
+        # specific access is simply unlisted.
+        if path_parts or not reaches_all:
+            return False
+        return all(required in allowed for _, allowed in self._rules)
+
+    def iter_violations(self, patch):
+        """Yields the :class:`AccessRecord` values that this policy denies.
+
+        The whole trajectory of the patch is inspected, including operations
+        whose effects are undone by later operations.
+
+        :rtype: Iterator[AccessRecord]
+        """
+
+        for record in iter_patch_access(patch, self.pointer_cls):
+            if not self._granted(record.path, record.access,
+                                 reaches_all=not record.path):
+                yield record
+
+    def is_authorized(self, patch):
+        """Returns whether every access in the trajectory of `patch` is
+        granted. :rtype: bool"""
+        return next(self.iter_violations(patch), None) is None
+
+    def authorize(self, patch):
+        """Raises :class:`JsonPatchPermissionDenied` on the first access that
+        is not granted, and otherwise returns ``None``.
+
+        The check runs before the patch is applied, so a rejected patch never
+        touches the document. The exception message contains only the position
+        and type of the operation, the pointer and the required access; it
+        never includes operation or document values, so a denied ``test`` does
+        not reveal the original value at its path.
+        """
+
+        for record in self.iter_violations(patch):
+            self._deny(record)
+
+    def __call__(self, patch):
+        """Alias of :meth:`authorize`, so a policy can be passed as a
+        callable."""
+        self.authorize(patch)
+
+    def check_diff(self, src, dst):
+        """Authorizes a *final-state comparison* between two documents.
+
+        Only the locations whose values differ between `src` and `dst` are
+        inspected, each requiring :attr:`Access.READ`. This models a review
+        tool that displays the net difference: it never sees locations that
+        end up unchanged, so it does not need access to them.
+
+        This deliberately answers a different question than :meth:`authorize`.
+        Two submissions can have identical final states (an empty net
+        difference, so this method passes) while one of them temporarily
+        mutates a frozen field and is therefore rejected by
+        :meth:`authorize` when execution is requested.
+
+        :raises JsonPatchPermissionDenied: if a changed location is not
+                                           readable under this policy.
+        """
+
+        changed = list(_iter_changed_paths(src, dst, (), self.pointer_cls))
+        for path in changed:
+            if not self._granted(path, Access.READ):
+                self._deny(
+                    AccessRecord(-1, '<diff>', path, 'path', Access.READ))
+
+    def _deny(self, record):
+        message = (
+            "operation {0} ({1!r}) at index {2} requires {3} access at {4}, "
+            "which is not granted by the patch policy"
+        ).format(record.member, record.operation, record.index,
+                 record.access.value, record.path or '<root>')
+        raise JsonPatchPermissionDenied(
+            message, index=record.index, operation=record.operation,
+            path=record.path, required=record.access)
+
+
+def _iter_changed_paths(src, dst, parts, pointer_cls):
+    """Yields JSON Pointers of the locations where src and dst differ."""
+
+    if isinstance(src, Mapping) and isinstance(dst, Mapping):
+        for key in src.keys() | dst.keys():
+            if not isinstance(key, str):
+                # Non-string members cannot be addressed by a JSON Pointer.
+                continue
+            if key not in src or key not in dst:
+                yield path_join(parts + (key,), pointer_cls)
+            else:
+                yield from _iter_changed_paths(
+                    src[key], dst[key], parts + (key,), pointer_cls)
+        return
+
+    if isinstance(src, Sequence) and not isinstance(src, (str, bytes)) \
+            and isinstance(dst, Sequence) \
+            and not isinstance(dst, (str, bytes)):
+        for index in range(max(len(src), len(dst))):
+            if index >= len(src) or index >= len(dst):
+                yield path_join(parts + (index,), pointer_cls)
+            else:
+                yield from _iter_changed_paths(
+                    src[index], dst[index], parts + (index,), pointer_cls)
+        return
+
+    if not _json_equal(src, dst):
+        yield path_join(parts, pointer_cls)
 
 
 class JsonPatchWithAppend(JsonPatch):

@@ -4447,6 +4447,261 @@ class StandardAppendIsolationTests(unittest.TestCase):
                          {'message': 'canonical'})
 
 
+class PatchPolicyTests(unittest.TestCase):
+
+    SECRET = 'top-secret-original-value'
+
+    def setUp(self):
+        self.doc = {'secret': self.SECRET, 'name': 'a', 'items': [1, 2]}
+        # /secret is frozen for writes but may be observed; everything else
+        # is unrestricted.
+        self.policy = jsonpatch.PatchPolicy({
+            '/secret': {jsonpatch.Access.READ},
+        })
+
+    def test_access_records_distinguish_the_four_access_kinds(self):
+        patch = jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/secret', 'value': self.SECRET},
+            {'op': 'replace', 'path': '/name', 'value': 'b'},
+            {'op': 'move', 'from': '/items/0', 'path': '/items/1'},
+            {'op': 'copy', 'from': '/name', 'path': '/copied'},
+        ])
+        records = list(jsonpatch.iter_patch_access(patch))
+        self.assertEqual([(r.operation, r.member, r.path, r.access)
+                          for r in records], [
+            ('test', 'path', '/secret', jsonpatch.Access.READ),
+            ('replace', 'path', '/name', jsonpatch.Access.WRITE),
+            ('move', 'from', '/items/0', jsonpatch.Access.MOVE_READ),
+            ('move', 'path', '/items/1', jsonpatch.Access.MOVE_WRITE),
+            ('copy', 'from', '/name', jsonpatch.Access.READ),
+            ('copy', 'path', '/copied', jsonpatch.Access.WRITE),
+        ])
+        self.assertTrue(self.policy.is_authorized(patch))
+
+    def test_read_only_trajectory_on_frozen_field_is_signable(self):
+        # The two submissions have the same final state. This one only reads
+        # the frozen field and writes elsewhere, so it can be signed and run.
+        patch = jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/secret', 'value': self.SECRET},
+            {'op': 'replace', 'path': '/name', 'value': 'b'},
+        ])
+        self.policy.authorize(patch)
+        result = patch.apply(self.doc, policy=self.policy)
+        self.assertEqual(result,
+                         {'secret': self.SECRET, 'name': 'b', 'items': [1, 2]})
+
+    def test_temporary_touch_remains_forbidden_even_when_restored(self):
+        # Same final state as the read-only submission (and as the original
+        # document), but the frozen field is mutated in between. The net
+        # difference is empty, yet the trajectory contains a forbidden write,
+        # so the whole patch is rejected before execution.
+        patch = jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/secret', 'value': 'tampered'},
+            {'op': 'replace', 'path': '/secret', 'value': self.SECRET},
+        ])
+        snapshot = copy.deepcopy(self.doc)
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            patch.apply(self.doc, in_place=True, policy=self.policy)
+        self.assertEqual(self.doc, snapshot)
+        self.assertFalse(self.policy.is_authorized(patch))
+
+        violation = next(self.policy.iter_violations(patch))
+        self.assertEqual(violation.index, 0)
+        self.assertEqual(violation.operation, 'replace')
+        self.assertEqual(violation.path, '/secret')
+        self.assertEqual(violation.access, jsonpatch.Access.WRITE)
+
+    def test_move_out_of_frozen_field_is_rejected(self):
+        patch = jsonpatch.JsonPatch([
+            {'op': 'move', 'from': '/secret', 'path': '/leak'},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            self.policy.authorize(patch)
+        error = caught.exception
+        self.assertEqual(error.path, '/secret')
+        self.assertEqual(error.required, 'move-read')
+        self.assertEqual(error.index, 0)
+
+    def test_move_into_frozen_field_is_rejected(self):
+        patch = jsonpatch.JsonPatch([
+            {'op': 'move', 'from': '/name', 'path': '/secret'},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            self.policy.authorize(patch)
+        self.assertEqual(caught.exception.path, '/secret')
+        self.assertEqual(caught.exception.required, 'move-write')
+
+    def test_copy_from_frozen_field_is_allowed_but_copy_into_is_not(self):
+        # Copying only reads the source and writes the target.
+        allowed = jsonpatch.JsonPatch([
+            {'op': 'copy', 'from': '/secret', 'path': '/snapshot'},
+        ])
+        self.assertTrue(self.policy.is_authorized(allowed))
+
+        forbidden = jsonpatch.JsonPatch([
+            {'op': 'copy', 'from': '/name', 'path': '/secret'},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            self.policy.authorize(forbidden)
+        self.assertEqual(caught.exception.path, '/secret')
+        self.assertEqual(caught.exception.required, 'write')
+
+    def test_test_without_read_access_is_rejected_before_observation(self):
+        no_read = jsonpatch.PatchPolicy({'/secret': set()})
+        patch = jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/secret', 'value': 'wrong-guess'},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            patch.apply(self.doc, policy=no_read)
+        self.assertEqual(caught.exception.required, 'read')
+
+    def test_denial_diagnostics_do_not_reflect_observed_values(self):
+        patch = jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/secret', 'value': 'wrong-guess'},
+            {'op': 'replace', 'path': '/secret', 'value': 'tampered'},
+        ])
+        no_read = jsonpatch.PatchPolicy({'/secret': set()})
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            no_read.authorize(patch)
+        error = caught.exception
+        rendered = str(error)
+        for secret_fragment in (self.SECRET, 'wrong-guess', 'tampered'):
+            self.assertNotIn(secret_fragment, rendered)
+        self.assertNotIn('value', rendered.lower())
+        # Only structural, non-secret facts are exposed.
+        self.assertEqual(error.operation, 'test')
+        self.assertEqual(error.path, '/secret')
+        self.assertEqual(error.required, 'read')
+        self.assertEqual(error.index, 0)
+
+    def test_check_diff_only_requires_read_on_net_changes(self):
+        # Unchanged locations are invisible to a net-difference review, so an
+        # empty difference is reviewable even with no read grant at all.
+        locked = jsonpatch.PatchPolicy({'/secret': set()})
+        locked.check_diff(self.doc, copy.deepcopy(self.doc))
+
+        # A changed frozen location needs READ for the review.
+        changed = dict(self.doc, secret='other-value')
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            locked.check_diff(self.doc, changed)
+        self.assertEqual(caught.exception.path, '/secret')
+        self.assertEqual(caught.exception.required, 'read')
+        self.assertEqual(caught.exception.operation, '<diff>')
+
+        # With READ granted, the same net difference can be reviewed, while a
+        # write along the trajectory still cannot be executed.
+        self.policy.check_diff(self.doc, changed)
+        bounce = jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/secret', 'value': 'other-value'},
+            {'op': 'replace', 'path': '/secret', 'value': self.SECRET},
+        ])
+        self.assertFalse(self.policy.is_authorized(bounce))
+
+    def test_default_deny_only_allows_granted_accesses(self):
+        policy = jsonpatch.PatchPolicy(
+            {'/name': {jsonpatch.Access.WRITE}},
+            default_allow=False)
+        allowed = jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/name', 'value': 'b'},
+        ])
+        self.assertTrue(policy.is_authorized(allowed))
+
+        denied = jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/name', 'value': 'b'},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            policy.authorize(denied)
+        self.assertEqual(caught.exception.required, 'read')
+
+    def test_rules_cover_subtrees_and_the_most_specific_one_wins(self):
+        policy = jsonpatch.PatchPolicy({
+            '/items': set(),
+            '/items/1': {jsonpatch.Access.WRITE},
+        })
+        self.assertTrue(policy.is_authorized(jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/items/1', 'value': 3},
+        ])))
+        self.assertFalse(policy.is_authorized(jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/items/0', 'value': 3},
+        ])))
+
+    def test_root_replacement_is_checked_against_every_rule(self):
+        policy = jsonpatch.PatchPolicy(
+            {'/secret': {jsonpatch.Access.READ}}, default_allow=False)
+        patch = jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '', 'value': {'secret': 'overwritten'}},
+        ])
+        self.assertFalse(policy.is_authorized(patch))
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied):
+            patch.apply(self.doc, policy=policy)
+
+    def test_root_trajectory_access_needs_every_rule_to_agree(self):
+        # The only rule grants write, so a root replacement (which reaches
+        # every protected location) is executable...
+        granting = jsonpatch.PatchPolicy(
+            {'/name': {jsonpatch.Access.WRITE}}, default_allow=False)
+        self.assertTrue(granting.is_authorized(jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '', 'value': {}},
+        ])))
+
+        # ...but as soon as one rule does not grant the access, the same root
+        # replacement is rejected.
+        mixed = jsonpatch.PatchPolicy({
+            '/name': {jsonpatch.Access.WRITE},
+            '/secret': {jsonpatch.Access.READ},
+        }, default_allow=False)
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            mixed.authorize(jsonpatch.JsonPatch([
+                {'op': 'replace', 'path': '', 'value': {}},
+            ]))
+        self.assertEqual(caught.exception.path, '')
+        self.assertEqual(caught.exception.required, 'write')
+
+    def test_root_level_diff_needs_an_explicit_root_read_grant(self):
+        # A whole-document difference discloses everything, so without an
+        # explicit root rule it is not reviewable under an allow list.
+        policy = jsonpatch.PatchPolicy(
+            {'/name': {jsonpatch.Access.READ}}, default_allow=False)
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied) as caught:
+            policy.check_diff({'name': 'a'}, ['a'])
+        self.assertEqual(caught.exception.path, '')
+        self.assertEqual(caught.exception.required, 'read')
+
+        broad = jsonpatch.PatchPolicy(
+            {'': {jsonpatch.Access.READ}}, default_allow=False)
+        broad.check_diff({'name': 'a'}, ['a'])
+        broad.check_diff(1, 2)
+
+    def test_root_rule_freezes_the_whole_document_but_subtrees_can_reopen(self):
+        policy = jsonpatch.PatchPolicy({
+            '': set(),
+            '/open': {jsonpatch.Access.WRITE},
+        })
+        self.assertFalse(policy.is_authorized(jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/closed', 'value': 1},
+        ])))
+        self.assertTrue(policy.is_authorized(jsonpatch.JsonPatch([
+            {'op': 'replace', 'path': '/open', 'value': 1},
+        ])))
+
+    def test_apply_patch_helper_enforces_the_policy(self):
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied):
+            jsonpatch.apply_patch(
+                self.doc,
+                [{'op': 'remove', 'path': '/secret'}],
+                policy=self.policy)
+
+    def test_policy_accepts_string_access_and_is_callable(self):
+        policy = jsonpatch.PatchPolicy({'/secret': 'read'})
+        policy(jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/secret', 'value': self.SECRET},
+        ]))
+        with self.assertRaises(jsonpatch.JsonPatchPermissionDenied):
+            policy(jsonpatch.JsonPatch([
+                {'op': 'remove', 'path': '/secret'},
+            ]))
+
+
 def load_tests(loader, tests, pattern):
     """ Adds the doctests of jsonpatch to the tests of this module """
     tests.addTests(doctest.DocTestSuite(jsonpatch))

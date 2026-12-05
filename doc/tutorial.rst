@@ -564,3 +564,115 @@ diff behavior. ``optimization=False`` disables moves but retains suffix
 detection. ``generate_test_ops=True`` also tests the original string before
 appending. As with custom operations, ``in_place=True, atomic=True`` uses
 the existing copy-based rollback fallback.
+
+Authorizing Patches
+-------------------
+
+A review tool that only shows the *net difference* between two documents can
+be misled by a patch that changes a confidential field and restores it later:
+the final value is unchanged, so the field never appears in the difference,
+even though the patch touched it. ``PatchPolicy`` therefore authorizes the
+full *trajectory* of a patch -- every location each operation touches -- rather
+than its final state. The check is static: the patch is never applied and no
+document values are read.
+
+The four kinds of access are checked independently:
+
+- ``test`` only needs ``read`` access at its ``path``;
+- ``add``, ``remove`` and ``replace`` need ``write`` access at their
+  ``path``;
+- ``move`` needs ``move-read`` at ``from`` and ``move-write`` at ``path``;
+- ``copy`` needs ``read`` at ``from`` and ``write`` at ``path``.
+
+Rules are JSON Pointer prefixes: a rule for ``'/secret'`` also covers
+``'/secret/key'``. By default everything not mentioned by a rule is allowed,
+so rules describe the protected fields. Here ``/secret`` may be read but
+never mutated, while every other location is unrestricted:
+
+.. code-block:: python
+
+    >>> auth_doc = {'secret': 's3cr3t', 'name': 'a'}
+    >>> freeze_policy = jsonpatch.PatchPolicy({
+    ...     '/secret': {jsonpatch.Access.READ},
+    ... })
+
+``iter_patch_access`` expands a patch into one record per touched location,
+which makes the distinction between move, copy and the other operations
+explicit:
+
+.. code-block:: python
+
+    >>> for record in jsonpatch.iter_patch_access(jsonpatch.JsonPatch([
+    ...         {'op': 'move', 'from': '/secret', 'path': '/moved'},
+    ...         {'op': 'copy', 'from': '/name', 'path': '/copied'}])):
+    ...     print(record.operation, record.member, record.path,
+    ...           record.access.value)
+    move from /secret move-read
+    move path /moved move-write
+    copy from /name read
+    copy path /copied write
+
+Pass the policy to ``apply`` (or to ``apply_patch``) and the whole trajectory
+is authorized before anything changes. A patch that only reads the frozen
+field and writes elsewhere is executable:
+
+.. code-block:: python
+
+    >>> safe_patch = jsonpatch.JsonPatch([
+    ...     {'op': 'test', 'path': '/secret', 'value': 's3cr3t'},
+    ...     {'op': 'replace', 'path': '/name', 'value': 'b'},
+    ... ])
+    >>> safe_patch.apply(auth_doc, policy=freeze_policy)
+    {'secret': 's3cr3t', 'name': 'b'}
+
+A patch that temporarily overwrites the frozen field and restores the original
+value has an empty net difference, but its trajectory still contains the
+forbidden write. It is rejected before execution and, with ``in_place=True``,
+the document is left untouched:
+
+.. code-block:: python
+
+    >>> bounce_patch = jsonpatch.JsonPatch([
+    ...     {'op': 'replace', 'path': '/secret', 'value': 'tampered'},
+    ...     {'op': 'replace', 'path': '/secret', 'value': 's3cr3t'},
+    ... ])
+    >>> freeze_policy.is_authorized(bounce_patch)
+    False
+    >>> try:
+    ...     bounce_patch.apply(auth_doc, in_place=True, policy=freeze_policy)
+    ... except jsonpatch.JsonPatchPermissionDenied as exc:
+    ...     print(exc)
+    operation path ('replace') at index 0 requires write access at /secret, which is not granted by the patch policy
+    >>> auth_doc
+    {'secret': 's3cr3t', 'name': 'a'}
+
+The ``JsonPatchPermissionDenied`` message contains only structural facts --
+the position and type of the operation, the pointer and the required access.
+It never includes operation or document values, so rejecting a ``test`` does
+not disclose the original value it would have observed.
+
+Reviewing a final state answers a different question. ``check_diff`` only
+inspects the locations where two documents differ and requires ``read``
+access there, mirroring a review tool that displays nothing for unchanged
+locations. Two submissions can therefore have identical, reviewable final
+states while only the one that never mutates a frozen field is executable:
+
+.. code-block:: python
+
+    >>> freeze_policy.check_diff(auth_doc, dict(auth_doc))
+
+With ``default_allow=False`` the policy becomes an allow list: only the
+accesses explicitly granted by a rule are permitted, so the same field can be
+hidden even from ``test`` operations:
+
+.. code-block:: python
+
+    >>> locked_policy = jsonpatch.PatchPolicy(
+    ...     {'/secret': set()}, default_allow=False)
+    >>> try:
+    ...     locked_policy.authorize(jsonpatch.JsonPatch([
+    ...         {'op': 'test', 'path': '/secret', 'value': 's3cr3t'},
+    ...     ]))
+    ... except jsonpatch.JsonPatchPermissionDenied as exc:
+    ...     print(exc)
+    operation path ('test') at index 0 requires read access at /secret, which is not granted by the patch policy
