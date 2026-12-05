@@ -127,3 +127,39 @@ class InvalidComponentsError(ValidationError):
 
 class MissingDependencyError(RFC3986Exception):
     """Exception raised when an IRI is encoded without the 'idna' module."""
+
+
+class ApprovalError(RFC3986Exception):
+    """Base class for approval identity failures."""
+
+
+class MissingBaseURIError(ApprovalError):
+    """Exception raised when a relative reference has no base URI."""
+
+    def __init__(self, uri: str) -> None:
+        """Initialize the error with the unresolved reference."""
+        self.uri = uri
+        super().__init__(
+            "A base URI is required to resolve the relative "
+            f"reference {uri!r}."
+        )
+
+
+class AmbiguousBaseURIError(ApprovalError):
+    """Exception raised when more than one base URI can match."""
+
+    def __init__(self, uri: str, base_uris: t.Collection[str]) -> None:
+        """Initialize the error with the reference and candidate bases."""
+        self.uri = uri
+        self.base_uris = tuple(sorted(base_uris))
+        super().__init__(
+            f"Multiple base URIs can resolve {uri!r}: {self.base_uris!r}."
+        )
+
+
+class ApprovalProofError(ApprovalError):
+    """Exception raised when an equivalence proof cannot be verified."""
+
+    def __init__(self, message: str) -> None:
+        """Initialize the error with a verification failure reason."""
+        super().__init__(message)

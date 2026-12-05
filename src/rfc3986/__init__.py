@@ -27,6 +27,11 @@ from .api import is_valid_uri
 from .api import normalize_uri
 from .api import uri_reference
 from .api import urlparse
+from .approval import ApprovalRecord
+from .approval import ApprovalRegistry
+from .approval import canonical_identity
+from .approval import display_normalize
+from .approval import EquivalenceProof
 from .parseresult import ParseResult
 
 __title__ = "rfc3986"
@@ -38,6 +43,11 @@ __version__ = "2.0.0"
 
 __all__ = (
     "ParseResult",
+    "ApprovalRecord",
+    "ApprovalRegistry",
+    "EquivalenceProof",
+    "canonical_identity",
+    "display_normalize",
     "URIReference",
     "IRIReference",
     "is_valid_uri",
