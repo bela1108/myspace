@@ -388,3 +388,13 @@ class YAMLObject(metaclass=YAMLObjectMetaclass):
         return dumper.represent_yaml_object(cls.yaml_tag, data, cls,
                 flow_style=cls.yaml_flow_style)
 
+
+def __getattr__(name):
+    # The anchor-guard projection is optional and keeps ``python -m
+    # yaml.anchor_guard`` free of a runpy re-import warning.
+    import importlib
+
+    anchor_guard = importlib.import_module(".anchor_guard", __name__)
+    if name in anchor_guard.__all__:
+        return getattr(anchor_guard, name)
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))

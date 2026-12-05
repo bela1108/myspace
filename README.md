@@ -24,6 +24,25 @@ If you don't trust the input YAML stream, you should use:
 
     >>> yaml.safe_load(stream)
 
+## Anchor-aware public projections
+
+The optional ``yaml.anchor_guard`` module implements an explainable projection
+between PyYAML composition and business objects.  It tracks anchor scope, alias
+consumption, merge candidates and overrides, and multi-document source identity.
+The default public policy keeps approved purpose/text fields while omitting
+member-bearing fields such as ``members``, ``member_ids`` and ``reviewers``.
+
+    >>> result = yaml.project_yaml(stream, source_id="network-groups.yaml")
+    >>> result.to_yaml()
+    >>> result.public_report_json()
+
+The report contains sanitized decisions and inheritance steps without member
+values.  ``result.dump_archive()`` exports a stable scope manifest that can be
+reloaded with ``ProjectionResult.load_archive``; the public YAML output remains
+safe after repeated dump/load/projection cycles.  The command-line entry point
+is ``python -m yaml.anchor_guard config.yaml --report``.  The executable
+contract is covered by ``tests/test_anchor_guard.py``.
+
 ## Testing
 
 PyYAML includes a comprehensive test suite.
