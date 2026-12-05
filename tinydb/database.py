@@ -5,6 +5,7 @@ This module contains the main component of TinyDB: the database.
 from collections.abc import Iterator
 
 from . import JSONStorage
+from .scopes import AccessScope
 from .storages import Storage
 from .table import Table, Document
 from .utils import with_typehint
@@ -96,6 +97,7 @@ class TinyDB(TableBase):
 
         self._opened = True
         self._tables: dict[str, Table] = {}
+        self._table_views: dict[tuple[str, AccessScope | None], Table] = {}
 
     def __repr__(self):
 
@@ -108,7 +110,13 @@ class TinyDB(TableBase):
 
         return '<{} {}>'.format(type(self).__name__, ', '.join(args))
 
-    def table(self, name: str, **kwargs) -> Table:
+    def table(
+        self,
+        name: str,
+        access_scope: AccessScope | None = None,
+        scope: AccessScope | None = None,
+        **kwargs,
+    ) -> Table:
         """
         Get access to a specific table.
 
@@ -121,15 +129,32 @@ class TinyDB(TableBase):
         for further parameters you can pass.
 
         :param name: The name of the table.
+        :param access_scope: Visibility scope for the returned table view.
         :param kwargs: Keyword arguments to pass to the table class constructor
         """
 
+        if access_scope is not None and scope is not None:
+            raise ValueError('Pass either access_scope or scope, not both')
+
+        if access_scope is None:
+            access_scope = scope
+
+        table_key = (name, access_scope)
+        if table_key in self._table_views:
+            return self._table_views[table_key]
+
         if name in self._tables:
-            return self._tables[name]
+            base_table = self._tables[name]
+        else:
+            base_table = self.table_class(self.storage, name, **kwargs)
+            self._tables[name] = base_table
 
-        table = self.table_class(self.storage, name, **kwargs)
-        self._tables[name] = table
+        if access_scope is None:
+            table = base_table
+        else:
+            table = base_table.with_scope(access_scope)
 
+        self._table_views[table_key] = table
         return table
 
     def tables(self) -> set[str]:
@@ -172,6 +197,7 @@ class TinyDB(TableBase):
         # After that we need to remember to empty the ``_tables`` dict, so we'll
         # create new table instances when a table is accessed again.
         self._tables.clear()
+        self._table_views.clear()
 
     def drop_table(self, name: str) -> None:
         """
@@ -184,6 +210,9 @@ class TinyDB(TableBase):
         # instance
         if name in self._tables:
             del self._tables[name]
+        for table_name in list(self._table_views):
+            if table_name[0] == name:
+                del self._table_views[table_name]
 
         data = self.storage.read()
 

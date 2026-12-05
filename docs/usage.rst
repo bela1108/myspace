@@ -559,6 +559,29 @@ Finally, you can get a list with the names of all tables in your database:
 >>> db.tables()
 {'_default', 'table_name'}
 
+Visibility Scopes
+.................
+
+A table can be opened through a named access scope. Scoped table views share
+the same storage, document ID state and query cache as the unscoped table,
+but the public scope hides documents whose ``visibility`` field is set to
+``private``:
+
+>>> from tinydb import ADMIN_SCOPE, PUBLIC_SCOPE
+>>> admin = db.table('documents', access_scope=ADMIN_SCOPE)
+>>> public = db.table('documents', access_scope=PUBLIC_SCOPE)
+>>> admin.insert({'name': 'catalog', 'body': 'private',
+...               'visibility': 'private'})
+>>> public.all()
+[]
+
+Because matching, reading, updating and removing all use the same scope,
+``public.upsert(...)`` cannot see or overwrite the private document. If the
+query only matches the hidden document, the public call keeps its normal
+behavior and inserts a new document. Administrative callers can use
+``admin.explain_upsert(...)`` to get the hidden match and the reason why the
+public scope chose an insert.
+
 .. _default_table:
 
 Default Table

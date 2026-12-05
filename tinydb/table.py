@@ -13,6 +13,7 @@ from typing import (
 )
 
 from .queries import QueryLike
+from .scopes import AccessScope, PUBLIC_SCOPE, ScopeDecision, UpsertReport
 from .storages import Storage
 from .utils import LRUCache
 
@@ -69,6 +70,8 @@ class Table:
     :param name: The table name
     :param cache_size: Maximum capacity of query cache
     :param persist_empty: Store new table even with no operations on it
+    :param access_scope: Visibility scope applied to reads and writes
+    :param scope: Short alias for ``access_scope``
     """
 
     #: The class used to represent documents
@@ -96,7 +99,10 @@ class Table:
         storage: Storage,
         name: str,
         cache_size: int = default_query_cache_capacity,
-        persist_empty: bool = False
+        persist_empty: bool = False,
+        access_scope: Optional[AccessScope] = None,
+        scope: Optional[AccessScope] = None,
+        _shared_state: Optional[tuple[LRUCache, dict]] = None,
     ):
         """
         Create a table instance.
@@ -104,14 +110,69 @@ class Table:
 
         self._storage = storage
         self._name = name
-        self._query_cache: LRUCache[QueryLike, list[Document]] \
-            = self.query_cache_class(capacity=cache_size)
+        if access_scope is not None and scope is not None:
+            raise ValueError('Pass either access_scope or scope, not both')
+
+        self._access_scope = access_scope if access_scope is not None else scope
+
+        if _shared_state is None:
+            self._query_cache: LRUCache[QueryLike, list[Document]] \
+                = self.query_cache_class(capacity=cache_size)
+            self._id_state = {'next_id': None}
+        else:
+            self._query_cache, self._id_state = _shared_state
 
         self._next_id: Optional[int] = None
         # Only persist a brand-new empty table. Never clear existing documents
         # when reopen/construct with persist_empty=True (see issue #636).
         if persist_empty and not self._read_table():
             self._update_table(lambda table: table.clear())
+
+    @property
+    def _next_id(self) -> Optional[int]:
+        return self._id_state['next_id']
+
+    @_next_id.setter
+    def _next_id(self, value: Optional[int]) -> None:
+        self._id_state['next_id'] = value
+
+    @property
+    def access_scope(self) -> Optional[AccessScope]:
+        return self._access_scope
+
+    def with_scope(self, access_scope: Optional[AccessScope]) -> 'Table':
+        if access_scope == self._access_scope:
+            return self
+
+        return type(self)(
+            self._storage,
+            self._name,
+            access_scope=access_scope,
+            _shared_state=(self._query_cache, self._id_state),
+        )
+
+    def _cache_key(self, cond: QueryLike):
+        if self._access_scope is None:
+            return cond
+
+        return self._access_scope, cond
+
+    def _is_visible(self, document: Mapping) -> bool:
+        return (
+            self._access_scope is None
+            or self._access_scope.is_visible(document)
+        )
+
+    def _read_visible_table(self) -> dict:
+        table = self._read_table()
+        if self._access_scope is None:
+            return table
+
+        return {
+            doc_id: document
+            for doc_id, document in table.items()
+            if self._access_scope.is_visible(document)
+        }
 
     def __repr__(self):
         args = [
@@ -262,7 +323,7 @@ class Table:
 
         # First, we check the query cache to see if it has results for this
         # query
-        cached_results = self._query_cache.get(cond)
+        cached_results = self._query_cache.get(self._cache_key(cond))
         if cached_results is not None:
             return cached_results[:]
 
@@ -271,7 +332,7 @@ class Table:
         # to the document class and document ID class.
         docs = [
             self.document_class(doc, self.document_id_class(doc_id))
-            for doc_id, doc in self._read_table().items()
+            for doc_id, doc in self._read_visible_table().items()
             if cond(doc)
         ]
 
@@ -292,7 +353,7 @@ class Table:
                                                    lambda: True)
         if is_cacheable():
             # Update the query cache
-            self._query_cache[cond] = docs[:]
+            self._query_cache[self._cache_key(cond)] = docs[:]
 
         return docs
 
@@ -356,11 +417,11 @@ class Table:
         :returns: a document, ``None``, or a list of documents when
                   ``doc_ids`` is used
         """
-        table = self._read_table()
+        table = self._read_visible_table()
 
         if doc_id is not None:
             # Retrieve a document specified by its ID
-            raw_doc = table.get(str(doc_id), None)
+            raw_doc = table.get(doc_id, table.get(str(doc_id), None))
 
             if raw_doc is None:
                 return None
@@ -389,7 +450,7 @@ class Table:
             # doesn't think that `doc_id_` (which is a string) needs
             # to have the same type as `doc_id` which is this function's
             # parameter and is an optional `int`.
-            for doc_id_, doc in self._read_table().items():
+            for doc_id_, doc in self._read_visible_table().items():
                 if cond(doc):
                     return self.document_class(
                         doc,
@@ -470,7 +531,8 @@ class Table:
                 # so the operation is atomic: either every existing target is
                 # updated, or none is.
                 updated_ids.extend(
-                    doc_id for doc_id in requested_ids if doc_id in table
+                    doc_id for doc_id in requested_ids
+                    if doc_id in table and self._is_visible(table[doc_id])
                 )
                 for doc_id in updated_ids:
                     perform_update(table, doc_id)
@@ -497,7 +559,10 @@ class Table:
                 for doc_id in list(table.keys()):
                     # Pass through all documents to find documents matching the
                     # query. Call the processing callback with the document ID
-                    if _cond(table[doc_id]):
+                    if (
+                        self._is_visible(table[doc_id])
+                        and _cond(table[doc_id])
+                    ):
                         # Add ID to list of updated documents
                         updated_ids.append(doc_id)
 
@@ -517,6 +582,9 @@ class Table:
             def updater(table: dict):
                 # Process all documents
                 for doc_id in list(table.keys()):
+                    if not self._is_visible(table[doc_id]):
+                        continue
+
                     # Add ID to list of updated documents
                     updated_ids.append(doc_id)
 
@@ -563,6 +631,9 @@ class Table:
             # result in an exception (RuntimeError: dictionary changed size
             # during iteration)
             for doc_id in list(table.keys()):
+                if not self._is_visible(table[doc_id]):
+                    continue
+
                 for fields, cond in updates:
                     _cond = cast(QueryLike, cond)
 
@@ -580,7 +651,11 @@ class Table:
 
         return updated_ids
 
-    def upsert(self, document: Mapping, cond: Optional[QueryLike] = None) -> list[int]:
+    def upsert(
+        self,
+        document: Mapping,
+        cond: Optional[QueryLike] = None,
+    ) -> list[int]:
         """
         Update documents, if they exist, insert them otherwise.
 
@@ -598,7 +673,10 @@ class Table:
         """
 
         # Extract doc_id
-        if isinstance(document, self.document_class) and hasattr(document, 'doc_id'):
+        if (
+            isinstance(document, self.document_class)
+            and hasattr(document, 'doc_id')
+        ):
             doc_ids: Optional[list[int]] = [document.doc_id]
         else:
             doc_ids = None
@@ -621,6 +699,88 @@ class Table:
         # There are no documents that match the specified query -> insert the
         # data as a new document
         return [self.insert(document)]
+
+    def explain_upsert(
+        self,
+        document: Mapping,
+        cond: Optional[QueryLike] = None,
+        observed_scope: Optional[AccessScope] = PUBLIC_SCOPE,
+    ) -> UpsertReport:
+        if (
+            self._access_scope is None
+            or not self._access_scope.include_private
+        ):
+            raise PermissionError('Only an administrative scope can explain '
+                                  'hidden matches')
+
+        if (
+            isinstance(document, self.document_class)
+            and hasattr(document, 'doc_id')
+        ):
+            doc_ids: Optional[list[int]] = [document.doc_id]
+        else:
+            doc_ids = None
+
+        if doc_ids is None and cond is None:
+            raise ValueError("If you don't specify a search query, you must "
+                             "specify a doc_id. Hint: use a table.Document "
+                             "object.")
+
+        query_cond: QueryLike
+        if cond is not None:
+            query_cond = cond
+        else:
+            target_id = doc_ids[0]
+
+            def query_cond(candidate: Mapping) -> bool:
+                candidate_doc = self.document_class(
+                    candidate,
+                    self.document_id_class(target_id)
+                )
+                return candidate_doc.doc_id == target_id
+
+        decisions: list[ScopeDecision] = []
+        observed_visible_match = False
+        for doc_id, candidate in self._read_table().items():
+            if not query_cond(candidate):
+                continue
+
+            visible = (
+                observed_scope is None
+                or observed_scope.is_visible(candidate)
+            )
+            if visible:
+                observed_visible_match = True
+                reason = 'visible match in observed scope'
+            else:
+                reason = 'hidden from observed scope'
+
+            decisions.append(ScopeDecision(
+                doc_id=self.document_id_class(doc_id),
+                visible=visible,
+                reason=reason,
+                document=candidate,
+            ))
+
+        if observed_visible_match:
+            action = 'update'
+            explanation = 'The observed scope would update visible matches.'
+        elif decisions:
+            action = 'insert'
+            explanation = ('The observed scope cannot see all matching '
+                           'documents, so it inserts instead of updating.')
+        else:
+            action = 'insert'
+            explanation = (
+                'No matching document exists, so a document is inserted.'
+            )
+
+        return UpsertReport(
+            action=action,
+            doc_ids=[decision.doc_id for decision in decisions],
+            reasons=decisions,
+            explanation=explanation,
+        )
 
     def remove(
         self,
@@ -653,7 +813,8 @@ class Table:
                 # so the operation is atomic: either every existing target is
                 # removed, or none is.
                 removed_ids.extend(
-                    doc_id for doc_id in requested_ids if doc_id in table
+                    doc_id for doc_id in requested_ids
+                    if doc_id in table and self._is_visible(table[doc_id])
                 )
                 for doc_id in removed_ids:
                     del table[doc_id]
@@ -681,7 +842,10 @@ class Table:
                 # result in an exception (RuntimeError: dictionary changed size
                 # during iteration)
                 for doc_id in list(table.keys()):
-                    if _cond(table[doc_id]):
+                    if (
+                        self._is_visible(table[doc_id])
+                        and _cond(table[doc_id])
+                    ):
                         # Add document ID to list of removed document IDs
                         removed_ids.append(doc_id)
 
@@ -701,7 +865,15 @@ class Table:
         """
 
         # Update the table by resetting all data
-        self._update_table(lambda table: table.clear())
+        if self._access_scope is None:
+            self._update_table(lambda table: table.clear())
+        else:
+            def updater(table: dict):
+                for doc_id in list(table.keys()):
+                    if self._is_visible(table[doc_id]):
+                        del table[doc_id]
+
+            self._update_table(updater)
 
         # Reset document ID counter
         self._next_id = None
@@ -727,7 +899,7 @@ class Table:
         Count the total number of documents in this table.
         """
 
-        return len(self._read_table())
+        return len(self._read_visible_table())
 
     def __iter__(self) -> Iterator[Document]:
         """
@@ -737,7 +909,7 @@ class Table:
         """
 
         # Iterate all documents and their IDs
-        for doc_id, doc in self._read_table().items():
+        for doc_id, doc in self._read_visible_table().items():
             # Convert documents to the document class
             yield self.document_class(doc, self.document_id_class(doc_id))
 
