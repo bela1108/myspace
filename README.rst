@@ -141,6 +141,29 @@ In addition to the object-specific properties and methods, all classes have a
 ``refresh()`` method that reloads the URL corresponding to that resource, to
 ensure properties have the most up-to-date values.
 
+Admission reports
+~~~~~~~~~~~~~~~~~
+
+The TAXII ``Status`` resource remains the transport-level result of an add
+request.  It can be refreshed or polled without making a business admission
+decision.  Call ``admit()`` to obtain a separate admission report that defines
+which successful objects are inside the trusted commit boundary.  Objects that
+are still queued for a later-stage decision remain visible in waiting reasons,
+but not in the accepted object list.
+
+.. code-block:: python
+
+    status = collection.add_objects(envelope, wait_for_completion=False)
+    admission = status.admit()
+
+    visible_object_ids = admission.accepted_object_ids
+    waiting_reasons = admission.get_waiting_reasons()
+
+A complete status with both successful and failed objects is reported as a
+partial success.  The successful objects remain trusted, while failed objects
+stay outside intelligence matching.  If every object fails, the report is
+rolled back and its trusted commit boundary is empty.
+
 Governance
 ----------
 

@@ -9,6 +9,7 @@ import six
 from six.moves.urllib import parse as urlparse
 
 from .. import MEDIA_TYPE_TAXII_V21
+from ..acceptance import AdmissionReport, admit_status
 from ..common import (
     _filter_kwargs_to_query_params, _grab_total_items_from_resource,
     _TAXIIEndpoint
@@ -120,6 +121,18 @@ class Status(_TAXIIEndpoint):
             time.sleep(poll_interval)
             self.refresh()
             elapsed = time.time() - start_time
+
+    def admission_report(self):
+        """Return the business admission result for this TAXII status."""
+        return AdmissionReport(self)
+
+    def admit(self):
+        """Return the business admission result for this TAXII status."""
+        return admit_status(self)
+
+    def get_admission_result(self):
+        """Return the business admission result for this TAXII status."""
+        return AdmissionReport(self)
 
     def _populate_fields(self, id=None, status=None, total_count=None,
                          success_count=None, failure_count=None,

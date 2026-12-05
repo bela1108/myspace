@@ -17,6 +17,11 @@ class AccessError(TAXIIServiceException):
     pass
 
 
+class DuplicateAuthorizationError(TAXIIServiceException):
+    """An add request may conflict with an existing authorization."""
+    pass
+
+
 class ValidationError(TAXIIServiceException):
     """Data validation failed for a property or group of properties"""
     pass
