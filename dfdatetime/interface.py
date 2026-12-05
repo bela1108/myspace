@@ -1015,6 +1015,17 @@ class DateTimeValues:
         """
         return self._GetDateWithTimeOfDay()
 
+    def GetNormalizedTimestamp(self):
+        """Retrieves the normalized timestamp.
+
+        Returns:
+          decimal.Decimal: normalized timestamp, which contains the number of
+              seconds since January 1, 1970 00:00:00 and a fraction of second
+              used for increased precision, or None if the normalized timestamp
+              cannot be determined.
+        """
+        return self._GetNormalizedTimestamp()
+
     # TODO: remove this method when there is no more need for it in Plaso.
     def GetPlasoTimestamp(self):
         """Retrieves a timestamp that is compatible with Plaso.
