@@ -11,6 +11,15 @@ from dissect.etl.exceptions import (
     InvalidRecordError,
     ManifestNotFoundError,
 )
+from dissect.etl.proof import (
+    EventEvidence,
+    Proof,
+    ProofReason,
+    ProofSearchResult,
+    ProofStage,
+    retrieve_offline_proofs,
+    search_offline_proofs,
+)
 
 __all__ = [
     "ETL",
@@ -23,4 +32,11 @@ __all__ = [
     "InvalidMarkerError",
     "InvalidRecordError",
     "ManifestNotFoundError",
+    "EventEvidence",
+    "Proof",
+    "ProofReason",
+    "ProofSearchResult",
+    "ProofStage",
+    "retrieve_offline_proofs",
+    "search_offline_proofs",
 ]
