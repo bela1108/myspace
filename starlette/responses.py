@@ -24,6 +24,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import iterate_in_threadpool
 from starlette.datastructures import URL, Headers, MutableHeaders
 from starlette.requests import ClientDisconnect
+from starlette.send_guard import SendGuard, SendGuardError
 from starlette.types import Message, Receive, Scope, Send
 
 
@@ -234,6 +235,7 @@ class StreamingResponse(Response):
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
         background: BackgroundTask | None = None,
+        send_guard: SendGuard | None = None,
     ) -> None:
         if isinstance(content, AsyncIterable):
             self.body_iterator = content
@@ -242,6 +244,7 @@ class StreamingResponse(Response):
         self.status_code = status_code
         self.media_type = self.media_type if media_type is None else media_type
         self.background = background
+        self.send_guard = send_guard
         self.init_headers(headers)
 
     async def listen_for_disconnect(self, receive: Receive) -> None:
@@ -252,12 +255,23 @@ class StreamingResponse(Response):
 
     async def stream_response(self, send: Send) -> None:
         await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
-        async for chunk in self.body_iterator:
-            if isinstance(chunk, memoryview):
-                chunk = chunk.cast("B") if chunk.c_contiguous else chunk.tobytes()
-            elif not isinstance(chunk, bytes):
-                chunk = chunk.encode(self.charset)
-            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+
+        iterator = self.body_iterator.__aiter__()
+        try:
+            async for chunk in iterator:
+                if isinstance(chunk, memoryview):
+                    chunk = chunk.cast("B") if chunk.c_contiguous else chunk.tobytes()
+                elif not isinstance(chunk, bytes):
+                    chunk = chunk.encode(self.charset)
+                await send({"type": "http.response.body", "body": chunk, "more_body": True})
+        finally:
+            # Close the producer deterministically when streaming ends early
+            # (guard revocation, client cancellation, or a send failure), so
+            # upstream generation does not keep running after the boundary is
+            # gone. Completed generators make ``aclose`` a no-op.
+            aclose = getattr(iterator, "aclose", None)
+            if callable(aclose):
+                await aclose()
 
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
@@ -269,22 +283,40 @@ class StreamingResponse(Response):
                 await self.background()
             return
 
+        if self.send_guard is not None:
+            # The guard is the single permission boundary for every event.
+            # Wrapping receive as well lets an http.disconnect transition the
+            # guard to CANCELLED alongside the send-side lifecycle states.
+            send = self.send_guard.bind(send)
+            receive = self.send_guard.wrap_receive(receive)
+
         spec_version = tuple(map(int, scope.get("asgi", {}).get("spec_version", "2.0").split(".")))
 
-        if spec_version >= (2, 4):
-            try:
-                await self.stream_response(send)
-            except OSError:
-                raise ClientDisconnect()
-        else:
-            async with create_collapsing_task_group() as task_group:
+        try:
+            if spec_version >= (2, 4):
+                try:
+                    await self.stream_response(send)
+                except OSError:
+                    raise ClientDisconnect()
+            else:
+                async with create_collapsing_task_group() as task_group:
 
-                async def wrap(func: Callable[[], Awaitable[None]]) -> None:
-                    await func()
-                    task_group.cancel_scope.cancel()
+                    async def wrap(func: Callable[[], Awaitable[None]]) -> None:
+                        await func()
+                        task_group.cancel_scope.cancel()
 
-                task_group.start_soon(wrap, partial(self.stream_response, send))
-                await wrap(partial(self.listen_for_disconnect, receive))
+                    task_group.start_soon(wrap, partial(self.stream_response, send))
+                    await wrap(partial(self.listen_for_disconnect, receive))
+        except SendGuardError:
+            # The guard refused an event at the boundary (manual revocation or
+            # cancellation). The response start — and possibly body chunks —
+            # are already on the wire, so emitting an error response here would
+            # rewrite the protocol stream. Run the attached background callback
+            # once so auditing/cleanup can observe the final guard state, then
+            # propagate the abort to the ASGI driver or server.
+            if self.background is not None:
+                await self.background()
+            raise
 
         if self.background is not None:
             await self.background()

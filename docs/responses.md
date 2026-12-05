@@ -177,6 +177,47 @@ async def app(scope, receive, send):
 
 Have in mind that <a href="https://docs.python.org/3/glossary.html#term-file-like-object" target="_blank">file-like</a> objects (like those created by `open()`) are normal iterators. So, you can return them directly in a `StreamingResponse`.
 
+### Guarded streaming and revocation
+
+A streamed response crosses the ASGI `send` boundary one event at a time. When the stream is an attachment that can be withdrawn after transfer has started — for example a report file recalled by an operator while the download is in progress — pass an optional `SendGuard` to `StreamingResponse` to gate that boundary. The guard is opt-in, so responses without `send_guard` keep the exact existing behavior.
+
+A `SendGuard` owns a one-way eligibility state machine: `open` forwards events, `revoked` marks a business withdrawal, `completed` follows the terminal `http.response.body` (or final `http.response.trailers`) event, and `cancelled` follows client disconnect or serving-task cancellation. After the guard leaves `open`, every later event is refused with `SendGuardRevoked` or `SendGuardClosed` before it reaches the transport, so fragments produced after withdrawal are never sent. The guard also exposes `wrap_receive()`, which turns an `http.disconnect` message into the `cancelled` state.
+
+Revocation after `http.response.start` (and possibly body chunks) has been sent must stay protocol-compatible: the status line and headers are already fixed, so the transfer cannot be converted into an error page by emitting another `http.response.start`. The guard fails closed, `StreamingResponse` closes the upstream iterator while unwinding, and the server terminates the connection; the client observes a truncated download rather than a rewritten response. Any `background` task attached to the response still runs once when a guarded stream aborts, so auditing or cleanup can inspect the final `guard.state`. A separate public progress stream that does not share the guard continues to produce events.
+
+The following example attaches a per-attachment guard and an audit background task. Calling `guard.revoke()` from an operator action — or from a test driver's `send` interceptor positioned between two events — withdraws eligibility at that exact boundary.
+
+```python
+from starlette.background import BackgroundTask
+from starlette.responses import StreamingResponse
+from starlette.send_guard import SendGuard
+
+guard = SendGuard(name="report-045-attachment")
+
+
+async def attachment_chunks():
+    for chunk in (b"PART-1\n", b"PART-2\n", b"PART-3\n"):
+        yield chunk
+
+
+async def audit_outcome(report_id: str, guard: SendGuard) -> None:
+    print(report_id, guard.state.value)
+
+
+response = StreamingResponse(
+    attachment_chunks(),
+    media_type="application/octet-stream",
+    headers={"Content-Disposition": 'attachment; filename="report.bin"'},
+    send_guard=guard,
+    background=BackgroundTask(audit_outcome, "report-045", guard),
+)
+
+# Withdraw the attachment while it is streaming; subsequent chunks are blocked.
+guard.revoke("manual withdrawal")
+```
+
+For a raw ASGI application, the guard itself is a valid `send` callable: awaiting `guard(message)` forwards the event to the wrapped transport under the same rules. A local ASGI driver with TestClient-equivalent event capture can wrap the driver `send` with a hook that calls `guard.revoke()` after a chosen marker event, then assert that later marker events never appear in the captured event log.
+
 ### FileResponse
 
 Asynchronously streams a file as the response.
