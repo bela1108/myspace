@@ -19,6 +19,7 @@ from dissect.database.ese.util import COLUMN_TYPE_MAP
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from dissect.database.ese.attribution import AttributionReport
     from dissect.database.ese.cursor import Cursor
     from dissect.database.ese.ese import ESE
     from dissect.database.ese.page import Page
@@ -181,6 +182,21 @@ class Table:
         """Return an iterator of all the records of the table."""
         for node in self.root.iter_leaf_nodes():
             yield Record(self, node)
+
+    def attribute_events(self, event_column: str | None = "EventId") -> AttributionReport:
+        """Run read-only attribution focused on this table.
+
+        The proven active events come from this table existing leaf traversal;
+        recycled records on orphan or deallocated pages that carry this table
+        catalog identity are returned as separate untrusted references.
+        """
+        from dissect.database.ese.attribution import attribute
+
+        return attribute(self.db, table=self.name, event_column=event_column)
+
+    def attribution(self, event_column: str | None = "EventId") -> AttributionReport:
+        """Alias for attribute_events."""
+        return self.attribute_events(event_column=event_column)
 
     def get_long_value(self, key: bytes) -> bytes:
         """Retrieve a value from the long value page of the table.

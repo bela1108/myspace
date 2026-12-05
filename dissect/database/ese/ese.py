@@ -15,6 +15,7 @@ from dissect.database.ese.table import Catalog
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from dissect.database.ese.attribution import AttributionReport
     from dissect.database.ese.table import Table
 
 
@@ -109,3 +110,40 @@ class ESE:
         size = self.fh.seek(0, io.SEEK_END)
         for i in range(1, (size // self.page_size) - 1):
             yield self.page(i)
+
+    def attribute(
+        self,
+        table: str | Table | None = None,
+        event_column: str | None = "EventId",
+    ) -> AttributionReport:
+        """Run a read-only forensic attribution pass over this database.
+
+        Combines page location, catalog identity and allocation state to produce
+        the proven active events in existing order plus separate, untrusted
+        references for recycled records. See the attribute function in
+        dissect.database.ese.attribution for the full contract.
+
+        Args:
+            table: Optional table name or Table for the active report; defaults
+                to every catalog table.
+            event_column: Name of the event identifier column.
+        """
+        from dissect.database.ese.attribution import attribute as _attribute
+
+        return _attribute(self, table=table, event_column=event_column)
+
+    def attribution(
+        self,
+        table: str | Table | None = None,
+        event_column: str | None = "EventId",
+    ) -> AttributionReport:
+        """Alias for attribute."""
+        return self.attribute(table=table, event_column=event_column)
+
+    def attribute_events(
+        self,
+        table: str | Table | None = None,
+        event_column: str | None = "EventId",
+    ) -> AttributionReport:
+        """Alias for attribute."""
+        return self.attribute(table=table, event_column=event_column)
