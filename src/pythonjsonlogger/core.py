@@ -12,12 +12,19 @@ import re
 import string
 import sys
 from typing import TypeAlias, Any
-from collections.abc import Container, Sequence
+from collections.abc import Container, Mapping, Sequence
 
 ## Installed
 
 ## Application
-
+from .ownership import (
+    CANONICAL_FIELD_SHAPES,
+    LICENSE_FIELD_NAME,
+    FieldConflict,
+    FieldOwnership,
+    RedactionPolicy,
+    get_platform_license,
+)
 
 ### CONSTANTS
 ### ============================================================================
@@ -136,6 +143,9 @@ class BaseJsonFormatter(logging.Formatter):
         defaults: dict[str, Any] | None = None,
         exc_info_as_array: bool = False,
         stack_info_as_array: bool = False,
+        field_ownership: bool = False,
+        redact_fields: Sequence[str] | Mapping[str, str] | str | None = None,
+        license_marker: bool | str | None = None,
     ) -> None:
         """
         Args:
@@ -162,6 +172,24 @@ class BaseJsonFormatter(logging.Formatter):
             exc_info_as_array: break the exc_info into a list of lines based on line breaks,
                 including cached exception text in records received over a transport.
             stack_info_as_array: break the stack_info into a list of lines based on line breaks.
+            field_ownership: opt in to fixed field ownership across construction,
+                renaming and serialization. Platform-owned output keys (selected fields,
+                renamed targets, static/default fields and the license marker) always
+                keep their platform value; dynamic ``extra`` and dictionary-message
+                fields that collide are ignored and emit a minimal
+                :class:`~pythonjsonlogger.ownership.FieldConflictWarning`. Defaults to
+                ``False``, which keeps the historical last-source-wins behaviour.
+            redact_fields: platform redaction declarations as dotted output paths
+                (e.g. ``["employee.ssn"]``) or a mapping of path to mask string
+                (e.g. ``{"employee.ssn": "***"}``). Rules are applied to the final
+                output tree after all sources merge and cannot be overridden by
+                extension fields. Providing this enables the ownership mode.
+            license_marker: control the public license marker, whose value always
+                comes from package metadata. ``None`` (the default; when ownership
+                mode is enabled the marker is emitted at ``license``), ``True`` also
+                uses ``license``, a string is used as the output key, and ``False``
+                disables the marker. Providing any value other than ``None`` enables
+                the ownership mode.
 
         *Changed in 3.1*:
 
@@ -239,6 +267,67 @@ class BaseJsonFormatter(logging.Formatter):
         self._skip_fields.update(self.reserved_attrs)
         self.exc_info_as_array = exc_info_as_array
         self.stack_info_as_array = stack_info_as_array
+
+        ## Field ownership and platform policy (opt-in)
+        ## ---------------------------------------------------------------------
+        self.ownership = FieldOwnership()
+        self.redaction: RedactionPolicy | None = None
+        self._license_output_key: str | None = None
+        self._platform_license = get_platform_license()
+        self._ownership_mode = bool(
+            field_ownership or redact_fields is not None or license_marker is not None
+        )
+
+        if self._ownership_mode:
+            if redact_fields is not None:
+                self.redaction = RedactionPolicy(redact_fields)
+
+            # Register the final output keys of every platform source. Ownership is
+            # fixed here, taking rename_fields into account, before any record is
+            # formatted so collision resolution is independent of entry order.
+            for field in self._required_fields:
+                self.ownership.register_platform(
+                    self._get_rename(field),
+                    source="required_fields",
+                    canonical=field,
+                    shape=CANONICAL_FIELD_SHAPES.get(field),
+                )
+            for field in self.defaults:
+                self.ownership.register_platform(
+                    self._get_rename(field), source="defaults", canonical=field
+                )
+            for key in self.static_fields:
+                self.ownership.register_platform(
+                    self._get_rename(key), source="static_fields", canonical=key
+                )
+            if self.timestamp:
+                timestamp_key = self.timestamp if isinstance(self.timestamp, str) else "timestamp"
+                self.ownership.register_platform(
+                    self._get_rename(timestamp_key),
+                    source="timestamp",
+                    canonical=timestamp_key,
+                )
+            for canonical, target in self.rename_fields.items():
+                self.ownership.register_platform(
+                    target, source="rename_fields", canonical=canonical
+                )
+
+            if license_marker is not False:
+                license_key = (
+                    LICENSE_FIELD_NAME if license_marker in (None, True) else license_marker
+                )
+                license_output_key = self._get_rename(license_key)
+                self._license_output_key = license_output_key
+                self.ownership.register_platform(
+                    license_output_key,
+                    source="license_marker",
+                    canonical=LICENSE_FIELD_NAME,
+                    shape="str",
+                )
+
+            if self.redaction is not None:
+                for rule in self.redaction.rules:
+                    self.ownership.register_protected_tree(rule.path[0], rule)
         return
 
     def usesTime(self) -> bool:
@@ -287,6 +376,11 @@ class BaseJsonFormatter(logging.Formatter):
         log_data: LogData = {}
         self.add_fields(log_data, record, message_dict)
         log_data = self.process_log_record(log_data)
+
+        # Platform redaction is the final authority on sensitive shapes: it runs
+        # after custom processing so no source or ordering can bypass declarations.
+        if self._ownership_mode and self.redaction is not None:
+            log_data = self.redaction.apply(log_data)
 
         return self.serialize_log_record(log_data)
 
@@ -368,6 +462,26 @@ class BaseJsonFormatter(logging.Formatter):
                 `logger.info({"is_this_message_dict": True})`
 
         *Changed in 4.0*: `log_record` renamed to `log_data`
+        *Changed in 4.3*: when the opt-in field ownership mode is enabled the
+        assembly is routed through :meth:`_add_fields_owned`; otherwise the
+        historical behaviour in :meth:`_add_fields_legacy` is used unchanged.
+        """
+        if self._ownership_mode:
+            self._add_fields_owned(log_data, record, message_dict)
+        else:
+            self._add_fields_legacy(log_data, record, message_dict)
+        return
+
+    def _add_fields_legacy(
+        self,
+        log_data: dict[str, Any],
+        record: logging.LogRecord,
+        message_dict: dict[str, Any],
+    ) -> None:
+        """Historical field assembly with last-source-wins precedence.
+
+        This is the pre-4.3 behaviour and is used whenever field ownership is not
+        enabled.
         """
         for field in self.defaults:
             log_data[self._get_rename(field)] = self.defaults[field]
@@ -397,6 +511,100 @@ class BaseJsonFormatter(logging.Formatter):
                 if field not in log_data:
                     log_data[field] = None
         return
+
+    def _add_fields_owned(
+        self,
+        log_data: dict[str, Any],
+        record: logging.LogRecord,
+        message_dict: dict[str, Any],
+    ) -> None:
+        """Assemble fields with platform ownership fixed across every source.
+
+        Platform configuration layers write directly and keep their value;
+        dynamic extension fields (dictionary messages and ``extra`` attributes)
+        are routed through :meth:`_put_extension_field`, which resolves collisions
+        in favour of the platform and records a minimal diagnostic.
+        """
+        for field in self.defaults:
+            log_data[self._get_rename(field)] = self.defaults[field]
+
+        for field in self._required_fields:
+            log_data[self._get_rename(field)] = record.__dict__.get(field)
+
+        for key, value in self.static_fields.items():
+            log_data[self._get_rename(key)] = value
+
+        # A dictionary message is dynamic extension data.  The ``exc_info`` and
+        # ``stack_info`` entries injected into the copied dict by ``format`` are
+        # formatter-produced platform runtime fields, so their origin is split
+        # using the caller's original mapping.
+        user_message = record.msg if isinstance(record.msg, dict) else {}
+        for key, value in message_dict.items():
+            output_key = self._get_rename(key)
+            if key in user_message:
+                self._put_extension_field(log_data, output_key, value, source="message_dict")
+            else:
+                log_data[output_key] = value
+
+        extra_fields = merge_record_extra(
+            record,
+            {},
+            reserved=self._skip_fields,
+            rename_fields=None,
+        )
+        for key, value in extra_fields.items():
+            output_key = self._get_rename(key)
+            self._put_extension_field(log_data, output_key, value, source="extra")
+
+        if self.timestamp:
+            key = self.timestamp if isinstance(self.timestamp, str) else "timestamp"
+            log_data[self._get_rename(key)] = datetime.fromtimestamp(
+                record.created, tz=timezone.utc
+            )
+
+        # The license marker is a platform field whose value never comes from
+        # log data; writing it last makes the ownership guarantee explicit.
+        if self._license_output_key is not None:
+            log_data[self._license_output_key] = self._platform_license
+
+        if self.rename_fields_keep_missing:
+            for field in self.rename_fields.values():
+                if field not in log_data:
+                    log_data[field] = None
+        return
+
+    def _put_extension_field(
+        self,
+        log_data: dict[str, Any],
+        output_key: Any,
+        value: Any,
+        *,
+        source: str,
+    ) -> None:
+        """Write an extension field unless it collides with platform ownership."""
+        ownership = self.ownership
+        if ownership.is_platform_owned(output_key):
+            ownership.record_conflict(output_key, source=source)
+            return
+        if ownership.is_protected_tree_root(output_key) and isinstance(value, dict):
+            # Same-named tree covered by a platform redaction declaration: keep
+            # the data but diagnose the collision; the final redaction pass masks
+            # every declared path regardless of entry order.
+            ownership.record_conflict(
+                output_key,
+                source=source,
+                platform_source="redaction_declaration",
+            )
+        log_data[output_key] = value
+        return
+
+    @property
+    def field_conflicts(self) -> tuple[FieldConflict, ...]:
+        """Conflict diagnostics collected by the ownership layer.
+
+        Empty unless the opt-in field ownership mode is enabled.
+        """
+        return tuple(self.ownership.conflicts)
 
     def _get_rename(self, key: str) -> str:
         return self.rename_fields.get(key, key)

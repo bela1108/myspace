@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [4.3.0](https://github.com/nhairs/python-json-logger/compare/v4.2.0...v4.3.0) - UNRELEASED
 
 ### Added
+- Opt-in field ownership mode (`field_ownership=True`) that fixes platform field
+  ownership across construction, `rename_fields` and serialization: extension
+  `extra`/dictionary-message keys colliding with platform-owned output names
+  keep the platform value, emit a minimal `FieldConflictWarning`, and are
+  recorded on `BaseJsonFormatter.field_conflicts`. Added platform redaction
+  declarations (`redact_fields`) that mask dotted output paths on the final
+  tree and cannot be overridden by extension fields, plus a platform-sourced
+  public license marker (`license_marker`). The legacy precedence path is
+  unchanged when the new options are not used.
 - CI: Use trusted publishing to create PyPI and GitHub releases.
 - Documentation: Quickstart examples are tested to ensure the sample output matches reality.
 - Add support for Python 3.15, PyPy 3.12
