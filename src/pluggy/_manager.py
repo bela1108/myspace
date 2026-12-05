@@ -599,6 +599,14 @@ class PluginManager:
         ``after(outcome, hook_name, hook_impls, kwargs)`` receives the
         same arguments as ``before`` but also a :class:`~pluggy.Result` object
         which represents the result of the overall hook call.
+
+        Monitoring runs outside the hook implementation chain.  It receives
+        public snapshots: changing the result or exception on ``outcome``,
+        or mutating the supplied keyword-argument mapping, does not change the
+        result or arguments of the actual hook call.  Hook wrappers still
+        receive the live :class:`~pluggy.Result` and may use
+        :meth:`~pluggy.Result.force_result` and
+        :meth:`~pluggy.Result.force_exception`.
         """
         oldcall = self._inner_hookexec
 
@@ -608,11 +616,16 @@ class PluginManager:
             caller_kwargs: Mapping[str, object],
             firstresult: bool,
         ) -> object | list[object]:
-            before(hook_name, hook_impls, caller_kwargs)
+            # Monitoring is an observer of the call, not a participant.  Copies
+            # keep mutations by one callback from changing either the hook call
+            # or the data seen by the other callback.
+            monitored_impls = list(hook_impls)
+            monitored_kwargs = dict(caller_kwargs)
+            before(hook_name, monitored_impls, monitored_kwargs)
             outcome = Result.from_call(
                 lambda: oldcall(hook_name, hook_impls, caller_kwargs, firstresult)
             )
-            after(outcome, hook_name, hook_impls, caller_kwargs)
+            after(outcome.copy(), hook_name, monitored_impls, monitored_kwargs)
             return outcome.get_result()
 
         self._inner_hookexec = traced_hookexec

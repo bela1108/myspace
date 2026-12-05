@@ -17,6 +17,28 @@ _ExcInfo: TypeAlias = tuple[type[BaseException], BaseException, TracebackType | 
 ResultType = TypeVar("ResultType")
 
 
+def _copy_public(value: object) -> object:
+    """Copy built-in containers so an observer cannot mutate the live result."""
+    # Use type(), not isinstance(): an impostor can claim a container type
+    # through __class__ (e.g. Mock(spec=dict)) without being iterable.
+    cls = type(value)
+    try:
+        if issubclass(cls, list):
+            return [_copy_public(item) for item in value]
+        if issubclass(cls, dict):
+            return {key: _copy_public(item) for key, item in value.items()}
+        if issubclass(cls, set):
+            return {_copy_public(item) for item in value}
+        if issubclass(cls, frozenset):
+            return frozenset(_copy_public(item) for item in value)
+        if issubclass(cls, tuple):
+            return tuple(_copy_public(item) for item in value)
+    except Exception:
+        # A broken container subclass must not turn observation into an error.
+        pass
+    return value
+
+
 class HookCallError(Exception):
     """Hook was called incorrectly."""
 
@@ -63,6 +85,58 @@ class Result(Generic[ResultType]):
         except BaseException as exc:
             exception = exc
         return cls(result, exception)
+
+    def copy(self) -> Result[ResultType]:
+        """Return an isolated public snapshot of this outcome.
+
+        The snapshot has the same result and exception as this object, but
+        calling :meth:`force_result` or :meth:`force_exception` on it does not
+        change this object.  Built-in containers in the result are copied
+        recursively, so an in-place list or dict change by an observer cannot
+        change the live result either.
+
+        Hook wrappers receive the live :class:`Result` and can still modify
+        the outcome.  Monitoring callbacks receive a snapshot, so they can
+        inspect the outcome without gaining the same write permission.
+        """
+        return type(self)(cast(ResultType, _copy_public(self._result)), self._exception)
+
+    @property
+    def is_success(self) -> bool:
+        """Whether the hook call completed without an exception."""
+        return self._exception is None
+
+    @property
+    def is_error(self) -> bool:
+        """Whether the hook call completed with an exception."""
+        return self._exception is not None
+
+    @property
+    def public(self) -> dict[str, object]:
+        """A stable, payload-free summary of the outcome.
+
+        Statistics and logging callbacks usually need to know whether a call
+        completed and what kind of value it produced, not the business payload
+        itself.  Two calls with the same completion status and result shape
+        return equal summaries even when their payloads carry different case
+        numbers.  Hook wrappers still use the live result through
+        :meth:`get_result` or :meth:`force_result`.
+        """
+        exception = self._exception
+        if exception is not None:
+            return {"status": "error", "exception_type": type(exception).__name__}
+        result = self._result
+        summary: dict[str, object] = {
+            "status": "ok",
+            "result_type": type(result).__name__,
+        }
+        # type(), not isinstance(): see _copy_public for impostor classes.
+        if issubclass(type(result), (list, tuple, set, frozenset, dict)):
+            try:
+                summary["result_size"] = len(result)
+            except Exception:
+                pass
+        return summary
 
     def force_result(self, result: ResultType) -> None:
         """Force the result(s) to ``result``.

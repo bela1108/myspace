@@ -1080,6 +1080,17 @@ The expected signature and default implementations for these functions is:
     def after(outcome, hook_name, hook_impls, kwargs):
         pass
 
+Monitoring callbacks are observers, not participants.  They receive copies:
+modifying ``kwargs`` or calling ``outcome.force_result()`` /
+``outcome.force_exception()`` affects only the monitoring snapshot, never the
+actual hook call.  ``outcome.public`` gives statistics-style consumers a
+stable summary (completion status, exception type and result shape) without
+the payload itself.
+
+Hook wrappers have a different permission level: they receive the live
+:py:class:`~pluggy.Result` and can inspect or replace the result, or replace
+the exception.  See :ref:`hookwrappers`.
+
 Public API
 **********
 Please see the :doc:`api_reference`.
