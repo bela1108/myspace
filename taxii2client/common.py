@@ -54,6 +54,36 @@ def _ensure_datetime_to_string(maybe_dttm):
     return maybe_dttm
 
 
+def _parse_stix_timestamp(value):
+    """Parse a STIX timestamp into a timezone-aware UTC datetime.
+
+    Accepts datetime instances (naive ones are assumed UTC) and STIX
+    timestamp strings.  Returns None when the value cannot be parsed.
+
+    """
+    if isinstance(value, datetime.datetime):
+        dttm = value
+    elif isinstance(value, six.string_types):
+        text = value.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1]
+        dttm = None
+        for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                dttm = datetime.datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        if dttm is None:
+            return None
+    else:
+        return None
+
+    if dttm.tzinfo is None or dttm.tzinfo.utcoffset(dttm) is None:
+        return pytz.utc.localize(dttm)
+    return dttm.astimezone(pytz.utc)
+
+
 def _filter_kwargs_to_query_params(filter_kwargs):
     """
     Convert API keyword args to a mapping of URL query parameters.  Except for

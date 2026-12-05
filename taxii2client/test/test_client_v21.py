@@ -5,6 +5,7 @@ import pytest
 import requests
 import responses
 import six
+from six.moves.urllib.parse import parse_qs, urlparse
 
 from taxii2client import DEFAULT_USER_AGENT, MEDIA_TYPE_TAXII_V21
 from taxii2client.common import (
@@ -14,7 +15,10 @@ from taxii2client.exceptions import (
     AccessError, InvalidArgumentsError, InvalidJSONError,
     TAXIIServiceException, ValidationError
 )
-from taxii2client.v21 import ApiRoot, Collection, Server, Status, as_pages
+from taxii2client.v21 import (
+    ApiRoot, Collection, ManifestCheckpoint, ManifestSubscription, Server,
+    Status, TimeWindow, as_pages
+)
 
 MEDIA_TYPE_STIX_V21 = "application/stix+json;version=2.1"
 TAXII_SERVER = "example.com"
@@ -1060,3 +1064,230 @@ def test_collection_missing_trailing_slash():
     response = collection.get_object("indicator--252c7c11-daf2-42bd-843b-be65edca9f61")
     indicator = response["objects"][0]
     assert indicator["id"] == "indicator--252c7c11-daf2-42bd-843b-be65edca9f61"
+
+
+# --- Subscription checkpoint tests (local stand-in via "responses") ---
+
+MANIFEST_PAGE_1 = json.dumps({
+    "more": True,
+    "next": "cursor-2",
+    "objects": [
+        {
+            "id": "indicator--29aba82c-5393-42a8-9edb-6a2cb1df070b",
+            "date_added": "2016-03-04T03:04:05.000Z",
+            "version": "2016-03-03T12:30:59.000Z",
+            "media_type": "application/stix+json;version=2.1"
+        },
+        {
+            "id": "indicator--ef0b28e1-308c-4a30-8770-9b4851b260a5",
+            "date_added": "2016-05-04T10:29:06.000Z",
+            "version": "2016-05-03T12:35:10.000Z",
+            "media_type": "application/stix+json;version=2.1"
+        }
+    ]
+})
+MANIFEST_PAGE_2 = json.dumps({
+    "more": False,
+    "objects": [
+        {
+            "id": "indicator--a9b8f7b0-7f3c-4b6f-9f2c-7f0d3f4c8f3a",
+            "date_added": "2016-08-04T10:29:06.000Z",
+            "version": "2016-08-03T12:35:10.000Z",
+            "media_type": "application/stix+json;version=2.1"
+        }
+    ]
+})
+
+
+def set_manifest_pages():
+    responses.add(responses.GET, MANIFEST_URL, MANIFEST_PAGE_1,
+                  status=200, content_type=MEDIA_TYPE_TAXII_V21)
+    responses.add(responses.GET, MANIFEST_URL, MANIFEST_PAGE_2,
+                  status=200, content_type=MEDIA_TYPE_TAXII_V21)
+
+
+def request_query(call):
+    return parse_qs(urlparse(call.request.url).query)
+
+
+def manifest_queries():
+    return [request_query(call) for call in responses.calls
+            if "/manifest/" in call.request.url]
+
+
+def test_time_window_validation():
+    with pytest.raises(InvalidArgumentsError):
+        TimeWindow(start="2016-06-01T00:00:00Z", end="2016-01-01T00:00:00Z")
+    with pytest.raises(InvalidArgumentsError):
+        TimeWindow(start="not-a-timestamp")
+
+
+def test_time_window_intersect():
+    window = TimeWindow(start="2016-01-01T00:00:00Z", end="2016-06-01T00:00:00Z")
+    other = TimeWindow(start="2016-03-01T00:00:00Z", end="2016-12-01T00:00:00Z")
+    overlap = window.intersect(other)
+    assert overlap.start == "2016-03-01T00:00:00Z"
+    assert overlap.end == "2016-06-01T00:00:00Z"
+
+    with pytest.raises(AccessError):
+        window.intersect(TimeWindow(start="2017-01-01T00:00:00Z"))
+
+
+@responses.activate
+def test_manifest_subscription_pause_resume(collection):
+    """A normal reader can pause and resume from a serialized checkpoint."""
+    set_manifest_pages()
+    window = TimeWindow(start="2016-01-01T00:00:00Z")
+    subscription = collection.subscribe_manifest(
+        "group-a", window=window, per_request=2,
+        snapshot_time="2016-05-01T00:00:00Z")
+
+    pages = subscription.pages()
+    page1 = next(pages)
+    assert len(page1["objects"]) == 2
+    assert not subscription.complete
+
+    # Pause: commit to the position and serialize it for later.
+    blob = subscription.checkpoint().to_json()
+
+    # Resume: the same reader picks up exactly where they left off.
+    restored = ManifestCheckpoint.from_json(blob)
+    resumed = ManifestSubscription.resume(
+        collection, restored, subscriber="group-a", per_request=2)
+    remaining = list(resumed.pages())
+
+    assert len(remaining) == 1
+    assert remaining[0]["objects"][0]["id"] == \
+        "indicator--a9b8f7b0-7f3c-4b6f-9f2c-7f0d3f4c8f3a"
+    assert resumed.complete
+
+    # The first request carried the window filter; the resumed request
+    # carried the committed cursor instead of re-reading page one.
+    first, second = manifest_queries()
+    assert first["added_after"] == ["2016-01-01T00:00:00Z"]
+    assert first["limit"] == ["2"]
+    assert "next" not in first
+    assert second["next"] == ["cursor-2"]
+    assert second["added_after"] == ["2016-01-01T00:00:00Z"]
+
+
+@responses.activate
+def test_manifest_checkpoint_records_snapshot_and_filters(collection):
+    set_manifest_pages()
+    subscription = collection.subscribe_manifest(
+        "group-a", window=TimeWindow(start="2016-01-01T00:00:00Z"),
+        snapshot_time="2016-05-01T00:00:00Z", type="indicator")
+    checkpoint = subscription.checkpoint()
+
+    assert checkpoint.snapshot_time == "2016-05-01T00:00:00Z"
+    assert checkpoint.subscriber == "group-a"
+    assert checkpoint.window.start == "2016-01-01T00:00:00Z"
+    assert checkpoint.filters == {"type": "indicator"}
+    assert checkpoint.next is None
+    assert not checkpoint.complete
+
+    roundtripped = ManifestCheckpoint.from_dict(checkpoint.to_dict())
+    assert roundtripped.snapshot_time == checkpoint.snapshot_time
+    assert roundtripped.window == checkpoint.window
+    assert roundtripped.filters == checkpoint.filters
+
+
+@responses.activate
+def test_manifest_checkpoint_other_subscriber_must_reauthorize(collection):
+    """A checkpoint received by someone else cannot be resumed directly."""
+    set_manifest_pages()
+    subscription = collection.subscribe_manifest("group-a")
+    checkpoint = subscription.checkpoint()
+
+    with pytest.raises(AccessError):
+        ManifestSubscription.resume(
+            collection, checkpoint, subscriber="group-b")
+
+
+@responses.activate
+def test_reauthorized_checkpoint_cannot_escape_own_window(collection):
+    """Re-authorization clamps the committed window to the recipient's own
+    approved window, in both directions."""
+    set_manifest_pages()
+    window_a = TimeWindow(start="2016-01-01T00:00:00Z",
+                          end="2016-06-01T00:00:00Z")
+    subscription = collection.subscribe_manifest("group-a", window=window_a)
+    checkpoint = subscription.checkpoint()
+
+    # group-b is approved for a different slice of history.
+    window_b = TimeWindow(start="2016-03-01T00:00:00Z",
+                          end="2016-12-01T00:00:00Z")
+    reauthorized = checkpoint.reauthorize("group-b", window=window_b)
+    assert reauthorized.subscriber == "group-b"
+    assert reauthorized.window.start == "2016-03-01T00:00:00Z"
+    assert reauthorized.window.end == "2016-06-01T00:00:00Z"
+
+    resumed = ManifestSubscription.resume(
+        collection, reauthorized, subscriber="group-b")
+    page = next(resumed.pages())
+
+    # The server-side filter uses group-b's own (later) window start...
+    query, = manifest_queries()
+    assert query["added_after"] == ["2016-03-01T00:00:00Z"]
+    # ...and entries past the committed window end are filtered out, so
+    # group-b never reads history outside the committed window either.
+    date_addeds = [entry["date_added"] for entry in page["objects"]]
+    assert "2016-08-04T10:29:06.000Z" not in date_addeds
+    assert "2016-03-04T03:04:05.000Z" in date_addeds
+
+
+def test_reauthorize_disjoint_window_denied():
+    checkpoint = ManifestCheckpoint(
+        collection_url=COLLECTION_URL, subscriber="group-a",
+        window=TimeWindow(start="2016-01-01T00:00:00Z",
+                          end="2016-06-01T00:00:00Z"))
+    with pytest.raises(AccessError):
+        checkpoint.reauthorize(
+            "group-b", window=TimeWindow(start="2017-01-01T00:00:00Z"))
+
+
+@responses.activate
+def test_checkpoint_chain_for_continuous_updates(collection):
+    """After the snapshot pass completes, chain() commits to updates added
+    since the snapshot moment."""
+    set_manifest_pages()
+    subscription = collection.subscribe_manifest(
+        "group-a", window=TimeWindow(start="2016-01-01T00:00:00Z"),
+        snapshot_time="2016-05-01T00:00:00Z")
+    for _ in subscription.pages():
+        pass
+    assert subscription.complete
+
+    chained = subscription.checkpoint().chain()
+    assert chained.next is None
+    assert not chained.complete
+    assert chained.window.start == "2016-05-01T00:00:00Z"
+    assert chained.subscriber == "group-a"
+
+
+@responses.activate
+def test_checkpoint_bound_to_its_collection(collection):
+    set_manifest_pages()
+    subscription = collection.subscribe_manifest("group-a")
+    checkpoint = subscription.checkpoint()
+
+    other = Collection(COLLECTIONS_URL +
+                       "52892447-4d7e-4f70-b94d-d7f22742ff63/",
+                       collection_info={
+                           "id": "52892447-4d7e-4f70-b94d-d7f22742ff63",
+                           "title": "Other",
+                           "can_read": True,
+                           "can_write": False,
+                       })
+    with pytest.raises(ValidationError):
+        ManifestSubscription.resume(other, checkpoint, subscriber="group-a")
+
+
+@responses.activate
+def test_public_collection_remains_queryable(collection):
+    """Subscriptions do not affect plain queries against the public
+    collection."""
+    responses.add(responses.GET, MANIFEST_URL, GET_MANIFEST_RESPONSE,
+                  status=200, content_type=MEDIA_TYPE_TAXII_V21)
+    response = collection.get_manifest()
+    assert len(response["objects"]) == 2

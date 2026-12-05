@@ -1,19 +1,23 @@
 """Python TAXII 2.1 Client API"""
 from __future__ import unicode_literals
 
+import datetime
 import json
 import logging
 import time
 
+import pytz
 import six
 from six.moves.urllib import parse as urlparse
 
 from .. import MEDIA_TYPE_TAXII_V21
 from ..common import (
-    _filter_kwargs_to_query_params, _grab_total_items_from_resource,
-    _TAXIIEndpoint
+    _filter_kwargs_to_query_params, _format_datetime,
+    _grab_total_items_from_resource, _parse_stix_timestamp, _TAXIIEndpoint
 )
-from ..exceptions import AccessError, ValidationError
+from ..exceptions import (
+    AccessError, InvalidArgumentsError, ValidationError
+)
 
 # Module-level logger
 log = logging.getLogger(__name__)
@@ -41,6 +45,445 @@ def as_pages(func, per_request=0, *args, **kwargs):
     while envelope.get("more", False):
         envelope = func(limit=per_request, next=envelope.get("next", ""), *args, **kwargs)
         yield envelope
+
+
+class TimeWindow(object):
+    """An approved historical window for reading a collection.
+
+    Two analysis groups may read the same public collection while each is
+    approved for a different slice of its history.  A TimeWindow captures
+    one such approved slice: 'start' maps to the server-side 'added_after'
+    filter, and 'end' (if any) is enforced client-side against each
+    manifest entry's 'date_added'.
+
+    Args:
+        start: Window start, as a datetime or STIX timestamp string.
+            Objects added at or after this moment are in-window. (optional)
+        end: Window end, as a datetime or STIX timestamp string.  Objects
+            added after this moment are out of window. (optional)
+
+    """
+
+    def __init__(self, start=None, end=None):
+        self._start = _parse_stix_timestamp(start) if start is not None else None
+        self._end = _parse_stix_timestamp(end) if end is not None else None
+        if start is not None and self._start is None:
+            raise InvalidArgumentsError(
+                "Unparseable window start: {!r}".format(start))
+        if end is not None and self._end is None:
+            raise InvalidArgumentsError(
+                "Unparseable window end: {!r}".format(end))
+        if self._start and self._end and self._start > self._end:
+            raise InvalidArgumentsError(
+                "Window start '{}' is after window end '{}'".format(
+                    self.start, self.end))
+
+    @property
+    def start(self):
+        """Window start as a STIX timestamp string, or None."""
+        return _format_datetime(self._start) if self._start else None
+
+    @property
+    def end(self):
+        """Window end as a STIX timestamp string, or None."""
+        return _format_datetime(self._end) if self._end else None
+
+    @property
+    def filter_kwargs(self):
+        """Query filters which enforce this window server-side."""
+        if self._start:
+            return {"added_after": _format_datetime(self._start)}
+        return {}
+
+    def contains(self, timestamp):
+        """Whether a timestamp (datetime or STIX string) lies in-window."""
+        dttm = _parse_stix_timestamp(timestamp)
+        if dttm is None:
+            return False
+        if self._start and dttm < self._start:
+            return False
+        if self._end and dttm > self._end:
+            return False
+        return True
+
+    def intersect(self, other):
+        """Compute the overlap of this window with another approved window.
+
+        Raises:
+            AccessError: If the two windows do not overlap at all.
+
+        """
+        if other is None:
+            return self
+        start = self._start
+        if other._start and (start is None or other._start > start):
+            start = other._start
+        end = self._end
+        if other._end and (end is None or other._end < end):
+            end = other._end
+        if start and end and start > end:
+            raise AccessError(
+                "Approved window [{} - {}] does not overlap committed "
+                "window [{} - {}]".format(
+                    other.start, other.end, self.start, self.end))
+        return TimeWindow(start=start, end=end)
+
+    def to_dict(self):
+        """Serialize this window to a JSON-compatible dict."""
+        return {"start": self.start, "end": self.end}
+
+    @classmethod
+    def from_dict(cls, d):
+        """Deserialize a window produced by :meth:'to_dict'."""
+        return cls(start=d.get("start"), end=d.get("end"))
+
+    def __eq__(self, other):
+        if not isinstance(other, TimeWindow):
+            return NotImplemented
+        return self._start == other._start and self._end == other._end
+
+    def __ne__(self, other):
+        eq = self.__eq__(other)
+        return eq if eq is NotImplemented else not eq
+
+    def __repr__(self):
+        return "TimeWindow(start={!r}, end={!r})".format(self.start, self.end)
+
+
+class ManifestCheckpoint(object):
+    """An independent commitment to a pagination position in a collection's
+    manifest (the subscription audit list).
+
+    A checkpoint is owned by exactly one subscriber and commits, separately,
+    to:
+
+    * the snapshot moment: when the committed position was taken
+      ('snapshot_time');
+    * the in-window filter: the approved historical window the position was
+      taken under ('window');
+    * the chaining state for continuous updates: the pagination cursor
+      ('next') and whether the snapshot pass completed ('complete').
+
+    Checkpoints are serializable (see 'to_json'/'from_json'), so a reader
+    can pause and later resume.  A checkpoint received from someone else
+    must be re-authorized (see 'reauthorize') before it can be resumed;
+    re-authorization intersects the committed window with the recipient's
+    own approved window, so the recipient can never read history outside
+    their own window.
+
+    """
+
+    def __init__(self, collection_url, subscriber, window=None, next=None,
+                 snapshot_time=None, filters=None, complete=False):
+        if not subscriber:
+            raise InvalidArgumentsError(
+                "A checkpoint must be committed to a subscriber")
+        self._collection_url = collection_url
+        self._subscriber = subscriber
+        self._window = window if window is not None else TimeWindow()
+        self._next = next or None
+        if snapshot_time is None:
+            self._snapshot_time = datetime.datetime.now(pytz.utc)
+        else:
+            self._snapshot_time = _parse_stix_timestamp(snapshot_time)
+            if self._snapshot_time is None:
+                raise InvalidArgumentsError(
+                    "Unparseable snapshot time: {!r}".format(snapshot_time))
+        self._filters = dict(filters) if filters else {}
+        self._complete = bool(complete)
+
+    @property
+    def collection_url(self):
+        """URL of the collection this checkpoint was committed against."""
+        return self._collection_url
+
+    @property
+    def subscriber(self):
+        """The subscriber this checkpoint is committed to."""
+        return self._subscriber
+
+    @property
+    def window(self):
+        """The approved historical window this position was taken under."""
+        return self._window
+
+    @property
+    def next(self):
+        """The committed pagination cursor, or None if at the start."""
+        return self._next
+
+    @property
+    def snapshot_time(self):
+        """The snapshot moment of this commitment, as a STIX timestamp."""
+        return _format_datetime(self._snapshot_time)
+
+    @property
+    def filters(self):
+        """Extra match filters committed alongside the position."""
+        return dict(self._filters)
+
+    @property
+    def complete(self):
+        """Whether the snapshot pass had run to completion."""
+        return self._complete
+
+    def reauthorize(self, subscriber, window=None):
+        """Re-authorize this committed position for a different subscriber.
+
+        The returned checkpoint is owned by 'subscriber' and its window is
+        the intersection of the committed window with the subscriber's own
+        approved window, so the recipient cannot read history outside their
+        own approved window.
+
+        Args:
+            subscriber (str): The subscriber to re-authorize to.
+            window (TimeWindow): The subscriber's own approved window.
+                (optional)
+
+        Raises:
+            AccessError: If the subscriber's approved window does not
+                overlap the committed window.
+
+        """
+        if not subscriber:
+            raise InvalidArgumentsError(
+                "Re-authorization requires a subscriber")
+        new_window = self._window.intersect(window)
+        return ManifestCheckpoint(
+            collection_url=self._collection_url,
+            subscriber=subscriber,
+            window=new_window,
+            next=self._next,
+            snapshot_time=self._snapshot_time,
+            filters=self._filters,
+            complete=self._complete,
+        )
+
+    def chain(self):
+        """Commit to continuous updates, chained off this checkpoint.
+
+        The returned checkpoint starts a fresh position (no pagination
+        cursor) whose window begins at this checkpoint's snapshot moment,
+        so a follow-on subscription picks up exactly the updates added
+        since the snapshot was taken.
+
+        """
+        return ManifestCheckpoint(
+            collection_url=self._collection_url,
+            subscriber=self._subscriber,
+            window=TimeWindow(start=self._snapshot_time, end=self._window.end),
+            snapshot_time=datetime.datetime.now(pytz.utc),
+            filters=self._filters,
+        )
+
+    def to_dict(self):
+        """Serialize this checkpoint to a JSON-compatible dict."""
+        return {
+            "collection_url": self._collection_url,
+            "subscriber": self._subscriber,
+            "window": self._window.to_dict(),
+            "next": self._next,
+            "snapshot_time": self.snapshot_time,
+            "filters": dict(self._filters),
+            "complete": self._complete,
+        }
+
+    @classmethod
+    def from_dict(cls, d):
+        """Deserialize a checkpoint produced by 'to_dict'."""
+        window = d.get("window")
+        return cls(
+            collection_url=d.get("collection_url"),
+            subscriber=d.get("subscriber"),
+            window=TimeWindow.from_dict(window) if window else None,
+            next=d.get("next"),
+            snapshot_time=d.get("snapshot_time"),
+            filters=d.get("filters"),
+            complete=d.get("complete", False),
+        )
+
+    def to_json(self):
+        """Serialize this checkpoint to a JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, text):
+        """Deserialize a checkpoint produced by 'to_json'."""
+        return cls.from_dict(json.loads(text))
+
+    def __repr__(self):
+        return ("ManifestCheckpoint(collection_url={!r}, subscriber={!r}, "
+                "next={!r}, complete={!r})").format(
+                    self._collection_url, self._subscriber, self._next,
+                    self._complete)
+
+
+class ManifestSubscription(object):
+    """A resumable, window-bounded subscription over a collection's manifest.
+
+    Pages are fetched with the approved window applied ('added_after'
+    server-side, window end client-side), and every yielded page is a plain
+    dict whose entries outside the window end have been removed.  At any
+    point, 'checkpoint' commits to the current pagination position so the
+    subscription can be paused and later resumed with 'resume'.
+
+    """
+
+    def __init__(self, collection, subscriber, window=None, per_request=0,
+                 snapshot_time=None, **filters):
+        """Open a subscription.  Usually called via
+        Collection.subscribe_manifest.
+
+        Args:
+            collection (Collection): The collection to subscribe to.
+            subscriber (str): Identity of the subscribing reader.
+            window (TimeWindow): The subscriber's approved historical
+                window. (optional)
+            per_request (int): Page size ('limit') per request.  Default 0
+                (server decides). (optional)
+            snapshot_time: The snapshot moment to commit to; defaults to
+                now. (optional)
+            filters: Extra match filters, as for 'get_manifest'.
+
+        """
+        if not subscriber:
+            raise InvalidArgumentsError(
+                "A subscription requires a subscriber")
+        self._collection = collection
+        self._subscriber = subscriber
+        self._window = window if window is not None else TimeWindow()
+        self._per_request = per_request
+        self._filters = filters
+        if snapshot_time is None:
+            self._snapshot_time = datetime.datetime.now(pytz.utc)
+        else:
+            self._snapshot_time = _parse_stix_timestamp(snapshot_time)
+            if self._snapshot_time is None:
+                raise InvalidArgumentsError(
+                    "Unparseable snapshot time: {!r}".format(snapshot_time))
+        self._next = None
+        self._complete = False
+
+    @property
+    def subscriber(self):
+        """The subscriber this subscription belongs to."""
+        return self._subscriber
+
+    @property
+    def window(self):
+        """The approved historical window in effect."""
+        return self._window
+
+    @property
+    def snapshot_time(self):
+        """The committed snapshot moment, as a STIX timestamp string."""
+        return _format_datetime(self._snapshot_time)
+
+    @property
+    def complete(self):
+        """Whether the snapshot pass has run to completion."""
+        return self._complete
+
+    @classmethod
+    def resume(cls, collection, checkpoint, subscriber, per_request=0):
+        """Resume a paused subscription from a checkpoint.
+
+        The checkpoint must be committed to 'subscriber'.  A checkpoint
+        received from someone else must first be re-authorized via
+        ManifestCheckpoint.reauthorize.
+
+        Raises:
+            AccessError: If the checkpoint is committed to a different
+                subscriber.
+            ValidationError: If the checkpoint was committed against a
+                different collection.
+
+        """
+        if checkpoint.subscriber != subscriber:
+            raise AccessError(
+                "Checkpoint is committed to subscriber '{}'; subscriber "
+                "'{}' must re-authorize it before resuming".format(
+                    checkpoint.subscriber, subscriber))
+        if checkpoint.collection_url and \
+                checkpoint.collection_url != collection.url:
+            msg = "Checkpoint was committed against '{}', not '{}'"
+            raise ValidationError(
+                msg.format(checkpoint.collection_url, collection.url))
+        subscription = cls(
+            collection,
+            subscriber,
+            window=checkpoint.window,
+            per_request=per_request,
+            snapshot_time=checkpoint._snapshot_time,
+            **checkpoint.filters
+        )
+        subscription._next = checkpoint.next
+        subscription._complete = checkpoint.complete
+        return subscription
+
+    def checkpoint(self):
+        """Commit to the current pagination position.
+
+        The returned checkpoint resumes at the page following the most
+        recently yielded one, so a reader can pause now and continue later
+        without re-reading committed pages.
+
+        """
+        return ManifestCheckpoint(
+            collection_url=self._collection.url,
+            subscriber=self._subscriber,
+            window=self._window,
+            next=self._next,
+            snapshot_time=self._snapshot_time,
+            filters=self._filters,
+            complete=self._complete,
+        )
+
+    def pages(self, accept=MEDIA_TYPE_TAXII_V21):
+        """Yield manifest pages within the approved window.
+
+        Each yielded page is a dict like the manifest resource, with
+        entries past the window end removed.  Iteration stops when the
+        server no longer reports 'more'.
+
+        """
+        while True:
+            query = dict(self._filters)
+            query.update(self._window.filter_kwargs)
+            if self._per_request:
+                query["limit"] = self._per_request
+            if self._next:
+                query["next"] = self._next
+            page = self._collection.get_manifest(accept=accept, **query)
+            self._next = page.get("next") or None
+            if not page.get("more", False):
+                self._complete = True
+            yield self._filter_page(page)
+            if self._complete:
+                return
+
+    def _filter_page(self, page):
+        """Return a plain-dict copy of a manifest page, restricted to the
+        approved window."""
+        filtered = dict(page)
+        entries = filtered.get("objects")
+        if entries:
+            filtered["objects"] = [
+                entry for entry in entries if self._entry_in_window(entry)
+            ]
+        return filtered
+
+    def _entry_in_window(self, entry):
+        date_added = entry.get("date_added")
+        if date_added is None:
+            return True
+        dttm = _parse_stix_timestamp(date_added)
+        if dttm is None:
+            log.warning("Manifest entry '%s' has unparseable date_added "
+                        "%r; cannot check it against the window",
+                        entry.get("id"), date_added)
+            return True
+        return self._window.contains(dttm)
 
 
 class Status(_TAXIIEndpoint):
@@ -477,6 +920,34 @@ class Collection(_TAXIIEndpoint):
         self._verify_can_read()
         query_params = _filter_kwargs_to_query_params(filter_kwargs)
         return self._conn.get(self.url + "manifest/", headers={"Accept": accept}, params=query_params)
+
+    def subscribe_manifest(self, subscriber, window=None, per_request=0,
+                           snapshot_time=None, **filters):
+        """Open a resumable, window-bounded subscription over this
+        collection's manifest (the subscription audit list).
+
+        The collection itself stays queryable as before; the subscription
+        only governs what the subscribing reader pages through.  Read
+        permission is verified on each paged request.
+
+        Args:
+            subscriber (str): Identity of the subscribing reader.
+            window (TimeWindow): The subscriber's approved historical
+                window. (optional)
+            per_request (int): Page size per request.  Default 0 (server
+                decides). (optional)
+            snapshot_time: The snapshot moment to commit to; defaults to
+                now. (optional)
+            filters: Extra match filters, as for ``get_manifest``.
+
+        Returns:
+            ManifestSubscription: call its ``pages()`` to iterate and its
+            ``checkpoint()`` to commit to a pausable position.
+
+        """
+        return ManifestSubscription(
+            self, subscriber, window=window, per_request=per_request,
+            snapshot_time=snapshot_time, **filters)
 
 
 class ApiRoot(_TAXIIEndpoint):
