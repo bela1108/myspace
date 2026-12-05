@@ -90,6 +90,8 @@ from . import pwiz_integration
 MODULES.append(pwiz_integration)
 from . import reflection
 MODULES.append(reflection)
+from . import readonly_review
+MODULES.append(readonly_review)
 from . import shortcuts
 MODULES.append(shortcuts)
 from . import signals
