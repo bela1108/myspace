@@ -207,6 +207,27 @@ class LogEntryManager(models.Manager):
 
         return self.filter(content_type=content_type)
 
+    def public_stream(self):
+        """
+        Return the entries suitable for a public audit stream.
+
+        The public stream never reveals real user identities: it only carries
+        the opaque :attr:`AbstractLogEntry.role_code`. Users with sign-off
+        permission should use the regular queryset together with
+        :meth:`AbstractLogEntry.responsibility` to review the actual actors.
+        """
+        return self.all().order_by().only(
+            "id",
+            "content_type",
+            "object_pk",
+            "object_id",
+            "object_repr",
+            "action",
+            "changes",
+            "timestamp",
+            "role_code",
+        )
+
     def _get_pk_value(self, instance):
         """
         Get the primary key field value for a model instance.
@@ -387,6 +408,38 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    delegation = models.ForeignKey(
+        to="auditlog.Delegation",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name=_("delegation"),
+    )
+    proposer = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name=_("proposer"),
+        help_text=_("Employee on whose behalf the change was made."),
+    )
+    delegated_by = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name=_("delegated by"),
+        help_text=_("User with sign-off permission who approved the delegation."),
+    )
+    role_code = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        verbose_name=_("role code"),
+    )
 
     objects = LogEntryManager()
 
@@ -408,6 +461,35 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    @property
+    def responsibility(self):
+        """
+        Return the real responsibility chain for this change.
+
+        :return: A dict with the executor (``actor``), the employee on whose
+            behalf the change was made (``proposer``) and the user who approved
+            the delegation (``approved_by``). When no delegation is attached the
+            proposer and approver fall back to the executor and ``None``.
+        :rtype: dict
+        """
+        return {
+            "actor": self.actor,
+            "proposer": self.proposer or self.actor,
+            "approved_by": self.delegated_by,
+            "delegation": self.delegation,
+            "role_code": self.role_code,
+        }
+
+    @property
+    def public_identity(self):
+        """
+        Return the only identity-related information visible on a public stream.
+
+        Real user foreign keys are never part of the public payload; consumers
+        only see the role code captured while the change was made.
+        """
+        return {"role_code": self.role_code}
 
     @property
     def changes_dict(self):
@@ -650,3 +732,6 @@ def _get_manager_from_settings(model: type[models.Model]) -> models.Manager:
         return model._meta.base_manager
     else:
         return model._meta.default_manager
+
+
+from auditlog.delegation import Delegation, PermissionDeniedDelegation  # noqa: E402,F401

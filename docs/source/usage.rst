@@ -527,6 +527,51 @@ manager::
 .. versionadded:: 2.1.0
 
 
+Delegated tasks
+***************
+
+During a shift handover an employee may ask a colleague to reassign their tasks. The HTTP account making the
+change is the *executor*, but audit entries also need to record the employee on whose behalf the change was made
+(*proposer*) and the user with sign-off permission who approved the delegation (*approver*).
+
+A :py:class:`~auditlog.delegation.Delegation` models the authorization. It starts in the ``pending`` state and only
+becomes ``active`` once a user with the required permission approves it::
+
+    from auditlog.delegation import Delegation
+
+    delegation = Delegation.objects.create(
+        proposer=employee_on_leave,
+        delegate=covering_employee,
+        role_code="DUTY_OFFICER",
+    )
+    delegation.approve(approver, signoff_permission="auth.add_user")
+
+Wrap the delegated work in :func:`~auditlog.context.set_delegation`. Every log entry written inside the block keeps
+the executor as ``actor`` while additionally storing ``proposer``, ``delegated_by`` (the approver), ``delegation``
+and the opaque ``role_code``. Contexts can be nested; an inner delegation keeps the outer delegation chain, and the
+outer context is restored when the inner block exits::
+
+    from auditlog.context import set_delegation
+
+    with set_delegation(delegation):
+        # Changes here are attributed to the full responsibility chain.
+        ...
+
+For asynchronous workers, :func:`~auditlog.context.capture_delegation` returns a database-backed snapshot that
+:func:`~auditlog.context.resume_delegation` can restore later. ``contextvars`` already propagate the context into
+``asyncio`` tasks and threads started with :func:`contextvars.copy_context`. Authorization is always re-checked on
+resume: a revoked or expired delegation raises
+:class:`~auditlog.delegation.PermissionDeniedDelegation`, so restricted reassignments cannot create approved records
+after the authorization ends. Already submitted changes keep their attribution, and an expired delegation can still
+be :meth:`~auditlog.delegation.Delegation.complete`d by public cleanup.
+
+Use :py:meth:`~auditlog.models.LogEntryManager.public_stream` for feeds consumed without sign-off permission: the
+queryset defers every real user foreign key and only exposes the role code through
+:py:attr:`~auditlog.models.AbstractLogEntry.public_identity`. Reviewers with sign-off permission use the regular
+queryset and :py:attr:`~auditlog.models.AbstractLogEntry.responsibility` to inspect the actual proposer, executor and
+approver.
+
+
 Disable auditlog
 ****************
 
@@ -675,4 +720,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

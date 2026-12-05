@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
+from auditlog.delegation import Delegation
 from auditlog.filters import CIDFilter, ResourceTypeFilter
 from auditlog.mixins import LogEntryAdminMixin
 
@@ -60,3 +61,35 @@ class LogEntryAdmin(admin.ModelAdmin, LogEntryAdminMixin):
     def get_queryset(self, request):
         self.request = request
         return super().get_queryset(request=request)
+
+
+@admin.register(Delegation)
+class DelegationAdmin(admin.ModelAdmin):
+    date_hierarchy = "created_at"
+    list_display = [
+        "id",
+        "proposer",
+        "delegate",
+        "approver",
+        "role_code",
+        "status",
+        "starts_at",
+        "expires_at",
+    ]
+    list_filter = ["status", "role_code"]
+    search_fields = [
+        f"proposer__{get_user_model().USERNAME_FIELD}",
+        f"delegate__{get_user_model().USERNAME_FIELD}",
+        f"approver__{get_user_model().USERNAME_FIELD}",
+        "role_code",
+    ]
+    readonly_fields = [
+        "proposer",
+        "delegate",
+        "approver",
+        "approved_at",
+        "revoked_at",
+        "completed_at",
+        "created_at",
+        "updated_at",
+    ]

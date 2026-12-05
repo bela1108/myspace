@@ -2,6 +2,11 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add `Delegation` authorization and the `set_delegation`/`capture_delegation`/`resume_delegation` context helpers so delegated task changes record the proposer, executor and sign-off approver, including nested audit contexts and asynchronous task handover.
+- Add `proposer`, `delegated_by`, `delegation` and `role_code` fields to log entries plus `LogEntryManager.public_stream()` and the `responsibility`/`public_identity` properties to separate role-code-only public feeds from reviewer access to the real responsibility chain.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements
