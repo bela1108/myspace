@@ -5,11 +5,28 @@ from __future__ import annotations
 import logging
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
+from enum import Flag, auto
 
+from securesystemslib.exceptions import CapabilityError
 from securesystemslib.signer._key import Key
 from securesystemslib.signer._signature import Signature
 
 logger = logging.getLogger(__name__)
+
+
+class SignerCapability(Flag):
+    """Optional capabilities exposed by a signer implementation.
+
+    A local signer normally supports both signing and public key export, while
+    a remote signing service may only support signing.  The capability flag
+    lets callers decide at the API boundary what information is available.
+    """
+
+    SIGN = auto()
+    PUBLIC_KEY = auto()
+
+
+ALL_SIGNER_CAPABILITIES = SignerCapability.SIGN | SignerCapability.PUBLIC_KEY
 
 # NOTE Signer dispatch table is defined here so it's usable by Signer,
 # but is populated in __init__.py (and can be appended by users).
@@ -77,8 +94,30 @@ class Signer(metaclass=ABCMeta):
         """
         raise NotImplementedError  # pragma: no cover
 
+    CAPABILITIES = ALL_SIGNER_CAPABILITIES
+
+    @property
+    def capabilities(self) -> SignerCapability:
+        """Return the capabilities supported by this signer instance."""
+        return self.CAPABILITIES
+
+    def supports(self, capability: SignerCapability) -> bool:
+        """Return whether this signer supports the requested capability."""
+        return capability in self.capabilities
+
+    @property
+    def keyid(self) -> str:
+        """Return the public identifier of the signing key.
+
+        Sign-only implementations that cannot expose a public key must override
+        this property with their known key identifier.
+        """
+        public_key = self.public_key
+        if public_key is None:
+            raise CapabilityError("Signer does not expose a public key")
+        return public_key.keyid
+
     @classmethod
-    @abstractmethod
     def from_priv_key_uri(
         cls,
         priv_key_uri: str,
@@ -111,10 +150,11 @@ class Signer(metaclass=ABCMeta):
         return signer.from_priv_key_uri(priv_key_uri, public_key, secrets_handler)  # type: ignore
 
     @property
-    @abstractmethod
-    def public_key(self) -> Key:
+    def public_key(self) -> Key | None:
         """
         Returns:
-            Public key the signer is based off.
+            Public key the signer is based off, or ``None`` for sign-only
+            implementations.  Use :attr:`capabilities` or :meth:`supports`
+            before relying on this attribute.
         """
-        raise NotImplementedError
+        return None

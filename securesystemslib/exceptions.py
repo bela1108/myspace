@@ -50,3 +50,27 @@ class UnverifiedSignatureError(Error):
 
 class VerificationError(UnverifiedSignatureError):
     """Signature could not be verified because something failed in the process"""
+
+
+class CapabilityError(Error):
+    """Indicate that a backend or signer lacks a requested capability."""
+
+
+class KeyStoreError(Error):
+    """Indicate a failure in the public key reference/store layer.
+
+    Messages for this exception are deliberately free of backend paths,
+    private key material and other implementation details.
+    """
+
+
+class TransientError(KeyStoreError):
+    """Indicate a temporary key backend or signer failure that may be retried."""
+
+
+class KeyUnavailableError(KeyStoreError):
+    """Indicate that no configured key source or signer could serve the request."""
+
+
+class KeySourceError(KeyStoreError):
+    """Indicate that a key reference does not originate from a trusted source."""

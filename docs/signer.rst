@@ -111,6 +111,37 @@ The following example illustrates the full lifecycle using :class:`HSMSigner`
     public_key.verify_signature(signature, b"data to sign")
 
 
+Public key references and key store
+------------------------------------
+
+The signer API also provides a capability-aware key store for applications that
+combine local keys with remote signing services.  Signers and storage backends
+advertise their abilities with ``SignerCapability`` and ``StorageCapability``;
+the store checks these flags before entering a backend or signer.
+
+``KeyStore`` keeps public ``KeyReference`` objects separate from private signing
+handles and signer instances.  A ``KeyIndex`` can therefore be exported or
+persisted by a process that is only allowed to see public identifiers.  The
+same public key may be registered through several sources: resolution and
+signing retain every reference and fall back to the next source after a
+transient failure.  Index serialization is versioned, and version 1 documents
+are upgraded to the current in-memory format on import.
+
+Source verification is an explicit privileged operation::
+
+    from securesystemslib.signer import KeyStore
+
+    store = KeyStore()
+    # Register public references and private signer bindings separately here.
+    store.verify_source(reference, trusted_sources={"approved-backend"})
+
+The exported index contains only key identifiers and opaque public references.
+A later offline verification step can still use a public-only index together
+with an independently obtained public key::
+
+    store.verify(keyid, signature, data, keys=[public_key])
+
+
 .. note::
 
    See `'New Signer API' <https://theupdateframework.github.io/python-tuf/2023/01/24/securesystemslib-signer-api.html>`_ blog post
@@ -128,6 +159,9 @@ API documentation
 .. autoclass:: securesystemslib.signer.Signer
 .. autoclass:: securesystemslib.signer.Key
 .. autoclass:: securesystemslib.signer.Signature
+.. autoclass:: securesystemslib.signer.KeyStore
+.. autoclass:: securesystemslib.signer.KeyReference
+.. autoclass:: securesystemslib.signer.KeyIndex
 
 Key type constants
 ~~~~~~~~~~~~~~~~~~
@@ -213,4 +247,3 @@ each signer is documented below.
 .. autoclass:: securesystemslib.signer.SigstoreSigner
    :members: import_, import_via_auth, import_github_actions
    :exclude-members: sign, public_key, from_priv_key_uri
-

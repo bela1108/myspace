@@ -322,14 +322,18 @@ class CryptoSigner(Signer):
 
         prefix = os.environ.get(cls.PREFIX_ENV_VAR)
         path = os.path.join(prefix, uri.path) if prefix else uri.path
+        private_pem: bytes | None = None
         try:
             with open(path, "rb") as f:
                 private_pem = f.read()
-        except FileNotFoundError as e:
-            raise FileNotFoundError(
-                f"Private key not found in '{path}' (with ",
-                f"{cls.PREFIX_ENV_VAR}: {prefix}, path: {uri.path})",
-            ) from e
+        except FileNotFoundError:
+            private_pem = None
+
+        if private_pem is None:
+            # Do not include the resolved path or path prefix in the public
+            # error message: remote callers must not learn internal layout or
+            # private key locations from a failed handle.
+            raise FileNotFoundError("Private key not found")
 
         private_key = load_pem_private_key(private_pem, None)
         return CryptoSigner(private_key, public_key)

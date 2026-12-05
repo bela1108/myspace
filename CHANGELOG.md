@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+* Storage backends and signers now advertise optional capabilities
+  (`StorageCapability`, `SignerCapability`) so callers can check features at
+  the API boundary before entering a backend or signer.
+* `KeyStore` and `KeyIndex` provide public-key references that are safe to
+  export without private handles. They support multiple sources for one
+  public key identifier, transient-failure fallback, source verification and
+  versioned index upgrades.
+
+### Fixed
+
+* `CryptoSigner` no longer includes resolved private key paths or path prefixes
+  in file-not-found errors.
+
 ## 1.6.0
 
 ### Changed

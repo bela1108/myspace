@@ -25,11 +25,38 @@ import stat
 from abc import ABCMeta, abstractmethod
 from collections.abc import Iterator
 from contextlib import contextmanager
+from enum import Flag, auto
 from typing import IO, Any, BinaryIO
 
 from securesystemslib import exceptions
 
 logger = logging.getLogger(__name__)
+
+
+class StorageCapability(Flag):
+    """Operations a storage backend can perform.
+
+    Callers that operate on optional or remote backends can use
+    :meth:`StorageBackendInterface.supports` to check a capability before
+    entering the backend.
+    """
+
+    READ = auto()
+    WRITE = auto()
+    DELETE = auto()
+    SIZE = auto()
+    MKDIR = auto()
+    LIST = auto()
+
+
+ALL_STORAGE_CAPABILITIES = (
+    StorageCapability.READ
+    | StorageCapability.WRITE
+    | StorageCapability.DELETE
+    | StorageCapability.SIZE
+    | StorageCapability.MKDIR
+    | StorageCapability.LIST
+)
 
 
 class StorageBackendInterface(metaclass=ABCMeta):
@@ -38,6 +65,17 @@ class StorageBackendInterface(metaclass=ABCMeta):
     Defines an interface for abstract storage operations which can be implemented
     for a variety of storage solutions, such as remote and local filesystems.
     """
+
+    CAPABILITIES = ALL_STORAGE_CAPABILITIES
+
+    @property
+    def capabilities(self) -> StorageCapability:
+        """Return the capabilities supported by this backend instance."""
+        return self.CAPABILITIES
+
+    def supports(self, capability: StorageCapability) -> bool:
+        """Return whether this backend supports the requested capability."""
+        return capability in self.capabilities
 
     @abstractmethod
     @contextmanager
@@ -188,6 +226,8 @@ class FilesystemBackend(StorageBackendInterface):
     # implement the singleton pattern to avoid uneccesarily creating multiple
     # objects.
     _instance = None
+
+    CAPABILITIES = ALL_STORAGE_CAPABILITIES
 
     def __new__(cls, *args: Any, **kwargs: Any) -> FilesystemBackend:
         if cls._instance is None:
