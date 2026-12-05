@@ -36,6 +36,7 @@ __all__ = [
     "ipv4",
     "ipv6",
     "message",
+    "migration",
     "name",
     "namedict",
     "node",

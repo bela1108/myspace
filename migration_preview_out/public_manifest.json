@@ -1,0 +1,318 @@
+{
+  "schema": "dnspython.migration-preview/public-package/v1",
+  "source_origin": "testlab.example.",
+  "target_origin": "partner-review.example.",
+  "counts": {
+    "seeds": 6,
+    "public_items": 4,
+    "audit_items_pending_internal_review": 2,
+    "public_records": 7
+  },
+  "items": [
+    {
+      "index": 1,
+      "seed_owner": "portal.testlab.example.",
+      "seed_rdtype": "CNAME",
+      "status": "public",
+      "rebound_seed_owner": "portal.partner-review.example.",
+      "audit_id": null,
+      "reasons": [],
+      "bindings": [
+        {
+          "source": "portal.testlab.example.",
+          "rebound": "portal.partner-review.example.",
+          "mode": "in-zone"
+        },
+        {
+          "source": "app.testlab.example.",
+          "rebound": "app.partner-review.example.",
+          "mode": "relative"
+        }
+      ],
+      "chain": [
+        {
+          "owner": "portal.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "app",
+          "relation": "seed",
+          "attribute": "target",
+          "referenced": "app.testlab.example."
+        },
+        {
+          "owner": "app.testlab.example.",
+          "rdtype": "A",
+          "rdata": "198.51.100.30",
+          "relation": "closure",
+          "attribute": null,
+          "referenced": null
+        },
+        {
+          "owner": "app.testlab.example.",
+          "rdtype": "AAAA",
+          "rdata": "2001:db8::30",
+          "relation": "closure",
+          "attribute": null,
+          "referenced": null
+        }
+      ],
+      "records": [
+        {
+          "owner": "portal.partner-review.example.",
+          "source_owner": "portal.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "CNAME",
+          "rdata": "app.partner-review.example.",
+          "source_rdata": "app"
+        },
+        {
+          "owner": "app.partner-review.example.",
+          "source_owner": "app.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "A",
+          "rdata": "198.51.100.30",
+          "source_rdata": "198.51.100.30"
+        },
+        {
+          "owner": "app.partner-review.example.",
+          "source_owner": "app.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "AAAA",
+          "rdata": "2001:db8::30",
+          "source_rdata": "2001:db8::30"
+        }
+      ],
+      "blocked": []
+    },
+    {
+      "index": 3,
+      "seed_owner": "web.testlab.example.",
+      "seed_rdtype": "CNAME",
+      "status": "public",
+      "rebound_seed_owner": "web.partner-review.example.",
+      "audit_id": null,
+      "reasons": [],
+      "bindings": [
+        {
+          "source": "web.testlab.example.",
+          "rebound": "web.partner-review.example.",
+          "mode": "in-zone"
+        },
+        {
+          "source": "www.testlab.example.",
+          "rebound": "www.partner-review.example.",
+          "mode": "relative"
+        }
+      ],
+      "chain": [
+        {
+          "owner": "web.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "www",
+          "relation": "seed",
+          "attribute": "target",
+          "referenced": "www.testlab.example."
+        },
+        {
+          "owner": "www.testlab.example.",
+          "rdtype": "A",
+          "rdata": "198.51.100.20",
+          "relation": "closure",
+          "attribute": null,
+          "referenced": null
+        }
+      ],
+      "records": [
+        {
+          "owner": "web.partner-review.example.",
+          "source_owner": "web.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "CNAME",
+          "rdata": "www.partner-review.example.",
+          "source_rdata": "www"
+        },
+        {
+          "owner": "www.partner-review.example.",
+          "source_owner": "www.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "A",
+          "rdata": "198.51.100.20",
+          "source_rdata": "198.51.100.20"
+        }
+      ],
+      "blocked": []
+    },
+    {
+      "index": 4,
+      "seed_owner": "www.testlab.example.",
+      "seed_rdtype": "A",
+      "status": "public",
+      "rebound_seed_owner": "www.partner-review.example.",
+      "audit_id": null,
+      "reasons": [],
+      "bindings": [
+        {
+          "source": "www.testlab.example.",
+          "rebound": "www.partner-review.example.",
+          "mode": "in-zone"
+        }
+      ],
+      "chain": [
+        {
+          "owner": "www.testlab.example.",
+          "rdtype": "A",
+          "rdata": "198.51.100.20",
+          "relation": "seed",
+          "attribute": null,
+          "referenced": null
+        }
+      ],
+      "records": [
+        {
+          "owner": "www.partner-review.example.",
+          "source_owner": "www.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "A",
+          "rdata": "198.51.100.20",
+          "source_rdata": "198.51.100.20"
+        }
+      ],
+      "blocked": []
+    },
+    {
+      "index": 5,
+      "seed_owner": "docs.testlab.example.",
+      "seed_rdtype": "CNAME",
+      "status": "public",
+      "rebound_seed_owner": "docs.partner-review.example.",
+      "audit_id": null,
+      "reasons": [],
+      "bindings": [
+        {
+          "source": "docs.testlab.example.",
+          "rebound": "docs.partner-review.example.",
+          "mode": "in-zone"
+        },
+        {
+          "source": "docs-cdn.testlab.example.",
+          "rebound": "docs-cdn.partner-review.example.",
+          "mode": "relative"
+        },
+        {
+          "source": "cdn.public-cdn.example.",
+          "rebound": "cdn.public-cdn.example.",
+          "mode": "external"
+        }
+      ],
+      "chain": [
+        {
+          "owner": "docs.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "docs-cdn",
+          "relation": "seed",
+          "attribute": "target",
+          "referenced": "docs-cdn.testlab.example."
+        },
+        {
+          "owner": "docs-cdn.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "cdn.public-cdn.example.",
+          "relation": "closure",
+          "attribute": "target",
+          "referenced": "cdn.public-cdn.example."
+        }
+      ],
+      "records": [
+        {
+          "owner": "docs.partner-review.example.",
+          "source_owner": "docs.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "CNAME",
+          "rdata": "docs-cdn.partner-review.example.",
+          "source_rdata": "docs-cdn"
+        },
+        {
+          "owner": "docs-cdn.partner-review.example.",
+          "source_owner": "docs-cdn.testlab.example.",
+          "ttl": 300,
+          "rdclass": "IN",
+          "rdtype": "CNAME",
+          "rdata": "cdn.public-cdn.example.",
+          "source_rdata": "cdn.public-cdn.example."
+        }
+      ],
+      "blocked": []
+    }
+  ],
+  "records": [
+    {
+      "owner": "portal.partner-review.example.",
+      "source_owner": "portal.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "CNAME",
+      "rdata": "app.partner-review.example.",
+      "source_rdata": "app"
+    },
+    {
+      "owner": "app.partner-review.example.",
+      "source_owner": "app.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "A",
+      "rdata": "198.51.100.30",
+      "source_rdata": "198.51.100.30"
+    },
+    {
+      "owner": "app.partner-review.example.",
+      "source_owner": "app.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "AAAA",
+      "rdata": "2001:db8::30",
+      "source_rdata": "2001:db8::30"
+    },
+    {
+      "owner": "web.partner-review.example.",
+      "source_owner": "web.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "CNAME",
+      "rdata": "www.partner-review.example.",
+      "source_rdata": "www"
+    },
+    {
+      "owner": "www.partner-review.example.",
+      "source_owner": "www.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "A",
+      "rdata": "198.51.100.20",
+      "source_rdata": "198.51.100.20"
+    },
+    {
+      "owner": "docs.partner-review.example.",
+      "source_owner": "docs.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "CNAME",
+      "rdata": "docs-cdn.partner-review.example.",
+      "source_rdata": "docs-cdn"
+    },
+    {
+      "owner": "docs-cdn.partner-review.example.",
+      "source_owner": "docs-cdn.testlab.example.",
+      "ttl": 300,
+      "rdclass": "IN",
+      "rdtype": "CNAME",
+      "rdata": "cdn.public-cdn.example.",
+      "source_rdata": "cdn.public-cdn.example."
+    }
+  ]
+}

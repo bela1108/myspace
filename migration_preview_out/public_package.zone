@@ -1,0 +1,11 @@
+; DNS migration preview - public package
+; source origin: testlab.example. -> target origin: partner-review.example.
+$ORIGIN partner-review.example.
+$TTL 300
+portal.partner-review.example. 300 IN CNAME app.partner-review.example.
+app.partner-review.example. 300 IN A 198.51.100.30
+app.partner-review.example. 300 IN AAAA 2001:db8::30
+web.partner-review.example. 300 IN CNAME www.partner-review.example.
+www.partner-review.example. 300 IN A 198.51.100.20
+docs.partner-review.example. 300 IN CNAME docs-cdn.partner-review.example.
+docs-cdn.partner-review.example. 300 IN CNAME cdn.public-cdn.example.

@@ -1,0 +1,71 @@
+{
+  "schema": "dnspython.migration-preview/audit-list/v1",
+  "classification": "internal-audit",
+  "source_origin": "testlab.example.",
+  "target_origin": "partner-review.example.",
+  "protected_zones": [
+    "ops-secret.internal."
+  ],
+  "entries": [
+    {
+      "audit_id": "AUDIT-001",
+      "seed_owner": "ops-portal.testlab.example.",
+      "seed_rdtype": "CNAME",
+      "reasons": [
+        "alias closure reaches protected zone ops-secret.internal. via bastion.ops-secret.internal."
+      ],
+      "protected_zones": [
+        "ops-secret.internal."
+      ],
+      "blocked_names": [
+        "bastion.ops-secret.internal."
+      ],
+      "recommended_action": "Hold the record out of the partner package; route the alias to an approved public target or obtain written disclosure approval for the protected dependency, then re-run the preview.",
+      "public_summary": "Migration record REDACTED_INTERNAL_01 (CNAME) cannot be published because its alias closure depends on restricted name(s): REDACTED_INTERNAL_03.",
+      "chain": [
+        {
+          "owner": "ops-portal.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "ops-app",
+          "relation": "seed",
+          "attribute": "target",
+          "referenced": "ops-app.testlab.example."
+        },
+        {
+          "owner": "ops-app.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "bastion.ops-secret.internal.",
+          "relation": "closure",
+          "attribute": "target",
+          "referenced": "bastion.ops-secret.internal."
+        }
+      ]
+    },
+    {
+      "audit_id": "AUDIT-002",
+      "seed_owner": "monitor.testlab.example.",
+      "seed_rdtype": "CNAME",
+      "reasons": [
+        "alias closure reaches protected zone ops-secret.internal. via monitor.ops-secret.internal."
+      ],
+      "protected_zones": [
+        "ops-secret.internal."
+      ],
+      "blocked_names": [
+        "monitor.ops-secret.internal."
+      ],
+      "recommended_action": "Hold the record out of the partner package; route the alias to an approved public target or obtain written disclosure approval for the protected dependency, then re-run the preview.",
+      "public_summary": "Migration record REDACTED_INTERNAL_05 (CNAME) cannot be published because its alias closure depends on restricted name(s): REDACTED_INTERNAL_06.",
+      "chain": [
+        {
+          "owner": "monitor.testlab.example.",
+          "rdtype": "CNAME",
+          "rdata": "monitor.ops-secret.internal.",
+          "relation": "seed",
+          "attribute": "target",
+          "referenced": "monitor.ops-secret.internal."
+        }
+      ]
+    }
+  ]
+}
