@@ -13,6 +13,76 @@ The API documentation will follow the structure of the huey ``api.py`` module.
 Huey types
 ----------
 
+Task registry review
+~~~~~~~~~~~~~~~~~~~~
+
+.. py:method:: Huey.review_tasks(tasks, external_tasks=None,
+               approved_external_task=None,
+               require_error_callbacks=None)
+
+.. py:method:: Registry.review_tasks(tasks, external_tasks=None,
+               approved_external_task=None,
+               require_error_callbacks=None)
+
+    Statically inspect a task plan without executing any task code. The plan
+    may be a single :py:class:`Task`, a list of tasks, or a :py:class:`group`
+    or :py:class:`chord`. Huey walks the ``on_complete`` and ``on_error``
+    callbacks as a directed graph.
+
+    :param external_tasks: Task wrappers, task classes, task instances or
+        registry names that represent outbound side effects.
+    :param approved_external_task: The single outbound task allowed for this
+        publication.
+    :param require_error_callbacks: Registry names or task objects that must
+        have a static ``on_error`` callback in the reachable graph.
+    :returns: :py:class:`TaskReview`.
+
+.. py:class:: TaskReview
+
+    Static result of a registry review.
+
+    .. py:attribute:: allowed
+
+        Boolean indicating that no error-severity finding was detected.
+
+    .. py:attribute:: endpoints
+
+        Reachable outbound endpoints, represented as
+        :py:class:`ReviewEndpoint` instances.
+
+    .. py:attribute:: minimum_disabling_edges
+
+        Smallest set of callback edges that blocks every forbidden outbound
+        route. When equivalent cuts exist, Huey prefers error-branch edges and
+        edges close to the outbound endpoint so shared cleanup tasks remain
+        reachable.
+
+    .. py:attribute:: minimum_disabling_edge_count
+
+        Number of edges in :py:attr:`minimum_disabling_edges`.
+
+    .. py:attribute:: findings
+
+        All review findings. Error findings also appear in
+        :py:attr:`rejection_reasons`.
+
+.. py:class:: ReviewEdge(source, target, branch)
+
+    A static callback edge. ``branch`` is either ``"success"`` or
+    ``"error"``.
+
+.. py:class:: ReviewEndpoint(task, name, allowed, reachable_on_error, continues, paths)
+
+    An outbound task class reachable from the reviewed plan. Multiple task
+    signatures with the same registry name are aggregated into one endpoint.
+
+.. py:class:: ReviewFinding(severity, code, message, task, edge, path)
+
+    A policy finding. Codes include ``unregistered_task``,
+    ``late_cycle_configuration``, ``missing_error_callback``,
+    ``external_failure_branch``, ``unapproved_external_branch`` and
+    ``continuable_external_branch``.
+
 .. note::
     See the documentation for :py:class:`Huey` for the list of initialization
     parameters common to all Huey implementations.
@@ -2543,4 +2613,3 @@ Huey comes with several built-in storage implementations:
 
 .. autoclass:: huey.storage.BaseStorage
    :members:
-

@@ -51,6 +51,21 @@ class Registry(object):
             raise HueyException('%s not found in TaskRegistry' % task_str)
         return self._registry[task_str]
 
+    def is_registered(self, task_str):
+        return task_str in self._registry
+
+    def review_tasks(self, tasks, external_tasks=None,
+                     approved_external_task=None,
+                     require_error_callbacks=None):
+        from huey.review import TaskReview
+
+        return TaskReview(
+            self,
+            tasks,
+            external_tasks=external_tasks,
+            approved_external_task=approved_external_task,
+            require_error_callbacks=require_error_callbacks)
+
     def create_message(self, task):
         task_str = self.task_to_string(type(task))
         if task_str not in self._registry:
@@ -129,3 +144,7 @@ class Registry(object):
     @property
     def periodic_tasks(self):
         return [task_class() for task_class in self._periodic_tasks]
+
+
+def task_name(task_class):
+    return '%s.%s' % (task_class.__module__, task_class.__name__)

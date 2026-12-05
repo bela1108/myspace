@@ -301,6 +301,15 @@ class Huey(object):
         message = self.serializer.deserialize(data)
         return self._registry.create_task(message)
 
+    def review_tasks(self, tasks, external_tasks=None,
+                     approved_external_task=None,
+                     require_error_callbacks=None):
+        return self._registry.review_tasks(
+            tasks,
+            external_tasks=external_tasks,
+            approved_external_task=approved_external_task,
+            require_error_callbacks=require_error_callbacks)
+
     def enqueue(self, task):
         if isinstance(task, group):
             return ResultGroup([self.enqueue(t) for t in task.tasks])
