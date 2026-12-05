@@ -1,0 +1,94 @@
+{
+  "schema": "signxml.purpose-fixture-manifest/v1",
+  "generated_at_utc": "2026-12-05T19:06:50.247964+00:00",
+  "key_algorithm": "rsa-2048",
+  "validity_days": 3650,
+  "oid_legend": {
+    "document_receipt_custom": "1.3.6.1.4.1.49999.140.53.1",
+    "device_registration_custom": "1.3.6.1.4.1.49999.140.53.2",
+    "code_signing_standard": "1.3.6.1.5.5.7.3.3",
+    "client_auth_standard": "1.3.6.1.5.5.7.3.2"
+  },
+  "certificates": [
+    {
+      "source": "purpose-ca.pem",
+      "sha256_fingerprint": "ad044523698416ec4aad1ed9115df71ee07ddb1f9380911a3d49340c884bdf03",
+      "subject": "CN=SameOrg Purpose Root CA (local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "issuer": "CN=SameOrg Purpose Root CA (local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "serial_number": 695128242268801064169513152166825483699943556638,
+      "not_valid_before_utc": "2026-12-04T19:06:50+00:00",
+      "not_valid_after_utc": "2036-12-02T19:06:50+00:00",
+      "extended_key_usage_oids": [],
+      "has_extended_key_usage": false,
+      "purposes": [],
+      "file": "purpose-ca.pem",
+      "relative_path": "purpose-ca.pem"
+    },
+    {
+      "source": "legacy-ca.pem",
+      "sha256_fingerprint": "455b59ca78cf3b6ec8d46f5a27ff9e85832badc5c086de39f29290875c063a86",
+      "subject": "CN=SameOrg Legacy Root CA (retired local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "issuer": "CN=SameOrg Legacy Root CA (retired local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "serial_number": 333237062428776394724460810954803371353793941706,
+      "not_valid_before_utc": "2026-12-04T19:06:50+00:00",
+      "not_valid_after_utc": "2036-12-02T19:06:50+00:00",
+      "extended_key_usage_oids": [],
+      "has_extended_key_usage": false,
+      "purposes": [],
+      "file": "legacy-ca.pem",
+      "relative_path": "legacy-ca.pem"
+    },
+    {
+      "source": "doc-purpose.pem",
+      "sha256_fingerprint": "5d09454f40ff7e4318fb31c8309487f5ebf10321ce36e13f82594cad18bfed15",
+      "subject": "CN=purpose-swap-signer,OU=Admission Purpose Fixture,O=Same Institution Local Fixture,C=CN",
+      "issuer": "CN=SameOrg Purpose Root CA (local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "serial_number": 211742476045305695002370882794074168273920681165,
+      "not_valid_before_utc": "2026-12-04T19:06:50+00:00",
+      "not_valid_after_utc": "2036-12-02T19:06:50+00:00",
+      "extended_key_usage_oids": [
+        "1.3.6.1.4.1.49999.140.53.1",
+        "1.3.6.1.5.5.7.3.3"
+      ],
+      "has_extended_key_usage": true,
+      "purposes": [
+        "document_receipt"
+      ],
+      "file": "doc-purpose.pem",
+      "relative_path": "doc-purpose.pem"
+    },
+    {
+      "source": "device-purpose.pem",
+      "sha256_fingerprint": "7f22a66c53f7355c3500208de2d1a1e486b684db3023a4500678249ecefbb2a0",
+      "subject": "CN=purpose-swap-signer,OU=Admission Purpose Fixture,O=Same Institution Local Fixture,C=CN",
+      "issuer": "CN=SameOrg Purpose Root CA (local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "serial_number": 618405256563529273594590124034165239764907345541,
+      "not_valid_before_utc": "2026-12-04T19:06:50+00:00",
+      "not_valid_after_utc": "2036-12-02T19:06:50+00:00",
+      "extended_key_usage_oids": [
+        "1.3.6.1.4.1.49999.140.53.2",
+        "1.3.6.1.5.5.7.3.2"
+      ],
+      "has_extended_key_usage": true,
+      "purposes": [
+        "device_registration"
+      ],
+      "file": "device-purpose.pem",
+      "relative_path": "device-purpose.pem"
+    },
+    {
+      "source": "legacy-doc.pem",
+      "sha256_fingerprint": "18a04ccdd5f09edd5ea40ea4cbaacf764f5c888a5a7a3022618f4649c42de0a0",
+      "subject": "CN=legacy-document-receipt-signer,OU=Admission Purpose Fixture,O=Same Institution Local Fixture,C=CN",
+      "issuer": "CN=SameOrg Legacy Root CA (retired local test),OU=Local Certificate Authority,O=Same Institution Local Fixture,C=CN",
+      "serial_number": 628790453369113518883639836383262928623519342958,
+      "not_valid_before_utc": "2026-12-04T19:06:50+00:00",
+      "not_valid_after_utc": "2036-12-02T19:06:50+00:00",
+      "extended_key_usage_oids": [],
+      "has_extended_key_usage": false,
+      "purposes": [],
+      "file": "legacy-doc.pem",
+      "relative_path": "legacy-doc.pem"
+    }
+  ]
+}

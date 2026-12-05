@@ -17,6 +17,17 @@ XAdES API documentation
    :imported-members:
    :undoc-members:
 
+Certificate purpose rules (optional)
+====================================
+
+The signxml.purpose module is an opt-in upper-layer rule layer that checks
+ExtendedKeyUsage purpose separation after ordinary SignXML verification. It is additive
+and never changes the XMLVerifier verification path.
+
+.. automodule:: signxml.purpose
+   :members:
+   :undoc-members:
+
 Change log
 ==========
 

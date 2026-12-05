@@ -203,6 +203,39 @@ key usage, pass a custom end-entity certificate policy that does not require it:
     XMLVerifier(...).verify(..., ee_policy=ee_policy)
 
 
+Certificate purpose rules for distinct admission uses
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Cryptographic signature validity and X.509 chain trust do not by themselves decide whether a
+certificate is allowed for the application's upper-layer use case. One organization may issue
+certificates for document receipt and for device registration from the same local CA: both
+signatures verify, but the two ExtendedKeyUsage purposes are not interchangeable.
+
+The optional signxml.purpose module is an additive rule layer that runs after
+XMLVerifier.verify and never changes the ordinary verification path. Load a certificate with
+load_certificate, inspect its ExtendedKeyUsage OIDs, and rule with PurposeRule and
+PurposeAdjudicator. A time-bounded LegacyChainApproval can temporarily admit a retired chain
+that lacks current purpose claims; the scenario runner records JSON and Markdown evidence for
+that enablement.
+
+.. code-block:: python
+
+    from signxml import XMLVerifier
+    from signxml.purpose import CertificatePurpose, PurposeAdjudicator
+
+    verify_result = XMLVerifier().verify(signed_xml, ca_pem_file="local-ca-bundle.pem")
+    adjudicator = PurposeAdjudicator()
+    decision = adjudicator.adjudicate_verified_signature(
+        CertificatePurpose.DOCUMENT_RECEIPT, verify_result
+    )
+    if not decision.allowed:
+        raise PermissionError(decision.decision.reasons)
+
+Local fixtures, the end-to-end scenario and its saved proof live under test/purpose_fixtures/,
+test/run_purpose_scenario.py and artifacts/purpose-adjudication/. The tests in
+test/test_purpose_rules.py cover certificate loading, verification results, the purpose matrix,
+the same-message-bytes/certificate-purpose swap, and the legacy approval window and evidence.
+
+
 XML signature construction methods: enveloped, detached, enveloping
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 The XML Signature specification defines three ways to compose a signature with the data being signed: enveloped,

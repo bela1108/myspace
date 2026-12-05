@@ -10,5 +10,20 @@ from .processor import XMLSignatureProcessor
 from .signer import SignatureReference, XMLSigner
 from .util import namespaces
 from .verifier import SignatureConfiguration, VerifyResult, XMLVerifier
+from .purpose import (
+    CertificatePurpose,
+    LegacyChainApproval,
+    LoadedCertificate,
+    PurposeAdjudicator,
+    PurposeDecision,
+    PurposeRule,
+    build_evidence_record,
+    extract_signing_certificate,
+    load_certificate,
+    load_certificate_chain,
+    render_evidence_markdown,
+    verify_signature,
+    write_evidence,
+)
 
 methods = SignatureConstructionMethod
