@@ -1,0 +1,309 @@
+{
+  "schema": "forensic-provenance-map/1",
+  "slice_id": "SL-3848a7118afc1509",
+  "output_pcap": "SL-3848a7118afc1509.pcap",
+  "identity": {
+    "schema": "forensic-slice-identity/1",
+    "slice_id": "SL-3848a7118afc1509",
+    "pipeline_version": "forensic-slice-pipeline/1.0.0",
+    "collection_point": null,
+    "collection_point_label": null,
+    "attested": false,
+    "session_id": "SES-FIC-0001",
+    "capture_group": "CAP-UNATTESTED-20261205",
+    "query_fingerprint": "a322ca3216944f25f370865ca17f487d14363b04865c6c21a696f95bde11478e",
+    "boundary": {
+      "query_window": {
+        "start": null,
+        "end": null,
+        "end_inclusive": false,
+        "start_iso": null,
+        "end_iso": null
+      },
+      "candidate_span": {
+        "start": 1796429300.0,
+        "end": 1796429301.0001,
+        "start_iso": "2026-12-05T00:08:20.000Z",
+        "end_iso": "2026-12-05T00:08:21.000Z"
+      },
+      "result_span": {
+        "start": 1796429300.0,
+        "end": 1796429301.0001,
+        "start_iso": "2026-12-05T00:08:20.000Z",
+        "end_iso": "2026-12-05T00:08:21.000Z"
+      },
+      "candidate_record_count": 5,
+      "selected_record_count": 5,
+      "record_index_ranges": [
+        {
+          "source_id": "src-unattested-01",
+          "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+          "record_count": 5,
+          "min_record_index": 1,
+          "max_record_index": 5,
+          "min_record_offset": 24,
+          "max_record_offset": 446
+        }
+      ]
+    },
+    "source_ids": [
+      "src-unattested-01"
+    ],
+    "location_keys": [
+      "src-unattested-01:rec1@off24",
+      "src-unattested-01:rec2@off94",
+      "src-unattested-01:rec3@off164",
+      "src-unattested-01:rec4@off234",
+      "src-unattested-01:rec5@off446"
+    ],
+    "identity_statement": "Slice identity binds collection_point + boundary + original record locations; provenance survives concatenation, filtering and sampling."
+  },
+  "record_count": 5,
+  "records": [
+    {
+      "output_index": 1,
+      "record_id": "rec-9658bb3ba3a2008d",
+      "timestamp": 1796429300.0,
+      "timestamp_iso": "2026-12-05T00:08:20.000Z",
+      "session_id": "SES-FIC-0001",
+      "session_extractor": "flow-expansion",
+      "session_attribution": "flow-expansion",
+      "frame_sha256": "87d4ed067600b29f9e9ff904bb6daed2625d9ca2cea7b573852aac85b3fb3f3b",
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "selection_rank": 1,
+      "location": {
+        "source_id": "src-unattested-01",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+        "record_index": 1,
+        "record_offset": 24,
+        "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+        "linktype": 1,
+        "byteorder": "<",
+        "segment_index": null,
+        "segment_start": null,
+        "physical_source_path": null,
+        "physical_offset": null,
+        "physical_segment_index": null,
+        "physical_segment_start": null,
+        "canonical_source_id": null
+      },
+      "provenance": {
+        "collection_point": null,
+        "attestation": "manifest",
+        "collection_point_label": null,
+        "capture_id": "CAP-UNATTESTED-20261205",
+        "capture_group": "CAP-UNATTESTED-20261205",
+        "source_id": "src-unattested-01",
+        "copy_role": "unknown",
+        "mirror_of": null,
+        "mirror_verified": false,
+        "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+      },
+      "flow": {
+        "src_ip": "10.40.3.10",
+        "dst_ip": "10.40.3.20",
+        "src_port": 52000,
+        "dst_port": 9000,
+        "protocol": "tcp",
+        "src_mac": "02:43:43:00:00:10",
+        "dst_mac": "02:43:43:00:00:20"
+      }
+    },
+    {
+      "output_index": 2,
+      "record_id": "rec-5ea489fe04d9e916",
+      "timestamp": 1796429300.0001,
+      "timestamp_iso": "2026-12-05T00:08:20.000Z",
+      "session_id": "SES-FIC-0001",
+      "session_extractor": "flow-expansion",
+      "session_attribution": "flow-expansion",
+      "frame_sha256": "0bf45aada54814bf40b30f4582cdd9f6c854264d17343a51352665856f60ec46",
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "selection_rank": 2,
+      "location": {
+        "source_id": "src-unattested-01",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+        "record_index": 2,
+        "record_offset": 94,
+        "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+        "linktype": 1,
+        "byteorder": "<",
+        "segment_index": null,
+        "segment_start": null,
+        "physical_source_path": null,
+        "physical_offset": null,
+        "physical_segment_index": null,
+        "physical_segment_start": null,
+        "canonical_source_id": null
+      },
+      "provenance": {
+        "collection_point": null,
+        "attestation": "manifest",
+        "collection_point_label": null,
+        "capture_id": "CAP-UNATTESTED-20261205",
+        "capture_group": "CAP-UNATTESTED-20261205",
+        "source_id": "src-unattested-01",
+        "copy_role": "unknown",
+        "mirror_of": null,
+        "mirror_verified": false,
+        "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+      },
+      "flow": {
+        "src_ip": "10.40.3.20",
+        "dst_ip": "10.40.3.10",
+        "src_port": 9000,
+        "dst_port": 52000,
+        "protocol": "tcp",
+        "src_mac": "02:43:43:00:00:20",
+        "dst_mac": "02:43:43:00:00:10"
+      }
+    },
+    {
+      "output_index": 3,
+      "record_id": "rec-8f34ddd1fa289c6c",
+      "timestamp": 1796429300.0002,
+      "timestamp_iso": "2026-12-05T00:08:20.000Z",
+      "session_id": "SES-FIC-0001",
+      "session_extractor": "flow-expansion",
+      "session_attribution": "flow-expansion",
+      "frame_sha256": "4c6e988e9134643890b89cfd6e57ba9538ad35ee5d8262ea8da647bd027973a1",
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "selection_rank": 3,
+      "location": {
+        "source_id": "src-unattested-01",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+        "record_index": 3,
+        "record_offset": 164,
+        "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+        "linktype": 1,
+        "byteorder": "<",
+        "segment_index": null,
+        "segment_start": null,
+        "physical_source_path": null,
+        "physical_offset": null,
+        "physical_segment_index": null,
+        "physical_segment_start": null,
+        "canonical_source_id": null
+      },
+      "provenance": {
+        "collection_point": null,
+        "attestation": "manifest",
+        "collection_point_label": null,
+        "capture_id": "CAP-UNATTESTED-20261205",
+        "capture_group": "CAP-UNATTESTED-20261205",
+        "source_id": "src-unattested-01",
+        "copy_role": "unknown",
+        "mirror_of": null,
+        "mirror_verified": false,
+        "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+      },
+      "flow": {
+        "src_ip": "10.40.3.10",
+        "dst_ip": "10.40.3.20",
+        "src_port": 52000,
+        "dst_port": 9000,
+        "protocol": "tcp",
+        "src_mac": "02:43:43:00:00:10",
+        "dst_mac": "02:43:43:00:00:20"
+      }
+    },
+    {
+      "output_index": 4,
+      "record_id": "rec-6fa300290b749f08",
+      "timestamp": 1796429301.0,
+      "timestamp_iso": "2026-12-05T00:08:21.000Z",
+      "session_id": "SES-FIC-0001",
+      "session_extractor": "session-id-kv",
+      "session_attribution": "payload-marker",
+      "frame_sha256": "f26f653cb7c2571fd2c63814cc81433ceec1a2dccb4f012ce1c78edd4bcc9d44",
+      "payload_sha256": "d4ab582c53b82681d8546b79309ef64f004ebac77c73d01b4bddb919ba6c0691",
+      "selection_rank": 4,
+      "location": {
+        "source_id": "src-unattested-01",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+        "record_index": 4,
+        "record_offset": 234,
+        "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+        "linktype": 1,
+        "byteorder": "<",
+        "segment_index": null,
+        "segment_start": null,
+        "physical_source_path": null,
+        "physical_offset": null,
+        "physical_segment_index": null,
+        "physical_segment_start": null,
+        "canonical_source_id": null
+      },
+      "provenance": {
+        "collection_point": null,
+        "attestation": "manifest",
+        "collection_point_label": null,
+        "capture_id": "CAP-UNATTESTED-20261205",
+        "capture_group": "CAP-UNATTESTED-20261205",
+        "source_id": "src-unattested-01",
+        "copy_role": "unknown",
+        "mirror_of": null,
+        "mirror_verified": false,
+        "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+      },
+      "flow": {
+        "src_ip": "10.40.3.10",
+        "dst_ip": "10.40.3.20",
+        "src_port": 52000,
+        "dst_port": 9000,
+        "protocol": "tcp",
+        "src_mac": "02:43:43:00:00:10",
+        "dst_mac": "02:43:43:00:00:20"
+      }
+    },
+    {
+      "output_index": 5,
+      "record_id": "rec-4163f76d53b409c4",
+      "timestamp": 1796429301.0001,
+      "timestamp_iso": "2026-12-05T00:08:21.000Z",
+      "session_id": "SES-FIC-0001",
+      "session_extractor": "flow-expansion",
+      "session_attribution": "flow-expansion",
+      "frame_sha256": "3126135e01d05129287d9a20c11960ee586b51bde714b27753f535a20612b873",
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "selection_rank": 5,
+      "location": {
+        "source_id": "src-unattested-01",
+        "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+        "record_index": 5,
+        "record_offset": 446,
+        "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+        "linktype": 1,
+        "byteorder": "<",
+        "segment_index": null,
+        "segment_start": null,
+        "physical_source_path": null,
+        "physical_offset": null,
+        "physical_segment_index": null,
+        "physical_segment_start": null,
+        "canonical_source_id": null
+      },
+      "provenance": {
+        "collection_point": null,
+        "attestation": "manifest",
+        "collection_point_label": null,
+        "capture_id": "CAP-UNATTESTED-20261205",
+        "capture_group": "CAP-UNATTESTED-20261205",
+        "source_id": "src-unattested-01",
+        "copy_role": "unknown",
+        "mirror_of": null,
+        "mirror_verified": false,
+        "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+      },
+      "flow": {
+        "src_ip": "10.40.3.20",
+        "dst_ip": "10.40.3.10",
+        "src_port": 9000,
+        "dst_port": 52000,
+        "protocol": "tcp",
+        "src_mac": "02:43:43:00:00:20",
+        "dst_mac": "02:43:43:00:00:10"
+      }
+    }
+  ]
+}

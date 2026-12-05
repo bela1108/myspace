@@ -1,0 +1,2225 @@
+{
+  "schema": "forensic-slice-report/1",
+  "pipeline_version": "forensic-slice-pipeline/1.0.0",
+  "generated_at": "2026-12-05T18:08:36.139955+00:00",
+  "query": {
+    "session_id": "SES-FIC-0001",
+    "session_ids": null,
+    "collection_points": null,
+    "time_start": null,
+    "time_end": null,
+    "end_inclusive": false,
+    "hosts": null,
+    "ports": null,
+    "protocols": null,
+    "payload_contains": null,
+    "payload_regex": null,
+    "session_regex": null,
+    "sample": {
+      "mode": "all",
+      "n": null,
+      "fraction": null,
+      "seed": 20261206
+    },
+    "include_unattested": true,
+    "dedupe_confirmed_mirrors": false,
+    "order": "time-location"
+  },
+  "query_fingerprint": "a322ca3216944f25f370865ca17f487d14363b04865c6c21a696f95bde11478e",
+  "rule_statements": [
+    "Slice identity binds collection_point + query/result boundary + original record locations (source, 1-based record index, byte offset, segment coords).",
+    "Session grouping key is (collection_point, session_id). The same fictional session id and overlapping times in two isolated segments produce separate slices; byte-identical payloads are never merged across collection points.",
+    "When the collection point is omitted or a source is unattested, the engine reports ambiguity and emits one slice per attested point plus an explicit unattested group; it never infers a unique source.",
+    "Mirror copies are associated only when a reliable collection manifest declares the relationship and offline SHA-256 verification succeeds; a confirmed mirror shares the origin capture group but keeps its own locations.",
+    "Concatenation, filtering and sampling preserve RecordLocation; sampled records keep their original record indices and offsets.",
+    "All outputs are derived solely from offline pcap samples and their collection manifest; no network or external lookup is performed."
+  ],
+  "sources": [
+    {
+      "source_id": "src-alpha-cpa",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+      "role": "primary",
+      "collection_point": "CP-ALPHA",
+      "attestation": "manifest",
+      "capture_id": "CAP-CP-ALPHA-20261205",
+      "sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+      "sha256_declared": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+      "hash_matches_manifest": true,
+      "record_count": 12,
+      "segment_count": 1,
+      "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+    },
+    {
+      "source_id": "src-bravo-cpb",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+      "role": "primary",
+      "collection_point": "CP-BRAVO",
+      "attestation": "manifest",
+      "capture_id": "CAP-CP-BRAVO-20261205",
+      "sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+      "sha256_declared": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+      "hash_matches_manifest": true,
+      "record_count": 10,
+      "segment_count": 1,
+      "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+    },
+    {
+      "source_id": "src-mirror-alpha",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+      "role": "mirror",
+      "collection_point": "CP-ALPHA",
+      "attestation": "manifest",
+      "capture_id": "CAP-CP-ALPHA-20261205",
+      "sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+      "sha256_declared": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+      "hash_matches_manifest": true,
+      "record_count": 12,
+      "segment_count": 1,
+      "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+    },
+    {
+      "source_id": "src-unattested-01",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+      "role": "unknown",
+      "collection_point": null,
+      "attestation": "manifest",
+      "capture_id": "CAP-UNATTESTED-20261205",
+      "sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+      "sha256_declared": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+      "hash_matches_manifest": true,
+      "record_count": 5,
+      "segment_count": 1,
+      "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+    },
+    {
+      "source_id": "src-stitched-ab",
+      "path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+      "role": "stitched",
+      "collection_point": null,
+      "attestation": "manifest",
+      "capture_id": "CAP-STITCHED-AB-20261205",
+      "sha256": "4133ff94e521cd861dbc08519205ed1835ed810cc7d97ec5d7fef7174095b595",
+      "sha256_declared": "4133ff94e521cd861dbc08519205ed1835ed810cc7d97ec5d7fef7174095b595",
+      "hash_matches_manifest": true,
+      "record_count": 22,
+      "segment_count": 2,
+      "custody_note": "测试用 naive 拼接文件（alpha 与 bravo 整文件二进制相接，含两个 pcap 全局头）；应由分段哈希匹配回 src-alpha-cpa / src-bravo-cpb。"
+    }
+  ],
+  "slices": [
+    {
+      "identity": {
+        "schema": "forensic-slice-identity/1",
+        "slice_id": "SL-02e1cb0e5197410b",
+        "pipeline_version": "forensic-slice-pipeline/1.0.0",
+        "collection_point": "CP-ALPHA",
+        "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+        "attested": true,
+        "session_id": "SES-FIC-0001",
+        "capture_group": "CAP-CP-ALPHA-20261205",
+        "query_fingerprint": "a322ca3216944f25f370865ca17f487d14363b04865c6c21a696f95bde11478e",
+        "boundary": {
+          "query_window": {
+            "start": null,
+            "end": null,
+            "end_inclusive": false,
+            "start_iso": null,
+            "end_iso": null
+          },
+          "candidate_span": {
+            "start": 1796428810.0,
+            "end": 1796428811.000223,
+            "start_iso": "2026-12-05T00:00:10.000Z",
+            "end_iso": "2026-12-05T00:00:11.000Z"
+          },
+          "result_span": {
+            "start": 1796428810.0,
+            "end": 1796428811.000223,
+            "start_iso": "2026-12-05T00:00:10.000Z",
+            "end_iso": "2026-12-05T00:00:11.000Z"
+          },
+          "candidate_record_count": 15,
+          "selected_record_count": 15,
+          "record_index_ranges": [
+            {
+              "source_id": "src-alpha-cpa",
+              "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+              "record_count": 10,
+              "min_record_index": 1,
+              "max_record_index": 5,
+              "min_record_offset": 24,
+              "max_record_offset": 512
+            },
+            {
+              "source_id": "src-mirror-alpha",
+              "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+              "record_count": 5,
+              "min_record_index": 1,
+              "max_record_index": 5,
+              "min_record_offset": 24,
+              "max_record_offset": 512
+            }
+          ]
+        },
+        "source_ids": [
+          "src-alpha-cpa",
+          "src-mirror-alpha"
+        ],
+        "location_keys": [
+          "src-mirror-alpha:rec1@off24",
+          "src-alpha-cpa:rec1@off24|in-alpha_bravo_naive_concat.pcap#seg0@phys24",
+          "src-alpha-cpa:rec1@off24",
+          "src-mirror-alpha:rec2@off94",
+          "src-alpha-cpa:rec2@off94",
+          "src-alpha-cpa:rec2@off94|in-alpha_bravo_naive_concat.pcap#seg0@phys94",
+          "src-mirror-alpha:rec3@off164",
+          "src-alpha-cpa:rec3@off164|in-alpha_bravo_naive_concat.pcap#seg0@phys164",
+          "src-alpha-cpa:rec3@off164",
+          "src-mirror-alpha:rec4@off234",
+          "src-alpha-cpa:rec4@off234|in-alpha_bravo_naive_concat.pcap#seg0@phys234",
+          "src-alpha-cpa:rec4@off234",
+          "src-mirror-alpha:rec5@off512",
+          "src-alpha-cpa:rec5@off512|in-alpha_bravo_naive_concat.pcap#seg0@phys512",
+          "src-alpha-cpa:rec5@off512"
+        ],
+        "identity_statement": "Slice identity binds collection_point + boundary + original record locations; provenance survives concatenation, filtering and sampling."
+      },
+      "records": [
+        {
+          "record_id": "rec-46c264ed50e16db2",
+          "timestamp": 1796428810.0,
+          "location": {
+            "source_id": "src-mirror-alpha",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+            "record_index": 1,
+            "record_offset": 24,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-mirror-alpha",
+            "copy_role": "mirror",
+            "mirror_of": "CAP-CP-ALPHA-20261205",
+            "mirror_verified": true,
+            "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "c926e3b25ed05f123ec91f945cec87518c69b4ef19c4edf6396030b81a431320",
+          "selection_rank": 1,
+          "frame": {
+            "__bytes_sha256__": "c926e3b25ed05f123ec91f945cec87518c69b4ef19c4edf6396030b81a431320",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "758bd3f0052edcc08ed163c5c8e56d21148773fda144ea4d89639c27fc318260",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-03c0abdebafe88ac",
+          "timestamp": 1796428810.0,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 1,
+            "record_offset": 24,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 24,
+            "physical_segment_index": 0,
+            "physical_segment_start": 0,
+            "canonical_source_id": "src-alpha-cpa"
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "c926e3b25ed05f123ec91f945cec87518c69b4ef19c4edf6396030b81a431320",
+          "selection_rank": 2,
+          "frame": {
+            "__bytes_sha256__": "c926e3b25ed05f123ec91f945cec87518c69b4ef19c4edf6396030b81a431320",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "758bd3f0052edcc08ed163c5c8e56d21148773fda144ea4d89639c27fc318260",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-95f3a9227b807d64",
+          "timestamp": 1796428810.0,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 1,
+            "record_offset": 24,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "c926e3b25ed05f123ec91f945cec87518c69b4ef19c4edf6396030b81a431320",
+          "selection_rank": 3,
+          "frame": {
+            "__bytes_sha256__": "c926e3b25ed05f123ec91f945cec87518c69b4ef19c4edf6396030b81a431320",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "758bd3f0052edcc08ed163c5c8e56d21148773fda144ea4d89639c27fc318260",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-20837291f767ead4",
+          "timestamp": 1796428810.0001,
+          "location": {
+            "source_id": "src-mirror-alpha",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+            "record_index": 2,
+            "record_offset": 94,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-mirror-alpha",
+            "copy_role": "mirror",
+            "mirror_of": "CAP-CP-ALPHA-20261205",
+            "mirror_verified": true,
+            "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.20",
+            "dst_ip": "10.20.1.10",
+            "src_port": 9000,
+            "dst_port": 49152,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:20",
+            "dst_mac": "02:41:41:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "6a8ae0cceebe89c3744ec70f1846cef77e36c2af1c2a447c3e98a90e09ffa0b3",
+          "selection_rank": 4,
+          "frame": {
+            "__bytes_sha256__": "6a8ae0cceebe89c3744ec70f1846cef77e36c2af1c2a447c3e98a90e09ffa0b3",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "40912c0b507b7d3df538e5dbb1f9d26e90bb0177724ce2f240fc5c649f263919",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-88213462f5a43c7a",
+          "timestamp": 1796428810.0001,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 2,
+            "record_offset": 94,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.20",
+            "dst_ip": "10.20.1.10",
+            "src_port": 9000,
+            "dst_port": 49152,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:20",
+            "dst_mac": "02:41:41:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "6a8ae0cceebe89c3744ec70f1846cef77e36c2af1c2a447c3e98a90e09ffa0b3",
+          "selection_rank": 5,
+          "frame": {
+            "__bytes_sha256__": "6a8ae0cceebe89c3744ec70f1846cef77e36c2af1c2a447c3e98a90e09ffa0b3",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "40912c0b507b7d3df538e5dbb1f9d26e90bb0177724ce2f240fc5c649f263919",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-b1d4c7d7fe1955e1",
+          "timestamp": 1796428810.0001,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 2,
+            "record_offset": 94,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 94,
+            "physical_segment_index": 0,
+            "physical_segment_start": 0,
+            "canonical_source_id": "src-alpha-cpa"
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.20",
+            "dst_ip": "10.20.1.10",
+            "src_port": 9000,
+            "dst_port": 49152,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:20",
+            "dst_mac": "02:41:41:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "6a8ae0cceebe89c3744ec70f1846cef77e36c2af1c2a447c3e98a90e09ffa0b3",
+          "selection_rank": 6,
+          "frame": {
+            "__bytes_sha256__": "6a8ae0cceebe89c3744ec70f1846cef77e36c2af1c2a447c3e98a90e09ffa0b3",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "40912c0b507b7d3df538e5dbb1f9d26e90bb0177724ce2f240fc5c649f263919",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-6cbae3c08eac2dbb",
+          "timestamp": 1796428810.0002,
+          "location": {
+            "source_id": "src-mirror-alpha",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+            "record_index": 3,
+            "record_offset": 164,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-mirror-alpha",
+            "copy_role": "mirror",
+            "mirror_of": "CAP-CP-ALPHA-20261205",
+            "mirror_verified": true,
+            "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "7b3b1d757b869bb5376739eecf0c4ac73ff29dce21b2d399728882e7ada4cbd5",
+          "selection_rank": 7,
+          "frame": {
+            "__bytes_sha256__": "7b3b1d757b869bb5376739eecf0c4ac73ff29dce21b2d399728882e7ada4cbd5",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "3873f8e2b26c1de7c5975486f7267d63a91951bd8aca541a056b15ec8d7f5d8f",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-bd847476ecbd132c",
+          "timestamp": 1796428810.0002,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 3,
+            "record_offset": 164,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 164,
+            "physical_segment_index": 0,
+            "physical_segment_start": 0,
+            "canonical_source_id": "src-alpha-cpa"
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "7b3b1d757b869bb5376739eecf0c4ac73ff29dce21b2d399728882e7ada4cbd5",
+          "selection_rank": 8,
+          "frame": {
+            "__bytes_sha256__": "7b3b1d757b869bb5376739eecf0c4ac73ff29dce21b2d399728882e7ada4cbd5",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "3873f8e2b26c1de7c5975486f7267d63a91951bd8aca541a056b15ec8d7f5d8f",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-eb8d205f9c4edbaf",
+          "timestamp": 1796428810.0002,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 3,
+            "record_offset": 164,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "7b3b1d757b869bb5376739eecf0c4ac73ff29dce21b2d399728882e7ada4cbd5",
+          "selection_rank": 9,
+          "frame": {
+            "__bytes_sha256__": "7b3b1d757b869bb5376739eecf0c4ac73ff29dce21b2d399728882e7ada4cbd5",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "3873f8e2b26c1de7c5975486f7267d63a91951bd8aca541a056b15ec8d7f5d8f",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:10.000Z"
+        },
+        {
+          "record_id": "rec-9e552ef1f0570fe4",
+          "timestamp": 1796428811.000123,
+          "location": {
+            "source_id": "src-mirror-alpha",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+            "record_index": 4,
+            "record_offset": 234,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-mirror-alpha",
+            "copy_role": "mirror",
+            "mirror_of": "CAP-CP-ALPHA-20261205",
+            "mirror_verified": true,
+            "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "session-id-kv",
+          "session_attribution": "payload-marker",
+          "payload_sha256": "7645a0f37d7262ecb1cf94f0aa027af05c111c729f3154d55befbd1b18ba0e59",
+          "payload_length": 208,
+          "payload_preview": "FORFIC-EVIDENCE/1.0\r\nCASE-ID: MYSPACE-PY140-024\r\nSESSION-ID: SES-FIC-0001\r\nPAYLOAD-BLOB: DUP-BLOB-7F3A9C21\r\nOFFLINE-FICTIONAL-SAMPLE-ONLY\r\n\r\nX-SHARED-MARKER: QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\r\n",
+          "frame_sha256": "5a6f9088a2e2b52579703af8ac5fd8fc90ff7f885908333289f20fa2a5f3d19c",
+          "selection_rank": 10,
+          "frame": {
+            "__bytes_sha256__": "5a6f9088a2e2b52579703af8ac5fd8fc90ff7f885908333289f20fa2a5f3d19c",
+            "length": 262
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "301aeb04459fab96f8c50fa352ec7f5488c1610058c09d140c1f7dcb2390f063",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:11.000Z"
+        },
+        {
+          "record_id": "rec-d38e136758b4a2c6",
+          "timestamp": 1796428811.000123,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 4,
+            "record_offset": 234,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 234,
+            "physical_segment_index": 0,
+            "physical_segment_start": 0,
+            "canonical_source_id": "src-alpha-cpa"
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "session-id-kv",
+          "session_attribution": "payload-marker",
+          "payload_sha256": "7645a0f37d7262ecb1cf94f0aa027af05c111c729f3154d55befbd1b18ba0e59",
+          "payload_length": 208,
+          "payload_preview": "FORFIC-EVIDENCE/1.0\r\nCASE-ID: MYSPACE-PY140-024\r\nSESSION-ID: SES-FIC-0001\r\nPAYLOAD-BLOB: DUP-BLOB-7F3A9C21\r\nOFFLINE-FICTIONAL-SAMPLE-ONLY\r\n\r\nX-SHARED-MARKER: QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\r\n",
+          "frame_sha256": "5a6f9088a2e2b52579703af8ac5fd8fc90ff7f885908333289f20fa2a5f3d19c",
+          "selection_rank": 11,
+          "frame": {
+            "__bytes_sha256__": "5a6f9088a2e2b52579703af8ac5fd8fc90ff7f885908333289f20fa2a5f3d19c",
+            "length": 262
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "301aeb04459fab96f8c50fa352ec7f5488c1610058c09d140c1f7dcb2390f063",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:11.000Z"
+        },
+        {
+          "record_id": "rec-f91216329d7e3bff",
+          "timestamp": 1796428811.000123,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 4,
+            "record_offset": 234,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.10",
+            "dst_ip": "10.20.1.20",
+            "src_port": 49152,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:10",
+            "dst_mac": "02:41:41:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "session-id-kv",
+          "session_attribution": "payload-marker",
+          "payload_sha256": "7645a0f37d7262ecb1cf94f0aa027af05c111c729f3154d55befbd1b18ba0e59",
+          "payload_length": 208,
+          "payload_preview": "FORFIC-EVIDENCE/1.0\r\nCASE-ID: MYSPACE-PY140-024\r\nSESSION-ID: SES-FIC-0001\r\nPAYLOAD-BLOB: DUP-BLOB-7F3A9C21\r\nOFFLINE-FICTIONAL-SAMPLE-ONLY\r\n\r\nX-SHARED-MARKER: QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\r\n",
+          "frame_sha256": "5a6f9088a2e2b52579703af8ac5fd8fc90ff7f885908333289f20fa2a5f3d19c",
+          "selection_rank": 12,
+          "frame": {
+            "__bytes_sha256__": "5a6f9088a2e2b52579703af8ac5fd8fc90ff7f885908333289f20fa2a5f3d19c",
+            "length": 262
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "301aeb04459fab96f8c50fa352ec7f5488c1610058c09d140c1f7dcb2390f063",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:11.000Z"
+        },
+        {
+          "record_id": "rec-6b97f35cf99b62d1",
+          "timestamp": 1796428811.000223,
+          "location": {
+            "source_id": "src-mirror-alpha",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+            "record_index": 5,
+            "record_offset": 512,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-mirror-alpha",
+            "copy_role": "mirror",
+            "mirror_of": "CAP-CP-ALPHA-20261205",
+            "mirror_verified": true,
+            "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.20",
+            "dst_ip": "10.20.1.10",
+            "src_port": 9000,
+            "dst_port": 49152,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:20",
+            "dst_mac": "02:41:41:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "2410e810207189e6908714f7f5bb0a9ff104f3f76b493fd7b6c4b0301e38b41b",
+          "selection_rank": 13,
+          "frame": {
+            "__bytes_sha256__": "2410e810207189e6908714f7f5bb0a9ff104f3f76b493fd7b6c4b0301e38b41b",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "5e0f04ca2914e4ffd1ffb570a273202eedbaae23579dbcabc6781772f53bde61",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:11.000Z"
+        },
+        {
+          "record_id": "rec-978eabb3cfdfec31",
+          "timestamp": 1796428811.000223,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 5,
+            "record_offset": 512,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 512,
+            "physical_segment_index": 0,
+            "physical_segment_start": 0,
+            "canonical_source_id": "src-alpha-cpa"
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.20",
+            "dst_ip": "10.20.1.10",
+            "src_port": 9000,
+            "dst_port": 49152,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:20",
+            "dst_mac": "02:41:41:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "2410e810207189e6908714f7f5bb0a9ff104f3f76b493fd7b6c4b0301e38b41b",
+          "selection_rank": 14,
+          "frame": {
+            "__bytes_sha256__": "2410e810207189e6908714f7f5bb0a9ff104f3f76b493fd7b6c4b0301e38b41b",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "5e0f04ca2914e4ffd1ffb570a273202eedbaae23579dbcabc6781772f53bde61",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:11.000Z"
+        },
+        {
+          "record_id": "rec-bd2d7c45ec519e26",
+          "timestamp": 1796428811.000223,
+          "location": {
+            "source_id": "src-alpha-cpa",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_alpha_cpA.pcap",
+            "record_index": 5,
+            "record_offset": 512,
+            "source_sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-ALPHA",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+            "capture_id": "CAP-CP-ALPHA-20261205",
+            "capture_group": "CAP-CP-ALPHA-20261205",
+            "source_id": "src-alpha-cpa",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+          },
+          "flow": {
+            "src_ip": "10.20.1.20",
+            "dst_ip": "10.20.1.10",
+            "src_port": 9000,
+            "dst_port": 49152,
+            "protocol": "tcp",
+            "src_mac": "02:41:41:00:00:20",
+            "dst_mac": "02:41:41:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "2410e810207189e6908714f7f5bb0a9ff104f3f76b493fd7b6c4b0301e38b41b",
+          "selection_rank": 15,
+          "frame": {
+            "__bytes_sha256__": "2410e810207189e6908714f7f5bb0a9ff104f3f76b493fd7b6c4b0301e38b41b",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "5e0f04ca2914e4ffd1ffb570a273202eedbaae23579dbcabc6781772f53bde61",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:00:11.000Z"
+        }
+      ],
+      "lineage": [
+        {
+          "stage": "slice",
+          "candidate_records": 15,
+          "selected_records": 15,
+          "sampling_mode": "all",
+          "collection_point": "CP-ALPHA",
+          "session_id": "SES-FIC-0001"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "schema": "forensic-slice-identity/1",
+        "slice_id": "SL-6e24f122504e9377",
+        "pipeline_version": "forensic-slice-pipeline/1.0.0",
+        "collection_point": "CP-BRAVO",
+        "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+        "attested": true,
+        "session_id": "SES-FIC-0001",
+        "capture_group": "CAP-CP-BRAVO-20261205",
+        "query_fingerprint": "a322ca3216944f25f370865ca17f487d14363b04865c6c21a696f95bde11478e",
+        "boundary": {
+          "query_window": {
+            "start": null,
+            "end": null,
+            "end_inclusive": false,
+            "start_iso": null,
+            "end_iso": null
+          },
+          "candidate_span": {
+            "start": 1796428900.0,
+            "end": 1796428901.000556,
+            "start_iso": "2026-12-05T00:01:40.000Z",
+            "end_iso": "2026-12-05T00:01:41.000Z"
+          },
+          "result_span": {
+            "start": 1796428900.0,
+            "end": 1796428901.000556,
+            "start_iso": "2026-12-05T00:01:40.000Z",
+            "end_iso": "2026-12-05T00:01:41.000Z"
+          },
+          "candidate_record_count": 10,
+          "selected_record_count": 10,
+          "record_index_ranges": [
+            {
+              "source_id": "src-bravo-cpb",
+              "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+              "record_count": 10,
+              "min_record_index": 1,
+              "max_record_index": 5,
+              "min_record_offset": 24,
+              "max_record_offset": 512
+            }
+          ]
+        },
+        "source_ids": [
+          "src-bravo-cpb"
+        ],
+        "location_keys": [
+          "src-bravo-cpb:rec1@off24",
+          "src-bravo-cpb:rec1@off24|in-alpha_bravo_naive_concat.pcap#seg1@phys1295",
+          "src-bravo-cpb:rec2@off94|in-alpha_bravo_naive_concat.pcap#seg1@phys1365",
+          "src-bravo-cpb:rec2@off94",
+          "src-bravo-cpb:rec3@off164|in-alpha_bravo_naive_concat.pcap#seg1@phys1435",
+          "src-bravo-cpb:rec3@off164",
+          "src-bravo-cpb:rec4@off234",
+          "src-bravo-cpb:rec4@off234|in-alpha_bravo_naive_concat.pcap#seg1@phys1505",
+          "src-bravo-cpb:rec5@off512|in-alpha_bravo_naive_concat.pcap#seg1@phys1783",
+          "src-bravo-cpb:rec5@off512"
+        ],
+        "identity_statement": "Slice identity binds collection_point + boundary + original record locations; provenance survives concatenation, filtering and sampling."
+      },
+      "records": [
+        {
+          "record_id": "rec-4b620e9a088b564c",
+          "timestamp": 1796428900.0,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 1,
+            "record_offset": 24,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.10",
+            "dst_ip": "10.30.2.20",
+            "src_port": 51234,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:10",
+            "dst_mac": "02:42:42:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "1f155c1e50df3ce63177ec848e74d198039c3a3e02bd5a26fe28cdb197344e55",
+          "selection_rank": 1,
+          "frame": {
+            "__bytes_sha256__": "1f155c1e50df3ce63177ec848e74d198039c3a3e02bd5a26fe28cdb197344e55",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "26874e62ee0beb42ab38567cf7424013f790d643057f909b7673e788b0347cd7",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:40.000Z"
+        },
+        {
+          "record_id": "rec-9ba33b8328582af5",
+          "timestamp": 1796428900.0,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 1,
+            "record_offset": 24,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 1295,
+            "physical_segment_index": 1,
+            "physical_segment_start": 1271,
+            "canonical_source_id": "src-bravo-cpb"
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.10",
+            "dst_ip": "10.30.2.20",
+            "src_port": 51234,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:10",
+            "dst_mac": "02:42:42:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "1f155c1e50df3ce63177ec848e74d198039c3a3e02bd5a26fe28cdb197344e55",
+          "selection_rank": 2,
+          "frame": {
+            "__bytes_sha256__": "1f155c1e50df3ce63177ec848e74d198039c3a3e02bd5a26fe28cdb197344e55",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "26874e62ee0beb42ab38567cf7424013f790d643057f909b7673e788b0347cd7",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:40.000Z"
+        },
+        {
+          "record_id": "rec-26c17fd19c50220b",
+          "timestamp": 1796428900.0001,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 2,
+            "record_offset": 94,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 1365,
+            "physical_segment_index": 1,
+            "physical_segment_start": 1271,
+            "canonical_source_id": "src-bravo-cpb"
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.20",
+            "dst_ip": "10.30.2.10",
+            "src_port": 9000,
+            "dst_port": 51234,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:20",
+            "dst_mac": "02:42:42:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "d970ba304b7e600b0e3734439be260617857a26c69b9ed1d93e80daa156d54e6",
+          "selection_rank": 3,
+          "frame": {
+            "__bytes_sha256__": "d970ba304b7e600b0e3734439be260617857a26c69b9ed1d93e80daa156d54e6",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "07ea9498f9385208fc2707aee701363b3526fc8d0486274ac0df84c870eb2247",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:40.000Z"
+        },
+        {
+          "record_id": "rec-40d10dcc950fb3c9",
+          "timestamp": 1796428900.0001,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 2,
+            "record_offset": 94,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.20",
+            "dst_ip": "10.30.2.10",
+            "src_port": 9000,
+            "dst_port": 51234,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:20",
+            "dst_mac": "02:42:42:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "d970ba304b7e600b0e3734439be260617857a26c69b9ed1d93e80daa156d54e6",
+          "selection_rank": 4,
+          "frame": {
+            "__bytes_sha256__": "d970ba304b7e600b0e3734439be260617857a26c69b9ed1d93e80daa156d54e6",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "07ea9498f9385208fc2707aee701363b3526fc8d0486274ac0df84c870eb2247",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:40.000Z"
+        },
+        {
+          "record_id": "rec-034afda3ff4b04f0",
+          "timestamp": 1796428900.0002,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 3,
+            "record_offset": 164,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 1435,
+            "physical_segment_index": 1,
+            "physical_segment_start": 1271,
+            "canonical_source_id": "src-bravo-cpb"
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.10",
+            "dst_ip": "10.30.2.20",
+            "src_port": 51234,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:10",
+            "dst_mac": "02:42:42:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "139eba06fc01ef22aa7913b261dd46736b253fcf62c2cb2d4e15fcf687e9490b",
+          "selection_rank": 5,
+          "frame": {
+            "__bytes_sha256__": "139eba06fc01ef22aa7913b261dd46736b253fcf62c2cb2d4e15fcf687e9490b",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "47c97706edab056dbbf13be4b677e77a5f1f36c0e155d8a740aeda36bb25d9ea",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:40.000Z"
+        },
+        {
+          "record_id": "rec-fe097d1a52f91350",
+          "timestamp": 1796428900.0002,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 3,
+            "record_offset": 164,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.10",
+            "dst_ip": "10.30.2.20",
+            "src_port": 51234,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:10",
+            "dst_mac": "02:42:42:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "139eba06fc01ef22aa7913b261dd46736b253fcf62c2cb2d4e15fcf687e9490b",
+          "selection_rank": 6,
+          "frame": {
+            "__bytes_sha256__": "139eba06fc01ef22aa7913b261dd46736b253fcf62c2cb2d4e15fcf687e9490b",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "47c97706edab056dbbf13be4b677e77a5f1f36c0e155d8a740aeda36bb25d9ea",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:40.000Z"
+        },
+        {
+          "record_id": "rec-3f67e65349b6f6fb",
+          "timestamp": 1796428901.000456,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 4,
+            "record_offset": 234,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.10",
+            "dst_ip": "10.30.2.20",
+            "src_port": 51234,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:10",
+            "dst_mac": "02:42:42:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "session-id-kv",
+          "session_attribution": "payload-marker",
+          "payload_sha256": "7645a0f37d7262ecb1cf94f0aa027af05c111c729f3154d55befbd1b18ba0e59",
+          "payload_length": 208,
+          "payload_preview": "FORFIC-EVIDENCE/1.0\r\nCASE-ID: MYSPACE-PY140-024\r\nSESSION-ID: SES-FIC-0001\r\nPAYLOAD-BLOB: DUP-BLOB-7F3A9C21\r\nOFFLINE-FICTIONAL-SAMPLE-ONLY\r\n\r\nX-SHARED-MARKER: QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\r\n",
+          "frame_sha256": "9c5aaad6ea5012e7484c1fe377939a2588f3e5b92b3656e6034a133ca25f385d",
+          "selection_rank": 7,
+          "frame": {
+            "__bytes_sha256__": "9c5aaad6ea5012e7484c1fe377939a2588f3e5b92b3656e6034a133ca25f385d",
+            "length": 262
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "2eb1d913509c1dd8425d6afd95899ea0214ad855cc829eb8e2e1cb108ad79534",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:41.000Z"
+        },
+        {
+          "record_id": "rec-55ac94525a51f269",
+          "timestamp": 1796428901.000456,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 4,
+            "record_offset": 234,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 1505,
+            "physical_segment_index": 1,
+            "physical_segment_start": 1271,
+            "canonical_source_id": "src-bravo-cpb"
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.10",
+            "dst_ip": "10.30.2.20",
+            "src_port": 51234,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:10",
+            "dst_mac": "02:42:42:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "session-id-kv",
+          "session_attribution": "payload-marker",
+          "payload_sha256": "7645a0f37d7262ecb1cf94f0aa027af05c111c729f3154d55befbd1b18ba0e59",
+          "payload_length": 208,
+          "payload_preview": "FORFIC-EVIDENCE/1.0\r\nCASE-ID: MYSPACE-PY140-024\r\nSESSION-ID: SES-FIC-0001\r\nPAYLOAD-BLOB: DUP-BLOB-7F3A9C21\r\nOFFLINE-FICTIONAL-SAMPLE-ONLY\r\n\r\nX-SHARED-MARKER: QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\r\n",
+          "frame_sha256": "9c5aaad6ea5012e7484c1fe377939a2588f3e5b92b3656e6034a133ca25f385d",
+          "selection_rank": 8,
+          "frame": {
+            "__bytes_sha256__": "9c5aaad6ea5012e7484c1fe377939a2588f3e5b92b3656e6034a133ca25f385d",
+            "length": 262
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "2eb1d913509c1dd8425d6afd95899ea0214ad855cc829eb8e2e1cb108ad79534",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:41.000Z"
+        },
+        {
+          "record_id": "rec-6ea8a806d96f91c9",
+          "timestamp": 1796428901.000556,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 5,
+            "record_offset": 512,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/stitched/alpha_bravo_naive_concat.pcap",
+            "physical_offset": 1783,
+            "physical_segment_index": 1,
+            "physical_segment_start": 1271,
+            "canonical_source_id": "src-bravo-cpb"
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.20",
+            "dst_ip": "10.30.2.10",
+            "src_port": 9000,
+            "dst_port": 51234,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:20",
+            "dst_mac": "02:42:42:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "87fe91733cea968cdd0112b37c5fd0345ea3c8f3aff5c49a72f4c40577d0cf3a",
+          "selection_rank": 9,
+          "frame": {
+            "__bytes_sha256__": "87fe91733cea968cdd0112b37c5fd0345ea3c8f3aff5c49a72f4c40577d0cf3a",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "add67f21743c0b364005d24a4bde0793dac1395a4b4813b7d2f384f84a97e6aa",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:41.000Z"
+        },
+        {
+          "record_id": "rec-6fb4013883855006",
+          "timestamp": 1796428901.000556,
+          "location": {
+            "source_id": "src-bravo-cpb",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_bravo_cpB.pcap",
+            "record_index": 5,
+            "record_offset": 512,
+            "source_sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": "CP-BRAVO",
+            "attestation": "manifest",
+            "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+            "capture_id": "CAP-CP-BRAVO-20261205",
+            "capture_group": "CAP-CP-BRAVO-20261205",
+            "source_id": "src-bravo-cpb",
+            "copy_role": "primary",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+          },
+          "flow": {
+            "src_ip": "10.30.2.20",
+            "dst_ip": "10.30.2.10",
+            "src_port": 9000,
+            "dst_port": 51234,
+            "protocol": "tcp",
+            "src_mac": "02:42:42:00:00:20",
+            "dst_mac": "02:42:42:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "87fe91733cea968cdd0112b37c5fd0345ea3c8f3aff5c49a72f4c40577d0cf3a",
+          "selection_rank": 10,
+          "frame": {
+            "__bytes_sha256__": "87fe91733cea968cdd0112b37c5fd0345ea3c8f3aff5c49a72f4c40577d0cf3a",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "add67f21743c0b364005d24a4bde0793dac1395a4b4813b7d2f384f84a97e6aa",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:01:41.000Z"
+        }
+      ],
+      "lineage": [
+        {
+          "stage": "slice",
+          "candidate_records": 10,
+          "selected_records": 10,
+          "sampling_mode": "all",
+          "collection_point": "CP-BRAVO",
+          "session_id": "SES-FIC-0001"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "schema": "forensic-slice-identity/1",
+        "slice_id": "SL-3848a7118afc1509",
+        "pipeline_version": "forensic-slice-pipeline/1.0.0",
+        "collection_point": null,
+        "collection_point_label": null,
+        "attested": false,
+        "session_id": "SES-FIC-0001",
+        "capture_group": "CAP-UNATTESTED-20261205",
+        "query_fingerprint": "a322ca3216944f25f370865ca17f487d14363b04865c6c21a696f95bde11478e",
+        "boundary": {
+          "query_window": {
+            "start": null,
+            "end": null,
+            "end_inclusive": false,
+            "start_iso": null,
+            "end_iso": null
+          },
+          "candidate_span": {
+            "start": 1796429300.0,
+            "end": 1796429301.0001,
+            "start_iso": "2026-12-05T00:08:20.000Z",
+            "end_iso": "2026-12-05T00:08:21.000Z"
+          },
+          "result_span": {
+            "start": 1796429300.0,
+            "end": 1796429301.0001,
+            "start_iso": "2026-12-05T00:08:20.000Z",
+            "end_iso": "2026-12-05T00:08:21.000Z"
+          },
+          "candidate_record_count": 5,
+          "selected_record_count": 5,
+          "record_index_ranges": [
+            {
+              "source_id": "src-unattested-01",
+              "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+              "record_count": 5,
+              "min_record_index": 1,
+              "max_record_index": 5,
+              "min_record_offset": 24,
+              "max_record_offset": 446
+            }
+          ]
+        },
+        "source_ids": [
+          "src-unattested-01"
+        ],
+        "location_keys": [
+          "src-unattested-01:rec1@off24",
+          "src-unattested-01:rec2@off94",
+          "src-unattested-01:rec3@off164",
+          "src-unattested-01:rec4@off234",
+          "src-unattested-01:rec5@off446"
+        ],
+        "identity_statement": "Slice identity binds collection_point + boundary + original record locations; provenance survives concatenation, filtering and sampling."
+      },
+      "records": [
+        {
+          "record_id": "rec-9658bb3ba3a2008d",
+          "timestamp": 1796429300.0,
+          "location": {
+            "source_id": "src-unattested-01",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+            "record_index": 1,
+            "record_offset": 24,
+            "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": null,
+            "attestation": "manifest",
+            "collection_point_label": null,
+            "capture_id": "CAP-UNATTESTED-20261205",
+            "capture_group": "CAP-UNATTESTED-20261205",
+            "source_id": "src-unattested-01",
+            "copy_role": "unknown",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+          },
+          "flow": {
+            "src_ip": "10.40.3.10",
+            "dst_ip": "10.40.3.20",
+            "src_port": 52000,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:43:43:00:00:10",
+            "dst_mac": "02:43:43:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "87d4ed067600b29f9e9ff904bb6daed2625d9ca2cea7b573852aac85b3fb3f3b",
+          "selection_rank": 1,
+          "frame": {
+            "__bytes_sha256__": "87d4ed067600b29f9e9ff904bb6daed2625d9ca2cea7b573852aac85b3fb3f3b",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "71ff18e9b58c954ece0a91573c859ccf7852911f1abc3d906fb9a4eea9a5c18a",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:08:20.000Z"
+        },
+        {
+          "record_id": "rec-5ea489fe04d9e916",
+          "timestamp": 1796429300.0001,
+          "location": {
+            "source_id": "src-unattested-01",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+            "record_index": 2,
+            "record_offset": 94,
+            "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": null,
+            "attestation": "manifest",
+            "collection_point_label": null,
+            "capture_id": "CAP-UNATTESTED-20261205",
+            "capture_group": "CAP-UNATTESTED-20261205",
+            "source_id": "src-unattested-01",
+            "copy_role": "unknown",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+          },
+          "flow": {
+            "src_ip": "10.40.3.20",
+            "dst_ip": "10.40.3.10",
+            "src_port": 9000,
+            "dst_port": 52000,
+            "protocol": "tcp",
+            "src_mac": "02:43:43:00:00:20",
+            "dst_mac": "02:43:43:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "0bf45aada54814bf40b30f4582cdd9f6c854264d17343a51352665856f60ec46",
+          "selection_rank": 2,
+          "frame": {
+            "__bytes_sha256__": "0bf45aada54814bf40b30f4582cdd9f6c854264d17343a51352665856f60ec46",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "141f05fc2ac649a0867628a0e2a4c2d157f04aa73cfe42b113a3ef8fc66e1796",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:08:20.000Z"
+        },
+        {
+          "record_id": "rec-8f34ddd1fa289c6c",
+          "timestamp": 1796429300.0002,
+          "location": {
+            "source_id": "src-unattested-01",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+            "record_index": 3,
+            "record_offset": 164,
+            "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": null,
+            "attestation": "manifest",
+            "collection_point_label": null,
+            "capture_id": "CAP-UNATTESTED-20261205",
+            "capture_group": "CAP-UNATTESTED-20261205",
+            "source_id": "src-unattested-01",
+            "copy_role": "unknown",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+          },
+          "flow": {
+            "src_ip": "10.40.3.10",
+            "dst_ip": "10.40.3.20",
+            "src_port": 52000,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:43:43:00:00:10",
+            "dst_mac": "02:43:43:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "4c6e988e9134643890b89cfd6e57ba9538ad35ee5d8262ea8da647bd027973a1",
+          "selection_rank": 3,
+          "frame": {
+            "__bytes_sha256__": "4c6e988e9134643890b89cfd6e57ba9538ad35ee5d8262ea8da647bd027973a1",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "325ffe59077b6facc8868e76da1f7d0c733c4826537447c6f005828a0670e282",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:08:20.000Z"
+        },
+        {
+          "record_id": "rec-6fa300290b749f08",
+          "timestamp": 1796429301.0,
+          "location": {
+            "source_id": "src-unattested-01",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+            "record_index": 4,
+            "record_offset": 234,
+            "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": null,
+            "attestation": "manifest",
+            "collection_point_label": null,
+            "capture_id": "CAP-UNATTESTED-20261205",
+            "capture_group": "CAP-UNATTESTED-20261205",
+            "source_id": "src-unattested-01",
+            "copy_role": "unknown",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+          },
+          "flow": {
+            "src_ip": "10.40.3.10",
+            "dst_ip": "10.40.3.20",
+            "src_port": 52000,
+            "dst_port": 9000,
+            "protocol": "tcp",
+            "src_mac": "02:43:43:00:00:10",
+            "dst_mac": "02:43:43:00:00:20"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "session-id-kv",
+          "session_attribution": "payload-marker",
+          "payload_sha256": "d4ab582c53b82681d8546b79309ef64f004ebac77c73d01b4bddb919ba6c0691",
+          "payload_length": 142,
+          "payload_preview": "FORFIC-EVIDENCE/1.0\r\nCASE-ID: MYSPACE-PY140-024\r\nSESSION-ID: SES-FIC-0001\r\nPAYLOAD-BLOB: UNATTESTED-BLOB-9E\r\nOFFLINE-FICTIONAL-SAMPLE-ONLY\r\n\r\n",
+          "frame_sha256": "f26f653cb7c2571fd2c63814cc81433ceec1a2dccb4f012ce1c78edd4bcc9d44",
+          "selection_rank": 4,
+          "frame": {
+            "__bytes_sha256__": "f26f653cb7c2571fd2c63814cc81433ceec1a2dccb4f012ce1c78edd4bcc9d44",
+            "length": 196
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "087c6a4ca36286111a9b53a70067d785d2d1d076d943ae952a133ea6d95a9a16",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:08:21.000Z"
+        },
+        {
+          "record_id": "rec-4163f76d53b409c4",
+          "timestamp": 1796429301.0001,
+          "location": {
+            "source_id": "src-unattested-01",
+            "source_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/segment_unattested.pcap",
+            "record_index": 5,
+            "record_offset": 446,
+            "source_sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+            "linktype": 1,
+            "byteorder": "<",
+            "segment_index": null,
+            "segment_start": null,
+            "physical_source_path": null,
+            "physical_offset": null,
+            "physical_segment_index": null,
+            "physical_segment_start": null,
+            "canonical_source_id": null
+          },
+          "provenance": {
+            "collection_point": null,
+            "attestation": "manifest",
+            "collection_point_label": null,
+            "capture_id": "CAP-UNATTESTED-20261205",
+            "capture_group": "CAP-UNATTESTED-20261205",
+            "source_id": "src-unattested-01",
+            "copy_role": "unknown",
+            "mirror_of": null,
+            "mirror_verified": false,
+            "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+          },
+          "flow": {
+            "src_ip": "10.40.3.20",
+            "dst_ip": "10.40.3.10",
+            "src_port": 9000,
+            "dst_port": 52000,
+            "protocol": "tcp",
+            "src_mac": "02:43:43:00:00:20",
+            "dst_mac": "02:43:43:00:00:10"
+          },
+          "session_id": "SES-FIC-0001",
+          "session_extractor": "flow-expansion",
+          "session_attribution": "flow-expansion",
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_length": 0,
+          "payload_preview": "",
+          "frame_sha256": "3126135e01d05129287d9a20c11960ee586b51bde714b27753f535a20612b873",
+          "selection_rank": 5,
+          "frame": {
+            "__bytes_sha256__": "3126135e01d05129287d9a20c11960ee586b51bde714b27753f535a20612b873",
+            "length": 54
+          },
+          "record_header_raw": {
+            "__bytes_sha256__": "02a2a631b7bb88228d37f30990405199d303342139305b13d93475fe59ab314e",
+            "length": 16
+          },
+          "timestamp_iso": "2026-12-05T00:08:21.000Z"
+        }
+      ],
+      "lineage": [
+        {
+          "stage": "slice",
+          "candidate_records": 5,
+          "selected_records": 5,
+          "sampling_mode": "all",
+          "collection_point": null,
+          "session_id": "SES-FIC-0001"
+        }
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "kind": "cross-point-session",
+      "session_id": "SES-FIC-0001",
+      "message": "session 'SES-FIC-0001' appears under 2 isolated collection points ['CP-ALPHA', 'CP-BRAVO']; the same fictional id and overlapping time are not a cross-segment session. Results are split per collection point and no unique source is inferred.",
+      "unique_source_inferred": false,
+      "candidates": [
+        {
+          "collection_point": "CP-ALPHA",
+          "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+          "record_count": 15,
+          "source_ids": [
+            "src-alpha-cpa",
+            "src-mirror-alpha"
+          ],
+          "capture_ids": [
+            "CAP-CP-ALPHA-20261205"
+          ],
+          "attested": true
+        },
+        {
+          "collection_point": "CP-BRAVO",
+          "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+          "record_count": 10,
+          "source_ids": [
+            "src-bravo-cpb"
+          ],
+          "capture_ids": [
+            "CAP-CP-BRAVO-20261205"
+          ],
+          "attested": true
+        },
+        {
+          "collection_point": null,
+          "collection_point_label": null,
+          "record_count": 5,
+          "source_ids": [
+            "src-unattested-01"
+          ],
+          "capture_ids": [
+            "CAP-UNATTESTED-20261205"
+          ],
+          "attested": false
+        }
+      ]
+    },
+    {
+      "kind": "unattested-source",
+      "session_id": "SES-FIC-0001",
+      "message": "session 'SES-FIC-0001' also occurs in records without a reliable collection-point attribution; the source is reported as unattested and no collection point is guessed.",
+      "unique_source_inferred": false,
+      "candidates": [
+        {
+          "collection_point": "CP-ALPHA",
+          "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+          "record_count": 15,
+          "source_ids": [
+            "src-alpha-cpa",
+            "src-mirror-alpha"
+          ],
+          "capture_ids": [
+            "CAP-CP-ALPHA-20261205"
+          ],
+          "attested": true
+        },
+        {
+          "collection_point": "CP-BRAVO",
+          "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+          "record_count": 10,
+          "source_ids": [
+            "src-bravo-cpb"
+          ],
+          "capture_ids": [
+            "CAP-CP-BRAVO-20261205"
+          ],
+          "attested": true
+        },
+        {
+          "collection_point": null,
+          "collection_point_label": null,
+          "record_count": 5,
+          "source_ids": [
+            "src-unattested-01"
+          ],
+          "capture_ids": [
+            "CAP-UNATTESTED-20261205"
+          ],
+          "attested": false
+        }
+      ]
+    }
+  ],
+  "mirror_associations": [
+    {
+      "mirror_source_id": "src-mirror-alpha",
+      "mirror_path": "/Users/bill/领域专项项目/state/myspace-queue-20261206.1QZHiGkh/workspaces/ds20261205-myspace-py140-024/samples/forensic_scenario/pcaps/mirror_alpha_copy.pcap",
+      "origin_source_id": "src-alpha-cpa",
+      "origin_capture_id": "CAP-CP-ALPHA-20261205",
+      "declared_relation": "mirror-of",
+      "manifest_attested": true,
+      "hash_verified": true,
+      "content_match": true,
+      "verified": true,
+      "detail": "manifest declares mirror relationship and SHA-256 of mirror and origin recordings match byte-for-byte"
+    }
+  ],
+  "lineage": [
+    {
+      "stage": "ingest",
+      "input_count": 61,
+      "output_count": 61,
+      "note": "5 physical source(s), 6 pcap segment(s)"
+    },
+    {
+      "stage": "annotate-session",
+      "input_count": 61,
+      "output_count": 61,
+      "note": "14 payload marker(s), 47 flow-expanded record(s)"
+    },
+    {
+      "stage": "filter-content-time",
+      "input_count": 61,
+      "output_count": 30,
+      "note": "session/time/endpoint/payload predicates"
+    },
+    {
+      "stage": "filter-collection-point",
+      "input_count": 30,
+      "output_count": 30,
+      "note": "collection-point inclusion / unattested policy"
+    },
+    {
+      "stage": "group-slice-sample",
+      "input_count": 30,
+      "output_count": 30,
+      "note": "3 slice(s); sampling mode=all"
+    }
+  ],
+  "warnings": []
+}

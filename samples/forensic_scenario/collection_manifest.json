@@ -1,0 +1,59 @@
+{
+  "schema": "forensic-collection-manifest/1",
+  "case_id": "MYSPACE-PY140-024",
+  "note": "事故资料来自两个互相隔离的实验网段，会话编号为虚构且存在重叠时间；采集点归属只以本采集说明和显式映射为准，不得由载荷相同或文件名推断。镜像副本仅在本说明声明且离线 SHA-256 核验一致时方可明确关联。",
+  "time_reference": "All timestamps are synthetic and anchored at 2026-12-05T00:00:00Z (08:00 Asia/Shanghai).",
+  "sources": [
+    {
+      "source_id": "src-alpha-cpa",
+      "path": "pcaps/segment_alpha_cpA.pcap",
+      "collection_point": "CP-ALPHA",
+      "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+      "capture_id": "CAP-CP-ALPHA-20261205",
+      "role": "primary",
+      "sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+      "custody_note": "网段 A 镜像端口离线录制，经典 pcap 微秒精度；样例数据全部虚构。"
+    },
+    {
+      "source_id": "src-bravo-cpb",
+      "path": "pcaps/segment_bravo_cpB.pcap",
+      "collection_point": "CP-BRAVO",
+      "collection_point_label": "隔离实验网段 B（bravo 段）采集点",
+      "capture_id": "CAP-CP-BRAVO-20261205",
+      "role": "primary",
+      "sha256": "18d7ecc560f4e97145a527ad9cd23cdbe8ae919a239beb268a404715926a5c2d",
+      "custody_note": "网段 B 与网段 A 物理隔离，独立录制；复用虚构会话编号与重叠时间。"
+    },
+    {
+      "source_id": "src-mirror-alpha",
+      "path": "pcaps/mirror_alpha_copy.pcap",
+      "collection_point": "CP-ALPHA",
+      "collection_point_label": "隔离实验网段 A（alpha 段）采集点",
+      "capture_id": "CAP-CP-ALPHA-20261205",
+      "role": "mirror",
+      "mirror_of": "CAP-CP-ALPHA-20261205",
+      "origin_source_id": "src-alpha-cpa",
+      "sha256": "2a6510e700d4bef3a695539a986cd22a152da43893017245ace88cd6d77a3214",
+      "custody_note": "带可靠采集说明的镜像副本：归档时逐字节复制自 CP-ALPHA 原始录制，SHA-256 与原件一致。"
+    },
+    {
+      "source_id": "src-unattested-01",
+      "path": "pcaps/segment_unattested.pcap",
+      "collection_point": null,
+      "collection_point_label": null,
+      "capture_id": "CAP-UNATTESTED-20261205",
+      "role": "unknown",
+      "sha256": "b5bfad7b05df12b4700e2e67aeada52657baf9b19ddc6cd95c82f020881e01a2",
+      "custody_note": "来源不明的导出文件，缺少可靠采集说明；查询时不得推断其采集点。"
+    },
+    {
+      "source_id": "src-stitched-ab",
+      "path": "stitched/alpha_bravo_naive_concat.pcap",
+      "collection_point": null,
+      "capture_id": "CAP-STITCHED-AB-20261205",
+      "role": "stitched",
+      "sha256": "4133ff94e521cd861dbc08519205ed1835ed810cc7d97ec5d7fef7174095b595",
+      "custody_note": "测试用 naive 拼接文件（alpha 与 bravo 整文件二进制相接，含两个 pcap 全局头）；应由分段哈希匹配回 src-alpha-cpa / src-bravo-cpb。"
+    }
+  ]
+}
