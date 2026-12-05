@@ -4,6 +4,9 @@ Release History
 dev
 ---
 
+- Added `Response.iter_evidence` for quarantine-backed streaming downloads
+  with optional digest verification, early-close visibility, and resumable
+  unaudited offsets.
 - \[Short description of non-trivial change.\]
 
 

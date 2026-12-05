@@ -331,6 +331,41 @@ make the request within a ``with`` statement to ensure it's always closed::
     with requests.get('https://httpbin.org/get', stream=True) as r:
         # Do things with the response here.
 
+.. _verified-streaming-evidence:
+
+Verified Streaming Evidence
+---------------------------
+
+When a streamed body must be retained as local evidence, use
+:meth:`Response.iter_evidence() <requests.Response.iter_evidence>`.  The
+method records the response headers, writes incoming chunks to an isolated
+quarantine file, and only promotes the complete body to the requested
+destination after a source constraint succeeds::
+
+    expected_digest = '<sha256 hex digest supplied by the partner>'
+    with requests.get(url, stream=True) as r:
+        with r.iter_evidence(
+            'incoming/evidence.bin',
+            expected_digest=expected_digest,
+            quarantine_dir='incoming/.quarantine',
+        ) as evidence:
+            for chunk in evidence:
+                # The public file does not exist while this loop is running.
+                pass
+
+If the source ends early, raises, or fails verification, no destination file
+is published.  The bytes read so far remain available through
+:meth:`StreamEvidence.read_fragment() <requests.evidence.StreamEvidence.read_fragment>`
+and :attr:`StreamEvidence.resume_offset
+<requests.evidence.StreamEvidence.resume_offset>` records where an unaudited
+transfer stopped.  ``resume_headers()`` returns the corresponding ``Range``
+request header, and ``StreamEvidence.resume_from()`` can combine a ranged
+continuation with the retained prefix before the final digest check.
+
+The ``verify`` argument on :meth:`Response.iter_content()
+<requests.Response.iter_content>` applies the same source constraint to a
+normal iterator.  An early ``close()`` intentionally skips final verification.
+
 .. _keep-alive:
 
 Keep-Alive

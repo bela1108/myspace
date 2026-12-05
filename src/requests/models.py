@@ -13,6 +13,7 @@ import datetime
 # Implicit import within threads may cause LookupError when standard library is in a ZIP,
 # such as in Embedded Python. See https://github.com/psf/requests/issues/3578.
 import encodings.idna  # noqa: F401
+import os
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from io import UnsupportedOperation
 from typing import (
@@ -89,6 +90,7 @@ if TYPE_CHECKING:
 
     from .adapters import HTTPAdapter
     from .cookies import RequestsCookieJar
+    from .evidence import SourceVerifier, StreamEvidence
 
 #: The set of HTTP status codes that indicate an automatically
 #: processable redirect.
@@ -905,14 +907,26 @@ class Response:
 
     @overload
     def iter_content(
-        self, chunk_size: int | None = 1, decode_unicode: Literal[False] = False
+        self,
+        chunk_size: int | None = 1,
+        decode_unicode: Literal[False] = False,
+        *,
+        verify: SourceVerifier | None = None,
     ) -> Iterator[bytes]: ...
     @overload
     def iter_content(
-        self, chunk_size: int | None = 1, *, decode_unicode: Literal[True]
+        self,
+        chunk_size: int | None = 1,
+        *,
+        decode_unicode: Literal[True],
+        verify: SourceVerifier | None = None,
     ) -> Iterator[str | bytes]: ...
     def iter_content(
-        self, chunk_size: int | None = 1, decode_unicode: bool = False
+        self,
+        chunk_size: int | None = 1,
+        decode_unicode: bool = False,
+        *,
+        verify: SourceVerifier | None = None,
     ) -> Iterator[str | bytes]:
         """Iterates over the response data.  When stream=True is set on the
         request, this avoids reading the content at once into memory for
@@ -930,6 +944,10 @@ class Response:
         information from the response. If no encoding information is available,
         bytes will be returned. This can be bypassed by manually setting
         `encoding` on the response.
+
+        When ``verify`` is supplied, the verifier receives every body chunk
+        and is asked to confirm the completed body. Closing the iterator early
+        does not run verification because the missing suffix is unaudited.
         """
 
         def generate() -> Generator[bytes, None, None]:
@@ -971,10 +989,68 @@ class Response:
         else:
             chunks = generate()
 
+        if verify is not None:
+            chunks = self._verified_chunks(chunks, verify)
+
         if decode_unicode:
             chunks = stream_decode_response_unicode(chunks, self)
 
         return chunks
+
+    @staticmethod
+    def _verified_chunks(
+        chunks: Iterator[bytes], verify: SourceVerifier
+    ) -> Iterator[bytes]:
+        completed = False
+        verify.reset()
+        try:
+            for chunk in chunks:
+                verify.update(chunk)
+                yield chunk
+            completed = True
+        finally:
+            if completed:
+                verify.verify()
+
+    def iter_evidence(
+        self,
+        destination: str | os.PathLike[str] | None = None,
+        *,
+        expected_digest: str | bytes | None = None,
+        digest_algorithm: str = "sha256",
+        verifier: SourceVerifier | None = None,
+        expected_length: int | None = None,
+        quarantine_dir: str | os.PathLike[str] | None = None,
+        chunk_size: int = CONTENT_CHUNK_SIZE,
+        prefix: bytes | None = None,
+        on_headers: Callable[[StreamEvidence], None] | None = None,
+        on_close: Callable[[StreamEvidence], None] | None = None,
+        on_archive: Callable[[StreamEvidence], None] | None = None,
+    ) -> StreamEvidence:
+        """Consume this response as quarantined, optionally verified evidence.
+
+        The returned :class:`~requests.evidence.StreamEvidence` records the
+        confirmed headers, iterates the body into an isolated quarantine file,
+        observes any early close, and publishes a destination file only after
+        the complete body satisfies the configured source constraint.
+        """
+
+        from .evidence import StreamEvidence
+
+        return StreamEvidence(
+            self,
+            destination,
+            expected_digest=expected_digest,
+            digest_algorithm=digest_algorithm,
+            verifier=verifier,
+            expected_length=expected_length,
+            quarantine_dir=quarantine_dir,
+            chunk_size=chunk_size,
+            prefix=prefix,
+            on_headers=on_headers,
+            on_close=on_close,
+            on_archive=on_archive,
+        )
 
     @overload
     def iter_lines(

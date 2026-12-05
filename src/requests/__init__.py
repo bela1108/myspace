@@ -169,14 +169,18 @@ from .__version__ import (
     __version__,
 )
 from .api import delete, get, head, options, patch, post, put, request
+from .evidence import DigestVerifier, EvidenceState, SourceVerifier, StreamEvidence
 from .exceptions import (
     ConnectionError,
     ConnectTimeout,
+    EvidenceError,
+    EvidenceStateError,
     FileModeWarning,
     HTTPError,
     JSONDecodeError,
     ReadTimeout,
     RequestException,
+    SourceVerificationError,
     Timeout,
     TooManyRedirects,
     URLRequired,
@@ -188,6 +192,10 @@ from .status_codes import codes
 __all__ = (
     "ConnectionError",
     "ConnectTimeout",
+    "DigestVerifier",
+    "EvidenceError",
+    "EvidenceState",
+    "EvidenceStateError",
     "HTTPError",
     "JSONDecodeError",
     "PreparedRequest",
@@ -196,6 +204,9 @@ __all__ = (
     "RequestException",
     "Response",
     "Session",
+    "SourceVerificationError",
+    "SourceVerifier",
+    "StreamEvidence",
     "Timeout",
     "TooManyRedirects",
     "URLRequired",

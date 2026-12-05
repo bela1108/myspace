@@ -139,6 +139,31 @@ class StreamConsumedError(RequestException, TypeError):
     """The content for this response was already consumed."""
 
 
+class EvidenceError(RequestException):
+    """Base class for errors raised by the evidence streaming helpers."""
+
+
+class EvidenceStateError(EvidenceError, ValueError):
+    """The evidence stream was used outside its permitted lifecycle."""
+
+
+class SourceVerificationError(EvidenceError, ValueError):
+    """A streamed body did not satisfy its declared source constraint."""
+
+    def __init__(
+        self,
+        *args: Any,
+        expected: str | None = None,
+        actual: str | None = None,
+        algorithm: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        self.expected = expected
+        self.actual = actual
+        self.algorithm = algorithm
+        super().__init__(*args, **kwargs)
+
+
 class RetryError(RequestException):
     """Custom retries logic failed"""
 

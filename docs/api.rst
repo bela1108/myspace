@@ -36,6 +36,8 @@ Exceptions
 .. autoexception:: requests.ReadTimeout
 .. autoexception:: requests.Timeout
 .. autoexception:: requests.JSONDecodeError
+.. autoexception:: requests.EvidenceStateError
+.. autoexception:: requests.SourceVerificationError
 
 
 Request Sessions
@@ -56,6 +58,12 @@ Lower-Level Classes
 .. autoclass:: Response
    :inherited-members:
    :exclude-members: is_permanent_redirect
+
+.. autoclass:: requests.evidence.StreamEvidence
+   :members:
+
+.. autoclass:: requests.evidence.DigestVerifier
+   :members:
 
 
 Lower-Lower-Level Classes
