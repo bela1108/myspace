@@ -49,3 +49,9 @@ Advanced
 
 .. autofunction:: register_converter
 
+Replay comparison
+-----------------
+
+.. automodule:: aiosqlite.replay
+    :members:
+    :undoc-members:

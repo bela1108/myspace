@@ -22,6 +22,18 @@ from sqlite3 import (  # pylint: disable=redefined-builtin
 __author__ = "Amethyst Reese"
 from .__version__ import __version__
 from .core import connect, Connection, Cursor
+from .replay import (
+    BaselineChangedError,
+    ComparisonReport,
+    Evidence,
+    EvidenceKind,
+    EvidenceStatus,
+    MigrationPlan,
+    SchemaCatalog,
+    StreamingReplayComparator,
+    capture_source_read,
+    compare_replays,
+)
 
 __all__ = [
     "__version__",
@@ -34,6 +46,16 @@ __all__ = [
     "Connection",
     "Cursor",
     "Row",
+    "BaselineChangedError",
+    "ComparisonReport",
+    "Evidence",
+    "EvidenceKind",
+    "EvidenceStatus",
+    "MigrationPlan",
+    "SchemaCatalog",
+    "StreamingReplayComparator",
+    "capture_source_read",
+    "compare_replays",
     "Warning",
     "Error",
     "DatabaseError",
