@@ -1,0 +1,102 @@
+{
+  "generated_at_utc": "2026-12-05T19:57:22Z",
+  "tool": "forensic_annotation/provenance.py",
+  "taxonomy": {
+    "physical_read": "物理读到",
+    "rule_derived": "解释规则派生",
+    "missing": "资料缺失"
+  },
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "artifact": "pcapfile/test/test_data/http_conversation.pcap",
+      "sha256": "ec2d10b9def4de36db59cf6f1dd19f445aad1ba76030d1aa556da2b760214ca8",
+      "bytes": 4492,
+      "kind": "pcap",
+      "role": "仓库随附 libpcap 捕获：28 帧完整 HTTP 会话（批准过滤样本）"
+    },
+    {
+      "evidence_id": "E2",
+      "artifact": "samples/ip.pkt",
+      "sha256": "f27b7e42eea8c43dd7e98ecfe62905d755ea757a6f71de9043a8f46d44c5c4f5",
+      "bytes": 20,
+      "kind": "raw_ip",
+      "role": "20 字节小片段：仅完整 IPv4 固定头，IP 声明总长 64"
+    },
+    {
+      "evidence_id": "E3",
+      "artifact": "samples/full_frame_ip_tcp.pkt",
+      "sha256": "84a0338f450bb1ebb243ed9dfd1e82575a2065fca514068cb80ea1e1ee526e63",
+      "bytes": 74,
+      "kind": "raw_eth",
+      "role": "74 字节完整 Ethernet+IPv4+TCP(SYN-ACK) 参照帧"
+    }
+  ],
+  "frame_rows": 30,
+  "ledger_entries": 1765,
+  "class_counts": {
+    "physical_read": 894,
+    "rule_derived": 838,
+    "missing": 33
+  },
+  "by_artifact": {
+    "pcapfile/test/test_data/http_conversation.pcap": {
+      "physical_read": 857,
+      "rule_derived": 797,
+      "missing": 0
+    },
+    "samples/ip.pkt": {
+      "physical_read": 12,
+      "rule_derived": 15,
+      "missing": 27
+    },
+    "samples/full_frame_ip_tcp.pkt": {
+      "physical_read": 25,
+      "rule_derived": 26,
+      "missing": 6
+    }
+  },
+  "truncation_findings": [
+    {
+      "evidence_id": "E2",
+      "artifact": "samples/ip.pkt",
+      "frame_no": "",
+      "findings": [
+        "IP bytes 20 < total_len 64",
+        "transport header bytes missing"
+      ],
+      "l3_endpoint_pair": "192.168.2.47 <-> 173.194.37.82"
+    }
+  ],
+  "pypcapfile_crosscheck": {
+    "match": 733,
+    "mismatch": 0,
+    "pypcapfile_raises_struct_error": 1,
+    "other": 0
+  },
+  "crosscheck_mismatches": [],
+  "rulings": [
+    {
+      "code": "complete_combination_testimony",
+      "statement": "完整帧中 pcap 记录头、Ethernet、IPv4、TCP/UDP 直读字段经 pypcapfile 交叉核验一致，其字段组合来源充分，可用于正式证词；点分地址、标志名、端口服务名等派生列仅作呈现与参考。"
+    },
+    {
+      "code": "derived_columns_reference_only",
+      "statement": "已许可查看的派生显示列（格式化 MAC/IP、标志命名、协议/端口查表、校验和核验、HTTP 头）可作线索与归档核对，不能脱离其直读来源单独作为身份依据。"
+    },
+    {
+      "code": "short_frame_l3_archive",
+      "statement": "samples/ip.pkt 为 20 字节短帧，IPv4 固定头 20 字节完整且校验和 0xc5bc 核验通过；源/目的地址、TTL、协议号、ID、标志等网络层字段可用于归档核对。"
+    },
+    {
+      "code": "backfilled_transport_inadmissible",
+      "statement": "该短帧 IP 声明总长 64 但实读仅 20 字节，TCP 头 0 字节可得，pypcapfile 解码 TCP 时抛 struct.error；表格中补写的 TCP 端口/序号/标志等传输层结果无本帧字节来源，不得作为身份采信依据，也不得用完整参照帧 E3 的五元组回填本帧。"
+    }
+  ],
+  "outputs": [
+    "frame_table.csv",
+    "field_provenance.csv",
+    "column_provenance.csv",
+    "provenance_summary.json"
+  ]
+}

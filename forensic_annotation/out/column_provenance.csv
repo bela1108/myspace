@@ -1,0 +1,61 @@
+column,display_name_zh,layer,provenance_class,provenance_zh,read_source,interpretation_rule,pypcapfile_ref,testimony_use
+evidence_id,证据编号,container,physical_read,物理读到,证据集合分配,证据登记,evidence registry,read_core
+artifact,证据文件,container,physical_read,物理读到,工作区样本路径,证据登记,-,read_core
+frame_no,帧序号,container,physical_read,物理读到,pcap 记录顺序或样本序号,记录顺序,pcapfile.packets index,read_core
+container,容器类型,container,rule_derived,解释规则派生,文件格式判定,magic/扩展名规则,savefile._load_savefile_header,derived_reference
+pcap_ts_utc,pcap时间(UTC),pcap_record,rule_derived,解释规则派生,记录头 ts_sec+ts_usec,Unix 时间戳换算 UTC ISO-8601,pcap_packet.timestamp/timestamp_us,derived_reference
+pcap_ts_sec,时间戳秒,pcap_record,physical_read,物理读到,pcap 记录头 0:4,struct <I 直读,pcap_packet.timestamp,read_core
+pcap_ts_usec,时间戳微秒,pcap_record,physical_read,物理读到,pcap 记录头 4:8,struct <I 直读,pcap_packet.timestamp_us,read_core
+caplen,捕获长度 caplen,pcap_record,physical_read,物理读到,pcap 记录头 8:12,struct <I = incl_len,pcap_packet.capture_len,read_core
+origlen,原始长度 origlen,pcap_record,physical_read,物理读到,pcap 记录头 12:16,struct <I = orig_len,pcap_packet.packet_len,read_core
+record_truncated,记录级截断,pcap_record,rule_derived,解释规则派生,caplen 与 origlen,caplen < origlen 判定,savefile._read_a_packet,verification
+eth_dst,以太网目的MAC,ethernet,rule_derived,解释规则派生,帧字节 0:6,6 字节格式化为 aa:bb:cc:dd:ee:ff,Ethernet.dst (bytearray),derived_reference
+eth_src,以太网源MAC,ethernet,rule_derived,解释规则派生,帧字节 6:12,6 字节格式化为 aa:bb:cc:dd:ee:ff,Ethernet.src (bytearray),derived_reference
+eth_type,EtherType,ethernet,physical_read,物理读到,帧字节 12:14,struct !H 直读,Ethernet.type,read_core
+eth_type_name,以太类型名称,ethernet,rule_derived,解释规则派生,EtherType 查表,payload_type: 0x0800 -> IPv4,ethernet.payload_type,lookup_reference
+ip_version,IP版本,ipv4,physical_read,物理读到,IP 首字节高 4 位,wire 位域直读(必须=4),IP.v,read_core
+ip_ihl,IHL(32位字),ipv4,physical_read,物理读到,IP 首字节低 4 位,wire 位域直读,IP.hl,read_core
+ip_header_len,IP头长度(字节),ipv4,rule_derived,解释规则派生,IHL,IHL*4,IP payload_start=hl*4,derived_reference
+ip_tos,TOS/DSCP字节,ipv4,physical_read,物理读到,IP 字节 1,struct !B 直读,IP.tos,read_core
+ip_dscp,DSCP,ipv4,rule_derived,解释规则派生,TOS 高 6 位,tos>>2 (RFC2474),- (库未暴露),derived_reference
+ip_ecn,ECN,ipv4,rule_derived,解释规则派生,TOS 低 2 位,tos&0x03 (RFC3168),- (库未暴露),derived_reference
+ip_total_len,IP总长度(声明),ipv4,physical_read,物理读到,IP 字节 2:4,struct !H 直读,IP.len,read_core
+ip_id,IP标识 ID,ipv4,physical_read,物理读到,IP 字节 4:6,struct !H 直读,IP.id,read_core
+ip_flags,IP标志(3位原值),ipv4,physical_read,物理读到,IP 字节 6:8 高 3 位,16bit 字段 >>13,IP.flags,read_core
+ip_flags_name,IP标志名称,ipv4,rule_derived,解释规则派生,flags 位域,R/DF/MF 位命名 (RFC791),- (库仅给整数),derived_reference
+ip_frag_off,片偏移,ipv4,physical_read,物理读到,IP 字节 6:8 低 13 位,16bit 字段 &0x1fff,IP.off,read_core
+ip_ttl,TTL,ipv4,physical_read,物理读到,IP 字节 8,struct !B 直读,IP.ttl,read_core
+ip_protocol,协议号,ipv4,physical_read,物理读到,IP 字节 9,struct !B 直读,IP.p,read_core
+ip_protocol_name,协议名称,ipv4,rule_derived,解释规则派生,协议号查表,"6->TCP, 17->UDP",ip.payload_type,lookup_reference
+ip_checksum,IP校验和(原值),ipv4,physical_read,物理读到,IP 字节 10:12,struct !H 直读,IP.sum,read_core
+ip_checksum_valid,IP校验和核验,ipv4,rule_derived,解释规则派生,整个 IP 头,RFC1071 反码求和重算比对,- (库只存值不核验),verification
+ip_src,源IP(点分),ipv4,rule_derived,解释规则派生,IP 字节 12:16 的 u32,u32 -> dotted-quad (parse_ipv4),IP.src + parse_ipv4,derived_reference
+ip_dst,目的IP(点分),ipv4,rule_derived,解释规则派生,IP 字节 16:20 的 u32,u32 -> dotted-quad (parse_ipv4),IP.dst + parse_ipv4,derived_reference
+ip_options,IP选项解码,ipv4,rule_derived,解释规则派生,IHL>5 时的选项字节,按 option kind/length 规则解码,IP.opt / parse_options,derived_reference
+ip_captured_bytes,实读IP层字节数,ipv4,rule_derived,解释规则派生,捕获帧中 IP 起始到帧尾,切片长度计数,pcap_packet.capture_len,verification
+ip_declared_payload,声明IP载荷字节,ipv4,rule_derived,解释规则派生,IP.total_len 与 IHL,total_len - header_len,IP.len/IP.hl,derived_reference
+ip_l3_truncated,网络层截断,ipv4,rule_derived,解释规则派生,实读 IP 字节 vs 声明总长度,captured_ip_bytes < total_len 判定,- (库无截断模型),archive_crosscheck
+tcp_src_port,TCP源端口,tcp,physical_read,物理读到,TCP 头字节 0:2,struct !H 直读,TCP.src_port,read_core
+tcp_dst_port,TCP目的端口,tcp,physical_read,物理读到,TCP 头字节 2:4,struct !H 直读,TCP.dst_port,read_core
+tcp_seq,TCP序列号,tcp,physical_read,物理读到,TCP 头字节 4:8,struct !I 直读,TCP.seqnum,read_core
+tcp_ack,TCP确认号,tcp,physical_read,物理读到,TCP 头字节 8:12,struct !I 直读,TCP.acknum,read_core
+tcp_data_offset,TCP头长度(字节),tcp,rule_derived,解释规则派生,TCP 字节 12 高 4 位,data_offset_nibble*4,TCP.data_offset,derived_reference
+tcp_flags_raw,TCP标志字节(hex),tcp,physical_read,物理读到,TCP 字节 13,struct !B 直读,TCP 标志位来源字节,read_core
+tcp_flags,TCP标志(位解码),tcp,rule_derived,解释规则派生,TCP 字节 13 位掩码,URG/ACK/PSH/RST/SYN/FIN 按 RFC793 掩码,TCP.urg/ack/psh/rst/syn/fin,derived_reference
+tcp_flags_str,TCP标志简写,tcp,rule_derived,解释规则派生,已解码标志位,S/A/R/F/U/P 拼接规则,TCP.__str__,lookup_reference
+tcp_window,TCP窗口,tcp,physical_read,物理读到,TCP 头字节 14:16,struct !H 直读,TCP.win,read_core
+tcp_checksum,TCP校验和(原值),tcp,physical_read,物理读到,TCP 头字节 16:18,struct !H 直读,TCP.sum,read_core
+tcp_checksum_valid,TCP校验和核验,tcp,rule_derived,解释规则派生,TCP 段 + IPv4 伪头,RFC1071 + 伪头重算比对,- (库只存值不核验),verification
+tcp_urgent,TCP紧急指针,tcp,physical_read,物理读到,TCP 头字节 18:20,struct !H 直读,库未暴露(tcp.py 注释保留),read_core
+tcp_options,TCP选项解码,tcp,rule_derived,解释规则派生,data_offset 之后的选项区,kind/length 规则(MSS/WScale/SACK/TS),TCP.opt,derived_reference
+tcp_payload_len,TCP载荷字节,tcp,rule_derived,解释规则派生,TCP 头之后到帧尾,len(raw[data_offset:]),len(TCP.payload),derived_reference
+tcp_service,端口服务(查表参考),tcp,rule_derived,解释规则派生,端口查表,常见端口名规则,- (库无服务表),lookup_reference
+transport_truncated,传输层截断,tcp,rule_derived,解释规则派生,IP 载荷实读字节 vs 最小头,tcp_avail<20 判定,TCP.__init__ 对短缓冲抛 struct.error,archive_crosscheck
+udp_src_port,UDP源端口,udp,physical_read,物理读到,UDP 头字节 0:2,struct !H 直读,UDP.src_port,read_core
+udp_dst_port,UDP目的端口,udp,physical_read,物理读到,UDP 头字节 2:4,struct !H 直读,UDP.dst_port,read_core
+udp_len,UDP长度,udp,physical_read,物理读到,UDP 头字节 4:6,struct !H 直读,UDP.len,read_core
+udp_checksum,UDP校验和(原值),udp,physical_read,物理读到,UDP 头字节 6:8,struct !H 直读,UDP.sum,read_core
+app_summary,应用层摘要,payload,rule_derived,解释规则派生,TCP/UDP 载荷字节,HTTP 报文/文本规则解析,TCP.payload,derived_reference
+l3_endpoint_pair,网络层端点对,derived,rule_derived,解释规则派生,ip_src+ip_dst 直读字段组合,端点对组合规则,IP.src/IP.dst + parse_ipv4,archive_crosscheck
+flow_five_tuple,五元组,derived,rule_derived,解释规则派生,IP 两端 + 传输端口 + 协议,5 字段组合;任一直读字段缺失则不可成立,跨层组合,read_core
+source_combo,来源充分的字段组合,derived,rule_derived,解释规则派生,本帧各层齐备情况,来源充分性判定规则,annotation 层裁定,read_core
