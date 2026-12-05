@@ -10,6 +10,7 @@ can be utilized, please see :ref:`narrative` instead.
     :maxdepth: 1
 
     api
+    comparison
     builder
     uri
     validators

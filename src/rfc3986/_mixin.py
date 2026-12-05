@@ -10,6 +10,11 @@ from . import uri
 from . import validators
 from ._typing_compat import Self as _Self
 
+if t.TYPE_CHECKING:
+    from .comparison import Comparison
+    from .comparison import ComparisonRecord
+    from .comparison import EquivalenceAssertion
+
 
 class _AuthorityInfo(t.TypedDict):
     """A typed dict for the authority info triple: userinfo, host, and port."""
@@ -270,6 +275,25 @@ class URIMixin:
         :rtype: bool
         """
         return tuple(self.normalize()) == tuple(other_ref.normalize())
+
+    def compare(
+        self,
+        other: t.Union[
+            str, bytes, "uri.URIReference", "ComparisonRecord"
+        ],
+        base_uri: t.Union[str, "uri.URIReference", None] = None,
+        assertions: t.Iterable["EquivalenceAssertion"] = (),
+    ) -> "Comparison":
+        """Return a three-valued comparison with review evidence."""
+        from .comparison import ComparisonRecord
+        from .comparison import compare as compare_references
+
+        return compare_references(
+            ComparisonRecord(self, source="observed"),
+            other,
+            base_uri=base_uri,
+            assertions=assertions,
+        )
 
     def resolve_with(  # noqa: C901
         self,

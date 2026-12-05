@@ -27,6 +27,13 @@ from .api import is_valid_uri
 from .api import normalize_uri
 from .api import uri_reference
 from .api import urlparse
+from .comparison import Comparison
+from .comparison import ComparisonEvidence
+from .comparison import ComparisonReason
+from .comparison import ComparisonRecord
+from .comparison import ComparisonResult
+from .comparison import EquivalenceAssertion
+from .comparison import compare
 from .parseresult import ParseResult
 
 __title__ = "rfc3986"
@@ -45,6 +52,13 @@ __all__ = (
     "uri_reference",
     "iri_reference",
     "urlparse",
+    "compare",
+    "Comparison",
+    "ComparisonEvidence",
+    "ComparisonReason",
+    "ComparisonRecord",
+    "ComparisonResult",
+    "EquivalenceAssertion",
     "__title__",
     "__author__",
     "__author_email__",
