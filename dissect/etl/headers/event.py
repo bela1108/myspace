@@ -174,6 +174,11 @@ class EventHeader(Header):
         return EventDescriptor(self.header)
 
     @property
+    def id(self) -> int:
+        """The event descriptor identifier."""
+        return self.header.Id
+
+    @property
     def header_extensions(self) -> list[EventHeaderExtendedDataItem]:
         """A list with all the extended data items for this Event."""
         return self._read_extensions()

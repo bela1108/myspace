@@ -232,10 +232,10 @@ class Event:
         self._manifest = event_manifest
         self._event = None
 
-        # Not every header has an opcode and version, so check it like this.
-        opcode = getattr(header, "opcode", None)
+        # Not every header has an event identifier and version, so check it like this.
+        event_id = getattr(header, "id", None)
         version = getattr(header, "version", None)
-        key = (opcode, version)
+        key = (event_id, version)
 
         if event_manifest:
             try:
@@ -274,7 +274,7 @@ class Event:
         The event data is from a specific manifest file if it exists.
         """
         event_values = self._header.additional_header_fields()
-        struct_events = self._struct._values if self._struct else {}
+        struct_events = self._struct.__values__ if self._struct else {}
 
         # Pretty print Instance values.
         update_event = {}

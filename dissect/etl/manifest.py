@@ -70,6 +70,7 @@ class EtwPointer(VariableType):
         cls.size = 8
         cls.type = cls.cs.uint64
 
+    @classmethod
     def as_32bit(cls):
         if cls.size == 4:
             return
@@ -141,10 +142,21 @@ EVENTS = {{
 """
 
 FIELD_MAP = {
+    "AnsiString": "char {name}[]",
+    "Binary": "char {name}[]",
     "Boolean": "uint8 {name}",
+    "Double": "double {name}",
+    "FILETIME": "uint64 {name}",
+    "Float": "float {name}",
     "GUID": "char {name}[16]",
+    "HexInt32": "uint32 {name}",
+    "HexInt64": "uint64 {name}",
     "IPAddrV4": "uint32 {name}",
     "IPAddrV6": "char {name}[16]",
+    "Int8": "int8 {name}",
+    "Int16": "int16 {name}",
+    "Int32": "int32 {name}",
+    "Int64": "int64 {name}",
     "Pointer": "EtwPointer {name}",
     "SInt8": "int8 {name}",
     "SInt16": "int16 {name}",
@@ -155,6 +167,11 @@ FIELD_MAP = {
     "String": "char {name}[]",
     "SYSTEMTIME": "SYSTEMTIME {name}",
     "SID": "SID {name}",
+    "UInt8": "uint8 {name}",
+    "UInt16": "uint16 {name}",
+    "UInt32": "uint32 {name}",
+    "UInt64": "uint64 {name}",
+    "WChar": "wchar {name}",
     "WString": "wchar {name}[]",
     "UnicodeString": "wchar {name}[]",
 }
@@ -175,20 +192,23 @@ def lookup(guid: UUID) -> types.ModuleType:
     try:
         mod = importlib.import_module(f"{MODPATH}.{{{guid}}}")
     except ImportError:
-        pass
+        mod = None
     else:
         CACHE[guid] = mod
         return mod
 
     try:
         mod = compile_xml(guid, get_resource_string(f"manifests/xml/{{{guid}}}.xml"))
-    except IOError:
-        pass
-    else:
-        CACHE[guid] = mod
-        return mod
+    except Exception as err:
+        # A missing manifest means the provider is unknown to this parser.
+        # A manifest that cannot be compiled describes a schema we do not
+        # support; treat it the same way on the lookup path so callers can
+        # degrade gracefully instead of failing the whole trace. compile_xml
+        # itself still raises the original error for direct diagnostics.
+        raise ManifestNotFoundError(guid) from err
 
-    raise ManifestNotFoundError(guid)
+    CACHE[guid] = mod
+    return mod
 
 
 def compile_file(guid: UUID, path: str) -> types.ModuleType:
