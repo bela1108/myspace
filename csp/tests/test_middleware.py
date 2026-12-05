@@ -1,9 +1,14 @@
+from collections.abc import Iterator
+
 from django.http import (
     HttpResponse,
+    HttpResponseNotModified,
     HttpResponseNotFound,
     HttpResponseServerError,
+    JsonResponse,
+    StreamingHttpResponse,
 )
-from django.template import Context, Template, engines
+from django.template import Context, Engine, Template, engines
 from django.test import RequestFactory
 from django.test.utils import override_settings
 
@@ -12,6 +17,7 @@ import pytest
 from csp.constants import HEADER, HEADER_REPORT_ONLY, SELF
 from csp.exceptions import CSPNonceError
 from csp.middleware import CheckableLazyObject, CSPMiddleware
+from csp.tests.failing_template import TemplateRenderError
 from csp.tests.utils import response
 
 mw = CSPMiddleware(response())
@@ -287,3 +293,166 @@ def test_set_nonce_access_after_middleware_is_ok() -> None:
     mw.process_response(request, HttpResponse())
     assert bool(getattr(request, "csp_nonce", False)) is True
     assert str(getattr(request, "csp_nonce")) == nonce
+
+
+def aborting_engine() -> Engine:
+    # A standalone engine whose `abort_rendering` tag always raises while rendering,
+    # so nonce allocation around an aborted render can be observed without views.
+    return Engine(libraries={"failing_template": "csp.tests.failing_template"})
+
+
+class TestNonceLifecycle:
+    """Regression tests for when a nonce is (and is not) allocated to a request."""
+
+    def test_streaming_response_does_not_allocate_nonce(self) -> None:
+        # A generator-backed response never renders a body through the middleware,
+        # so a nonce that was not touched must not be allocated.
+        def body() -> Iterator[bytes]:
+            yield b"chunk-1"
+            yield b"chunk-2"
+
+        request = rf.get("/health/")
+        mw.process_request(request)
+        streaming_response = StreamingHttpResponse(body())
+
+        processed = mw.process_response(request, streaming_response)
+
+        assert getattr(request, "_csp_nonce", None) is None
+        assert "nonce-" not in processed[HEADER]
+        assert bool(getattr(request, "csp_nonce", True)) is False
+        with pytest.raises(CSPNonceError):
+            str(getattr(request, "csp_nonce"))
+        # The middleware must not consume the streaming stand-in for the response body.
+        assert b"".join(streaming_response.streaming_content) == b"chunk-1chunk-2"
+
+    def test_streaming_response_keeps_existing_nonce_for_its_request(self) -> None:
+        # Once a value exists it belongs to the current request, including generators.
+        request = rf.get("/")
+        mw.process_request(request)
+        nonce = str(getattr(request, "csp_nonce"))
+
+        processed = mw.process_response(request, StreamingHttpResponse(iter([b"body"])))
+
+        assert f"nonce-{nonce}" in processed[HEADER]
+        assert bool(getattr(request, "csp_nonce")) is True
+        assert str(getattr(request, "csp_nonce")) == nonce
+
+    def test_json_health_response_does_not_allocate_nonce(self) -> None:
+        # A read-only JSON health response needs no body nonce and must not create one.
+        request = rf.get("/health/")
+        mw.process_request(request)
+        json_response = JsonResponse({"status": "ok"})
+
+        processed = mw.process_response(request, json_response)
+
+        assert json_response.content == b'{"status": "ok"}'
+        assert getattr(request, "_csp_nonce", None) is None
+        assert "nonce-" not in processed[HEADER]
+        with pytest.raises(CSPNonceError):
+            str(getattr(request, "csp_nonce"))
+
+    def test_bodyless_response_does_not_allocate_nonce(self) -> None:
+        # A 304 Not Modified response carries no body, so it cannot bypass nonce rules.
+        request = rf.get("/")
+        mw.process_request(request)
+
+        processed = mw.process_response(request, HttpResponseNotModified())
+
+        assert getattr(request, "_csp_nonce", None) is None
+        assert "nonce-" not in processed[HEADER]
+        with pytest.raises(CSPNonceError):
+            str(getattr(request, "csp_nonce"))
+
+    def test_bodyless_response_keeps_existing_nonce_for_its_request(self) -> None:
+        request = rf.get("/")
+        mw.process_request(request)
+        nonce = str(getattr(request, "csp_nonce"))
+
+        processed = mw.process_response(request, HttpResponseNotModified())
+
+        assert f"nonce-{nonce}" in processed[HEADER]
+        assert str(getattr(request, "csp_nonce")) == nonce
+
+    def test_aborted_render_before_nonce_access_does_not_allocate_nonce(self) -> None:
+        # Rendering aborts before the nonce is read: no value must ever be created,
+        # and post-response diagnostics cannot conjure one.
+        engine = aborting_engine()
+        request = rf.get("/")
+        mw.process_request(request)
+        template = engine.from_string("{% load failing_template %}{% abort_rendering %}{{ request.csp_nonce }}")
+
+        with pytest.raises(TemplateRenderError):
+            template.render(Context({"request": request}))
+
+        assert getattr(request, "_csp_nonce", None) is None
+        processed = mw.process_response(request, HttpResponse())
+        assert "nonce-" not in processed[HEADER]
+        with pytest.raises(CSPNonceError):
+            str(getattr(request, "csp_nonce"))
+
+    def test_aborted_render_after_nonce_access_keeps_value_for_its_request(self) -> None:
+        # Rendering aborts after the nonce was read: the successful allocation is kept
+        # by this request and written into its own header.
+        engine = aborting_engine()
+        request = rf.get("/")
+        mw.process_request(request)
+        template = engine.from_string("{{ request.csp_nonce }}{% load failing_template %}{% abort_rendering %}")
+
+        with pytest.raises(TemplateRenderError):
+            template.render(Context({"request": request}))
+
+        nonce = str(getattr(request, "csp_nonce"))
+        processed = mw.process_response(request, HttpResponse())
+        assert processed[HEADER] == f"default-src 'self' 'nonce-{nonce}'"
+        assert str(getattr(request, "csp_nonce")) == nonce
+
+    def test_response_retry_without_nonce_does_not_allocate_nonce(self) -> None:
+        # Re-running response processing must not become a side channel that creates a nonce.
+        request = rf.get("/")
+        mw.process_request(request)
+
+        first = mw.process_response(request, HttpResponse())
+        second = mw.process_response(request, HttpResponse())
+
+        assert getattr(request, "_csp_nonce", None) is None
+        assert "nonce-" not in first[HEADER]
+        assert "nonce-" not in second[HEADER]
+        with pytest.raises(CSPNonceError):
+            str(getattr(request, "csp_nonce"))
+
+    def test_response_retry_with_nonce_keeps_value_for_its_request(self) -> None:
+        request = rf.get("/")
+        mw.process_request(request)
+        nonce = str(getattr(request, "csp_nonce"))
+
+        first = mw.process_response(request, HttpResponse())
+        second = mw.process_response(request, HttpResponse())
+
+        assert f"nonce-{nonce}" in first[HEADER]
+        assert second[HEADER] == first[HEADER]
+        assert str(getattr(request, "csp_nonce")) == nonce
+
+    def test_failed_request_cannot_observe_another_request_nonce_in_diagnostics(self) -> None:
+        # A successful template consumes only its own request's nonce; a separate request
+        # whose render aborts before reading a nonce can neither allocate nor observe it.
+        engine = aborting_engine()
+
+        successful_request = rf.get("/")
+        mw.process_request(successful_request)
+        successful_nonce = str(getattr(successful_request, "csp_nonce"))
+        successful_response = mw.process_response(successful_request, HttpResponse())
+        assert f"nonce-{successful_nonce}" in successful_response[HEADER]
+
+        failed_request = rf.get("/")
+        mw.process_request(failed_request)
+        with pytest.raises(TemplateRenderError):
+            engine.from_string("{% load failing_template %}{% abort_rendering %}").render(
+                Context({"request": failed_request})
+            )
+        failed_response = mw.process_response(failed_request, HttpResponse())
+
+        assert getattr(failed_request, "_csp_nonce", None) is None
+        assert successful_nonce not in failed_response[HEADER]
+        assert "nonce-" not in failed_response[HEADER]
+        with pytest.raises(CSPNonceError):
+            str(getattr(failed_request, "csp_nonce"))
