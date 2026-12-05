@@ -15,6 +15,7 @@
 """VT module."""
 
 from .client import *
+from .controlled import *
 from .error import *
 from .feed import *
 from .iterator import *
