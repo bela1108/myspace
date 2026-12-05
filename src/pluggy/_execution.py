@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from typing import TypeAlias
 import warnings
 
+from ._credentials import project_hook_argument
 from ._impl import HookImpl
 from ._result import HookCallError
 from ._result import Result
@@ -104,10 +105,21 @@ def _multicall(
     try:  # run impl and wrapper setup functions in a loop
         for hook_impl in reversed(hook_impls):
             try:
-                args = [caller_kwargs[argname] for argname in hook_impl.argnames]
+                args = [
+                    project_hook_argument(
+                        hook_impl,
+                        argname,
+                        caller_kwargs[argname],
+                    )
+                    for argname in hook_impl.argnames
+                ]
                 if hook_impl.kwargnames:
                     kwargs = {
-                        argname: caller_kwargs[argname]
+                        argname: project_hook_argument(
+                            hook_impl,
+                            argname,
+                            caller_kwargs[argname],
+                        )
                         for argname in hook_impl.kwargnames
                         if argname in caller_kwargs
                     } or None

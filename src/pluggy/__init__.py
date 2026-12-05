@@ -1,5 +1,10 @@
 __all__ = [
     "HookCallError",
+    "CredentialAuditLog",
+    "CredentialDecision",
+    "CredentialEvent",
+    "CredentialLoadFailure",
+    "CredentialRegistry",
     "HookCaller",
     "HookImpl",
     "HookRelay",
@@ -7,13 +12,22 @@ __all__ = [
     "HookimplOpts",
     "HookspecMarker",
     "HookspecOpts",
+    "LoadCredential",
     "PluggyTeardownRaisedWarning",
     "PluggyWarning",
     "PluginManager",
     "PluginValidationError",
+    "PlatformApproval",
     "Result",
     "__version__",
 ]
+from ._credentials import CredentialAuditLog
+from ._credentials import CredentialDecision
+from ._credentials import CredentialEvent
+from ._credentials import CredentialLoadFailure
+from ._credentials import CredentialRegistry
+from ._credentials import LoadCredential
+from ._credentials import PlatformApproval
 from ._hooks import HookCaller
 from ._hooks import HookImpl
 from ._hooks import HookimplMarker

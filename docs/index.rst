@@ -1028,6 +1028,39 @@ to make normal, :py:meth:`~pluggy.HookCaller.call_historic`, or
 :py:meth:`~pluggy.HookCaller.call_extra` calls as necessary.
 
 
+Instance-scoped load credentials
+--------------------------------
+
+When several plugin instances share one business name, registration name
+alone is not enough to decide which instance may receive sensitive hook
+arguments. Attach a :class:`~pluggy.LoadCredential` when registering an
+instance. The credential keeps the concrete ``instance_id``, logical
+``business_name``, ``spec_version``, signed-master state, and the exact
+fields granted by :class:`~pluggy.PlatformApproval` separate.
+
+.. code-block:: python
+
+    credential = pluggy.LoadCredential(
+        instance_id="approval-primary-1",
+        business_name="approval",
+        spec_version="1.0",
+        platform_approved=True,
+        approved_fields=frozenset({"recipient"}),
+        signed_master=True,
+    )
+    pm.register(primary_plugin, name="approval-primary", credential=credential)
+
+The credential registry projects protected arguments for each implementation
+at call time. An approved instance whose platform scope contains
+``recipient`` receives the value; a duplicate, disabled, version-mismatched,
+unsigned, or failed-startup candidate receives the configured redaction
+value (``None`` by default). Ordinary arguments and hooks without protected
+parameters follow the normal Pluggy path. Decisions are available from
+``pm.credentials.decisions`` and ``pm.credentials.audit_log``. The same
+projection applies to a cached ``HookCaller`` and to a previously obtained
+:meth:`~pluggy.PluginManager.subset_hook_caller` because both dispatch through
+the manager.
+
 .. _tracing:
 
 Built-in tracing

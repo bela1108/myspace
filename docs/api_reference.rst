@@ -12,6 +12,26 @@ API Reference
     :show-inheritance:
     :members:
 
+Credential load credentials
+---------------------------
+
+.. autoclass:: pluggy.LoadCredential
+    :members:
+
+.. autoclass:: pluggy.PlatformApproval
+    :members:
+
+.. autoclass:: pluggy.CredentialRegistry
+    :members:
+
+.. autoclass:: pluggy.CredentialDecision
+    :members:
+
+.. autoclass:: pluggy.CredentialAuditLog
+    :members:
+
+.. autoclass:: pluggy.CredentialLoadFailure
+    :members:
 .. autodecorator:: pluggy.HookspecMarker
 
 .. autodecorator:: pluggy.HookimplMarker

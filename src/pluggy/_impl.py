@@ -28,6 +28,7 @@ class HookImpl:
 
     __slots__ = (
         "argnames",
+        "credential_id",
         "function",
         "hookwrapper",
         "kwargnames",
@@ -48,6 +49,7 @@ class HookImpl:
         hook_impl_opts: HookimplOpts,
         *,
         is_staticmethod: bool = False,
+        credential_id: str | None = None,
     ) -> None:
         """:meta private:"""
         #: The hook implementation function.
@@ -64,6 +66,8 @@ class HookImpl:
         self.opts: Final = hook_impl_opts
         #: The name of the plugin which defined this hook implementation.
         self.plugin_name: Final = plugin_name
+        #: The load-credential instance bound at registration, if any.
+        self.credential_id: Final[str | None] = credential_id
         #: Whether the hook implementation is a :ref:`wrapper <hookwrapper>`.
         self.wrapper: Final = hook_impl_opts["wrapper"]
         #: Whether the hook implementation is an :ref:`old-style wrapper

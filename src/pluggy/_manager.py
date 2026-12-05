@@ -16,6 +16,10 @@ import warnings
 from . import _tracing
 from ._callers import _multicall
 from ._compat import DistFacade
+from ._credentials import credential_dispatch
+from ._credentials import CredentialLoadFailure
+from ._credentials import CredentialRegistry
+from ._credentials import LoadCredential
 from ._hooks import _HookImplFunction
 from ._hooks import _Namespace
 from ._hooks import _Plugin
@@ -155,9 +159,19 @@ class PluginManager:
         The short project name. Prefer snake case. Make sure it's unique!
     """
 
-    def __init__(self, project_name: str) -> None:
+    def __init__(
+        self,
+        project_name: str,
+        *,
+        credential_registry: CredentialRegistry | None = None,
+        credentials: CredentialRegistry | None = None,
+    ) -> None:
         #: The project name.
         self.project_name: Final = project_name
+        #: Instance credentials and per-call field-disclosure decisions.
+        self.credentials: Final[CredentialRegistry] = (
+            credential_registry or credentials or CredentialRegistry()
+        )
         self._name2plugin: Final[dict[str, _Plugin]] = {}
         self._name2dist: Final[dict[str, importlib.metadata.Distribution]] = {}
         #: The "hook relay", used to call a hook on all registered plugins.
@@ -178,9 +192,18 @@ class PluginManager:
     ) -> object | list[object]:
         # called from all hookcaller instances.
         # enable_tracing will set its own wrapping function at self._inner_hookexec
+        if self.credentials.active:
+            with credential_dispatch(self.credentials, hook_name, methods, kwargs):
+                return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
         return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
 
-    def register(self, plugin: _Plugin, name: str | None = None) -> str | None:
+    def register(
+        self,
+        plugin: _Plugin,
+        name: str | None = None,
+        *,
+        credential: LoadCredential | Mapping[str, Any] | None = None,
+    ) -> str | None:
         """Register a plugin and return its name.
 
         :param name:
@@ -215,6 +238,12 @@ class PluginManager:
                 f"{plugin_name}={plugin}\n{self._name2plugin}"
             )
 
+        credential_value = (
+            self.credentials.coerce_credential(credential)
+            if credential is not None
+            else None
+        )
+
         # Validate every hookimpl before changing any state, so a plugin that
         # fails validation leaves the manager untouched.
         hookimpls: list[tuple[str, HookImpl, bool]] = []
@@ -235,6 +264,11 @@ class PluginManager:
                     method,
                     hookimpl_opts,
                     is_staticmethod=isinstance(found[0], staticmethod),
+                    credential_id=(
+                        credential_value.instance_id
+                        if credential_value is not None
+                        else None
+                    ),
                 )
                 hook_name = hookimpl_opts.get("specname") or attr_name
                 hook: HookCaller | None = getattr(self.hook, hook_name, None)
@@ -243,6 +277,9 @@ class PluginManager:
                     self._verify_hook(hook, hookimpl)
                     verified = True
                 hookimpls.append((hook_name, hookimpl, verified))
+
+        if credential_value is not None:
+            self.credentials.bind(plugin_name, credential_value)
 
         self._name2plugin[plugin_name] = plugin
         for hook_name, hookimpl, verified in hookimpls:
@@ -330,6 +367,7 @@ class PluginManager:
         if not self.is_blocked(name):
             self._name2plugin.pop(name, None)
         self._name2dist.pop(name, None)
+        self.credentials.detach_plugin(name)
 
         return plugin
 
@@ -666,6 +704,107 @@ class PluginManager:
         if not plugins_to_remove:
             return orig
         return _SubsetHookCaller(orig, plugins_to_remove)
+
+    def get_credential(self, plugin: _Plugin | str) -> LoadCredential | None:
+        """Return the credential bound to a plugin object or registered name."""
+        plugin_name = plugin if isinstance(plugin, str) else self.get_name(plugin)
+        if plugin_name is None:
+            return None
+        return self.credentials.credential_for_plugin(plugin_name)
+
+    def load_credential(
+        self,
+        plugin: _Plugin | str,
+        credential: LoadCredential
+        | Mapping[str, Any]
+        | Callable[..., Any]
+        | None = None,
+        *,
+        loader: Callable[..., Any] | None = None,
+        on_error: str = "raise",
+    ) -> LoadCredential | CredentialLoadFailure:
+        """Load a credential after registration and bind it to the plugin."""
+        plugin_name = plugin if isinstance(plugin, str) else self.get_name(plugin)
+        if plugin_name is None:
+            raise ValueError("plugin is not registered")
+        registered_plugin = self.get_plugin(plugin_name)
+        source: Any = credential if credential is not None else loader
+        if source is None:
+            source = getattr(registered_plugin, "load_credential", None)
+            if source is None:
+                source = getattr(registered_plugin, "__pluggy_load_credential__", None)
+        if callable(source):
+            try:
+                try:
+                    loaded = source()
+                except TypeError:
+                    loaded = source(registered_plugin)
+            except Exception as exc:
+                failure = self.credentials.record_failure(plugin_name, exc)
+                if on_error == "record":
+                    return failure
+                raise
+        else:
+            loaded = source
+        return self.credentials.bind(plugin_name, loaded)
+
+    def disable_credential(
+        self,
+        *,
+        instance_id: str | None = None,
+        business_name: str | None = None,
+        plugin: _Plugin | str | None = None,
+        reason: str | None = None,
+        unregister_plugin: bool = False,
+    ) -> LoadCredential | tuple[LoadCredential, ...]:
+        """Disable a credential target and optionally remove its plugin."""
+        if isinstance(plugin, str):
+            plugin_name: str | None = plugin
+        elif plugin is not None:
+            plugin_name = self.get_name(plugin)
+        else:
+            plugin_name = None
+        updated = self.credentials.disable(
+            instance_id=instance_id,
+            business_name=business_name,
+            plugin_name=plugin_name,
+            reason=reason,
+        )
+        if unregister_plugin and plugin_name is not None:
+            self.unregister(name=plugin_name)
+        return updated
+
+    def disable_plugin_instance(
+        self, plugin: _Plugin | str, *, reason: str | None = None
+    ) -> LoadCredential:
+        """Disable a violating instance and remove all of its hooks."""
+        updated = self.disable_credential(
+            plugin=plugin,
+            reason=reason,
+            unregister_plugin=True,
+        )
+        assert isinstance(updated, LoadCredential)
+        return updated
+
+    def enable_credential(
+        self,
+        *,
+        instance_id: str | None = None,
+        business_name: str | None = None,
+        plugin: _Plugin | str | None = None,
+    ) -> LoadCredential | tuple[LoadCredential, ...]:
+        """Re-enable a previously disabled credential target."""
+        if isinstance(plugin, str):
+            plugin_name: str | None = plugin
+        elif plugin is not None:
+            plugin_name = self.get_name(plugin)
+        else:
+            plugin_name = None
+        return self.credentials.enable(
+            instance_id=instance_id,
+            business_name=business_name,
+            plugin_name=plugin_name,
+        )
 
 
 def _formatdef(func: Callable[..., object]) -> str:
