@@ -13,6 +13,7 @@ nav:
   - "Home": index.md
   - quickstart.md
   - time.md
+  - codenames.md
   - cookbook.md
   - benchmarking.md
   - changelog.md
@@ -114,4 +115,3 @@ plugins:
       nav_file: SUMMARY.txt
   - mike:
       canonical_version: latest
-

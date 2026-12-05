@@ -37,6 +37,24 @@ def unknown_default(obj: Any) -> str:
     Args:
         obj: object to handle
     """
+    if getattr(obj, "__json_logger_private__", False):
+        placeholder = getattr(obj, "json_logger_placeholder", "[private-identifier]")
+        try:
+            return str(placeholder)
+        except Exception:  # pylint: disable=broad-exception-caught
+            return "[private-identifier]"
+    sensitive_attributes = (
+        "event_private_id",
+        "private_identifier",
+        "private_id",
+        "subject_id",
+        "event_id",
+    )
+    attributes = getattr(obj, "__dict__", None)
+    if isinstance(attributes, dict) and any(name in attributes for name in sensitive_attributes):
+        return "[private-identifier]"
+    if any(hasattr(obj, name) for name in sensitive_attributes):
+        return "[private-identifier]"
     try:
         return str(obj)
     except Exception:  # pylint: disable=broad-exception-caught
