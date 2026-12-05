@@ -73,6 +73,79 @@ app = Starlette(
 The `state` received on the requests is a **shallow** copy of the state received on the
 lifespan handler.
 
+### Leasing a shared handle
+
+A shared resource is often safer to model as an installed handle that requests borrow for the
+duration of their work. `LeasePool` owns that handle, records every borrow, and closes a retired
+handle exactly once after its last borrower has finished. A route can therefore keep a lease open
+for a streaming response without blocking a rotation or allowing the old handle to close early.
+
+```python
+import contextlib
+from collections.abc import AsyncIterator
+
+from starlette.applications import Starlette
+from starlette.lease import LeasePool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, StreamingResponse
+from starlette.routing import Route
+
+
+class SigningHandle:
+    def __init__(self, name: str, key_path: str) -> None:
+        self.name = name
+        self.key_path = key_path
+
+    def close(self) -> None:
+        ...
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: Starlette) -> AsyncIterator[dict[str, LeasePool[SigningHandle]]]:
+    pool = LeasePool(SigningHandle("current", "/run/keys/current.pem"))
+    try:
+        yield {"signer_pool": pool}
+    finally:
+        await pool.aclose()
+
+
+async def sign(request: Request) -> StreamingResponse:
+    async def body() -> AsyncIterator[bytes]:
+        async with request.state["signer_pool"].borrow() as handle:
+            yield handle.name.encode()
+
+    return StreamingResponse(body())
+
+
+async def health(request: Request) -> JSONResponse:
+    return JSONResponse(request.state["signer_pool"].health())
+
+
+app = Starlette(lifespan=lifespan, routes=[Route("/sign", sign), Route("/health", health)])
+```
+
+Candidate handles are validated in a private pending slot. Requests that arrive while validation
+is in progress continue to borrow the currently approved handle. A rejected candidate is retained
+in `LeasePool.failed_candidates` for operator investigation, but it is never installed and its
+private paths are not included in the public health summary.
+
+```python
+from pathlib import Path
+
+from starlette.lease import RotationOutcome
+
+
+def can_open(path: str) -> bool:
+    return Path(path).is_file()
+
+
+async def rotate(pool: LeasePool[SigningHandle], candidate: SigningHandle) -> None:
+    outcome = await pool.rotate(candidate, validate=lambda handle: can_open(handle.key_path))
+    if outcome is not RotationOutcome.INSTALLED:
+        # Report the safe outcome, not the candidate's location or validation error.
+        ...
+```
+
 ## Accessing State
 
 The state can be accessed using either attribute-style or dictionary-style syntax.
