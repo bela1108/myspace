@@ -56,6 +56,10 @@ Release 0.14 (in development)
 * ``bottle.HTTPError`` raised on invalid JSON now include the underlying exception in the ``exception`` field.
 
 
+* Added ReadLease and LeasedIterator for binding a narrow read permission to one
+  streaming iterator. Leases are checked per step and released on exhaustion or
+  close without using thread-local request state.
+
 Release 0.13
 ==============
 
@@ -272,4 +276,3 @@ This is an incomplete list of new features and improved functionality.
 * New :func:`get`, :func:`post`, :func:`put` and :func:`delete` decorators.
 * The :class:`SimpleTemplate` engine got full unicode support.
 * Lots of non-critical bugfixes.
-

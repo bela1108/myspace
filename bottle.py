@@ -2534,11 +2534,15 @@ class _closeiter:
     def __init__(self, iterator, close=None):
         self.iterator = iterator
         self.close_callbacks = makelist(close)
+        self._closed = False
 
     def __iter__(self):
         return iter(self.iterator)
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
         for func in self.close_callbacks:
             func()
 
@@ -2550,6 +2554,125 @@ def _try_close(obj):
             obj.close()
     except Exception:
         pass
+
+
+class ReadLease:
+    """ A small, explicit read permission bound to one resource and iteration.
+
+    A lease is passed directly to the iterator that needs it. It is never
+    stored in thread-local or request-global state, so releasing one request's
+    lease cannot grant or revoke another request's permission on a reused
+    worker thread.
+    """
+
+    def __init__(self, resource=None, reader=None, release=None,
+                 actions=('read',)):
+        self.resource = resource
+        self.reader = reader
+        self._release_callback = release
+        self._actions = frozenset(actions)
+        self._lock = threading.RLock()
+        self._active = True
+
+    @property
+    def active(self):
+        with self._lock:
+            return self._active
+
+    def authorize(self, resource=None, action='read'):
+        with self._lock:
+            if not self._active:
+                raise PermissionError(
+                    'Read lease for %r has been released' % (self.resource,))
+            if action not in self._actions:
+                raise PermissionError(
+                    'Read lease for %r does not allow %r' %
+                    (self.resource, action))
+            if (resource is not None and self.resource is not None and
+                    resource != self.resource):
+                raise PermissionError(
+                    'Read lease is scoped to %r, not %r' %
+                    (self.resource, resource))
+            return True
+
+    def read(self, *args, **kwargs):
+        self.authorize()
+        if self.reader is None:
+            raise NotImplementedError('ReadLease has no reader callback')
+        return self.reader(self, *args, **kwargs)
+
+    def release(self):
+        with self._lock:
+            if not self._active:
+                return False
+            self._active = False
+            callback = self._release_callback
+        if callback is not None:
+            callback(self)
+        return True
+
+    def close(self):
+        self.release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.release()
+
+
+ReadPermission = ReadLease
+PermissionLease = ReadLease
+ReadGrant = ReadLease
+
+
+class LeasedIterator:
+    """ Iterator wrapper that checks a ReadLease on every step and releases
+        the lease when the iterator is exhausted or closed. """
+
+    def __init__(self, iterator, lease, release_lease=True):
+        self.iterator = iter(iterator)
+        self.lease = lease
+        self.release_lease = release_lease
+        self._closed = False
+        self._lock = threading.Lock()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        with self._lock:
+            closed = self._closed
+        if closed:
+            raise PermissionError('Leased iterator has been closed')
+        self.lease.authorize()
+        try:
+            return next(self.iterator)
+        except StopIteration:
+            self.close()
+            raise
+
+    def close(self):
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        try:
+            close = getattr(self.iterator, 'close', None)
+            if callable(close):
+                close()
+        finally:
+            if self.release_lease:
+                self.lease.release()
+
+
+GuardedIterator = LeasedIterator
+PermissionScopedIterator = LeasedIterator
+
+
+def leased_iterator(iterator, lease):
+    """ Wrap an iterable with a per-iteration ReadLease. """
+    return LeasedIterator(iterator, lease)
 
 
 class ResourceManager:

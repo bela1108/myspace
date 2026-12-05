@@ -228,4 +228,14 @@ Misc utilities
 .. autofunction:: load
 
 .. autofunction:: load_app
-   
+
+Streaming permissions
+=====================
+
+.. autoclass:: ReadLease
+   :members:
+
+.. autoclass:: LeasedIterator
+   :members:
+
+.. autofunction:: leased_iterator
