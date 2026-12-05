@@ -254,7 +254,7 @@ class FanoutCache:
         except Timeout:
             return None
 
-    def get(
+    def get(  # pylint: disable=too-many-arguments
         self,
         key,
         default=None,
@@ -262,6 +262,9 @@ class FanoutCache:
         expire_time=False,
         tag=False,
         retry=False,
+        frozen=False,
+        case=None,
+        read_only=False,
     ):
         """Retrieve value from cache. If `key` is missing, return `default`.
 
@@ -276,13 +279,26 @@ class FanoutCache:
             (default False)
         :param tag: if True, return tag in tuple (default False)
         :param bool retry: retry if database timeout occurs (default False)
+        :param frozen: prefer a frozen copy when one exists (default False)
+        :param case: optional case identifier for a frozen copy
+        :param bool read_only: alias for requesting a frozen copy
         :return: value for item if key is found else default
 
         """
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
-            return shard.get(key, default, read, expire_time, tag, retry)
+            return shard.get(
+                key,
+                default,
+                read,
+                expire_time,
+                tag,
+                retry,
+                frozen,
+                case,
+                read_only,
+            )
         except (Timeout, sqlite3.OperationalError):
             return default
 
@@ -300,15 +316,25 @@ class FanoutCache:
         shard = self._shards[index]
         return shard[key]
 
-    def read(self, key):
+    def read(self, key, retry=True, frozen=False, case=None):
         """Return file handle corresponding to `key` from cache.
 
         :param key: key for item
+        :param bool retry: retry if database timeout occurs (default True)
+        :param frozen: prefer a frozen copy when one exists (default False)
+        :param case: optional case identifier for a frozen copy
         :return: file open for reading in binary mode
         :raises KeyError: if key is not found
 
         """
-        handle = self.get(key, default=ENOVAL, read=True, retry=True)
+        handle = self.get(
+            key,
+            default=ENOVAL,
+            read=True,
+            retry=retry,
+            frozen=frozen,
+            case=case,
+        )
         if handle is ENOVAL:
             raise KeyError(key)
         return handle
@@ -323,6 +349,141 @@ class FanoutCache:
         index = self._hash(key) % self._count
         shard = self._shards[index]
         return key in shard
+
+    def contains(self, key, frozen=False, case=None):
+        """Return True if a live or, when requested, frozen key exists."""
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        return shard.contains(key, frozen=frozen, case=case)
+
+    def freeze(self, key, case=None, expire=ENOVAL, retry=False, now=None):
+        """Create a read-only frozen copy in the key's local shard.
+
+        Freezing is deliberately shard-local: expiry and reclamation in
+        other shards continue normally. Duplicate values that happen to live
+        in different shards have separate filenames and reference counts.
+
+        :param key: key for item
+        :param case: optional case identifier scoping the frozen copy
+        :param expire: TTL to restore on thaw instead of the source TTL
+        :param bool retry: retry if database timeout occurs
+        :param float now: current time for deterministic callers
+        :return: True if a frozen copy exists
+
+        """
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        try:
+            return shard.freeze(key, case, expire, retry, now)
+        except Timeout:
+            return False
+
+    def freeze_case(
+        self, case, keys=None, expire=ENOVAL, retry=False, now=None
+    ):
+        """Freeze keys spanning any number of shards under one case."""
+        if keys is None:
+            keys = list(self)
+        elif isinstance(keys, (str, bytes)) or not hasattr(keys, '__iter__'):
+            keys = [keys]
+
+        count = 0
+        for key in keys:
+            if not self.is_frozen(key, case) and self.freeze(
+                key, case, expire, retry=retry, now=now
+            ):
+                count += 1
+        return count
+
+    def thaw(self, key=None, case=None, restore=True, retry=False, now=None):
+        """Remove frozen copies in one shard or across all shards."""
+        if key is not None:
+            index = self._hash(key) % self._count
+            shard = self._shards[index]
+            try:
+                return shard.thaw(key, case, restore, retry, now)
+            except Timeout:
+                return 0
+
+        count = 0
+        for shard in self._shards:
+            try:
+                count += shard.thaw(
+                    case=case, restore=restore, retry=retry, now=now
+                )
+            except Timeout:
+                continue
+        return count
+
+    def unfreeze(
+        self, key=None, case=None, restore=True, retry=False, now=None
+    ):
+        """Alias for :meth:`thaw`."""
+        return self.thaw(key, case, restore, retry, now)
+
+    def thaw_case(self, case, restore=True, retry=False, now=None):
+        """Remove all frozen copies in `case` and restore captured TTLs."""
+        return self.thaw(
+            case=case, restore=restore, retry=retry, now=now
+        )
+
+    def get_frozen(
+        self,
+        key,
+        default=None,
+        read=False,
+        expire_time=False,
+        tag=False,
+        retry=False,
+        case=None,
+    ):
+        """Retrieve a read-only frozen copy from the key's shard."""
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        try:
+            return shard.get_frozen(
+                key,
+                default,
+                read,
+                expire_time,
+                tag,
+                retry,
+                case,
+            )
+        except (Timeout, sqlite3.OperationalError):
+            return default
+
+    def read_frozen(self, key, retry=False, case=None):
+        """Return a read-only file handle for a frozen copy."""
+        handle = self.get_frozen(
+            key, default=ENOVAL, read=True, retry=retry, case=case
+        )
+        if handle is ENOVAL:
+            raise KeyError(key)
+        return handle
+
+    def frozen_copy(self, key, case=None, default=None, read=False):
+        """Alias for :meth:`get_frozen`."""
+        return self.get_frozen(key, default, read, case=case)
+
+    def is_frozen(self, key, case=None):
+        """Return True if a frozen copy exists in the key's shard."""
+        index = self._hash(key) % self._count
+        return self._shards[index].is_frozen(key, case)
+
+    def frozen_info(self, key, case=None):
+        """Return metadata for the newest frozen copy of `key` or None."""
+        index = self._hash(key) % self._count
+        return self._shards[index].frozen_info(key, case)
+
+    def frozen_count(self, case=None):
+        """Return the total number of frozen rows across shards."""
+        return sum(shard.frozen_count(case) for shard in self._shards)
+
+    def frozen_keys(self, case=None):
+        """Iterate frozen keys across shards."""
+        iterators = (shard.frozen_keys(case) for shard in self._shards)
+        return it.chain.from_iterable(iterators)
 
     def pop(
         self, key, default=None, expire_time=False, tag=False, retry=False
@@ -465,17 +626,30 @@ class FanoutCache:
         """
         return self._remove('cull', retry=retry)
 
-    def clear(self, retry=False):
+    def clear(self, retry=False, include_frozen=False):
         """Remove all items from cache.
 
         If database timeout occurs then fails silently unless `retry` is set to
         `True` (default `False`).
 
         :param bool retry: retry if database timeout occurs (default False)
+        :param bool include_frozen: also remove frozen copies
+            (default False)
         :return: count of items removed
 
         """
-        return self._remove('clear', retry=retry)
+        total = 0
+        for shard in self._shards:
+            while True:
+                try:
+                    total += shard.clear(
+                        retry=retry, include_frozen=include_frozen
+                    )
+                except Timeout as timeout:
+                    total += timeout.args[0]
+                else:
+                    break
+        return total
 
     def _remove(self, name, args=(), retry=False):
         total = 0

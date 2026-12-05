@@ -131,6 +131,26 @@ prevention, cross-process locking, and cross-process throttling are available::
 Python's docstrings are a quick way to get started but not intended as a
 replacement for the `DiskCache Tutorial`_ and `DiskCache API Reference`_.
 
+Case-Scoped Frozen Copies
+-------------------------
+
+Dispute and retention workflows can freeze a value for one case without
+stopping cleanup globally. Frozen copies live in a separate database table
+and are readable with ``get_frozen`` even after the live row expires or the
+cache is reopened::
+
+  cache.set('evidence', report, expire=3600, tag='ticket-42')
+  cache.freeze('evidence', case='ticket-42')
+  value = cache.get_frozen('evidence', case='ticket-42')
+  cache.thaw('evidence', case='ticket-42')
+
+The copy captures the remaining TTL at freeze time. While frozen, ordinary
+``expire``, ``cull``, tag eviction, and ``clear`` operate only on live rows.
+``thaw`` resumes the captured TTL from the thaw time; when the live row is
+gone, the frozen snapshot is reinstated. Large values continue to share their
+external file. A file is unlinked only after both live and frozen references
+are gone, so duplicate values in other shards are reclaimed independently.
+
 .. _`Cache`: http://www.grantjenks.com/docs/diskcache/tutorial.html#cache
 .. _`FanoutCache`: http://www.grantjenks.com/docs/diskcache/tutorial.html#fanoutcache
 .. _`DjangoCache`: http://www.grantjenks.com/docs/diskcache/tutorial.html#djangocache

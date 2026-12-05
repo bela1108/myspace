@@ -38,6 +38,8 @@ class Constant(tuple):
 DBNAME = 'cache.db'
 ENOVAL = Constant('ENOVAL')
 UNKNOWN = Constant('UNKNOWN')
+FROZEN_TABLE = 'CacheFrozen'
+FROZEN_DEFAULT_CASE = ''
 
 MODE_NONE = 0
 MODE_RAW = 1
@@ -534,6 +536,50 @@ class Cache:
             ' Cache (expire_time) WHERE expire_time IS NOT NULL'
         )
 
+        sql(
+            'CREATE INDEX IF NOT EXISTS Cache_filename ON'
+            ' Cache (filename) WHERE filename IS NOT NULL'
+        )
+
+        # Frozen copies live in a separate table so ordinary expiry, cull,
+        # and tag eviction can never remove a retained row. The copy shares
+        # the database value and external filename with the live row. File
+        # cleanup therefore checks both tables before unlinking a file.
+
+        sql(
+            'CREATE TABLE IF NOT EXISTS CacheFrozen ('
+            ' rowid INTEGER PRIMARY KEY,'
+            ' key BLOB,'
+            ' raw INTEGER,'
+            ' case_id TEXT NOT NULL,'
+            ' freeze_time REAL,'
+            ' source_expire_time REAL,'
+            ' remaining_ttl REAL,'
+            ' store_time REAL,'
+            ' access_time REAL,'
+            ' access_count INTEGER DEFAULT 0,'
+            ' tag BLOB,'
+            ' size INTEGER DEFAULT 0,'
+            ' mode INTEGER DEFAULT 0,'
+            ' filename TEXT,'
+            ' value BLOB)'
+        )
+
+        sql(
+            'CREATE UNIQUE INDEX IF NOT EXISTS CacheFrozen_key_case ON'
+            ' CacheFrozen(key, raw, case_id)'
+        )
+
+        sql(
+            'CREATE INDEX IF NOT EXISTS CacheFrozen_case ON'
+            ' CacheFrozen(case_id, rowid)'
+        )
+
+        sql(
+            'CREATE INDEX IF NOT EXISTS CacheFrozen_filename ON'
+            ' CacheFrozen(filename) WHERE filename IS NOT NULL'
+        )
+
         query = EVICTION_POLICY[self.eviction_policy]['init']
 
         if query is not None:
@@ -744,7 +790,39 @@ class Cache:
                 sql('COMMIT')
             for name in filenames:
                 if name is not None:
-                    _disk_remove(name)
+                    self._cleanup_file(name)
+
+    def _file_referenced(self, filename):
+        """Return whether `filename` is referenced by a live or frozen row."""
+        if filename is None:
+            return False
+
+        sql = self._sql
+        select = 'SELECT 1 FROM %s WHERE filename = ? LIMIT 1'
+
+        if sql(select % 'Cache', (filename,)).fetchone() is not None:
+            return True
+
+        return sql(select % FROZEN_TABLE, (filename,)).fetchone() is not None
+
+    def _cleanup_file(self, filename):
+        """Remove `filename` only when no live or frozen row references it.
+
+        A lookup error is deliberately local to this file. Cleanup for other
+        rows continues and the unreferenced file is left for
+        ``check(fix=True)`` rather than disabling expiry or culling for the
+        whole cache.
+        """
+        if filename is None:
+            return
+
+        try:
+            referenced = self._file_referenced(filename)
+        except sqlite3.Error:
+            return
+
+        if not referenced:
+            self._disk.remove(filename)
 
     def set(self, key, value, expire=None, read=False, tag=None, retry=False):
         """Set `key` and `value` item in cache.
@@ -923,6 +1001,487 @@ class Cache:
 
             for (filename,) in rows:
                 cleanup(filename)
+
+    @staticmethod
+    def _case_id(case):
+        """Normalize a case identifier for storage and lookup."""
+        if case is None:
+            return FROZEN_DEFAULT_CASE
+        return case if isinstance(case, str) else str(case)
+
+    def freeze(self, key, case=None, expire=ENOVAL, retry=False, now=None):
+        """Create a read-only frozen copy of `key` for `case`.
+
+        The copy is durable and lives in a separate table, so it is not
+        removed by :meth:`expire`, :meth:`cull`, tag eviction, or reopening
+        the cache. The copy shares the value and external filename with the
+        live row. External files are reclaimed only after both the live and
+        frozen references are gone.
+
+        The remaining lifetime is captured when the copy is frozen. While
+        frozen, the original expiry continues to apply to the live row but
+        the copy itself does not expire. :meth:`thaw` resumes the captured
+        remaining lifetime from the thaw time. This gives freeze/thaw a
+        single, repeatable TTL rule.
+
+        Freezing a missing or already-expired live row returns ``False``.
+        Freezing the same key and case twice is idempotent and returns
+        ``True``.
+
+        :param key: key for item
+        :param case: optional case identifier scoping the frozen copy
+        :param expire: TTL to restore on thaw instead of the source TTL
+            (default ENOVAL, preserve the source TTL)
+        :param bool retry: retry if database timeout occurs (default False)
+        :param float now: current time for deterministic callers
+            (default None, ``time.time()`` used)
+        :return: True if a frozen copy exists
+        :raises Timeout: if database timeout occurs
+
+        """
+        now = time.time() if now is None else now
+        case_id = self._case_id(case)
+        db_key, raw = self._disk.put(key)
+        select = (
+            'SELECT store_time, expire_time, access_time, access_count,'
+            ' tag, size, mode, filename, value FROM Cache'
+            ' WHERE key = ? AND raw = ?'
+            ' AND (expire_time IS NULL OR expire_time > ?)'
+        )
+
+        with self._transact(retry) as (sql, _):
+            exists = sql(
+                'SELECT rowid FROM %s'
+                ' WHERE key = ? AND raw = ? AND case_id = ?' % FROZEN_TABLE,
+                (db_key, raw, case_id),
+            ).fetchone()
+
+            if exists is not None:
+                return True
+
+            rows = sql(select, (db_key, raw, now)).fetchall()
+
+            if not rows:
+                return False
+
+            (
+                (
+                    store_time,
+                    source_expire_time,
+                    access_time,
+                    access_count,
+                    tag,
+                    size,
+                    mode,
+                    filename,
+                    value,
+                ),
+            ) = rows
+
+            if filename is not None and not op.exists(
+                op.join(self._directory, filename)
+            ):
+                warnings.warn(
+                    'file not found: %s'
+                    % op.join(self._directory, filename)
+                )
+                return False
+
+            if expire is ENOVAL:
+                if source_expire_time is None:
+                    remaining_ttl = None
+                else:
+                    remaining_ttl = source_expire_time - now
+                    if remaining_ttl <= 0:
+                        return False
+            else:
+                remaining_ttl = expire
+                source_expire_time = (
+                    None if expire is None else now + expire
+                )
+
+            insert = (
+                'INSERT INTO %s(' % FROZEN_TABLE
+                + ' key, raw, case_id, freeze_time, source_expire_time,'
+                ' remaining_ttl, store_time, access_time, access_count,'
+                ' tag, size, mode, filename, value)'
+                ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )
+            sql(
+                insert,
+                (
+                    db_key,
+                    raw,
+                    case_id,
+                    now,
+                    source_expire_time,
+                    remaining_ttl,
+                    store_time,
+                    access_time,
+                    access_count,
+                    tag,
+                    size,
+                    mode,
+                    filename,
+                    value,
+                ),
+            )
+
+            return True
+
+    def freeze_case(
+        self, case, keys=None, expire=ENOVAL, retry=False, now=None
+    ):
+        """Freeze one or more live keys under a single case identifier.
+
+        When `keys` is None, every live key in the cache is considered.
+        Already-expired keys are skipped. The return value is the number of
+        new frozen copies created.
+
+        :param case: case identifier scoping the frozen copies
+        :param keys: iterable of keys, a single key, or None for all keys
+        :param expire: TTL to restore on thaw (default preserve source TTL)
+        :param bool retry: retry if database timeout occurs
+        :param float now: current time for deterministic callers
+        :return: count of newly frozen keys
+        :raises Timeout: if database timeout occurs
+
+        """
+        if keys is None:
+            keys = list(self)
+        elif isinstance(keys, (str, bytes)) or not hasattr(keys, '__iter__'):
+            keys = [keys]
+
+        count = 0
+        for key in keys:
+            if not self.is_frozen(key, case) and self.freeze(
+                key, case, expire, retry=retry, now=now
+            ):
+                count += 1
+        return count
+
+    # pylint: disable=too-many-locals,too-many-branches,too-many-statements
+    def thaw(self, key=None, case=None, restore=True, retry=False, now=None):
+        """Remove frozen copies and optionally restore their TTL.
+
+        With `key`, all frozen copies for that key are removed. With only
+        `case`, all frozen copies in that case are removed. When both are
+        given, both filters apply. If neither is given, all frozen copies
+        are removed.
+
+        Restoration follows one rule: if the live row still exists, only its
+        expiry is updated; a value written while the copy was frozen is not
+        overwritten. If the live row has expired or was deleted, the frozen
+        snapshot is reinstated with ``now + remaining_ttl``. A snapshot with
+        no source expiry is reinstated with no expiry. If `restore` is false,
+        the copy is discarded without touching the live row.
+
+        :param key: optional key whose frozen copies are removed
+        :param case: optional case identifier
+        :param bool restore: restore captured TTL and missing values
+            (default True)
+        :param bool retry: retry if database timeout occurs (default False)
+        :param float now: current time for deterministic callers
+            (default None, ``time.time()`` used)
+        :return: count of frozen rows removed
+        :raises Timeout: if database timeout occurs
+
+        """
+        now = time.time() if now is None else now
+        select = (
+            'SELECT rowid, key, raw, case_id, freeze_time,'
+            ' source_expire_time, remaining_ttl, store_time, access_time,'
+            ' access_count, tag, size, mode, filename, value'
+            ' FROM %s' % FROZEN_TABLE
+        )
+        args = []
+
+        if key is not None:
+            db_key, raw = self._disk.put(key)
+            select += ' WHERE key = ? AND raw = ?'
+            args.extend((db_key, raw))
+        else:
+            select += ' WHERE 1 = 1'
+
+        if case is not None:
+            select += ' AND case_id = ?'
+            args.append(self._case_id(case))
+
+        select += ' ORDER BY rowid'
+
+        with self._transact(retry) as (sql, cleanup):
+            rows = sql(select, args).fetchall()
+
+            if not rows:
+                return 0
+
+            groups = {}
+
+            for row in rows:
+                groups.setdefault((row[1], row[2]), []).append(row)
+
+            count = len(rows)
+
+            for (db_key, raw), snapshots in groups.items():
+                snapshots.sort(key=lambda row: (row[4], row[0]))
+                snapshot = snapshots[-1]
+                remaining_ttl = snapshot[6]
+                tag = snapshot[10]
+                size = snapshot[11]
+                mode = snapshot[12]
+                filename = snapshot[13]
+                value = snapshot[14]
+
+                live = sql(
+                    'SELECT rowid, expire_time, filename FROM Cache'
+                    ' WHERE key = ? AND raw = ?',
+                    (db_key, raw),
+                ).fetchone()
+
+                can_restore = restore
+
+                if can_restore and remaining_ttl is not None:
+                    can_restore = remaining_ttl > 0
+
+                if (
+                    can_restore
+                    and filename is not None
+                    and not op.exists(op.join(self._directory, filename))
+                ):
+                    warnings.warn(
+                        'frozen file not found: %s'
+                        % op.join(self._directory, filename)
+                    )
+                    can_restore = False
+
+                if can_restore:
+                    if remaining_ttl is None:
+                        expire_time = None
+                    else:
+                        expire_time = now + remaining_ttl
+
+                    if live is None:
+                        self._row_insert(
+                            db_key,
+                            raw,
+                            now,
+                            (expire_time, tag, size, mode, filename, value),
+                        )
+                    else:
+                        rowid, live_expire_time, live_filename = live
+
+                        if (
+                            live_expire_time is None
+                            or live_expire_time > now
+                        ):
+                            sql(
+                                'UPDATE Cache SET expire_time = ?'
+                                ' WHERE rowid = ?',
+                                (expire_time, rowid),
+                            )
+                        else:
+                            sql(
+                                'UPDATE Cache SET'
+                                ' store_time = ?,'
+                                ' expire_time = ?,'
+                                ' access_time = ?,'
+                                ' access_count = 0,'
+                                ' tag = ?,'
+                                ' size = ?,'
+                                ' mode = ?,'
+                                ' filename = ?,'
+                                ' value = ?'
+                                ' WHERE rowid = ?',
+                                (
+                                    now,
+                                    expire_time,
+                                    now,
+                                    tag,
+                                    size,
+                                    mode,
+                                    filename,
+                                    value,
+                                    rowid,
+                                ),
+                            )
+                            cleanup(live_filename)
+
+                for row in snapshots:
+                    cleanup(row[13])
+
+            sql(
+                'DELETE FROM %s WHERE rowid IN (%s)'
+                % (
+                    FROZEN_TABLE,
+                    ','.join(str(row[0]) for row in rows),
+                )
+            )
+
+            return count
+
+    def unfreeze(
+        self, key=None, case=None, restore=True, retry=False, now=None
+    ):
+        """Alias for :meth:`thaw`."""
+        return self.thaw(key, case, restore, retry, now)
+
+    def thaw_case(self, case, restore=True, retry=False, now=None):
+        """Remove all frozen copies in `case` and restore captured TTLs."""
+        return self.thaw(
+            case=case, restore=restore, retry=retry, now=now
+        )
+
+    def get_frozen(
+        self,
+        key,
+        default=None,
+        read=False,
+        expire_time=False,
+        tag=False,
+        retry=False,
+        case=None,
+    ):
+        """Retrieve a frozen copy without consulting the live row.
+
+        Frozen reads are read-only: they do not update access counts or
+        expiry. Missing files return `default`. When `case` is None, the most
+        recently frozen copy for the key is returned.
+
+        :param key: key for item
+        :param default: value to return if no frozen copy exists
+        :param bool read: return a file handle for binary file values
+        :param bool expire_time: return the source expiry in a tuple
+        :param bool tag: return the tag in a tuple
+        :param bool retry: retry if database timeout occurs
+        :param case: optional case identifier
+        :return: frozen value or default
+        :raises Timeout: if database timeout occurs
+
+        """
+        db_key, raw = self._disk.put(key)
+        select = (
+            'SELECT source_expire_time, tag, mode, filename, value'
+            ' FROM %s WHERE key = ? AND raw = ?' % FROZEN_TABLE
+        )
+        args = [db_key, raw]
+
+        if case is not None:
+            select += ' AND case_id = ?'
+            args.append(self._case_id(case))
+
+        select += ' ORDER BY freeze_time DESC, rowid DESC LIMIT 1'
+
+        if expire_time and tag:
+            default = (default, None, None)
+        elif expire_time or tag:
+            default = (default, None)
+
+        sql = self._sql_retry if retry else self._sql
+        rows = sql(select, args).fetchall()
+
+        if not rows:
+            return default
+
+        ((db_expire_time, db_tag, mode, filename, db_value),) = rows
+
+        try:
+            value = self._disk.fetch(mode, filename, db_value, read)
+        except IOError:
+            return default
+
+        if expire_time and tag:
+            return (value, db_expire_time, db_tag)
+        elif expire_time:
+            return (value, db_expire_time)
+        elif tag:
+            return (value, db_tag)
+        else:
+            return value
+
+    def read_frozen(self, key, retry=False, case=None):
+        """Return a read-only file handle for a frozen copy."""
+        handle = self.get_frozen(
+            key, default=ENOVAL, read=True, retry=retry, case=case
+        )
+        if handle is ENOVAL:
+            raise KeyError(key)
+        return handle
+
+    def frozen_copy(self, key, case=None, default=None, read=False):
+        """Alias for :meth:`get_frozen`."""
+        return self.get_frozen(key, default, read, case=case)
+
+    def is_frozen(self, key, case=None):
+        """Return True if a frozen copy exists for `key` and optional case."""
+        db_key, raw = self._disk.put(key)
+        select = (
+            'SELECT 1 FROM %s WHERE key = ? AND raw = ?' % FROZEN_TABLE
+        )
+        args = [db_key, raw]
+
+        if case is not None:
+            select += ' AND case_id = ?'
+            args.append(self._case_id(case))
+
+        return self._sql(select + ' LIMIT 1', args).fetchone() is not None
+
+    def frozen_count(self, case=None):
+        """Return the number of frozen rows, optionally filtered by case."""
+        select = 'SELECT COUNT(*) FROM %s' % FROZEN_TABLE
+        args = []
+
+        if case is not None:
+            select += ' WHERE case_id = ?'
+            args.append(self._case_id(case))
+
+        ((count,),) = self._sql(select, args).fetchall()
+        return count
+
+    def frozen_keys(self, case=None):
+        """Iterate frozen keys, optionally filtered by case."""
+        select = 'SELECT key, raw FROM %s' % FROZEN_TABLE
+        args = []
+
+        if case is not None:
+            select += ' WHERE case_id = ?'
+            args.append(self._case_id(case))
+
+        select += ' ORDER BY key, raw'
+        _disk_get = self._disk.get
+
+        for key, raw in self._sql(select, args).fetchall():
+            yield _disk_get(key, raw)
+
+    def frozen_info(self, key, case=None):
+        """Return metadata for the newest frozen copy of `key` or None."""
+        db_key, raw = self._disk.put(key)
+        select = (
+            'SELECT case_id, freeze_time, source_expire_time,'
+            ' remaining_ttl, size, mode, filename FROM %s'
+            ' WHERE key = ? AND raw = ?' % FROZEN_TABLE
+        )
+        args = [db_key, raw]
+
+        if case is not None:
+            select += ' AND case_id = ?'
+            args.append(self._case_id(case))
+
+        select += ' ORDER BY freeze_time DESC, rowid DESC LIMIT 1'
+        row = self._sql(select, args).fetchone()
+
+        if row is None:
+            return None
+
+        fields = (
+            'case',
+            'freeze_time',
+            'source_expire_time',
+            'remaining_ttl',
+            'size',
+            'mode',
+            'filename',
+        )
+        return dict(zip(fields, row))
 
     def touch(self, key, expire=None, retry=False):
         """Touch `key` in cache and update `expire` time.
@@ -1120,7 +1679,7 @@ class Cache:
         """
         return self.incr(key, -delta, default, retry)
 
-    def get(
+    def get(  # pylint: disable=too-many-arguments
         self,
         key,
         default=None,
@@ -1128,6 +1687,9 @@ class Cache:
         expire_time=False,
         tag=False,
         retry=False,
+        frozen=False,
+        case=None,
+        read_only=False,
     ):
         """Retrieve value from cache. If `key` is missing, return `default`.
 
@@ -1142,10 +1704,39 @@ class Cache:
             (default False)
         :param bool tag: if True, return tag in tuple (default False)
         :param bool retry: retry if database timeout occurs (default False)
+        :param frozen: prefer a frozen copy when one exists (default False)
+        :param case: optional case identifier for a frozen copy
+        :param bool read_only: alias for requesting a frozen copy
         :return: value for item or default if key not found
         :raises Timeout: if database timeout occurs
 
         """
+        if read_only:
+            frozen = True
+
+        if frozen is not False and frozen is not None:
+            if case is None and isinstance(frozen, str):
+                case = frozen
+            frozen = True
+
+        if frozen or case is not None:
+            missing = object()
+
+            result = self.get_frozen(
+                key,
+                default=missing,
+                read=read,
+                expire_time=expire_time,
+                tag=tag,
+                case=case,
+            )
+
+            if expire_time or tag:
+                if result[0] is not missing:
+                    return result
+            elif result is not missing:
+                return result
+
         db_key, raw = self._disk.put(key)
         update_column = EVICTION_POLICY[self.eviction_policy]['get']
         select = (
@@ -1234,7 +1825,7 @@ class Cache:
             raise KeyError(key)
         return value
 
-    def read(self, key, retry=False):
+    def read(self, key, retry=False, frozen=False, case=None):
         """Return file handle value corresponding to `key` from cache.
 
         Raises :exc:`Timeout` error when database timeout occurs and `retry` is
@@ -1242,12 +1833,21 @@ class Cache:
 
         :param key: key matching item
         :param bool retry: retry if database timeout occurs (default False)
+        :param frozen: prefer a frozen copy when one exists (default False)
+        :param case: optional case identifier for a frozen copy
         :return: file open for reading in binary mode
         :raises KeyError: if key is not found
         :raises Timeout: if database timeout occurs
 
         """
-        handle = self.get(key, default=ENOVAL, read=True, retry=retry)
+        handle = self.get(
+            key,
+            default=ENOVAL,
+            read=True,
+            retry=retry,
+            frozen=frozen,
+            case=case,
+        )
         if handle is ENOVAL:
             raise KeyError(key)
         return handle
@@ -1259,6 +1859,19 @@ class Cache:
         :return: True if key matching item
 
         """
+        return self.contains(key)
+
+    def contains(self, key, frozen=False, case=None):
+        """Return True if a live or, when requested, frozen key exists."""
+        if frozen is not False and frozen is not None:
+            if case is None and isinstance(frozen, str):
+                case = frozen
+            frozen = True
+
+        if frozen or case is not None:
+            if self.is_frozen(key, case):
+                return True
+
         sql = self._sql
         db_key, raw = self._disk.put(key)
         select = (
@@ -1322,7 +1935,7 @@ class Cache:
             return default
         finally:
             if filename is not None:
-                self._disk.remove(filename)
+                self._cleanup_file(filename)
 
         if expire_time and tag:
             return value, db_expire_time, db_tag
@@ -1591,7 +2204,7 @@ class Cache:
                 continue
             finally:
                 if name is not None:
-                    self._disk.remove(name)
+                    self._cleanup_file(name)
             break
 
         if expire_time and tag:
@@ -1960,6 +2573,45 @@ class Cache:
                     if fix:
                         sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
 
+                # Check CacheFrozen.filename against file system. A frozen
+                # row whose file is gone cannot be audited, so repair removes
+                # only that row. Other rows remain eligible for normal cleanup.
+
+                select = (
+                    'SELECT rowid, size, filename FROM %s'
+                    ' WHERE filename IS NOT NULL' % FROZEN_TABLE
+                )
+                rows = sql(select).fetchall()
+
+                for rowid, size, filename in rows:
+                    full_path = op.join(self._directory, filename)
+                    filenames.add(full_path)
+
+                    if op.exists(full_path):
+                        real_size = op.getsize(full_path)
+
+                        if size != real_size:
+                            message = 'wrong frozen file size: %s, %d != %d'
+                            args = full_path, real_size, size
+                            warnings.warn(message % args)
+
+                            if fix:
+                                sql(
+                                    'UPDATE %s SET size = ?'
+                                    ' WHERE rowid = ?' % FROZEN_TABLE,
+                                    (real_size, rowid),
+                                )
+
+                        continue
+
+                    warnings.warn('frozen file not found: %s' % full_path)
+
+                    if fix:
+                        sql(
+                            'DELETE FROM %s WHERE rowid = ?' % FROZEN_TABLE,
+                            (rowid,),
+                        )
+
                 # Check file system against Cache.filename.
 
                 for dirpath, _, files in os.walk(self._directory):
@@ -2153,7 +2805,7 @@ class Cache:
 
         return count
 
-    def clear(self, retry=False):
+    def clear(self, retry=False, include_frozen=False):
         """Remove all items from cache.
 
         Removing items is an iterative process. In each iteration, a subset of
@@ -2167,6 +2819,8 @@ class Cache:
         `False` (default).
 
         :param bool retry: retry if database timeout occurs (default False)
+        :param bool include_frozen: also remove frozen copies
+            (default False)
         :return: count of rows removed
         :raises Timeout: if database timeout occurs
 
@@ -2177,13 +2831,32 @@ class Cache:
             ' ORDER BY rowid LIMIT ?'
         )
         args = [0, 100]
-        return self._select_delete(select, args, retry=retry)
+        count = self._select_delete(select, args, retry=retry)
+
+        if include_frozen:
+            select = (
+                'SELECT rowid, filename FROM %s'
+                ' WHERE rowid > ?'
+                ' ORDER BY rowid LIMIT ?' % FROZEN_TABLE
+            )
+            args = [0, 100]
+            count += self._select_delete(
+                select, args, retry=retry, table=FROZEN_TABLE
+            )
+
+        return count
 
     def _select_delete(
-        self, select, args, row_index=0, arg_index=0, retry=False
+        self,
+        select,
+        args,
+        row_index=0,
+        arg_index=0,
+        retry=False,
+        table='Cache',
     ):
         count = 0
-        delete = 'DELETE FROM Cache WHERE rowid IN (%s)'
+        delete = 'DELETE FROM %s WHERE rowid IN (%%s)' % table
 
         try:
             while True:
@@ -2334,7 +3007,12 @@ class Cache:
 
         """
         ((page_count,),) = self._sql('PRAGMA page_count').fetchall()
-        total_size = self._page_size * page_count + self.reset('size')
+        ((frozen_size,),) = self._sql(
+            'SELECT COALESCE(SUM(size), 0) FROM %s' % FROZEN_TABLE
+        ).fetchall()
+        total_size = (
+            self._page_size * page_count + self.reset('size') + frozen_size
+        )
         return total_size
 
     def close(self):
