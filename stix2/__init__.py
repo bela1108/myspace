@@ -9,6 +9,7 @@
    equivalence
    exceptions
    markings
+   merging
    parsing
    pattern_visitor
    patterns
@@ -39,6 +40,7 @@ from .markings import (
     add_markings, clear_markings, get_markings, is_marked, remove_markings,
     set_markings,
 )
+from .merging import Contribution, VersionUnion, merge_versions
 from .parsing import parse, parse_observable
 from .patterns import (
     AndBooleanExpression, AndObservationExpression, BasicObjectPathComponent,

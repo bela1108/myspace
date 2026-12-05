@@ -249,6 +249,13 @@ class ParseError(STIXError):
         super(ParseError, self).__init__(msg)
 
 
+class MergeConflictError(STIXError):
+    """A compliant version union of the given objects cannot be built."""
+
+    def __init__(self, msg):
+        super(MergeConflictError, self).__init__(msg)
+
+
 class CustomContentError(STIXError):
     """Custom STIX Content (SDO, Observable, Extension, etc.) detected."""
 
