@@ -370,6 +370,80 @@ like this:
    process_accumulated_events(events)
 
 
+Field projection
+----------------
+
+``items`` and ``kvitems``
+(and their ``*_coro``/``*_async`` counterparts)
+accept an optional ``projection`` argument,
+an ``ijson.Projection`` instance
+that filters object fields
+based on per-object authorization metadata
+(a *security label*)
+before they reach the consumer:
+
+.. code-block:: python
+
+   import ijson
+
+   progress = ijson.ProjectionProgress()
+   projection = ijson.Projection(
+       label_key='_classif',
+       restricted_keys={'secret', 'salary'},
+       public_labels={'public'},
+       progress=progress,
+   )
+   for work_order in ijson.items(source, 'item', projection=projection):
+       process(work_order)  # only public fields are present
+       report(progress.fields)  # public fields released so far
+
+The semantics of the projection are:
+
+- Every object may carry a label field (``label_key``),
+  matched at any depth.
+  The label field itself is consumed by the projection
+  and never shows up in the output.
+- Public fields are forwarded immediately as they are parsed,
+  preserving consumer backpressure.
+- Restricted fields (``restricted_keys``)
+  are released only once the classification
+  of their object closes and permits them:
+  when its label is seen
+  (any of ``public_labels`` permits, anything else denies),
+  or when the object ends without a label
+  (``default_public`` decides, denying by default).
+- Since fields may appear in any order,
+  restricted fields seen before the label
+  are staged in a per-object buffer
+  bounded by the restricted content
+  of the objects on the current path
+  whose classification is still pending;
+  the buffer is flushed or discarded
+  as soon as the classification closes.
+- Labels nest:
+  each object's label governs only its own restricted fields,
+  and a denied restricted field is dropped
+  together with everything it contains,
+  including any nested labels.
+- The optional ``progress`` sink
+  is notified once per scalar field
+  actually released downstream.
+  Staged or dropped restricted content is never counted,
+  so the public progress never reveals
+  how many restricted fields were seen,
+  and stays consistent with the public fields produced.
+- If parsing fails (for instance on truncated input)
+  or the consumer closes the pipeline early,
+  all staged buffers are discarded:
+  restricted objects are never partially produced
+  and their content never appears in error details.
+
+Projection is supported by the backends
+built on the common coroutine pipelines
+(including the default pure python backend);
+the native ``yajl2_c`` functions do not accept it.
+
+
 Options
 =======
 

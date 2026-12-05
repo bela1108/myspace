@@ -7,6 +7,7 @@ import io
 import warnings
 
 from ijson import compat, utils, utils35
+from ijson.projection import projection_basecoro
 
 
 class JSONError(Exception):
@@ -244,19 +245,41 @@ def _parse_pipeline(backend, config):
     )
 
 
-def _items_pipeline(backend, prefix, map_type, config):
-    return (
+def _items_event_pipeline(backend, prefix, map_type, projection=None):
+    pipeline = [
         (backend['items_basecoro'], (prefix,), {'map_type': map_type}),
-        (backend['parse_basecoro'], [], {}),
-        (backend['basic_parse_basecoro'], [], config)
+    ]
+    if projection is not None:
+        pipeline.append((projection_basecoro, (projection,), {}))
+    return pipeline
+
+
+def _items_pipeline(backend, prefix, map_type, config, projection=None):
+    return tuple(
+        _items_event_pipeline(backend, prefix, map_type, projection=projection) +
+        [
+            (backend['parse_basecoro'], [], {}),
+            (backend['basic_parse_basecoro'], [], config)
+        ]
     )
 
 
-def _kvitems_pipeline(backend, prefix, map_type, config):
-    return (
+def _kvitems_event_pipeline(backend, prefix, map_type, projection=None):
+    pipeline = [
         (backend['kvitems_basecoro'], (prefix,), {'map_type': map_type}),
-        (backend['parse_basecoro'], [], {}),
-        (backend['basic_parse_basecoro'], [], config)
+    ]
+    if projection is not None:
+        pipeline.append((projection_basecoro, (projection,), {}))
+    return pipeline
+
+
+def _kvitems_pipeline(backend, prefix, map_type, config, projection=None):
+    return tuple(
+        _kvitems_event_pipeline(backend, prefix, map_type, projection=projection) +
+        [
+            (backend['parse_basecoro'], [], {}),
+            (backend['basic_parse_basecoro'], [], config)
+        ]
     )
 
 
@@ -279,19 +302,19 @@ def _make_parse_coro(backend):
 
 
 def _make_items_coro(backend):
-    def items_coro(target, prefix, map_type=None, **config):
+    def items_coro(target, prefix, map_type=None, projection=None, **config):
         return utils.chain(
             target,
-            *_items_pipeline(backend, prefix, map_type, config)
+            *_items_pipeline(backend, prefix, map_type, config, projection=projection)
         )
     return items_coro
 
 
 def _make_kvitems_coro(backend):
-    def kvitems_coro(target, prefix, map_type=None, **config):
+    def kvitems_coro(target, prefix, map_type=None, projection=None, **config):
         return utils.chain(
             target,
-            *_kvitems_pipeline(backend, prefix, map_type, config)
+            *_kvitems_pipeline(backend, prefix, map_type, config, projection=projection)
         )
     return kvitems_coro
 
@@ -349,19 +372,19 @@ def _make_parse_gen(backend):
 
 
 def _make_items_gen(backend):
-    def items_gen(file_obj, prefix, map_type=None, buf_size=64*1024, **config):
+    def items_gen(file_obj, prefix, map_type=None, buf_size=64*1024, projection=None, **config):
         return utils.coros2gen(
             file_source(file_obj, buf_size=buf_size),
-            *_items_pipeline(backend, prefix, map_type, config)
+            *_items_pipeline(backend, prefix, map_type, config, projection=projection)
         )
     return items_gen
 
 
 def _make_kvitems_gen(backend):
-    def kvitems_gen(file_obj, prefix, map_type=None, buf_size=64*1024, **config):
+    def kvitems_gen(file_obj, prefix, map_type=None, buf_size=64*1024, projection=None, **config):
         return utils.coros2gen(
             file_source(file_obj, buf_size=buf_size),
-            *_kvitems_pipeline(backend, prefix, map_type, config)
+            *_kvitems_pipeline(backend, prefix, map_type, config, projection=projection)
         )
     return kvitems_gen
 
@@ -401,38 +424,42 @@ def _make_parse(backend):
 
 
 def _make_items(backend):
-    def items(source, prefix, map_type=None, buf_size=64*1024, **config):
+    def items(source, prefix, map_type=None, buf_size=64*1024, projection=None, **config):
         source = _get_source(source)
         if is_async_file(source):
             return backend['items_async'](
-                source, prefix, map_type=map_type, buf_size=buf_size, **config
+                source, prefix, map_type=map_type, buf_size=buf_size,
+                projection=projection, **config
             )
         elif is_file(source):
             return backend['items_gen'](
-                source, prefix, map_type=map_type, buf_size=buf_size, **config
+                source, prefix, map_type=map_type, buf_size=buf_size,
+                projection=projection, **config
             )
         elif is_iterable(source):
             return utils.coros2gen(source,
-                (backend['items_basecoro'], (prefix,), {'map_type': map_type})
+                *_items_event_pipeline(backend, prefix, map_type, projection=projection)
             )
         raise ValueError("Unknown source type: %r" % type(source))
     return items
 
 
 def _make_kvitems(backend):
-    def kvitems(source, prefix, map_type=None, buf_size=64*1024, **config):
+    def kvitems(source, prefix, map_type=None, buf_size=64*1024, projection=None, **config):
         source = _get_source(source)
         if is_async_file(source):
             return backend['kvitems_async'](
-                source, prefix, map_type=map_type, buf_size=buf_size, **config
+                source, prefix, map_type=map_type, buf_size=buf_size,
+                projection=projection, **config
             )
         elif is_file(source):
             return backend['kvitems_gen'](
-                source, prefix, map_type=map_type, buf_size=buf_size, **config
+                source, prefix, map_type=map_type, buf_size=buf_size,
+                projection=projection, **config
             )
         elif is_iterable(source):
             return utils.coros2gen(source,
-                (backend['kvitems_basecoro'], (prefix,), {'map_type': map_type})
+                *_kvitems_event_pipeline(backend, prefix, map_type, projection=projection)
             )
         raise ValueError("Unknown source type: %r" % type(source))
     return kvitems

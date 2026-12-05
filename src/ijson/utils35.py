@@ -78,15 +78,15 @@ def _make_parse_async(backend):
     return parse_async
 
 def _make_items_async(backend):
-    def items_async(f, prefix, map_type=None, buf_size=64*1024, **config):
+    def items_async(f, prefix, map_type=None, buf_size=64*1024, projection=None, **config):
         return async_iterable(f, buf_size,
-            *common._items_pipeline(backend, prefix, map_type, config)
+            *common._items_pipeline(backend, prefix, map_type, config, projection=projection)
         )
     return items_async
 
 def _make_kvitems_async(backend):
-    def kvitems_async(f, prefix, map_type=None, buf_size=64*1024, **config):
+    def kvitems_async(f, prefix, map_type=None, buf_size=64*1024, projection=None, **config):
         return async_iterable(f, buf_size,
-            *common._kvitems_pipeline(backend, prefix, map_type, config)
+            *common._kvitems_pipeline(backend, prefix, map_type, config, projection=projection)
         )
     return kvitems_async
