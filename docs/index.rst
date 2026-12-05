@@ -127,6 +127,7 @@ Table of contents
    imports
    shared_resources
    signals
+   timeline_review
    api
    contrib
    troubleshooting
@@ -144,4 +145,3 @@ Indices and tables
 * :ref:`genindex`
 * :ref:`modindex`
 * :ref:`search`
-

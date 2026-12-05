@@ -16,3 +16,4 @@ from huey.tests.test_stats import *
 from huey.tests.test_storage import *
 from huey.tests.test_utils import *
 from huey.tests.test_wrappers import *
+from huey.tests.test_forensics import *
