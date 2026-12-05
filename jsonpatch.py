@@ -35,11 +35,14 @@
 import bisect
 import collections
 import copy
+from dataclasses import dataclass
+from enum import Enum
 import functools
 import json
 from collections.abc import (Mapping, MutableMapping, MutableSequence,
                              Sequence)
 from difflib import SequenceMatcher
+from itertools import combinations
 from types import MappingProxyType
 
 from jsonpointer import JsonPointer, JsonPointerException
@@ -1161,6 +1164,23 @@ class JsonPatch:
 
         return obj
 
+    def attribution(self, approvals, pointer_cls=None):
+        """Returns a read-only approval attribution of this patch.
+
+        The patch is never applied. Every read and write path of every
+        operation is mapped, in patch order, to the signed field ranges that
+        cover it. See :func:`analyze_attribution`.
+
+        :param approvals: The signed approvals, see :func:`analyze_attribution`.
+        :param pointer_cls: JSON pointer class used for the approval ranges.
+                            Defaults to the pointer class of this patch.
+        :type pointer_cls: Type[JsonPointer] or None
+        :rtype: AttributionReport
+        """
+        if pointer_cls is None:
+            pointer_cls = self.pointer_cls
+        return analyze_attribution(self, approvals, pointer_cls=pointer_cls)
+
     def _get_operation(self, operation):
         if not isinstance(operation, Mapping):
             raise InvalidJsonPatch("Operation must be an object", op=operation)
@@ -1207,6 +1227,653 @@ class JsonPatchWithAppend(JsonPatch):
         builder._compare_values((), None, src, dst)
         ops = _json_copy(list(builder.execute()))
         return cls(ops, pointer_cls=pointer_cls)
+
+
+class Access(Enum):
+    """The kind of access an operation performs at a JSON Pointer.
+
+    An operation can have both kinds at the same pointer: a ``move`` reads and
+    removes its source. The kinds are separate, so an approval that signs only
+    :attr:`READ` at a range never authorizes a write there by accident.
+"""
+
+    READ = 'read'
+    """Observe a value without changing it (``test``, ``copy`` or ``move``
+    source)."""
+
+    WRITE = 'write'
+    """Create, replace or delete a value (``add``, ``remove``, ``replace``,
+    and both sides of a ``move``)."""
+
+
+_ALL_ACCESS = frozenset(Access)
+
+
+def _coerce_access(value):
+    """Normalizes an Access member, or its string spelling."""
+    if isinstance(value, Access):
+        return value
+    if isinstance(value, str):
+        try:
+            return Access(value.replace('_', '-'))
+        except ValueError:
+            raise ValueError("Unknown access kind {0!r}".format(value)) from None
+    raise TypeError("Accesses must be Access members or strings")
+
+
+def _coerce_accesses(accesses):
+    """Normalizes a collection of access kinds, or None for all of them."""
+    if accesses is None:
+        return _ALL_ACCESS
+    if isinstance(accesses, (Access, str)):
+        return frozenset((_coerce_access(accesses),))
+    try:
+        return frozenset(_coerce_access(access) for access in accesses)
+    except TypeError:
+        raise TypeError(
+            "Accesses must be an Access member, a string, or an iterable"
+        ) from None
+
+
+@dataclass(frozen=True)
+class SignedRange:
+    """A field range signed by one approver.
+
+    The range is a JSON Pointer prefix: ``'/services/api'`` covers that
+    location and every location below it, such as
+    ``'/services/api/timeout'``. The empty pointer ``''`` covers the whole
+    document. ``accesses`` defaults to every :class:`Access` kind; pass a
+    collection (or a single member or string) to sign only some kinds.
+"""
+
+    path: str
+    accesses: frozenset[Access] = _ALL_ACCESS
+
+    def __post_init__(self):
+        if not isinstance(self.path, str):
+            pointer_path = getattr(self.path, 'path', None)
+            if isinstance(pointer_path, str):
+                object.__setattr__(self, 'path', pointer_path)
+            else:
+                raise TypeError(
+                    "A signed range path must be a JSON Pointer string")
+        object.__setattr__(self, 'accesses', _coerce_accesses(self.accesses))
+
+
+def _normalize_ranges(ranges):
+    """Accepts the convenient forms of signed ranges used by Approval."""
+    if isinstance(ranges, (str, SignedRange)):
+        entries = (ranges,)
+    elif isinstance(ranges, Mapping):
+        entries = tuple(
+            SignedRange(path, accesses) for path, accesses in ranges.items()
+        )
+    else:
+        entries = tuple(ranges)
+
+    normalized = []
+    for entry in entries:
+        if isinstance(entry, SignedRange):
+            normalized.append(entry)
+        elif isinstance(entry, str):
+            normalized.append(SignedRange(entry))
+        elif isinstance(entry, Mapping):
+            if 'path' not in entry:
+                raise TypeError("A signed range needs a 'path' member")
+            normalized.append(SignedRange(entry['path'], entry.get('accesses')))
+        else:
+            raise TypeError(
+                "A signed range must be a SignedRange, a JSON Pointer string,"
+                " or a mapping"
+            )
+    return tuple(normalized)
+
+
+@dataclass(frozen=True)
+class Approval:
+    """The field ranges one approver signed.
+
+    ``ranges`` may be a single pointer string, one :class:`SignedRange`, an
+    iterable of either, or a mapping of pointer strings to access kinds (where
+    ``None`` means all access kinds). For example, all of these are accepted::
+
+        Approval('alice', '/services/api')
+        Approval('alice', ['/services/api', '/shared'])
+        Approval('alice', {'/services/api': None,
+                           '/audit': {'read'}})
+
+    Signature ranges are additive: if two ranges cover the same pointer, the
+    access is granted when either range grants it. They are not deny rules.
+    """
+
+    name: str
+    ranges: tuple[SignedRange, ...]
+
+    def __post_init__(self):
+        if not isinstance(self.name, str):
+            raise TypeError("An approval name must be a string")
+        object.__setattr__(self, 'ranges', _normalize_ranges(self.ranges))
+
+    def to_dict(self):
+        """Returns the approval as JSON-serializable data."""
+        return {
+            'name': self.name,
+            'ranges': [
+                {'path': signed.path,
+                 'accesses': sorted(access.value for access in signed.accesses)}
+                for signed in self.ranges
+            ],
+        }
+
+
+@dataclass(frozen=True)
+class AccessRecord:
+    """One read or write that an operation actually performs.
+
+    Records are ordered by :attr:`index`, then by the operation's own order.
+    ``test`` produces only a :attr:`Access.READ` record and therefore never
+    counts as a modification. A ``move`` produces a :attr:`Access.READ` and a
+    :attr:`Access.WRITE` record at ``from`` and a :attr:`Access.WRITE` record
+    at ``path``, so the two sides can be attributed to different approvers.
+    """
+
+    index: int
+    operation: str
+    path: str
+    member: str
+    access: Access
+
+    @property
+    def modifies(self):
+        """Whether this access changes the document. :rtype: bool"""
+        return self.access is not Access.READ
+
+    def to_dict(self):
+        """Returns the record as JSON-serializable data."""
+        return {
+            'index': self.index,
+            'op': self.operation,
+            'member': self.member,
+            'path': self.path,
+            'access': self.access.value,
+            'modifies': self.modifies,
+        }
+
+
+# The access each standard operation needs at its ``path`` member. Operations
+# with a ``from`` member are handled separately. Unknown operations are
+# assumed to mutate, so an archive of only the final patch can still show
+# which signed range would have to cover them.
+_PATH_ACCESS = {
+    'add': Access.WRITE,
+    'remove': Access.WRITE,
+    'replace': Access.WRITE,
+    'append': Access.WRITE,
+    'test': Access.READ,
+}
+
+
+def _pointer_path(path, pointer_cls):
+    """Returns a JSON Pointer member as its string form."""
+    if isinstance(path, pointer_cls):
+        return path.path
+    if isinstance(path, str):
+        return path
+    raise InvalidJsonPatch("A path member must be a JSON Pointer string")
+
+
+def _operation_path(operation, member, pointer_cls):
+    """Returns the string path of a required operation member."""
+    if member not in operation:
+        raise InvalidJsonPatch(
+            "The operation does not contain a {0!r} member".format(member),
+            op=operation)
+    return _pointer_path(operation[member], pointer_cls)
+
+
+def iter_patch_access(patch, pointer_cls=JsonPointer):
+    """Yields the ordered :class:`AccessRecord` trajectory of `patch`.
+
+    The analysis is static and read-only: the patch is not applied and no
+    document values are read. Values carried by operations are not returned.
+
+    The access kind follows the operation, not the net difference between
+    two documents:
+
+    - ``test`` needs :attr:`Access.READ` at ``path``;
+    - ``add``, ``remove`` and ``replace`` need :attr:`Access.WRITE` at
+      ``path``;
+    - ``move`` needs :attr:`Access.READ` and :attr:`Access.WRITE` at ``from``
+      and :attr:`Access.WRITE` at ``path``;
+    - ``copy`` needs :attr:`Access.READ` at ``from`` and
+      :attr:`Access.WRITE` at ``path``.
+
+    Custom operations are assumed to write at ``path``. A ``test`` is a
+    read-only observation even when its value equals the document; it is
+    never counted as a modification.
+
+    :param patch: A :class:`JsonPatch`, a serialized patch, or an iterable of
+                  operation dictionaries.
+    :param pointer_cls: JSON pointer class used to validate the pointers.
+    :rtype: Iterator[AccessRecord]
+    """
+    if isinstance(patch, JsonPatch):
+        pointer_cls = patch.pointer_cls
+        operations = patch.patch
+    elif isinstance(patch, (str, bytes)):
+        operations = JsonPatch.from_string(patch, pointer_cls=pointer_cls).patch
+    else:
+        operations = list(patch)
+
+    for index, operation in enumerate(operations):
+        if not isinstance(operation, Mapping):
+            raise InvalidJsonPatch("Operation must be an object", op=operation)
+        if 'op' not in operation:
+            raise InvalidJsonPatch(
+                "Operation does not contain an 'op' member", op=operation)
+
+        op = operation['op']
+        if not isinstance(op, str):
+            raise InvalidJsonPatch("Operation's op must be a string", op=operation)
+
+        path = _operation_path(operation, 'path', pointer_cls)
+
+        if op == 'move':
+            from_path = _operation_path(operation, 'from', pointer_cls)
+            yield AccessRecord(index, op, from_path, 'from', Access.READ)
+            yield AccessRecord(index, op, from_path, 'from', Access.WRITE)
+            yield AccessRecord(index, op, path, 'path', Access.WRITE)
+            continue
+
+        if op == 'copy':
+            yield AccessRecord(index, op, _operation_path(operation, 'from',
+                                                          pointer_cls),
+                               'from', Access.READ)
+            yield AccessRecord(index, op, path, 'path', Access.WRITE)
+            continue
+
+        yield AccessRecord(index, op, path, 'path',
+                           _PATH_ACCESS.get(op, Access.WRITE))
+
+
+def _approval_covers(approval, path, access, pointer_cls):
+    """Whether one signed approval covers a path and access kind."""
+    path_parts = tuple(pointer_cls(path).parts)
+    for signed in approval.ranges:
+        scope_parts = tuple(pointer_cls(signed.path).parts)
+        if path_parts[:len(scope_parts)] == scope_parts \
+                and access in signed.accesses:
+            return True
+    return False
+
+
+def _minimal_cover_sets(requirements, approvals, pointer_cls):
+    """Returns all inclusion-minimal approval sets covering `requirements`.
+
+    Each requirement is a ``(path, Access)`` pair. Alternatives are retained
+    in deterministic order (smaller sets first, then approver names). An
+    empty result means no combination of the available approvals covers the
+    requirements.
+    """
+    relevant = [approval for approval in approvals
+                if any(_approval_covers(approval, path, access, pointer_cls)
+                       for path, access in requirements)]
+
+    covering = []
+    for size in range(1, len(relevant) + 1):
+        for chosen in combinations(relevant, size):
+            if all(any(_approval_covers(approval, path, access, pointer_cls)
+                       for approval in chosen)
+                   for path, access in requirements):
+                covering.append(frozenset(approval.name for approval in chosen))
+
+    minimal = [candidate for candidate in covering
+               if not any(other < candidate for other in covering)]
+    ordered = sorted(minimal, key=lambda candidate: (
+        len(candidate), tuple(sorted(candidate))))
+    return tuple(tuple(sorted(candidate)) for candidate in ordered)
+
+
+@dataclass(frozen=True)
+class AccessAttribution:
+    """A single access together with the approvals that cover it."""
+
+    index: int
+    operation: str
+    path: str
+    member: str
+    access: Access
+    candidates: tuple[tuple[str, ...], ...]
+
+    @property
+    def modifies(self):
+        """Whether this access changes the document. :rtype: bool"""
+        return self.access is not Access.READ
+
+    @property
+    def independent_approvers(self):
+        """Names of approvals that cover this access on their own."""
+        return tuple(candidate[0] for candidate in self.candidates
+                     if len(candidate) == 1)
+
+    @property
+    def unattributed(self):
+        """Whether no signed range covers this access. :rtype: bool"""
+        return not self.candidates
+
+    def to_dict(self):
+        """Returns the attribution as JSON-serializable data."""
+        return {
+            'index': self.index,
+            'op': self.operation,
+            'member': self.member,
+            'path': self.path,
+            'access': self.access.value,
+            'modifies': self.modifies,
+            'candidates': [list(candidate) for candidate in self.candidates],
+            'independent_approvers': list(self.independent_approvers),
+            'unattributed': self.unattributed,
+        }
+
+
+@dataclass(frozen=True)
+class OperationAttribution:
+    """An operation and the minimal approval alternatives covering it.
+
+    ``candidates`` contains every inclusion-minimal set of approvals whose
+    signed ranges together cover all accesses of the operation. A singleton
+    candidate means the operation can be independently approved by that
+    approver. A larger candidate means the operation is only jointly covered;
+    no member of that candidate can list the operation as an independent
+    approval on its own.
+    """
+
+    index: int
+    operation: str
+    accesses: tuple[AccessAttribution, ...]
+    candidates: tuple[tuple[str, ...], ...]
+
+    @property
+    def modifies(self):
+        """Whether any access of this operation changes the document."""
+        return any(access.modifies for access in self.accesses)
+
+    @property
+    def independent_approvers(self):
+        """Names of approvals that cover the whole operation on their own."""
+        return tuple(candidate[0] for candidate in self.candidates
+                     if len(candidate) == 1)
+
+    @property
+    def joint_candidates(self):
+        """Candidate alternatives that need more than one approval."""
+        return tuple(candidate for candidate in self.candidates
+                     if len(candidate) > 1)
+
+    @property
+    def unattributed(self):
+        """Whether no combination of approvals covers the operation."""
+        return not self.candidates
+
+    def to_dict(self):
+        """Returns the attribution as JSON-serializable data."""
+        return {
+            'index': self.index,
+            'op': self.operation,
+            'modifies': self.modifies,
+            'candidates': [list(candidate) for candidate in self.candidates],
+            'independent_approvers': list(self.independent_approvers),
+            'joint_candidates': [list(candidate)
+                                 for candidate in self.joint_candidates],
+            'unattributed': self.unattributed,
+            'accesses': [access.to_dict() for access in self.accesses],
+        }
+
+
+@dataclass(frozen=True)
+class ApprovalReceipt:
+    """The verification receipt of one approver.
+
+    ``independent`` contains only modified operations that this approver
+    covers on its own. Operations that are covered only by a joint
+    alternative are in :attr:`joint`, never in :attr:`independent`.
+    ``reads`` maps every read, such as a ``test`` or a ``copy`` source, to
+    this approver's signed ranges; a read is never an approval of a
+    modification.
+    """
+
+    approver: str
+    independent: tuple[OperationAttribution, ...]
+    joint: tuple[OperationAttribution, ...]
+    reads: tuple[AccessAttribution, ...]
+
+    def to_dict(self):
+        """Returns the receipt as JSON-serializable data."""
+        return {
+            'approver': self.approver,
+            'independent': [{'index': op.index, 'op': op.operation,
+                             'candidates': [list(candidate)
+                                            for candidate in op.candidates],
+                             'accesses': [
+                                 {'path': access.path,
+                                  'member': access.member,
+                                  'access': access.access.value,
+                                  'candidates': [list(candidate)
+                                                 for candidate in
+                                                 access.candidates]}
+                                 for access in op.accesses]}
+                            for op in self.independent],
+            'joint': [{'index': op.index, 'op': op.operation,
+                       'candidates': [list(candidate)
+                                      for candidate in op.candidates],
+                       'accesses': [
+                           {'path': access.path,
+                            'member': access.member,
+                            'access': access.access.value,
+                            'candidates': [list(candidate)
+                                           for candidate in
+                                           access.candidates]}
+                           for access in op.accesses]}
+                      for op in self.joint],
+            'reads': [access.to_dict() for access in self.reads],
+        }
+
+
+def _normalize_approvals(approvals):
+    """Accepts Approval instances or a mapping of names to signed ranges."""
+    if isinstance(approvals, Mapping):
+        return tuple(Approval(name, ranges)
+                     for name, ranges in approvals.items())
+    normalized = tuple(approvals)
+    if not all(isinstance(approval, Approval) for approval in normalized):
+        raise TypeError("approvals must be Approval instances or a mapping")
+    return normalized
+
+
+class AttributionReport:
+    """A read-only, order-preserving attribution of a patch to approvals.
+
+    The report maps every actual read and write to its signed field ranges,
+    keeps all minimal approval alternatives and never applies the patch. Use
+    :func:`analyze_attribution` (or :meth:`JsonPatch.attribution`) to create
+    one.
+
+    >>> report = analyze_attribution(
+    ...     JsonPatch([{'op': 'replace', 'path': '/a', 'value': 1}]),
+    ...     [Approval('alice', '/a')])
+    >>> report.operations[0].candidates
+    (('alice',),)
+    >>> report.for_approver('alice').independent[0].index
+    0
+    """
+
+    def __init__(self, patch, approvals, pointer_cls=JsonPointer):
+        if isinstance(patch, JsonPatch):
+            pointer_cls = patch.pointer_cls
+        self.pointer_cls = pointer_cls
+        self.approvals = _normalize_approvals(approvals)
+
+        names = [approval.name for approval in self.approvals]
+        if len(names) != len(set(names)):
+            raise ValueError("Approval names must be unique")
+
+        records = tuple(iter_patch_access(patch, pointer_cls=pointer_cls))
+        accesses = []
+        for record in records:
+            candidates = _minimal_cover_sets(((record.path, record.access),),
+                                             self.approvals, pointer_cls)
+            accesses.append(AccessAttribution(
+                record.index, record.operation, record.path, record.member,
+                record.access, candidates))
+
+        grouped = []
+        for record in records:
+            if not grouped or grouped[-1][0].index != record.index:
+                grouped.append((record, [record]))
+            else:
+                grouped[-1][1].append(record)
+
+        operations = []
+        for first, group in grouped:
+            operation_accesses = tuple(
+                access for access in accesses if access.index == first.index)
+            requirements = tuple(
+                (access.path, access.access) for access in operation_accesses)
+            candidates = _minimal_cover_sets(requirements, self.approvals,
+                                             pointer_cls)
+            operations.append(OperationAttribution(
+                first.index, first.operation, operation_accesses, candidates))
+
+        self.accesses = tuple(accesses)
+        self.operations = tuple(operations)
+
+    @property
+    def modifications(self):
+        """Modified operations, in patch order. :rtype: tuple"""
+        return tuple(op for op in self.operations if op.modifies)
+
+    @property
+    def read_only(self):
+        """Operations that perform no modification, such as ``test``."""
+        return tuple(op for op in self.operations if not op.modifies)
+
+    @property
+    def unattributed(self):
+        """Modified operations that no approval combination covers."""
+        return tuple(op for op in self.modifications if op.unattributed)
+
+    @property
+    def unattributed_accesses(self):
+        """Individual accesses that no signed range covers."""
+        return tuple(access for access in self.accesses if access.unattributed)
+
+    @property
+    def global_candidates(self):
+        """Minimal approval alternatives covering every modification.
+
+        This is a secondary, whole-patch view. The per-operation candidates
+        remain the authoritative attribution, as different operations can
+        have different alternatives.
+        """
+        requirements = tuple(
+            (access.path, access.access)
+            for operation in self.modifications
+            for access in operation.accesses)
+        if not requirements:
+            return ()
+        return _minimal_cover_sets(requirements, self.approvals,
+                                   self.pointer_cls)
+
+    def for_approver(self, name):
+        """Returns the :class:`ApprovalReceipt` for one approver.
+
+        :raises KeyError: if `name` is not one of the approvals.
+        """
+        if name not in {approval.name for approval in self.approvals}:
+            raise KeyError(name)
+
+        independent = []
+        joint = []
+        for operation in self.modifications:
+            if (name,) in operation.candidates:
+                independent.append(operation)
+            elif any(name in candidate for candidate in operation.candidates
+                     if len(candidate) > 1):
+                joint.append(operation)
+
+        reads = tuple(
+            access for access in self.accesses
+            if not access.modifies and (name,) in access.candidates)
+        return ApprovalReceipt(name, tuple(independent), tuple(joint), reads)
+
+    def receipts(self):
+        """Returns a mapping from approver name to its receipt."""
+        return {approval.name: self.for_approver(approval.name)
+                for approval in self.approvals}
+
+    def to_dict(self):
+        """Returns the complete report as JSON-serializable data.
+
+        Only structural facts are included: operation indices, names, paths,
+        members and access kinds. Operation values and document contents are
+        never exposed.
+        """
+        return {
+            'approvals': [approval.to_dict() for approval in self.approvals],
+            'accesses': [access.to_dict() for access in self.accesses],
+            'operations': [operation.to_dict()
+                           for operation in self.operations],
+            'modifications': [operation.index
+                              for operation in self.modifications],
+            'read_only': [operation.index for operation in self.read_only],
+            'unattributed': [operation.index
+                             for operation in self.unattributed],
+            'unattributed_accesses': [
+                {'index': access.index, 'op': access.operation,
+                 'path': access.path, 'access': access.access.value}
+                for access in self.unattributed_accesses],
+            'global_candidates': [list(candidate)
+                                  for candidate in self.global_candidates],
+            'receipts': {name: receipt.to_dict()
+                         for name, receipt in self.receipts().items()},
+        }
+
+
+def analyze_attribution(patch, approvals, pointer_cls=JsonPointer):
+    """Maps a patch's reads and writes to signed approval ranges.
+
+    The analysis is static and read-only: it never applies the patch, never
+    mutates it and never reads a document. It uses only the final JSON Patch
+    and the field ranges signed by the approvers.
+
+    Each operation is checked in patch order. A ``test`` contributes only a
+    read; it is never counted as a modification. A ``move`` contributes a
+    detaching access at ``from`` and an attaching access at ``path``, so its
+    source and destination can belong to different approvers. All
+    inclusion-minimal approval alternatives are retained, not just the first
+    one. An operation that no single approver covers is not listed as an
+    independent approval in any one receipt; it appears only in the joint
+    section of the receipts of the approvals needed to cover it.
+
+    :param patch: A :class:`JsonPatch`, a serialized patch, or an iterable of
+                  operation dictionaries.
+    :param approvals: :class:`Approval` instances, or a mapping of approver
+                      names to their signed ranges.
+    :param pointer_cls: JSON pointer class used for operation and approval
+                        pointers.
+    :rtype: AttributionReport
+
+    >>> analyze_attribution(
+    ...     JsonPatch([{'op': 'test', 'path': '/a', 'value': 1}]),
+    ...     [Approval('alice', '/a')]).operations[0].modifies
+    False
+    """
+    return AttributionReport(patch, approvals, pointer_cls=pointer_cls)
+
+
+def blame_patch(patch, approvals, pointer_cls=JsonPointer):
+    """Alias of :func:`analyze_attribution`."""
+    return analyze_attribution(patch, approvals, pointer_cls=pointer_cls)
 
 
 class DiffBuilder:

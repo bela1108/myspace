@@ -564,3 +564,86 @@ diff behavior. ``optimization=False`` disables moves but retains suffix
 detection. ``generate_test_ops=True`` also tests the original string before
 appending. As with custom operations, ``in_place=True, atomic=True`` uses
 the existing copy-based rollback fallback.
+
+Attributing a Patch to Approvals
+--------------------------------
+
+An archive may contain only the final JSON Patch and the field ranges each
+approver signed. ``analyze_attribution`` is a static, read-only analysis: it
+does not apply the patch and does not read a document. It expands every
+operation into the locations it actually reads or writes and maps them, in
+patch order, to the signed ranges.
+
+A signed range is a JSON Pointer prefix, so ``'/services/api'`` also covers
+``'/services/api/timeout'``. By default an approval signs every access kind
+at its ranges; ``SignedRange`` can restrict a range to particular access
+kinds.
+
+.. code-block:: python
+
+    >>> approvals = [
+    ...     jsonpatch.Approval('alice', ['/services/api', '/shared']),
+    ...     jsonpatch.Approval('bob', ['/services/worker', '/shared']),
+    ...     jsonpatch.Approval('carol', ['/audit']),
+    ... ]
+    >>> patch = jsonpatch.JsonPatch([
+    ...     {'op': 'test', 'path': '/services/api/timeout', 'value': 30},
+    ...     {'op': 'replace', 'path': '/services/api/timeout', 'value': 20},
+    ...     {'op': 'move', 'from': '/services/api/legacy',
+    ...      'path': '/services/worker/legacy'},
+    ... ])
+    >>> report = jsonpatch.analyze_attribution(patch, approvals)
+
+The access kinds follow what the operation does. ``test`` reads its path;
+``add``, ``remove`` and ``replace`` write it; ``move`` reads and writes
+``from`` and writes ``path``; ``copy`` reads ``from`` and writes ``path``.
+A ``test`` is a read-only observation and is never counted as a
+modification:
+
+.. code-block:: python
+
+    >>> report.operations[0].operation, report.operations[0].modifies
+    ('test', False)
+    >>> [operation.index for operation in report.modifications]
+    [1, 2]
+    >>> [operation.index for operation in report.read_only]
+    [0]
+
+A move is two separately attributable sides. Here its source belongs to
+Alice's ranges and its destination to Bob's, so the move is only jointly
+covered by both approvals. No single receipt may call it independent:
+
+.. code-block:: python
+
+    >>> report.operations[2].candidates
+    (('alice', 'bob'),)
+    >>> report.operations[2].accesses[0].candidates
+    (('alice',),)
+    >>> report.operations[2].accesses[1].candidates
+    (('alice',),)
+    >>> report.operations[2].accesses[2].candidates
+    (('bob',),)
+    >>> alice = report.for_approver('alice')
+    >>> [operation.index for operation in alice.independent]
+    [1]
+    >>> [operation.index for operation in alice.joint]
+    [2]
+
+When several approvals can each cover the same operation, every minimal
+alternative is kept instead of choosing one arbitrarily. Here either Alice
+or Bob covers the shared flag on its own, so both are independent
+alternatives:
+
+.. code-block:: python
+
+    >>> shared = jsonpatch.JsonPatch([
+    ...     {'op': 'replace', 'path': '/shared/flag', 'value': True},
+    ... ])
+    >>> shared_report = jsonpatch.analyze_attribution(shared, approvals[:2])
+    >>> shared_report.operations[0].candidates
+    (('alice',), ('bob',))
+
+``report.to_dict()`` returns a JSON-serializable audit report containing only
+structural facts: operation indices, names, paths and access kinds. Operation
+values and document contents are never included, so an observed ``test``
+value does not leak into the receipt.

@@ -4447,6 +4447,203 @@ class StandardAppendIsolationTests(unittest.TestCase):
                          {'message': 'canonical'})
 
 
+class AttributionTests(unittest.TestCase):
+
+    def setUp(self):
+        self.approvals = [
+            jsonpatch.Approval('alice', ['/services/api', '/shared']),
+            jsonpatch.Approval('bob', ['/services/worker', '/shared']),
+            jsonpatch.Approval('carol', ['/audit']),
+        ]
+        self.patch = jsonpatch.JsonPatch([
+            {'op': 'test', 'path': '/services/api/timeout',
+             'value': 'top-secret-observed-value'},
+            {'op': 'replace', 'path': '/services/api/timeout', 'value': 20},
+            {'op': 'move', 'from': '/services/api/legacy',
+             'path': '/services/worker/legacy'},
+            {'op': 'copy', 'from': '/services/api/token',
+             'path': '/audit/token'},
+            {'op': 'replace', 'path': '/shared/flag', 'value': True},
+            {'op': 'remove', 'path': '/audit/old'},
+            {'op': 'test', 'path': '/services/worker/status', 'value': 'ready'},
+        ])
+        self.report = jsonpatch.analyze_attribution(
+            self.patch, self.approvals)
+
+    def test_accesses_are_ordered_and_move_sides_are_separate(self):
+        self.assertEqual([access.index for access in self.report.accesses],
+                         [0, 1, 2, 2, 2, 3, 3, 4, 5, 6])
+
+        move = self.report.operations[2]
+        self.assertEqual(move.operation, 'move')
+        self.assertEqual([(access.member, access.path, access.access.value)
+                          for access in move.accesses],
+                         [('from', '/services/api/legacy', 'read'),
+                          ('from', '/services/api/legacy', 'write'),
+                          ('path', '/services/worker/legacy', 'write')])
+        self.assertEqual(move.accesses[0].candidates, (('alice',),))
+        self.assertEqual(move.accesses[1].candidates, (('alice',),))
+        self.assertEqual(move.accesses[2].candidates, (('bob',),))
+
+    def test_move_and_copy_are_jointly_covered_by_two_approvals(self):
+        move = self.report.operations[2]
+        copy = self.report.operations[3]
+        self.assertEqual(move.candidates, (('alice', 'bob'),))
+        self.assertEqual(copy.candidates, (('alice', 'carol'),))
+
+        alice = self.report.for_approver('alice')
+        bob = self.report.for_approver('bob')
+        carol = self.report.for_approver('carol')
+        self.assertNotIn(2, [operation.index for operation in alice.independent])
+        self.assertNotIn(2, [operation.index for operation in bob.independent])
+        self.assertNotIn(3, [operation.index for operation in alice.independent])
+        self.assertNotIn(3, [operation.index for operation in carol.independent])
+        self.assertIn(2, [operation.index for operation in alice.joint])
+        self.assertIn(2, [operation.index for operation in bob.joint])
+        self.assertIn(3, [operation.index for operation in alice.joint])
+        self.assertIn(3, [operation.index for operation in carol.joint])
+
+    def test_overlapping_approvals_keep_all_minimal_alternatives(self):
+        shared = self.report.operations[4]
+        self.assertEqual(shared.candidates, (('alice',), ('bob',)))
+        self.assertEqual(shared.independent_approvers, ('alice', 'bob'))
+        self.assertEqual(shared.joint_candidates, ())
+        self.assertIn(4, [operation.index
+                          for operation in self.report.for_approver('alice').independent])
+        self.assertIn(4, [operation.index
+                          for operation in self.report.for_approver('bob').independent])
+
+    def test_single_and_joint_alternatives_are_both_kept(self):
+        approvals = [
+            jsonpatch.Approval('root', ''),
+            jsonpatch.Approval('alice', '/source'),
+            jsonpatch.Approval('bob', '/target'),
+        ]
+        patch = jsonpatch.JsonPatch([
+            {'op': 'move', 'from': '/source', 'path': '/target'},
+        ])
+        report = jsonpatch.analyze_attribution(patch, approvals)
+        operation = report.operations[0]
+        self.assertEqual(operation.candidates,
+                         (('root',), ('alice', 'bob')))
+        self.assertIn(0, [item.index
+                          for item in report.for_approver('root').independent])
+        self.assertEqual(report.for_approver('alice').independent, ())
+        self.assertIn(0, [item.index
+                          for item in report.for_approver('alice').joint])
+        self.assertIn(0, [item.index
+                          for item in report.for_approver('bob').joint])
+
+    def test_test_operations_are_reads_not_modifications(self):
+        tests = tuple(operation for operation in self.report.operations
+                      if operation.operation == 'test')
+        self.assertEqual([operation.index for operation in tests], [0, 6])
+        self.assertFalse(any(operation.modifies for operation in tests))
+        self.assertEqual([operation.index for operation in self.report.modifications],
+                         [1, 2, 3, 4, 5])
+        self.assertEqual([operation.index for operation in self.report.read_only],
+                         [0, 6])
+
+        alice = self.report.for_approver('alice')
+        bob = self.report.for_approver('bob')
+        self.assertEqual([access.index for access in alice.reads], [0, 2, 3])
+        self.assertEqual([access.index for access in bob.reads], [6])
+        self.assertEqual(alice.reads[1].access, jsonpatch.Access.READ)
+        self.assertEqual(alice.reads[1].member, 'from')
+        self.assertNotIn(0, [operation.index for operation in alice.independent])
+        self.assertNotIn(6, [operation.index for operation in bob.independent])
+
+    def test_receipt_never_calls_a_joint_alternative_independent(self):
+        receipt = self.report.for_approver('alice').to_dict()
+        joint_indices = [item['index'] for item in receipt['joint']]
+        independent_indices = [item['index'] for item in receipt['independent']]
+        self.assertIn(2, joint_indices)
+        self.assertIn(3, joint_indices)
+        self.assertNotIn(2, independent_indices)
+        self.assertNotIn(3, independent_indices)
+        self.assertEqual(receipt['joint'][0]['candidates'][0], ['alice', 'bob'])
+
+    def test_report_is_read_only_and_does_not_leak_observed_values(self):
+        before = copy.deepcopy(self.patch.patch)
+        self.report.to_dict()
+        self.assertEqual(self.patch.patch, before)
+
+        serialized = json.dumps(self.report.to_dict(), sort_keys=True)
+        self.assertNotIn('top-secret-observed-value', serialized)
+        self.assertNotIn('"value"', serialized)
+
+    def test_global_view_uses_the_minimal_covering_set(self):
+        self.assertEqual(self.report.global_candidates,
+                         (('alice', 'bob', 'carol'),))
+
+    def test_unclaimed_access_is_unattributed(self):
+        patch = jsonpatch.JsonPatch([
+            {'op': 'add', 'path': '/unclaimed/value', 'value': 1},
+            {'op': 'test', 'path': '/unclaimed/check', 'value': 2},
+        ])
+        report = jsonpatch.analyze_attribution(patch, self.approvals)
+        self.assertTrue(report.operations[0].unattributed)
+        self.assertEqual(report.operations[0].candidates, ())
+        self.assertEqual([operation.index for operation in report.unattributed],
+                         [0])
+        self.assertEqual([access.path for access in report.unattributed_accesses],
+                         ['/unclaimed/value', '/unclaimed/check'])
+        self.assertEqual(report.receipts()['alice'].independent, ())
+
+    def test_access_kinds_make_two_approvers_the_only_joint_cover(self):
+        approvals = [
+            jsonpatch.Approval(
+                'reader', [jsonpatch.SignedRange('/audit', {jsonpatch.Access.READ})]),
+            jsonpatch.Approval(
+                'writer', [jsonpatch.SignedRange('/audit', {jsonpatch.Access.WRITE})]),
+        ]
+        patch = jsonpatch.JsonPatch([
+            {'op': 'copy', 'from': '/audit/source', 'path': '/audit/target'},
+        ])
+        report = jsonpatch.analyze_attribution(patch, approvals)
+        operation = report.operations[0]
+        self.assertEqual(operation.candidates, (('reader', 'writer'),))
+        self.assertEqual(operation.accesses[0].candidates, (('reader',),))
+        self.assertEqual(operation.accesses[1].candidates, (('writer',),))
+        for name in ('reader', 'writer'):
+            receipt = report.for_approver(name)
+            self.assertEqual(receipt.independent, ())
+            self.assertEqual([item.index for item in receipt.joint], [0])
+
+    def test_approval_forms_and_patch_helpers(self):
+        by_mapping = self.patch.attribution({
+            'alice': ['/services/api', '/shared'],
+            'bob': ['/services/worker', '/shared'],
+            'carol': ['/audit'],
+        })
+        self.assertEqual(by_mapping.operations[2].candidates,
+                         (('alice', 'bob'),))
+        self.assertEqual(jsonpatch.blame_patch(self.patch, self.approvals).to_dict(),
+                         self.report.to_dict())
+
+        mapped = jsonpatch.Approval('mapped', {
+            '/services/api': None,
+            '/audit': {'read'},
+        })
+        self.assertEqual(mapped.ranges[1].accesses, frozenset({jsonpatch.Access.READ}))
+
+    def test_duplicate_names_and_invalid_move_are_rejected(self):
+        with self.assertRaises(ValueError):
+            jsonpatch.analyze_attribution(
+                self.patch,
+                [jsonpatch.Approval('same', '/a'),
+                 jsonpatch.Approval('same', '/b')])
+        with self.assertRaises(jsonpatch.InvalidJsonPatch):
+            list(jsonpatch.iter_patch_access([{'op': 'move', 'path': '/a'}]))
+
+    def test_custom_operation_is_treated_as_a_write(self):
+        report = jsonpatch.analyze_attribution(
+            [{'op': 'custom', 'path': '/audit/value'}], self.approvals)
+        operation = report.operations[0]
+        self.assertTrue(operation.modifies)
+        self.assertEqual(operation.candidates, (('carol',),))
+
+
 def load_tests(loader, tests, pattern):
     """ Adds the doctests of jsonpatch to the tests of this module """
     tests.addTests(doctest.DocTestSuite(jsonpatch))

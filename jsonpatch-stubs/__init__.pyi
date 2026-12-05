@@ -10,6 +10,7 @@
 # would reject.
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from enum import Enum
 from types import MappingProxyType
 from typing import Any, ClassVar
 
@@ -38,6 +39,127 @@ class InvalidJsonPatch(JsonPatchException): ...
 class JsonPatchConflict(JsonPatchException): ...
 class JsonPatchPathNotFound(JsonPatchConflict): ...
 class JsonPatchTestFailed(JsonPatchException, AssertionError): ...
+
+class Access(Enum):
+    READ: Access
+    WRITE: Access
+
+class SignedRange:
+    path: str
+    accesses: frozenset[Access]
+    def __init__(self, path: str, accesses: Any = ...) -> None: ...
+
+class Approval:
+    name: str
+    ranges: tuple[SignedRange, ...]
+    def __init__(self, name: str, ranges: Any) -> None: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class AccessRecord:
+    index: int
+    operation: str
+    path: str
+    member: str
+    access: Access
+    def __init__(
+        self, index: int, operation: str, path: str, member: str,
+        access: Access,
+    ) -> None: ...
+    @property
+    def modifies(self) -> bool: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class AccessAttribution:
+    index: int
+    operation: str
+    path: str
+    member: str
+    access: Access
+    candidates: tuple[tuple[str, ...], ...]
+    def __init__(
+        self, index: int, operation: str, path: str, member: str,
+        access: Access, candidates: tuple[tuple[str, ...], ...],
+    ) -> None: ...
+    @property
+    def modifies(self) -> bool: ...
+    @property
+    def independent_approvers(self) -> tuple[str, ...]: ...
+    @property
+    def unattributed(self) -> bool: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class OperationAttribution:
+    index: int
+    operation: str
+    accesses: tuple[AccessAttribution, ...]
+    candidates: tuple[tuple[str, ...], ...]
+    def __init__(
+        self, index: int, operation: str,
+        accesses: tuple[AccessAttribution, ...],
+        candidates: tuple[tuple[str, ...], ...],
+    ) -> None: ...
+    @property
+    def modifies(self) -> bool: ...
+    @property
+    def independent_approvers(self) -> tuple[str, ...]: ...
+    @property
+    def joint_candidates(self) -> tuple[tuple[str, ...], ...]: ...
+    @property
+    def unattributed(self) -> bool: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class ApprovalReceipt:
+    approver: str
+    independent: tuple[OperationAttribution, ...]
+    joint: tuple[OperationAttribution, ...]
+    reads: tuple[AccessAttribution, ...]
+    def __init__(
+        self, approver: str,
+        independent: tuple[OperationAttribution, ...],
+        joint: tuple[OperationAttribution, ...],
+        reads: tuple[AccessAttribution, ...],
+    ) -> None: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class AttributionReport:
+    pointer_cls: type[JsonPointer]
+    approvals: tuple[Approval, ...]
+    accesses: tuple[AccessAttribution, ...]
+    operations: tuple[OperationAttribution, ...]
+    def __init__(
+        self,
+        patch: JsonPatch | str | bytes | Iterable[_Operation],
+        approvals: Iterable[Approval] | Mapping[str, Any],
+        pointer_cls: type[JsonPointer] = ...,
+    ) -> None: ...
+    @property
+    def modifications(self) -> tuple[OperationAttribution, ...]: ...
+    @property
+    def read_only(self) -> tuple[OperationAttribution, ...]: ...
+    @property
+    def unattributed(self) -> tuple[OperationAttribution, ...]: ...
+    @property
+    def unattributed_accesses(self) -> tuple[AccessAttribution, ...]: ...
+    @property
+    def global_candidates(self) -> tuple[tuple[str, ...], ...]: ...
+    def for_approver(self, name: str) -> ApprovalReceipt: ...
+    def receipts(self) -> dict[str, ApprovalReceipt]: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+def iter_patch_access(
+    patch: JsonPatch | str | bytes | Iterable[_Operation],
+    pointer_cls: type[JsonPointer] = ...,
+) -> Iterator[AccessRecord]: ...
+def analyze_attribution(
+    patch: JsonPatch | str | bytes | Iterable[_Operation],
+    approvals: Iterable[Approval] | Mapping[str, Any],
+    pointer_cls: type[JsonPointer] = ...,
+) -> AttributionReport: ...
+def blame_patch(
+    patch: JsonPatch | str | bytes | Iterable[_Operation],
+    approvals: Iterable[Approval] | Mapping[str, Any],
+    pointer_cls: type[JsonPointer] = ...,
+) -> AttributionReport: ...
 
 def multidict(ordered_pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]: ...
 def apply_patch(
@@ -122,6 +244,11 @@ class JsonPatch:
     ) -> Self: ...
     def to_string(self, dumps: Callable[[Any], str] | None = None) -> str: ...
     def apply(self, obj: Any, in_place: bool = False, atomic: bool = False) -> Any: ...
+    def attribution(
+        self,
+        approvals: Iterable[Approval] | Mapping[str, Any],
+        pointer_cls: type[JsonPointer] | None = None,
+    ) -> AttributionReport: ...
 
 class JsonPatchWithAppend(JsonPatch): ...
 
