@@ -13,4 +13,5 @@ A cryptography interface for signing and verifying digital signatures.
    :maxdepth: 2
    :caption: Contents
 
+   publisher
    signer

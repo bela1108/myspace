@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+* DSSE-gated package publisher with test/release index coordination and
+  auditable local storage handoff
+
 ## 1.6.0
 
 ### Changed
