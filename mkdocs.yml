@@ -37,6 +37,7 @@ nav:
       - Responses: "responses.md"
       - WebSockets: "websockets.md"
       - Routing: "routing.md"
+      - Route Review Tickets: "route-review.md"
       - Endpoints: "endpoints.md"
       - Middleware: "middleware.md"
       - Static Files: "staticfiles.md"
