@@ -1,25 +1,62 @@
 from __future__ import annotations
 
 from dissect.database.sqlite3.exception import (
+    IncompleteRelation,
+    IncompleteRelationError,
     InvalidDatabase,
     InvalidPageNumber,
     InvalidPageType,
     InvalidSQL,
+    JoinError,
+    JoinMismatchError,
+    JoinProvenanceError,
+    JoinSourceMismatchError,
+    MismatchError,
     NoCellData,
     NoWriteAheadLog,
+    SnapshotMismatchError,
+    SourceMismatchError,
 )
-from dissect.database.sqlite3.sqlite3 import WAL, Column, Row, SQLite3, Table
+from dissect.database.sqlite3.provenance import (
+    JoinedRow,
+    JoinProof,
+    JoinResult,
+    MismatchDiagnostic,
+    RowLocation,
+    SnapshotIdentity,
+    TableProvenance,
+)
+from dissect.database.sqlite3.sqlite3 import WAL, Column, Row, SQLite3, Table, join, join_rows, join_tables
 
 __all__ = [
     "WAL",
     "Column",
+    "IncompleteRelation",
+    "IncompleteRelationError",
     "InvalidDatabase",
     "InvalidPageNumber",
     "InvalidPageType",
     "InvalidSQL",
+    "JoinError",
+    "JoinMismatchError",
+    "JoinProof",
+    "JoinProvenanceError",
+    "JoinResult",
+    "JoinSourceMismatchError",
+    "JoinedRow",
+    "MismatchDiagnostic",
+    "MismatchError",
     "NoCellData",
     "NoWriteAheadLog",
     "Row",
+    "RowLocation",
     "SQLite3",
+    "SnapshotIdentity",
+    "SnapshotMismatchError",
+    "SourceMismatchError",
     "Table",
+    "TableProvenance",
+    "join",
+    "join_rows",
+    "join_tables",
 ]

@@ -43,6 +43,15 @@ dissect-impacket /path/to/impacket/examples/secretsdump.py -h
 
 Impacket `secretsdump.py` will now use `dissect.database` for parsing the `NTDS.dit` file, resulting in a significant performance improvement!
 
+## SQLite joins and snapshot provenance
+
+`dissect.database.sqlite3.SQLite3` and `Table` expose `join`/`join_rows` helpers for cross-table reads. Every
+matched pair keeps the original rows from both sides together with a `JoinProof` containing the table structure
+page, the row read position and the snapshot identity. Tables or rows from different database generations are
+reported as mismatch diagnostics (`JoinResult.complete` is `False`, or `strict=True` raises) and are never
+assembled into a proven relationship. Byte-identical offline copies of the same generation can still be paired,
+because their content fingerprint matches.
+
 ## Build and test instructions
 
 This project uses `tox` to build source and wheel distributions. Run the following command from the root folder to build
