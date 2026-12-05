@@ -676,6 +676,76 @@ class Bottle:
 
         return decorator
 
+    def response_cookie_policy(self, policy):
+        """ Limit response cookie writes for the duration of a request scope.
+
+        A policy entry may be a cookie name, ``'*'``, or a dictionary with
+        ``name``, ``path`` and ``domain`` fields. Omitted path or domain fields
+        match any value.
+        """
+        class ResponseCookiePolicy:
+            def __enter__(self):
+                request.environ.setdefault(
+                    'bottle.response.cookie_policy', []).append(policy)
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                request.environ['bottle.response.cookie_policy'].pop()
+                return False
+
+        return ResponseCookiePolicy()
+
+    @staticmethod
+    def _normalize_cookie_policy(policy):
+        if policy is True:
+            return [('*', None, None)]
+        if isinstance(policy, str):
+            if policy == '*':
+                return [('*', None, None)]
+            return [(policy, None, None)]
+        if isinstance(policy, dict):
+            entry = (
+                policy.get('name') or policy.get('key'),
+                policy.get('path'),
+                policy.get('domain'),
+            )
+            return [entry]
+        normalized = []
+        for entry in policy:
+            if entry is True or entry == '*':
+                normalized.append(('*', None, None))
+            elif isinstance(entry, str):
+                normalized.append((entry, None, None))
+            elif isinstance(entry, dict):
+                normalized.append((
+                    entry.get('name') or entry.get('key'),
+                    entry.get('path'),
+                    entry.get('domain'),
+                ))
+            else:
+                normalized.append(tuple(entry))
+        return normalized
+
+    def _response_cookie_policy(self):
+        policies = getattr(request, 'environ', {}).get(
+            'bottle.response.cookie_policy')
+        normalized = []
+        if policies:
+            for policy in policies:
+                normalized.extend(self._normalize_cookie_policy(policy))
+            return normalized
+        if request.environ.get('bottle.current_response_bind_id') != getattr(
+                response, '_bind_id', None):
+            return None
+        route = request.environ.get('bottle.route')
+        if route is not None:
+            policy = route.config.get('response_cookies')
+            if policy is not None:
+                normalized.extend(self._normalize_cookie_policy(policy))
+        if not normalized and not policies:
+            return None
+        return normalized
+
     def _mount_wsgi(self, prefix, app, **options):
         segments = [p for p in prefix.split('/') if p]
         if not segments:
@@ -875,6 +945,10 @@ class Bottle:
 
             Any additional keyword arguments are stored as route-specific
             configuration and passed to plugins (see :meth:`Plugin.apply`).
+            The optional ``response_cookies`` field accepts cookie names or
+            name/path/domain dictionaries and limits writes to the global
+            :data:`response` for this route, its plugins, hooks and error
+            handlers.
         """
         if callable(path): path, callback = None, path
         plugins = makelist(apply)
@@ -947,6 +1021,7 @@ class Bottle:
         environ['bottle.app'] = self
         request.bind(environ)
         response.bind()
+        environ['bottle.current_response_bind_id'] = response._bind_id
         out = None
 
         try:
@@ -961,11 +1036,13 @@ class Bottle:
                 out = E
             finally:
                 if isinstance(out, HTTPResponse):
+                    out._filter_cookies_by_policy()
                     out.apply(response)
                 try:
                     self.trigger_hook('after_request')
                 except HTTPResponse as E:
                     out = E
+                    out._filter_cookies_by_policy()
                     out.apply(response)
         except (KeyboardInterrupt, SystemExit, MemoryError):
             raise
@@ -977,9 +1054,22 @@ class Bottle:
             environ['wsgi.errors'].flush()
             environ['bottle.exc_info'] = sys.exc_info()
             out = HTTPError(500, "Internal Server Error", E, stacktrace)
+            out._filter_cookies_by_policy()
             out.apply(response)
 
         return out
+
+    @classmethod
+    def _cookie_is_allowed(cls, policy, name, path, domain):
+        for allowed_name, allowed_path, allowed_domain in policy:
+            if allowed_name != '*' and allowed_name != name:
+                continue
+            if allowed_path is not None and allowed_path != path:
+                continue
+            if allowed_domain is not None and allowed_domain != domain:
+                continue
+            return True
+        return False
 
     def _cast(self, out, peek=None):
         """ Try to convert the parameter into something WSGI compatible and set
@@ -1007,11 +1097,13 @@ class Bottle:
         # HTTPError or HTTPException (recursive, because they may wrap anything)
         # TODO: Handle these explicitly in handle() or make them iterable.
         if isinstance(out, HTTPError):
+            out._filter_cookies_by_policy()
             out.apply(response)
             out = self.error_handler.get(out.status_code,
                                          self.default_error_handler)(out)
             return self._cast(out)
         if isinstance(out, HTTPResponse):
+            out._filter_cookies_by_policy()
             out.apply(response)
             return self._cast(out.body)
 
@@ -1644,10 +1736,9 @@ class BaseResponse:
         copy.status = self.status
         copy._headers = dict((k, v[:]) for (k, v) in self._headers.items())
         if self._cookies:
-            cookies = copy._cookies = SimpleCookie()
-            for k, v in self._cookies.items():
-                cookies[k] = v.value
-                cookies[k].update(v)  # also copy cookie attributes
+            copy._cookies = {}
+            for identity, morsel in self._cookies.items():
+                copy._cookies[identity] = morsel.copy()
         return copy
 
     def __iter__(self):
@@ -1737,6 +1828,65 @@ class BaseResponse:
         """ WSGI conform status line (latin1-encodeable) """
         return self._status_line.encode('utf8', 'surrogateescape').decode('latin1')
 
+    @staticmethod
+    def _cookie_identity(name, options):
+        return name, options.get('path', ''), options.get('domain', '')
+
+    def _cookie_write_allowed(self, name, options):
+        try:
+            policy = request.app._response_cookie_policy()
+        except (AttributeError, RuntimeError):
+            policy = None
+        if policy is None:
+            return True
+        return request.app._cookie_is_allowed(
+            policy, name, options.get('path'), options.get('domain'))
+
+    def _store_cookie(self, name, value, options):
+        cookie = SimpleCookie()
+        cookie[name] = value
+        morsel = cookie[name]
+        for key, option in options.items():
+            morsel[key] = option
+        if not self._cookies:
+            self._cookies = {}
+        self._cookies[self._cookie_identity(name, options)] = morsel
+
+    def _filter_cookies_by_policy(self):
+        if not self._cookies:
+            return
+        for identity in list(self._cookies):
+            name, path, domain = identity
+            options = {}
+            if path:
+                options['path'] = path
+            if domain:
+                options['domain'] = domain
+            if not self._cookie_write_allowed(name, options):
+                del self._cookies[identity]
+
+    @staticmethod
+    def _normalize_cookie_options(options):
+        normalized = dict(options)
+        for key, value in list(normalized.items()):
+            if key in ('max_age', 'maxage'):
+                normalized.pop(key)
+                key = 'max-age'
+                if isinstance(value, timedelta):
+                    value = value.seconds + value.days * 24 * 3600
+            if key == 'expires':
+                value = http_date(value)
+            if key in ('same_site', 'samesite'):
+                normalized.pop(key)
+                key, value = 'samesite', (value or "none").lower()
+                if value not in ('lax', 'strict', 'none'):
+                    raise CookieError("Invalid value for SameSite")
+            if key in ('secure', 'httponly') and not value:
+                normalized.pop(key)
+                continue
+            normalized[key] = value
+        return normalized
+
     @property
     def headerlist(self):
         """ WSGI conform list of (header, value) tuples. """
@@ -1790,6 +1940,10 @@ class BaseResponse:
             :param samesite: Control or disable third-party use for this cookie.
               Possible values: `lax`, `strict` or `none` (default).
 
+            Return ``False`` without changing the response when the current
+            request scope does not allow this cookie. Return ``None`` after a
+            permitted cookie is stored.
+
             If neither `expires` nor `maxage` is set (default), the cookie will
             expire at the end of the browser session (as soon as the browser
             window is closed).
@@ -1808,13 +1962,11 @@ class BaseResponse:
             cookie). The main intention is to make pickling and unpickling
             save, not to store secret information at client side.
         """
-        if not self._cookies:
-            self._cookies = SimpleCookie()
+        if not self._cookie_write_allowed(name, options):
+            return False
 
-        # Monkey-patch Cookie lib to support 'SameSite' parameter
-        # https://tools.ietf.org/html/draft-west-first-party-cookies-07#section-4.1
-        if py < (3, 8, 0):
-            Morsel._reserved.setdefault('samesite', 'SameSite')
+        if not self._cookies:
+            self._cookies = {}
 
         if secret:
             if not isinstance(value, str):
@@ -1832,29 +1984,24 @@ class BaseResponse:
         if len(name) + len(value) > 3800:
             raise ValueError('Content does not fit into a cookie.')
 
-        self._cookies[name] = value
-
-        for key, value in options.items():
-            if key in ('max_age', 'maxage'):  # 'maxage' variant added in 0.13
-                key = 'max-age'
-                if isinstance(value, timedelta):
-                    value = value.seconds + value.days * 24 * 3600
-            if key == 'expires':
-                value = http_date(value)
-            if key in ('same_site', 'samesite'):  # 'samesite' variant added in 0.13
-                key, value = 'samesite', (value or "none").lower()
-                if value not in ('lax', 'strict', 'none'):
-                    raise CookieError("Invalid value for SameSite")
-            if key in ('secure', 'httponly') and not value:
-                continue
-            self._cookies[name][key] = value
+        self._store_cookie(name, value, self._normalize_cookie_options(options))
 
     def delete_cookie(self, key, **kwargs):
         """ Delete a cookie. Be sure to use the same `domain` and `path`
-            settings as used to create the cookie. """
+            settings as used to create the cookie.
+
+            Only a cookie with the same name, path and domain is removed from
+            the response before the deletion cookie is stored. Return ``False``
+            when this deletion is not allowed by the current request scope. """
         kwargs['max_age'] = -1
         kwargs['expires'] = 0
-        self.set_cookie(key, '', **kwargs)
+        identity = self._cookie_identity(key, kwargs)
+        if not self._cookie_write_allowed(key, kwargs):
+            return False
+        if self._cookies and identity in self._cookies:
+            del self._cookies[identity]
+        self._store_cookie(key, '', self._normalize_cookie_options(kwargs))
+        return True
 
     def __repr__(self):
         out = ''
@@ -1897,7 +2044,11 @@ class LocalResponse(BaseResponse):
         instance of this class (:data:`response`). Its attributes are used
         to build the HTTP response at the end of the request/response cycle.
     """
-    bind = BaseResponse.__init__
+
+    def bind(self, *args, **kwargs):
+        self._bind_id = object()
+        BaseResponse.__init__(self, *args, **kwargs)
+
     _status_line = _local_property()
     _status_code = _local_property()
     _cookies = _local_property()
@@ -1922,6 +2073,7 @@ class HTTPResponse(Response, BottleException):
 
     def apply(self, other):
         """ Copy the state of this response to a different :class:`Response` object. """
+        self._filter_cookies_by_policy()
         other._status_code = self._status_code
         other._status_line = self._status_line
         other._headers = self._headers
