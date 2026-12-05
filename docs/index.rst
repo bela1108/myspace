@@ -10,6 +10,7 @@ urllib3
    sponsors
    user-guide
    advanced-usage
+   compliance-budgets
    reference/index
    contributing
    security

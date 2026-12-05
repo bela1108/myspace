@@ -1,0 +1,1 @@
+Added an optional class-scoped ``urllib3.compliance`` budget layer with deterministic clock injection and defensive fake-connection regressions for isolated retry and pool-wait budgets.

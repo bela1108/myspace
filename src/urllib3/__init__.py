@@ -15,6 +15,12 @@ from . import exceptions
 from ._base_connection import _TYPE_BODY
 from ._collections import HTTPHeaderDict
 from ._version import __version__
+from .compliance import (
+    BudgetPolicy,
+    ComplianceCallLayer,
+    ComplianceEvent,
+    ComplianceEventLog,
+)
 from .connectionpool import HTTPConnectionPool, HTTPSConnectionPool, connection_from_url
 from .filepost import _TYPE_FIELDS, encode_multipart_formdata
 from .poolmanager import PoolManager, ProxyManager, proxy_from_url
@@ -50,6 +56,10 @@ __license__ = "MIT"
 __version__ = __version__
 
 __all__ = (
+    "BudgetPolicy",
+    "ComplianceCallLayer",
+    "ComplianceEvent",
+    "ComplianceEventLog",
     "HTTPConnectionPool",
     "HTTPHeaderDict",
     "HTTPSConnectionPool",
