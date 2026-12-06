@@ -6,6 +6,16 @@ What's New in dnspython
 2.10.0 (in development)
 -----------------------
 
+* Dynamic updates can now be applied to local zones and preflighted offline.
+  ``dns.update.plan_update()`` evaluates prerequisites and the net effect of
+  an update without changing the zone, and ``apply_update()`` atomically
+  applies it.  A maintainer role may lower TTLs; changing rdata, adding or
+  removing RRsets, or increasing TTLs requires the owner role.  Permission is
+  based on the net effect, so a delete followed by re-adding the same rdata is
+  a TTL-only change.  Unauthorized batches are rolled back in their entirety.
+  ``UpdateQueue`` may be used to keep preflighted updates for later
+  publication.
+
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
