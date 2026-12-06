@@ -13,6 +13,7 @@
    pattern_visitor
    patterns
    properties
+   replay
    serialization
    utils
    v20
@@ -56,6 +57,12 @@ from .patterns import (
     WithinQualifier,
 )
 from .registry import _collect_stix2_mappings
+from .replay import (
+    build_point_in_time_graph,
+    render_replay_report,
+    replay_point_in_time,
+    replay_report,
+)
 from .v21 import *  # This import will always be the latest STIX 2.X version
 from .version import DEFAULT_VERSION, __version__
 from .versioning import new_version, revoke
