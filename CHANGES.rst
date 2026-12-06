@@ -5,6 +5,9 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   Add pickup-code helpers that keep timestamped signature validity separate
+    from a local generation and cancellation ledger. Event replay is
+    idempotent, and older signers can remain available as fallback signers.
 
 
 Version 2.2.0
