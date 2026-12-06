@@ -10,6 +10,9 @@ from webob.byterange import ContentRange
 from webob.cachecontrol import CacheControl, serialize_cache_control
 from webob.cookies import Cookie, make_cookie
 from webob.datetime_utils import (
+    ConditionalDate,
+    PRECISION_SECOND,
+    is_unmodified_since,
     parse_date_delta,
     serialize_date_delta,
     timedelta_to_seconds,
@@ -294,6 +297,16 @@ class Response:
         else:
             self.conditional_response = bool(conditional_response)
 
+        # Evidence precision for last_modified. HTTP headers always carry
+        # seconds, but legacy resource registries may only retain a calendar day.
+        last_modified_precision = kw.pop("last_modified_precision", None)
+        self.last_modified_timezone = kw.pop("last_modified_timezone", None)
+        if last_modified_precision is None and isinstance(
+            kw.get("last_modified"), ConditionalDate
+        ):
+            last_modified_precision = kw["last_modified"].precision
+        self.last_modified_precision = last_modified_precision or PRECISION_SECOND
+
         # Set up app_iter if the HTTP Status code has a body
 
         if app_iter is None and code_has_body:
@@ -391,6 +404,8 @@ class Response:
             headerlist=self._headerlist[:],
             app_iter=app_iter,
             conditional_response=self.conditional_response,
+            last_modified_precision=self.last_modified_precision,
+            last_modified_timezone=self.last_modified_timezone,
         )
 
     #
@@ -1421,6 +1436,32 @@ class Response:
 
     _safe_methods = ("GET", "HEAD")
 
+    def _precondition_failure(self, req):
+        """Return the failed precondition name, or None when satisfied."""
+        if req.environ.get("HTTP_IF_MATCH"):
+            if self.etag_strong not in req.if_match:
+                return "If-Match"
+
+        if (
+            req.environ.get("HTTP_IF_UNMODIFIED_SINCE")
+            and self.last_modified is not None
+        ):
+            allowed = is_unmodified_since(
+                self.last_modified,
+                req.if_unmodified_since,
+                getattr(self, "last_modified_precision", PRECISION_SECOND),
+                timezone=getattr(self, "last_modified_timezone", None),
+            )
+            if allowed is False:
+                return "If-Unmodified-Since"
+
+        method = req.environ.get("REQUEST_METHOD", "GET")
+        if method not in self._safe_methods and req.environ.get("HTTP_IF_NONE_MATCH"):
+            if self.etag and self.etag in req.if_none_match:
+                return "If-None-Match"
+
+        return None
+
     def conditional_response_app(self, environ, start_response):
         """
         Like the normal ``__call__`` interface, but checks conditional headers:
@@ -1437,6 +1478,27 @@ class Response:
         headerlist = self._abs_headerlist(environ)
 
         method = environ.get("REQUEST_METHOD", "GET")
+
+        precondition_failed = self._precondition_failure(req)
+        if precondition_failed is not None:
+            iter_close(self._app_iter)
+            body = b"Precondition Failed"
+            failure_headerlist = [
+                ("Content-Type", "text/plain; charset=utf-8"),
+                ("Content-Length", str(len(body))),
+            ] + filter_headers(
+                headerlist,
+                (
+                    "content-length",
+                    "content-type",
+                    "content-encoding",
+                    "content-range",
+                ),
+            )
+            start_response("412 Precondition Failed", failure_headerlist)
+            if method == "HEAD":
+                return ()
+            return [body]
 
         if method in self._safe_methods:
             status304 = False

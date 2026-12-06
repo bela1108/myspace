@@ -18,10 +18,12 @@ from webob.acceptparse import (
 from webob.cachecontrol import CacheControl, serialize_cache_control
 from webob.compat import cgi_FieldStorage
 from webob.cookies import RequestCookies
+from webob.datetime_utils import PRECISION_SECOND, is_unmodified_since
 from webob.descriptors import (
     CHARSET_RE,
     SCHEME_RE,
     converter,
+    converter_conditional_date,
     converter_date,
     environ_decoder,
     environ_getter,
@@ -1157,9 +1159,33 @@ class BaseRequest:
     if_modified_since = converter_date(
         environ_getter("HTTP_IF_MODIFIED_SINCE", None, "14.25")
     )
-    if_unmodified_since = converter_date(
+    if_unmodified_since = converter_conditional_date(
         environ_getter("HTTP_IF_UNMODIFIED_SINCE", None, "14.28")
     )
+
+    def if_unmodified_since_allows(
+        self,
+        last_modified,
+        precision=PRECISION_SECOND,
+        *,
+        timezone=None,
+    ):
+        """Check resource evidence against this request's IMS condition.
+
+        Day-precision evidence is conservative: an update that could have
+        happened during the registered day makes the overwrite precondition
+        fail unless the whole day is known to precede the condition.
+        """
+        condition = self.if_unmodified_since
+        if condition is None or last_modified is None:
+            return None
+        return is_unmodified_since(
+            last_modified,
+            condition,
+            precision,
+            timezone=timezone,
+        )
+
     if_range = converter(
         environ_getter("HTTP_IF_RANGE", None, "14.27"),
         IfRange.parse,

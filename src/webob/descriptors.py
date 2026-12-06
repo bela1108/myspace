@@ -3,7 +3,7 @@ from datetime import date, datetime
 import re
 
 from webob.byterange import ContentRange, Range
-from webob.datetime_utils import parse_date, serialize_date
+from webob.datetime_utils import parse_conditional_date, parse_date, serialize_date
 from webob.util import header_docstring, warn_deprecation
 
 CHARSET_RE = re.compile(r";\s*charset=([^;]*)", re.I)
@@ -178,6 +178,15 @@ def serialize_list(value):
 
 def converter_date(prop):
     return converter(prop, parse_date, serialize_date, "HTTP date")
+
+
+def converter_conditional_date(prop):
+    return converter(
+        prop,
+        parse_conditional_date,
+        serialize_date,
+        "HTTP date with evidence precision",
+    )
 
 
 def date_header(header, rfc_section):
