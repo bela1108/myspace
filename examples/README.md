@@ -4,6 +4,7 @@
 
 * [Build & Serialize](complex_serialize.py)
 * [Deserialize](complex_deserialize.py)
+* [Installation rationale diamond](installation_diamond.py)
 
 ## Data models
 

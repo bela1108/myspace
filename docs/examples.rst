@@ -37,3 +37,17 @@ Complex Validation
 .. literalinclude:: ../examples/complex_validation.py
   :language: python
   :linenos:
+
+
+Installation Rationale Diamond
+------------------------------
+
+Root-centric "why is this component installed?" analysis over a dependency
+diamond with separate release/install and development/test paths, per-branch
+scope changes, optional packages, cycles, and development-vs-release approval
+separation. The report serializes to both JSON and XML and can be projected
+back onto a CycloneDX BOM as native properties.
+
+.. literalinclude:: ../examples/installation_diamond.py
+  :language: python
+  :linenos:

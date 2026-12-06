@@ -107,6 +107,13 @@ from cyclonedx.model.crypto import (  # isort:skip
     RelatedCryptoMaterialType,
 )
 
+from cyclonedx.model.installation import (  # isort:skip
+    ApprovalKind,
+    ApprovalStatus,
+    InstallChannel,
+    ReviewOutcome,
+)
+
 # endregion SUT
 
 
@@ -978,6 +985,66 @@ class TestEnumProtocolPropertiesType(_EnumTestCase):
 
 
 # add new test cases above this line
+
+
+@ddt
+class TestEnumInstallChannel(_EnumTestCase):
+
+    @idata(tuple(InstallChannel))
+    def test_knows_value(self, value: InstallChannel) -> None:
+        super()._test_knows_value(InstallChannel, value.value)
+
+    def test_stable_values(self) -> None:
+        self.assertEqual(
+            {channel.value for channel in InstallChannel},
+            {'release', 'development'},
+        )
+
+
+@ddt
+class TestEnumApprovalKind(_EnumTestCase):
+
+    @idata(tuple(ApprovalKind))
+    def test_knows_value(self, value: ApprovalKind) -> None:
+        super()._test_knows_value(ApprovalKind, value.value)
+
+    def test_development_and_release_are_distinct(self) -> None:
+        self.assertIsNot(ApprovalKind.DEVELOPMENT, ApprovalKind.RELEASE)
+        self.assertEqual(ApprovalKind('development'), ApprovalKind.DEVELOPMENT)
+        self.assertEqual(ApprovalKind('release'), ApprovalKind.RELEASE)
+
+
+@ddt
+class TestEnumApprovalStatus(_EnumTestCase):
+
+    @idata(tuple(ApprovalStatus))
+    def test_knows_value(self, value: ApprovalStatus) -> None:
+        super()._test_knows_value(ApprovalStatus, value.value)
+
+    def test_stable_values(self) -> None:
+        self.assertEqual(
+            {status.value for status in ApprovalStatus},
+            {'granted', 'pending', 'denied'},
+        )
+
+
+@ddt
+class TestEnumReviewOutcome(_EnumTestCase):
+
+    @idata(tuple(ReviewOutcome))
+    def test_knows_value(self, value: ReviewOutcome) -> None:
+        super()._test_knows_value(ReviewOutcome, value.value)
+
+    def test_stable_values(self) -> None:
+        self.assertEqual(
+            {outcome.value for outcome in ReviewOutcome},
+            {
+                'independent_review_required',
+                'release_approved',
+                'development_only',
+                'release_root',
+            },
+        )
 
 
 @ddt

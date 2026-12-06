@@ -56,6 +56,7 @@ from .vulnerability import Vulnerability
 
 if TYPE_CHECKING:  # pragma: no cover
     from packageurl import PackageURL
+    from .installation import InstallationAnalysis, InstallationPolicy
 
 
 @serializable.serializable_enum
@@ -796,6 +797,29 @@ class Bom:
             # Ensure dependents are registered with no further dependents in the DependencyGraph
             for _d2 in depends_on:
                 self.register_dependency(target=_d2, depends_on=None)
+
+    def installation_analysis(
+        self,
+        policy: Optional['InstallationPolicy'] = None,
+        *,
+        root_ref: Optional[Union[BomRef, str]] = None,
+        max_paths_per_component: int = 512,
+        max_depth: int = 128,
+    ) -> 'InstallationAnalysis':
+        """Analyze why components are installed from the release root.
+
+        Convenience wrapper around
+        cyclonedx.model.installation.analyze_installation.
+        """
+        from .installation import analyze_installation
+
+        return analyze_installation(
+            self,
+            policy,
+            root_ref=root_ref,
+            max_paths_per_component=max_paths_per_component,
+            max_depth=max_depth,
+        )
 
     def urn(self) -> str:
         """
