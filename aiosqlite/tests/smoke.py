@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from sqlite3 import OperationalError
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import get_ident, Thread
 from unittest import IsolatedAsyncioTestCase, SkipTest
 from unittest.mock import patch
 
@@ -380,6 +380,79 @@ class SmokeTest(IsolatedAsyncioTestCase):
             await db.set_authorizer(raise_exception)
             with self.assertRaises(sqlite3.DatabaseError):
                 await db.execute("CREATE TABLE test_exception (id INTEGER)")
+
+    async def test_authorizer_view_switch_and_cursor_continuation(self):
+        """Authorize each prepared statement using its current view dependencies."""
+        read_events = []
+        approved_sources = {"old_source", "new_source"}
+        readable_objects = approved_sources | {"approved_view", "sqlite_master"}
+
+        def authorizer(action_code, table_name, column_name, db_name, view_name):
+            if action_code == sqlite3.SQLITE_READ:
+                read_events.append(
+                    (table_name, column_name, view_name, get_ident())
+                )
+                if table_name not in readable_objects:
+                    return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(":memory:", iter_chunk_size=2) as db:
+            await db.execute("CREATE TABLE old_source (id INTEGER)")
+            await db.execute("CREATE TABLE new_source (id INTEGER)")
+            await db.execute("CREATE TABLE unapproved_source (id INTEGER)")
+            await db.execute(
+                "CREATE VIEW approved_view AS SELECT id FROM old_source"
+            )
+            await db.executemany(
+                "INSERT INTO old_source VALUES (?)",
+                [(1,), (2,), (3,), (4,)],
+            )
+            await db.executemany(
+                "INSERT INTO new_source VALUES (?)",
+                [(101,), (102,), (103,), (104,)],
+            )
+            await db.executemany(
+                "INSERT INTO unapproved_source VALUES (?)",
+                [(201,), (202,), (203,), (204,)],
+            )
+            await db.set_authorizer(authorizer)
+
+            query = "SELECT id FROM approved_view"
+            cursor = await db.execute(query)
+            self.assertEqual(await cursor.fetchmany(2), [(1,), (2,)])
+            self.assertEqual(
+                [(event[0], event[2]) for event in read_events],
+                [("old_source", "approved_view"), ("approved_view", None)],
+            )
+
+            await db.execute("DROP VIEW approved_view")
+            await db.execute(
+                "CREATE VIEW approved_view AS SELECT id FROM unapproved_source"
+            )
+
+            event_count = len(read_events)
+            self.assertEqual(await cursor.fetchmany(2), [(3,), (4,)])
+            self.assertEqual(len(read_events), event_count)
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.execute(query)
+            self.assertEqual(read_events[-1][0], "unapproved_source")
+            self.assertEqual(read_events[-1][2], "approved_view")
+
+            await db.execute("DROP VIEW approved_view")
+            await db.execute(
+                "CREATE VIEW approved_view AS SELECT id FROM new_source"
+            )
+
+            event_count = len(read_events)
+            self.assertEqual(
+                await db.execute_fetchall(query),
+                [(101,), (102,), (103,), (104,)],
+            )
+            self.assertEqual(
+                [(event[0], event[2]) for event in read_events[event_count:]],
+                [("new_source", "approved_view"), ("approved_view", None)],
+            )
+            self.assertTrue(all(event[3] != get_ident() for event in read_events))
 
     async def test_connect_error(self):
         bad_db = Path("/something/that/shouldnt/exist.db")
