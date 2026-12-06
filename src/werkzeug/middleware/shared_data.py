@@ -236,12 +236,12 @@ class SharedDataMiddleware:
             f,
             request.environ,
             download_name=filename,
-            conditional=bool(self.cache),
+            conditional=True if self.cache is None else bool(self.cache),
             last_modified=mtime,
             max_age=self.cache_timeout,
         )
 
-        if response.content_length is None:
+        if response.status_code == 200 and response.content_length is None:
             response.content_length = size
 
         if (

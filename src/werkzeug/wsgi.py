@@ -367,6 +367,7 @@ class _RangeWrapper:
         start_byte: int = 0,
         byte_range: int | None = None,
     ):
+        self._wrapped = iterable
         self.iterable = iter(iterable)
         self.byte_range = byte_range
         self.start_byte = start_byte
@@ -376,7 +377,9 @@ class _RangeWrapper:
             self.end_byte = start_byte + byte_range
 
         self.read_length = 0
-        self.seekable = hasattr(iterable, "seekable") and iterable.seekable()
+        self.seekable = (
+            hasattr(self.iterable, "seekable") and self.iterable.seekable()
+        )
         self.end_reached = False
 
     def __iter__(self) -> _RangeWrapper:
@@ -429,6 +432,9 @@ class _RangeWrapper:
     def close(self) -> None:
         if hasattr(self.iterable, "close"):
             self.iterable.close()
+
+        if self._wrapped is not self.iterable and hasattr(self._wrapped, "close"):
+            self._wrapped.close()
 
 
 class _LimitedStream(io.RawIOBase):
