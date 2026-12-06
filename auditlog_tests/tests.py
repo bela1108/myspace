@@ -45,6 +45,7 @@ from test_app.models import (
     ModelPrimaryKeyModel,
     NoDeleteHistoryModel,
     NullableJSONModel,
+    OtherModelForReusableThroughModel,
     ProxyModel,
     RelatedModel,
     RelatedModelParent,
@@ -72,6 +73,7 @@ from auditlog.context import disable_auditlog, set_actor, set_extra_data
 from auditlog.diff import mask_str, model_instance_diff
 from auditlog.middleware import AuditlogMiddleware
 from auditlog.models import DEFAULT_OBJECT_REPR
+from auditlog.render import render_logentry_changes_html
 from auditlog.registry import AuditlogModelRegistry, AuditLogRegistrationError, auditlog
 from auditlog.signals import post_log, pre_log
 
@@ -1498,6 +1500,14 @@ class RegisterModelSettingsTest(TestCase):
             with self.assertRaisesMessage(
                 TypeError,
                 "Setting 'AUDITLOG_INCLUDE_TRACKING_MODELS' must be a list or tuple",
+            ):
+                self.test_auditlog.register_from_settings()
+
+        with override_settings(AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS="related"):
+            with self.assertRaisesMessage(
+                TypeError,
+                "Setting 'AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS' must be a list, "
+                "tuple, or set",
             ):
                 self.test_auditlog.register_from_settings()
 
@@ -3263,6 +3273,186 @@ class ExtraDataWithRoleLazyLoadTest(WithExtraDataMixin, SimpleModelTest):
     def test_extra_data_role(self):
         log = self.obj.history.first()
         self.assertEqual(log.role, "admin")
+
+
+class M2MIdentityVisibilityTest(TestCase):
+    hidden_setting = {
+        "AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS": (
+            "test_app.manyrelatedmodel.related",
+        )
+    }
+
+    def setUp(self):
+        self.parent = ManyRelatedModel.objects.create()
+        self.witnesses = [
+            ManyRelatedOtherModel.objects.create(),
+            ManyRelatedOtherModel.objects.create(),
+        ]
+
+    def test_identity_hidden_snapshot_display_and_count_view(self):
+        with override_settings(**self.hidden_setting):
+            self.parent.related.add(*self.witnesses)
+            self.parent.related.remove(*self.witnesses)
+            self.parent.related.add(self.witnesses[0])
+        LogEntry.objects.log_create(
+            self.parent,
+            action=LogEntry.Action.ACCESS,
+            changes={},
+            force_log=True,
+        )
+
+        entries = self.parent.history.filter(
+            action=LogEntry.Action.UPDATE,
+            changes__related__type="m2m",
+        ).order_by("timestamp", "id")
+        self.assertEqual(len(entries), 3)
+        self.assertEqual(
+            [entry.changes["related"] for entry in entries],
+            [
+                {"type": "m2m", "operation": "add", "count": 2},
+                {"type": "m2m", "operation": "delete", "count": 2},
+                {"type": "m2m", "operation": "add", "count": 1},
+            ],
+        )
+
+        window_start = entries.first().timestamp
+        window_end = entries.last().timestamp + datetime.timedelta(seconds=1)
+        approved_counts = LogEntry.objects.get_m2m_change_counts(
+            instance=self.parent,
+            field_name="related",
+            since=window_start,
+            until=window_end,
+            action=LogEntry.Action.UPDATE,
+        )
+        self.assertEqual(approved_counts, {"related": {"add": 3, "delete": 2}})
+
+        rendered = "".join([render_logentry_changes_html(entry) for entry in entries])
+        display = "".join(
+            [str(entry.changes_display_dict) for entry in entries]
+            + [entry.changes_str for entry in entries]
+        )
+        for entry in entries:
+            self.assertNotIn("objects", entry.changes["related"])
+        for witness in self.witnesses:
+            self.assertNotIn(smart_str(witness), display)
+            self.assertNotIn(smart_str(witness), rendered)
+        self.assertIn("2 objects add", entries.first().changes_str)
+        self.assertIn("2 objects delete", entries[1].changes_str)
+        self.assertIn("1 object add", entries.last().changes_str)
+
+    def test_identity_remains_visible_without_hidden_setting(self):
+        self.parent.related.add(self.witnesses[0])
+        entry = self.parent.history.first()
+        self.assertEqual(
+            entry.changes,
+            {
+                "related": {
+                    "type": "m2m",
+                    "operation": "add",
+                    "objects": [smart_str(self.witnesses[0])],
+                }
+            },
+        )
+        self.assertEqual(
+            LogEntry.objects.get_m2m_change_counts(
+                instance=self.parent,
+                field_name="related",
+            ),
+            {"related": {"add": 1}},
+        )
+
+    def test_clear_uses_only_relations_of_current_parent(self):
+        other_parent = ManyRelatedModel.objects.create()
+        with override_settings(**self.hidden_setting):
+            self.parent.related.add(*self.witnesses)
+            other_parent.related.add(self.witnesses[0])
+            self.parent.related.clear()
+
+        clear_entry = self.parent.history.filter(
+            changes__related__operation="delete"
+        ).first()
+        self.assertEqual(
+            clear_entry.changes,
+            {
+                "related": {
+                    "type": "m2m",
+                    "operation": "delete",
+                    "count": 2,
+                }
+            },
+        )
+        self.assertEqual(other_parent.related.count(), 1)
+
+    def test_reusable_through_logs_each_parent_independently(self):
+        first = ModelForReusableThroughModel.objects.create(name="first")
+        second = OtherModelForReusableThroughModel.objects.create(name="second")
+        shared = ReusableThroughRelatedModel.objects.create(label="shared")
+
+        first.related.add(shared)
+        second.related.add(shared)
+        first.related.clear()
+
+        first_entries = first.history.order_by("timestamp", "id")
+        self.assertEqual(first_entries.count(), 2)
+        self.assertEqual(second.history.count(), 1)
+        self.assertEqual(
+            first_entries.first().changes["related"]["objects"],
+            [smart_str(shared)],
+        )
+        self.assertEqual(
+            first_entries.last().changes["related"]["objects"],
+            [smart_str(shared)],
+        )
+        self.assertEqual(
+            second.history.first().changes["related"]["objects"],
+            [smart_str(shared)],
+        )
+        self.assertEqual(second.related.count(), 1)
+
+    def test_registry_level_hidden_m2m_field(self):
+        registry = AuditlogModelRegistry(create=False, update=False, delete=False)
+        try:
+            registry.register(
+                ManyRelatedModel,
+                m2m_fields={"related"},
+                m2m_identity_hidden_fields={"related"},
+            )
+            self.parent.related.add(self.witnesses[0])
+            entry = self.parent.history.first()
+            self.assertEqual(
+                entry.changes,
+                {
+                    "related": {
+                        "type": "m2m",
+                        "operation": "add",
+                        "count": 1,
+                    }
+                },
+            )
+        finally:
+            registry.unregister(ManyRelatedModel)
+
+    def test_hidden_m2m_display_with_json_changes(self):
+        with (
+            override_settings(**self.hidden_setting),
+            override_settings(AUDITLOG_STORE_JSON_CHANGES=True),
+        ):
+            self.parent.related.add(self.witnesses[0])
+            entry = self.parent.history.first()
+
+        self.assertEqual(
+            entry.changes_display_dict["related"], ["1 object add"]
+        )
+        self.assertNotIn("objects", entry.changes["related"])
+
+    def test_m2m_count_query_rejects_mixed_scopes(self):
+        with self.assertRaisesMessage(
+            ValueError, "Provide either instance or queryset, not both."
+        ):
+            LogEntry.objects.get_m2m_change_counts(
+                instance=self.parent,
+                queryset=ManyRelatedModel.objects.all(),
+            )
 
 
 class GetLogEntryModelTest(TestCase):

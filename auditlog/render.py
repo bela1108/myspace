@@ -77,11 +77,15 @@ def _render_m2m_changes(log_entry, m2m_changes):
 
     for i, (field, change) in enumerate(sorted(m2m_changes.items()), 1):
         field_name = get_field_verbose_name(log_entry, field)
-        objects_html = format_html_join(
-            mark_safe("<br>"),
-            "{}",
-            [(obj,) for obj in change["objects"]],
-        )
+        if "objects" not in change:
+            noun = "object" if change["count"] == 1 else "objects"
+            objects_html = f"{change['count']} {noun}"
+        else:
+            objects_html = format_html_join(
+                mark_safe("<br>"),
+                "{}",
+                [(obj,) for obj in change["objects"]],
+            )
         rows.append(_format_row(i, field_name, change["operation"], objects_html))
 
     return f"<table>{''.join(rows)}</table>"

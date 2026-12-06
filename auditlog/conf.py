@@ -63,6 +63,12 @@ settings.AUDITLOG_STORE_JSON_CHANGES = getattr(
 
 settings.AUDITLOG_MASK_CALLABLE = getattr(settings, "AUDITLOG_MASK_CALLABLE", None)
 
+# Hide primary keys and string representations for changes to these M2M fields.
+# Values can be "model_label.field_name" or "field_name" for any registered model.
+settings.AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS = getattr(
+    settings, "AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS", ()
+)
+
 settings.AUDITLOG_LOGENTRY_MODEL = getattr(
     settings, "AUDITLOG_LOGENTRY_MODEL", "auditlog.LogEntry"
 )

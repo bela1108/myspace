@@ -17,7 +17,7 @@ from django.db.models.signals import (
 from auditlog.conf import settings
 from auditlog.signals import accessed
 
-DispatchUID = tuple[int, int, int]
+DispatchUID = tuple[int, ...]
 
 
 class AuditLogRegistrationError(Exception):
@@ -68,6 +68,7 @@ class AuditlogModelRegistry:
         mask_fields: list[str] | None = None,
         mask_callable: str | None = None,
         m2m_fields: Collection[str] | None = None,
+        m2m_identity_hidden_fields: Collection[str] | None = None,
         serialize_data: bool = False,
         serialize_kwargs: dict[str, Any] | None = None,
         serialize_auditlog_fields_only: bool = False,
@@ -98,6 +99,8 @@ class AuditlogModelRegistry:
             mask_fields = []
         if m2m_fields is None:
             m2m_fields = set()
+        if m2m_identity_hidden_fields is None:
+            m2m_identity_hidden_fields = set()
         if serialize_kwargs is None:
             serialize_kwargs = {}
 
@@ -125,6 +128,7 @@ class AuditlogModelRegistry:
                 "mask_fields": mask_fields,
                 "mask_callable": mask_callable,
                 "m2m_fields": m2m_fields,
+                "m2m_identity_hidden_fields": set(m2m_identity_hidden_fields),
                 "serialize_data": serialize_data,
                 "serialize_kwargs": serialize_kwargs,
                 "serialize_auditlog_fields_only": serialize_auditlog_fields_only,
@@ -177,6 +181,10 @@ class AuditlogModelRegistry:
             "mapping_fields": dict(self._registry[model]["mapping_fields"]),
             "mask_fields": list(self._registry[model]["mask_fields"]),
             "mask_callable": self._registry[model]["mask_callable"],
+            "m2m_fields": list(self._registry[model]["m2m_fields"]),
+            "m2m_identity_hidden_fields": list(
+                self._registry[model]["m2m_identity_hidden_fields"]
+            ),
         }
 
     def get_serialize_options(self, model: ModelBase):
@@ -202,7 +210,7 @@ class AuditlogModelRegistry:
             )
         if self._m2m:
             for field_name in self._registry[model]["m2m_fields"]:
-                receiver = make_log_m2m_changes(field_name)
+                receiver = make_log_m2m_changes(field_name, self, model)
                 self._m2m_signals[model][field_name] = receiver
                 field = getattr(model, field_name)
                 m2m_model = getattr(field, "through")
@@ -210,7 +218,9 @@ class AuditlogModelRegistry:
                 m2m_changed.connect(
                     receiver,
                     sender=m2m_model,
-                    dispatch_uid=self._m2m_dispatch_uid(m2m_changed, m2m_model),
+                    dispatch_uid=self._m2m_dispatch_uid(
+                        m2m_changed, m2m_model, receiver
+                    ),
                 )
 
     def _disconnect_signals(self, model):
@@ -226,7 +236,9 @@ class AuditlogModelRegistry:
             m2m_model = getattr(field, "through")
             m2m_changed.disconnect(
                 sender=m2m_model,
-                dispatch_uid=self._m2m_dispatch_uid(m2m_changed, m2m_model),
+                dispatch_uid=self._m2m_dispatch_uid(
+                    m2m_changed, m2m_model, receiver
+                ),
             )
         del self._m2m_signals[model]
 
@@ -234,9 +246,9 @@ class AuditlogModelRegistry:
         """Generate a dispatch_uid which is unique for a combination of self, signal, and receiver."""
         return id(self), id(signal), id(receiver)
 
-    def _m2m_dispatch_uid(self, signal, sender) -> DispatchUID:
-        """Generate a dispatch_uid which is unique for a combination of self, signal, and sender."""
-        return id(self), id(signal), id(sender)
+    def _m2m_dispatch_uid(self, signal, sender, receiver) -> DispatchUID:
+        """Generate a dispatch_uid unique to this registry, signal, sender, and receiver."""
+        return id(self), id(signal), id(sender), id(receiver)
 
     def _get_model_classes(self, app_model: str) -> list[ModelBase]:
         try:
@@ -320,6 +332,13 @@ class AuditlogModelRegistry:
         if not isinstance(settings.AUDITLOG_INCLUDE_TRACKING_MODELS, (list, tuple)):
             raise TypeError(
                 "Setting 'AUDITLOG_INCLUDE_TRACKING_MODELS' must be a list or tuple"
+            )
+        if not isinstance(
+            settings.AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS, (list, tuple, set)
+        ):
+            raise TypeError(
+                "Setting 'AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS' must be a list, "
+                "tuple, or set"
             )
 
         if not isinstance(settings.AUDITLOG_EXCLUDE_TRACKING_FIELDS, (list, tuple)):

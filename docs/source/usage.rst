@@ -179,6 +179,30 @@ This functionality is based on the ``m2m_changed`` signal sent by the ``through`
 
 Note that when the user changes multiple many-to-many fields on the same object through the admin, both adding and removing some objects from each, this code will generate multiple log entries: each log entry will represent a single operation (add or delete) of a single field, e.g. if you both add and delete values from 2 fields on the same form in the same request, you'll get 4 log entries.
 
+To record a many-to-many change without storing the related objects' primary keys
+or string representations, pass ``m2m_identity_hidden_fields`` when registering the
+model:
+
+.. code-block:: python
+
+    auditlog.register(
+        MyModel,
+        m2m_fields={"witnesses"},
+        m2m_identity_hidden_fields={"witnesses"},
+    )
+
+Hidden changes store only the operation and the number of related objects. The
+same fields can be configured globally:
+
+.. code-block:: python
+
+    AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS = ("myapp.mymodel.witnesses",)
+
+Use ``LogEntry.objects.get_m2m_change_counts(instance=obj,
+field_name="witnesses")`` to aggregate those records without resolving related
+object identities. Additional filters, such as an approval state or a time
+window, can be passed as keyword arguments.
+
 .. versionadded:: 2.1.0
 
 **Serialized Data**
@@ -287,6 +311,22 @@ This setting will be applied only when ``AUDITLOG_INCLUDE_ALL_MODELS`` is `True`
     )
 
 .. versionadded:: 3.1.0
+
+**AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS**
+
+Use this setting to omit related-object identities from many-to-many changes.
+Each item may be either ``model_label.field_name`` or a field name that applies
+to every registered model containing that field.
+
+.. code-block:: python
+
+    AUDITLOG_M2M_IDENTITY_HIDDEN_FIELDS = (
+        "myapp.mymodel.witnesses",
+    )
+
+Hidden snapshots contain the operation and object count, but no related primary
+keys or string representations. Display helpers and ``get_m2m_change_counts``
+preserve that restriction.
 
 **AUDITLOG_EXCLUDE_TRACKING_MODELS**
 
@@ -675,4 +715,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

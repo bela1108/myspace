@@ -80,7 +80,13 @@ class LogEntryManager(models.Manager):
         return None
 
     def log_m2m_changes(
-        self, changed_queryset, instance, operation, field_name, **kwargs
+        self,
+        changed_queryset,
+        instance,
+        operation,
+        field_name,
+        hide_identity=False,
+        **kwargs,
     ):
         """Create a new "changed" log entry from m2m record.
 
@@ -100,6 +106,7 @@ class LogEntryManager(models.Manager):
 
         pk = self._get_pk_value(instance)
         if changed_queryset:
+            related_count = changed_queryset.count() if hide_identity else None
             kwargs.setdefault(
                 "content_type", ContentType.objects.get_for_model(instance)
             )
@@ -118,14 +125,17 @@ class LogEntryManager(models.Manager):
             if callable(get_additional_data):
                 kwargs.setdefault("additional_data", get_additional_data())
 
-            objects = [smart_str(instance) for instance in changed_queryset]
-            kwargs["changes"] = {
-                field_name: {
-                    "type": "m2m",
-                    "operation": operation,
-                    "objects": objects,
-                }
+            change = {
+                "type": "m2m",
+                "operation": operation,
             }
+            if hide_identity:
+                change["count"] = related_count
+            if not hide_identity:
+                change["objects"] = [
+                    smart_str(instance) for instance in changed_queryset
+                ]
+            kwargs["changes"] = {field_name: change}
 
             kwargs.setdefault("cid", get_cid())
             return self.create(**kwargs)
@@ -206,6 +216,52 @@ class LogEntryManager(models.Manager):
         content_type = ContentType.objects.get_for_model(model)
 
         return self.filter(content_type=content_type)
+
+    def get_m2m_change_counts(
+        self,
+        *,
+        instance=None,
+        queryset=None,
+        field_name=None,
+        since=None,
+        until=None,
+        **additional_filters,
+    ):
+        if instance is not None and queryset is not None:
+            raise ValueError("Provide either instance or queryset, not both.")
+
+        entries = self.all()
+        if instance is not None:
+            entries = self.get_for_object(instance)
+        elif queryset is not None:
+            entries = self.get_for_objects(queryset)
+
+        if field_name is not None:
+            additional_filters[f"changes__{field_name}__type"] = "m2m"
+        if since is not None:
+            additional_filters["timestamp__gte"] = since
+        if until is not None:
+            additional_filters["timestamp__lt"] = until
+
+        entries = entries.filter(**additional_filters)
+        counts = {}
+        for entry in entries:
+            changes = entry.changes_dict
+            fields = (field_name,) if field_name is not None else changes
+            for current_field in fields:
+                change = changes.get(current_field)
+                if not isinstance(change, dict) or change.get("type") != "m2m":
+                    continue
+                operation = change["operation"]
+                if "count" in change:
+                    count = change["count"]
+                else:
+                    count = len(change.get("objects", ()))
+                counts.setdefault(current_field, {})
+                counts[current_field][operation] = (
+                    counts[current_field].get(operation, 0) + count
+                )
+        return counts
 
     def _get_pk_value(self, instance):
         """
@@ -443,6 +499,14 @@ class AbstractLogEntry(models.Model):
                 substrings.append(substring)
             elif isinstance(value, dict) and value.get("type") == "m2m":
                 # handle m2m change
+                if "objects" not in value:
+                    noun = "object" if value["count"] == 1 else "objects"
+                    substring = (
+                        f"{field}{colon}{value['count']} {noun} "
+                        f"{value['operation']}"
+                    )
+                    substrings.append(substring)
+                    continue
                 substring = (
                     f"{field}{colon}{value['operation']} {sorted(value['objects'])}"
                 )
@@ -466,6 +530,9 @@ class AbstractLogEntry(models.Model):
         if settings.AUDITLOG_STORE_JSON_CHANGES:
             changes_dict = {}
             for field_name, values in self.changes_dict.items():
+                if isinstance(values, dict) and values.get("type") == "m2m":
+                    changes_dict[field_name] = values
+                    continue
                 values_as_strings = [str(v) for v in values]
                 changes_dict[field_name] = values_as_strings
         else:
@@ -474,6 +541,17 @@ class AbstractLogEntry(models.Model):
         changes_display_dict = {}
         # grab the changes_dict and iterate through
         for field_name, values in changes_dict.items():
+            if isinstance(values, dict) and values.get("type") == "m2m":
+                if "objects" not in values:
+                    noun = "object" if values["count"] == 1 else "objects"
+                    changes_display_dict[field_name] = [
+                        f"{values['count']} {noun} {values['operation']}"
+                    ]
+                else:
+                    changes_display_dict[field_name] = [
+                        f"{values['operation']} {sorted(values['objects'])}"
+                    ]
+                continue
             # try to get the field attribute on the model
             try:
                 field = model._meta.get_field(field_name)
