@@ -1,0 +1,1 @@
+Added opt-in result review tracking for hook calls. A hook implementation or wrapper can mark a result with :meth:`pluggy.Result.approve` or :func:`pluggy.approve_result`; the call then raises :class:`pluggy.ResultReviewError` if a later wrapper replaces the reviewed object or changes its contents without registering a fresh review.

@@ -16,6 +16,8 @@ import warnings
 from ._impl import HookImpl
 from ._result import HookCallError
 from ._result import Result
+from ._review import _current_review_state
+from ._review import _ResultReviewState
 from ._warnings import PluggyTeardownRaisedWarning
 
 
@@ -29,6 +31,7 @@ def run_old_style_hookwrapper(
     hook_name: str,
     args: Sequence[object],
     kwargs: Mapping[str, object] | None,
+    review_state: _ResultReviewState | None = None,
 ) -> Teardown:
     """
     backward compatibility wrapper to run a old style hookwrapper as a wrapper
@@ -47,9 +50,9 @@ def run_old_style_hookwrapper(
         _raise_wrapfail(teardown, "did not yield")
     try:
         res = yield
-        result = Result(res, None)
+        result = Result(res, None, review_state)
     except BaseException as exc:
-        result = Result(None, exc)
+        result = Result(None, exc, review_state)
     try:
         teardown.send(result)
     except StopIteration:
@@ -98,100 +101,109 @@ def _multicall(
     ``caller_kwargs`` comes from HookCaller.__call__().
     """
     __tracebackhide__ = True
+    review_state = _ResultReviewState()
+    review_token = _current_review_state.set(review_state)
     results: list[object] = []
     exception = None
     teardowns: list[Teardown] = []
-    try:  # run impl and wrapper setup functions in a loop
-        for hook_impl in reversed(hook_impls):
-            try:
-                args = [caller_kwargs[argname] for argname in hook_impl.argnames]
-                if hook_impl.kwargnames:
-                    kwargs = {
-                        argname: caller_kwargs[argname]
-                        for argname in hook_impl.kwargnames
-                        if argname in caller_kwargs
-                    } or None
-                else:
-                    kwargs = None
-            except KeyError as e:
-                raise HookCallError(
-                    f"hook call must provide argument {e.args[0]!r}"
-                ) from e
-
-            if hook_impl.hookwrapper:
-                function_gen = run_old_style_hookwrapper(
-                    hook_impl, hook_name, args, kwargs
-                )
-
-                next(function_gen)  # first yield
-                teardowns.append(function_gen)
-
-            elif hook_impl.wrapper:
-                if kwargs is None:
-                    res = hook_impl.function(*args)
-                else:
-                    res = hook_impl.function(*args, **kwargs)
-                # If this cast is not valid, a type error is raised below,
-                # which is the desired response.
-                if TYPE_CHECKING:
-                    function_gen = cast(Generator[None, object, object], res)
-                else:
-                    function_gen = res
+    try:
+        try:  # run impl and wrapper setup functions in a loop
+            for hook_impl in reversed(hook_impls):
                 try:
-                    next(function_gen)  # first yield
-                except StopIteration:
-                    _raise_wrapfail(function_gen, "did not yield")
-                teardowns.append(function_gen)
-            else:
-                if kwargs is None:
-                    res = hook_impl.function(*args)
-                else:
-                    res = hook_impl.function(*args, **kwargs)
-                if res is not None:
-                    results.append(res)
-                    if firstresult:  # halt further impl calls
-                        break
-    except BaseException as exc:
-        exception = exc
-    finally:
-        if firstresult:  # first result hooks return a single value
-            result = results[0] if results else None
-        else:
-            result = results
+                    args = [caller_kwargs[argname] for argname in hook_impl.argnames]
+                    if hook_impl.kwargnames:
+                        kwargs = {
+                            argname: caller_kwargs[argname]
+                            for argname in hook_impl.kwargnames
+                            if argname in caller_kwargs
+                        } or None
+                    else:
+                        kwargs = None
+                except KeyError as e:
+                    raise HookCallError(
+                        f"hook call must provide argument {e.args[0]!r}"
+                    ) from e
 
-        # run all wrapper post-yield blocks
-        for teardown in reversed(teardowns):
-            try:
-                if exception is not None:
+                if hook_impl.hookwrapper:
+                    function_gen = run_old_style_hookwrapper(
+                        hook_impl, hook_name, args, kwargs, review_state
+                    )
+
+                    next(function_gen)  # first yield
+                    teardowns.append(function_gen)
+
+                elif hook_impl.wrapper:
+                    if kwargs is None:
+                        res = hook_impl.function(*args)
+                    else:
+                        res = hook_impl.function(*args, **kwargs)
+                    # If this cast is not valid, a type error is raised below,
+                    # which is the desired response.
+                    if TYPE_CHECKING:
+                        function_gen = cast(Generator[None, object, object], res)
+                    else:
+                        function_gen = res
                     try:
-                        teardown.throw(exception)
-                    except RuntimeError as re:
-                        # StopIteration from generator causes RuntimeError
-                        # even for coroutine usage - see #544
-                        if (
-                            isinstance(exception, StopIteration)
-                            and re.__cause__ is exception
-                        ):
-                            teardown.close()
-                            continue
-                        else:
-                            raise
+                        next(function_gen)  # first yield
+                    except StopIteration:
+                        _raise_wrapfail(function_gen, "did not yield")
+                    teardowns.append(function_gen)
                 else:
-                    teardown.send(result)
-                # Following is unreachable for a well behaved hook wrapper.
-                # Try to force finalizers otherwise postponed till GC action.
-                # Note: close() may raise if generator handles GeneratorExit.
-                teardown.close()
-            except StopIteration as si:
-                result = si.value
-                exception = None
-                continue
-            except BaseException as e:
-                exception = e
-                continue
-            _raise_wrapfail(teardown, "has second yield")
+                    if kwargs is None:
+                        res = hook_impl.function(*args)
+                    else:
+                        res = hook_impl.function(*args, **kwargs)
+                    if res is not None:
+                        results.append(res)
+                        if firstresult:  # halt further impl calls
+                            break
+        except BaseException as exc:
+            exception = exc
+        finally:
+            if firstresult:  # first result hooks return a single value
+                result = results[0] if results else None
+            else:
+                result = results
+
+            if exception is None:
+                review_state.bind_container(result)
+
+            # run all wrapper post-yield blocks
+            for teardown in reversed(teardowns):
+                try:
+                    if exception is not None:
+                        try:
+                            teardown.throw(exception)
+                        except RuntimeError as re:
+                            # StopIteration from generator causes RuntimeError
+                            # even for coroutine usage - see #544
+                            if (
+                                isinstance(exception, StopIteration)
+                                and re.__cause__ is exception
+                            ):
+                                teardown.close()
+                                continue
+                            else:
+                                raise
+                    else:
+                        teardown.send(result)
+                    # Following is unreachable for a well behaved hook wrapper.
+                    # Try to force finalizers otherwise postponed till GC action.
+                    # Note: close() may raise if generator handles GeneratorExit.
+                    teardown.close()
+                except StopIteration as si:
+                    result = si.value
+                    exception = None
+                    continue
+                except BaseException as e:
+                    exception = e
+                    continue
+                _raise_wrapfail(teardown, "has second yield")
+    finally:
+        _current_review_state.reset(review_token)
 
     if exception is not None:
         raise exception
-    else:
-        return result
+
+    review_state.verify(result)
+    return result

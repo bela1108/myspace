@@ -502,6 +502,42 @@ method.
     :py:meth:`~pluggy.Result.force_exception` to adjust the
     exception.
 
+.. _result_review:
+
+Reviewed results
+^^^^^^^^^^^^^^^^
+
+A hook implementation can report that its result was reviewed, for example
+after a publishing plugin has checked the contents of a key package.  Once a
+result is reviewed, the hook call verifies that the object finally returned to
+the caller is still the reviewed object and that its observable contents have
+not changed.  A changed result raises :class:`pluggy.ResultReviewError` instead
+of being delivered:
+
+.. code-block:: python
+
+    import pluggy
+
+    @hookimpl(wrapper=True)
+    def publish(package):
+        result = yield
+        # The release plugin reviewed this package already.  If this wrapper
+        # changes it, it must register a fresh review before returning.
+        result.contents.attachments.append("release-notes")
+        pluggy.review_result(result)
+        return result
+
+Old-style wrappers use :py:meth:`pluggy.Result.approve` on the outcome they
+receive.  :py:meth:`~pluggy.Result.force_result` and
+:py:meth:`~pluggy.Result.force_exception` invalidate an existing review.  A
+replacement result must therefore be reviewed explicitly, or the hook call
+will stop with :class:`pluggy.ResultReviewError`.  A replacement exception
+halts publication and is raised as usual.
+
+Reviews are scoped to a single hook call.  Hook calls which do not register a
+review keep their previous behaviour and may still return or mutate their
+results freely.
+
 .. _hookimpl_arg_defaults:
 
 Hookimpl argument defaults

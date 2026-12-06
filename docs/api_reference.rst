@@ -37,6 +37,22 @@ API Reference
     :show-inheritance:
     :members:
 
+.. autoclass:: pluggy.ResultReview()
+    :show-inheritance:
+    :members:
+
+.. autoclass:: pluggy.ResultReviewError()
+    :show-inheritance:
+    :members:
+
+.. autofunction:: pluggy.approve_result
+
+.. autofunction:: pluggy.review_result
+
+.. autofunction:: pluggy.register_result_review
+
+.. autofunction:: pluggy.recheck_result
+
 .. autoclass:: pluggy.HookImpl()
     :members:
 

@@ -12,7 +12,13 @@ __all__ = [
     "PluginManager",
     "PluginValidationError",
     "Result",
+    "ResultReview",
+    "ResultReviewError",
     "__version__",
+    "approve_result",
+    "recheck_result",
+    "register_result_review",
+    "review_result",
 ]
 from ._hooks import HookCaller
 from ._hooks import HookImpl
@@ -25,6 +31,12 @@ from ._manager import PluginManager
 from ._manager import PluginValidationError
 from ._result import HookCallError
 from ._result import Result
+from ._review import approve_result
+from ._review import recheck_result
+from ._review import register_result_review
+from ._review import ResultReview
+from ._review import ResultReviewError
+from ._review import review_result
 from ._warnings import PluggyTeardownRaisedWarning
 from ._warnings import PluggyWarning
 
