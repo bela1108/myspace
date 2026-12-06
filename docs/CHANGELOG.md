@@ -7,6 +7,13 @@
 * Add Python 3.15 to tested versions, remove 3.10 from tested versions.
   Require at least 3.11
 
+### Added
+
+* ngclient: Add `tuf.ngclient.forensics` for offline reconstruction of target
+  paths from captured metadata archives, including chain validation, repeated
+  digest detection, replacement ordering, candidate routes, and missing
+  signature materials.
+
 ## v7.0.1
 
 ### Fixed
