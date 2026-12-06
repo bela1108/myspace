@@ -6,3 +6,4 @@
 
 from .scanner import FileScanner  # noqa
 from .writer import FileWriter  # noqa
+from .redaction import RedactionIndex, redact_pcapng  # noqa

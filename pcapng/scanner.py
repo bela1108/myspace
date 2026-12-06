@@ -103,7 +103,9 @@ class FileScanner(object):
                 "in capture files!"
             )
 
-        return blocks.UnknownBlock(block_type, data)
+        return blocks.UnknownBlock(
+            block_type, data, self.current_section, self.endianness
+        )
 
     def _read_int(self, size, signed=False):
         """

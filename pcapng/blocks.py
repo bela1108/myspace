@@ -667,11 +667,28 @@ class UnknownBlock(Block):
     processing.
     """
 
-    __slots__ = ["block_type", "data"]
+    __slots__ = ["block_type", "data", "section", "endianness"]
 
-    def __init__(self, block_type, data):
+    def __init__(self, block_type, data, section=None, endianness="="):
         self.block_type = block_type
         self.data = data
+        self.section = section
+        self.endianness = endianness
+        super(UnknownBlock, self).__init__()
+
+    def _write(self, outstream):
+        endianness = self.endianness
+        if self.section is not None:
+            endianness = self.section.endianness
+        block_length = 12 + len(self.data)
+        if len(self.data) % 4 != 0:
+            block_length += 4 - (len(self.data) % 4)
+        write_int(
+            self.block_type, outstream, 32, signed=False, endianness=endianness
+        )
+        write_int(block_length, outstream, 32, signed=False, endianness=endianness)
+        write_bytes_padded(outstream, self.data)
+        write_int(block_length, outstream, 32, signed=False, endianness=endianness)
 
     def __repr__(self):
         return "UnknownBlock(0x{0:08X}, {1!r})".format(self.block_type, self.data)
