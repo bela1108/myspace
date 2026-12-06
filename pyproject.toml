@@ -136,6 +136,21 @@ ignore = [
   "FBT002", # allow boolean positional argument
   "T",      # allow prints
 ]
+"src/payment_constraints/*" = [
+  "RUF001", # Chinese payment messages intentionally use full-width punctuation
+  "RUF002",
+  "RUF003",
+]
+"tests/test_payment_constraint_graph.py" = [
+  "RUF001",
+  "RUF002",
+  "RUF003",
+]
+"examples/payment_constraint_demo.py" = [
+  "RUF001",
+  "RUF002",
+  "RUF003",
+]
 
 [tool.mypy]
 files = ["src", "tests", "examples"]

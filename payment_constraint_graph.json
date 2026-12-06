@@ -1,0 +1,240 @@
+{
+  "name": "payment-order-cross-field-constraints",
+  "nodes": [
+    {
+      "path": "order_id",
+      "label": "付款单号",
+      "group": "order",
+      "access": "public",
+      "description": "付款单业务编号，部分更新时作为定位键。"
+    },
+    {
+      "path": "payment_method",
+      "label": "付款方式 / 线下付款类别",
+      "group": "discriminator",
+      "access": "public",
+      "description": "online_bank 线上转账；offline_cash 线下现金（触发专项关系）；offline_check 线下支票。"
+    },
+    {
+      "path": "contact",
+      "label": "普通联系人（嵌套对象）",
+      "group": "contact",
+      "access": "public",
+      "description": "Marshmallow Nested(ContactSchema)，含 name / phone / company。"
+    },
+    {
+      "path": "contact.name",
+      "label": "联系人姓名",
+      "group": "contact",
+      "access": "public",
+      "description": "线下现金交收联系人的真实姓名。"
+    },
+    {
+      "path": "contact.phone",
+      "label": "联系电话",
+      "group": "contact",
+      "access": "public",
+      "description": "线下现金交收联系手机号；与内部备注尾号交叉核对。"
+    },
+    {
+      "path": "contact.company",
+      "label": "联系单位",
+      "group": "contact",
+      "access": "public",
+      "description": "线下支票付款的抬头单位。"
+    },
+    {
+      "path": "internal_note",
+      "label": "内部备注（仅审签岗）",
+      "group": "internal",
+      "access": "restricted",
+      "description": "审签岗专属字段；低权限路径不声明、不加载、不校验、不回显，其变化不会在公共外部结果中产生可观察分支。"
+    }
+  ],
+  "rules": [
+    {
+      "id": "PUB-CASH-CONTACT-NAME",
+      "label": "线下现金要求联系人姓名",
+      "description": "选择 offline_cash 后，普通联系人姓名必填且至少 2 个字符。",
+      "trigger": "payment_method == \"offline_cash\"",
+      "trigger_fields": [
+        "payment_method"
+      ],
+      "source_fields": [
+        "payment_method",
+        "contact",
+        "contact.name"
+      ],
+      "responsible_field": "contact.name",
+      "access": "public",
+      "edges": [
+        {
+          "rule_id": "PUB-CASH-CONTACT-NAME",
+          "from": "payment_method",
+          "to": "contact.name",
+          "relation": "线下现金触发：姓名必填且不少于2字"
+        }
+      ]
+    },
+    {
+      "id": "PUB-CASH-CONTACT-PHONE",
+      "label": "线下现金要求有效手机号",
+      "description": "选择 offline_cash 后，contact.phone 必须是有效的 11 位大陆手机号。",
+      "trigger": "payment_method == \"offline_cash\"",
+      "trigger_fields": [
+        "payment_method"
+      ],
+      "source_fields": [
+        "payment_method",
+        "contact",
+        "contact.phone"
+      ],
+      "responsible_field": "contact.phone",
+      "access": "public",
+      "edges": [
+        {
+          "rule_id": "PUB-CASH-CONTACT-PHONE",
+          "from": "payment_method",
+          "to": "contact.phone",
+          "relation": "线下现金触发：有效手机号"
+        }
+      ]
+    },
+    {
+      "id": "PUB-CHECK-CONTACT-COMPANY",
+      "label": "线下支票要求联系单位",
+      "description": "选择 offline_check 后，contact.company 必填（支票抬头）。",
+      "trigger": "payment_method == \"offline_check\"",
+      "trigger_fields": [
+        "payment_method"
+      ],
+      "source_fields": [
+        "payment_method",
+        "contact",
+        "contact.company"
+      ],
+      "responsible_field": "contact.company",
+      "access": "public",
+      "edges": [
+        {
+          "rule_id": "PUB-CHECK-CONTACT-COMPANY",
+          "from": "payment_method",
+          "to": "contact.company",
+          "relation": "线下支票触发：抬头单位必填"
+        }
+      ]
+    },
+    {
+      "id": "INT-CASH-NOTE-REQUIRED",
+      "label": "线下现金内部备注必填",
+      "description": "仅审签岗路径：offline_cash 单据必须填写内部备注。",
+      "trigger": "payment_method == \"offline_cash\"",
+      "trigger_fields": [
+        "payment_method"
+      ],
+      "source_fields": [
+        "payment_method",
+        "internal_note"
+      ],
+      "responsible_field": "internal_note",
+      "access": "restricted",
+      "edges": [
+        {
+          "rule_id": "INT-CASH-NOTE-REQUIRED",
+          "from": "payment_method",
+          "to": "internal_note",
+          "relation": "线下现金触发：内部备注必填（审签）"
+        }
+      ]
+    },
+    {
+      "id": "INT-CASH-NOTE-FORMAT",
+      "label": "内部备注格式约束",
+      "description": "仅审签岗路径：内部备注须匹配 现金交收-凭证码-手机尾号4位。",
+      "trigger": "payment_method == \"offline_cash\" and internal_note present",
+      "trigger_fields": [
+        "payment_method",
+        "internal_note"
+      ],
+      "source_fields": [
+        "payment_method",
+        "internal_note"
+      ],
+      "responsible_field": "internal_note",
+      "access": "restricted",
+      "edges": [
+        {
+          "rule_id": "INT-CASH-NOTE-FORMAT",
+          "from": "payment_method",
+          "to": "internal_note",
+          "relation": "线下现金触发：备注格式"
+        }
+      ]
+    },
+    {
+      "id": "INT-CASH-NOTE-PHONE-TAIL",
+      "label": "内部备注与联系人手机尾号交叉核对",
+      "description": "仅审签岗路径的跨字段关系：备注中的 4 位尾号必须等于 contact.phone 尾号；错误归属于审签岗负责维护的 internal_note。",
+      "trigger": "payment_method == \"offline_cash\" and note/phone present",
+      "trigger_fields": [
+        "payment_method",
+        "internal_note",
+        "contact.phone"
+      ],
+      "source_fields": [
+        "payment_method",
+        "contact",
+        "contact.phone",
+        "internal_note"
+      ],
+      "responsible_field": "internal_note",
+      "access": "restricted",
+      "edges": [
+        {
+          "rule_id": "INT-CASH-NOTE-PHONE-TAIL",
+          "from": "contact.phone",
+          "to": "internal_note",
+          "relation": "备注尾号须与联系人手机号尾号一致"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "rule_id": "PUB-CASH-CONTACT-NAME",
+      "from": "payment_method",
+      "to": "contact.name",
+      "relation": "线下现金触发：姓名必填且不少于2字"
+    },
+    {
+      "rule_id": "PUB-CASH-CONTACT-PHONE",
+      "from": "payment_method",
+      "to": "contact.phone",
+      "relation": "线下现金触发：有效手机号"
+    },
+    {
+      "rule_id": "PUB-CHECK-CONTACT-COMPANY",
+      "from": "payment_method",
+      "to": "contact.company",
+      "relation": "线下支票触发：抬头单位必填"
+    },
+    {
+      "rule_id": "INT-CASH-NOTE-REQUIRED",
+      "from": "payment_method",
+      "to": "internal_note",
+      "relation": "线下现金触发：内部备注必填（审签）"
+    },
+    {
+      "rule_id": "INT-CASH-NOTE-FORMAT",
+      "from": "payment_method",
+      "to": "internal_note",
+      "relation": "线下现金触发：备注格式"
+    },
+    {
+      "rule_id": "INT-CASH-NOTE-PHONE-TAIL",
+      "from": "contact.phone",
+      "to": "internal_note",
+      "relation": "备注尾号须与联系人手机号尾号一致"
+    }
+  ]
+}
