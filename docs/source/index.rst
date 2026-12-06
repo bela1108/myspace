@@ -70,6 +70,7 @@ Contents
 
    basic-usage.rst
    api.rst
+   trailers.rst
    examples.rst
    supported-http.rst
    changes.rst

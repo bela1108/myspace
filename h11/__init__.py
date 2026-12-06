@@ -31,6 +31,19 @@ from h11._state import (
 )
 from h11._util import LocalProtocolError, ProtocolError, RemoteProtocolError
 from h11._version import __version__
+from h11.trailers import (
+    DeliveryReceipt,
+    DeliveryRelay,
+    DeliveryStateError,
+    EntityRelay,
+    EvidenceVault,
+    ResponseEntity,
+    StreamOutlet,
+    TrailerDecision,
+    TrailerPolicy,
+    TransportConclusion,
+    TransportScratch,
+)
 
 PRODUCT_ID = "python-h11/" + __version__
 
@@ -59,4 +72,15 @@ __all__ = (
     "ProtocolError",
     "LocalProtocolError",
     "RemoteProtocolError",
+    "DeliveryReceipt",
+    "DeliveryRelay",
+    "DeliveryStateError",
+    "EntityRelay",
+    "EvidenceVault",
+    "ResponseEntity",
+    "StreamOutlet",
+    "TrailerDecision",
+    "TrailerPolicy",
+    "TransportConclusion",
+    "TransportScratch",
 )
