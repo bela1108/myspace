@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.util.stream import RangeStream, RunlistStream
 from dissect.util.ts import wintimestamp
 
 from dissect.ntfs.c_ntfs import ATTRIBUTE_TYPE_CODE, IO_REPARSE_TAG, c_ntfs
-from dissect.ntfs.exceptions import MftNotAvailableError, VolumeNotAvailableError
+from dissect.ntfs.exceptions import Error, MftNotAvailableError, VolumeNotAvailableError
 from dissect.ntfs.util import ensure_volume, get_full_path, segment_reference, ts_to_ns, varint
 
 if TYPE_CHECKING:
@@ -27,12 +28,16 @@ class Attribute:
         header: The AttributeHeader for this Attribute.
     """
 
-    __slots__ = ("attribute", "header", "record")
+    __slots__ = ("attribute", "header", "record", "superseded")
 
     def __init__(self, header: AttributeHeader, record: MftRecord | None = None):
         self.header = header
         self.record = record
         self.attribute = None
+        # Set when an $ATTRIBUTE_LIST entry proves that a newer extent supersedes this one.
+        # Superseded attributes are kept in the attribute map as evidence, but must not be used
+        # as a fallback when reading stream data.
+        self.superseded = False
 
         if header.type in ATTRIBUTE_CLASS_MAP:
             # The attribute may be non-resident when we have no volume
@@ -81,6 +86,13 @@ class Attribute:
     def name(self) -> str:
         """Return the name of this attribute."""
         return self.header.name
+
+    @property
+    def record_reference(self) -> tuple[int, int] | None:
+        """Return the ``(segment, sequence)`` reference of the record that stores this attribute."""
+        if not self.record or self.record.segment is None or not self.record.header:
+            return None
+        return (self.record.segment, self.record.header.SequenceNumber)
 
     def dataruns(self) -> list[tuple[int, int]]:
         """Return the dataruns of this attribute, if non-resident.
@@ -164,6 +176,11 @@ class AttributeHeader:
     def flags(self) -> int:
         """Return the attribute flags."""
         return self.header.Flags
+
+    @property
+    def instance(self) -> int:
+        """Return the attribute instance number."""
+        return self.header.Instance
 
     @property
     def size(self) -> int:
@@ -285,16 +302,34 @@ class AttributeRecord:
         return ATTRIBUTE_CLASS_MAP.get(attr_type, cls)(fh, record)
 
 
+@dataclass(frozen=True)
+class AttributeListIssue:
+    """An ``$ATTRIBUTE_LIST`` entry that could not be resolved to its original attribute.
+
+    Attributes:
+        entry: The raw ``$ATTRIBUTE_LIST`` entry.
+        segment: The segment number the entry refers to.
+        sequence: The record sequence number the entry expects.
+        reason: A short machine readable reason (``missing``, ``stale`` or ``no-match``).
+    """
+
+    entry: Any
+    segment: int
+    sequence: int
+    reason: str
+
+
 class AttributeList(AttributeRecord):
     """Specific :class:`AttributeRecord` parser for ``$ATTRIBUTE_LIST``."""
 
-    __slots__ = ("entries",)
+    __slots__ = ("entries", "issues")
 
     def __init__(self, fh: BinaryIO, record: MftRecord | None = None):
         super().__init__(fh, record)
 
         offset = 0
         self.entries = []
+        self.issues: list[AttributeListIssue] = []
 
         while True:
             fh.seek(offset)
@@ -314,22 +349,94 @@ class AttributeList(AttributeRecord):
         return "<$ATTRIBUTE_LIST>"
 
     def attributes(self) -> Iterator[Attribute]:
-        """Iterate all entries within this ``$ATTRIBUTE_LIST`` and yield all embedded attributes."""
+        """Resolve all entries in this ``$ATTRIBUTE_LIST`` to the attributes they attest.
+
+        An entry describes one specific attribute by its type, name and lowest VCN. Extension
+        records are only used when both their record sequence and (when present) their base record
+        reference still match the entry. A missing or recycled record produces an issue instead of
+        silently substituting an attribute from another record.
+        """
         if not self.record:
             raise MftNotAvailableError("Can't iterate $ATTRIBUTE_LIST attributes without a bounded MFT record")
 
-        seen = {self.record.segment}
+        self.issues = []
+        base_record = self.record
+        seen = set()
 
         for entry in self.entries:
             segment = segment_reference(entry.SegmentReference)
-            if segment == 0 or segment in seen:
+            if segment == 0:
                 continue
 
-            seen.add(segment)
-            record = self.record.ntfs.mft(segment)
+            # The base record itself is already parsed and added by MftRecord.attributes().
+            # Entries pointing at it only attest those existing attributes.
+            if segment == base_record.segment:
+                if self._sequence_mismatch(entry, base_record):
+                    self.issues.append(
+                        AttributeListIssue(entry, segment, entry.SegmentReference.SequenceNumber, "stale")
+                    )
+                continue
+
+            try:
+                record = base_record.ntfs.mft(segment)
+            except (Error, EOFError, IndexError, ValueError):
+                self.issues.append(AttributeListIssue(entry, segment, entry.SegmentReference.SequenceNumber, "missing"))
+                continue
+
+            if self._sequence_mismatch(entry, record):
+                self.issues.append(AttributeListIssue(entry, segment, entry.SegmentReference.SequenceNumber, "stale"))
+                continue
+
+            # An extension record must point back to the record that owns the attribute list.
+            # Some writers leave the back reference empty, so only reject a non-empty mismatch.
+            base_reference = record.header.BaseFileRecordSegment
+            referenced_base = segment_reference(base_reference)
+            if referenced_base and (
+                referenced_base != base_record.segment
+                or (
+                    base_reference.SequenceNumber and base_reference.SequenceNumber != base_record.header.SequenceNumber
+                )
+            ):
+                self.issues.append(AttributeListIssue(entry, segment, entry.SegmentReference.SequenceNumber, "stale"))
+                continue
+
+            matched = False
+            entry_name = entry.AttributeName or ""
 
             for attr_list in record.attributes.values():
-                yield from attr_list
+                for attr in attr_list:
+                    if attr.type != entry.AttributeTypeCode or attr.name != entry_name:
+                        continue
+
+                    lowest_vcn = attr.header.lowest_vcn or 0
+                    if lowest_vcn != entry.LowestVcn:
+                        continue
+
+                    key = (
+                        segment,
+                        record.header.SequenceNumber,
+                        attr.type,
+                        attr.name,
+                        lowest_vcn,
+                        attr.header.instance,
+                    )
+                    if key in seen:
+                        continue
+
+                    seen.add(key)
+                    matched = True
+                    yield attr
+
+            if not matched:
+                self.issues.append(
+                    AttributeListIssue(entry, segment, entry.SegmentReference.SequenceNumber, "no-match")
+                )
+
+    @staticmethod
+    def _sequence_mismatch(entry: Any, record: MftRecord) -> bool:
+        """Return whether a record no longer matches the generation referenced by an entry."""
+        expected = entry.SegmentReference.SequenceNumber
+        return bool(expected) and expected != record.header.SequenceNumber
 
 
 class StandardInformation(AttributeRecord):

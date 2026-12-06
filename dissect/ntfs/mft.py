@@ -4,7 +4,7 @@ import ntpath
 from functools import cached_property, lru_cache
 from io import BytesIO
 from operator import itemgetter
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.ntfs.attr import Attribute, AttributeHeader
 from dissect.ntfs.c_ntfs import (
@@ -31,9 +31,10 @@ from dissect.ntfs.util import AttributeMap, apply_fixup, segment_reference
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from dissect.ntfs.attr import AttributeList, AttributeListIssue
     from dissect.ntfs.index import IndexEntry
     from dissect.ntfs.ntfs import NTFS
-    from dissect.ntfs.util import AttributeCollection
+    from dissect.ntfs.util import AttributeCollection, StreamExtent
 
 
 class Mft:
@@ -192,6 +193,8 @@ class MftRecord:
         self.offset: int | None = None
         self.data: bytes | None = None
         self.header: c_ntfs._FILE_RECORD_SEGMENT_HEADER | None = None
+        self.attribute_list: AttributeList | None = None
+        self.attribute_list_issues: list[AttributeListIssue] = []
 
     def __repr__(self) -> str:
         return f"<MftRecord {self.segment}#{self.header.SequenceNumber}>"
@@ -293,15 +296,40 @@ class MftRecord:
             offset += header.record_length
 
         if attr_list and self.ntfs and self.ntfs.mft:
-            for attr in attr_list.attributes():
+            resolved = list(attr_list.attributes())
+            self.attribute_list = attr_list
+            self.attribute_list_issues = attr_list.issues
+
+            # Keep older or vanished attributes as evidence in the map, but mark them as
+            # superseded so stream reads can never use them as a fallback.
+            for entry in attr_list.entries:
+                segment = segment_reference(entry.SegmentReference)
+                if segment == self.segment:
+                    continue
+
+                name = entry.AttributeName or ""
+                lowest_vcn = entry.LowestVcn
+                for collection in attrs.values():
+                    for attr in collection:
+                        if attr.type != entry.AttributeTypeCode or attr.name != name:
+                            continue
+                        if (attr.header.lowest_vcn or 0) != lowest_vcn:
+                            continue
+                        attr.superseded = True
+
+            for attr in resolved:
                 attrs.add(attr)
+
+            attrs.issues = attr_list.issues
+            for collection in attrs.values():
+                collection.issues = attr_list.issues
 
         return attrs
 
     @cached_property
     def resident(self) -> bool:
         """Return whether this record's default ``$DATA`` attribute is resident."""
-        return any(attr.header.resident for attr in self.attributes[ATTRIBUTE_TYPE_CODE.DATA])
+        return any(attr.header.resident and not attr.superseded for attr in self.attributes[ATTRIBUTE_TYPE_CODE.DATA])
 
     @cached_property
     def filename(self) -> str | None:
@@ -494,6 +522,77 @@ class MftRecord:
             FileNotFoundError: If there are no attributes with the given name and type.
         """
         return self._get_stream_attributes(name, attr_type).dataruns()
+
+    def stream_map(
+        self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+    ) -> list[StreamExtent]:
+        """Return the physical provenance of every logical range of the given stream.
+
+        Each returned extent records its logical range, the MFT record that attests it and the
+        physical location of the data. Missing attribute-list evidence is returned as an
+        ``uncertain`` extent with no physical address; it is never filled with another extent.
+
+        Args:
+            name: The stream name, an empty string for the default ``$DATA`` stream.
+            attr_type: The attribute type to inspect.
+        """
+        attrs = self._stream_attributes(name, attr_type)
+        cluster_size = self.ntfs.cluster_size if self.ntfs else None
+        return attrs.provenance(cluster_size)
+
+    def provenance(
+        self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+    ) -> list[StreamExtent]:
+        """Alias for :meth:`stream_map`."""
+        return self.stream_map(name, attr_type)
+
+    def stream_provenance(
+        self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+    ) -> list[StreamExtent]:
+        """Alias for :meth:`stream_map`."""
+        return self.stream_map(name, attr_type)
+
+    def stream_segments(
+        self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+    ) -> list[StreamExtent]:
+        """Alias for :meth:`stream_map`."""
+        return self.stream_map(name, attr_type)
+
+    def stream_boundaries(self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA) -> list[int]:
+        """Return all logical offsets where the physical source or evidence state changes."""
+        attrs = self._stream_attributes(name, attr_type)
+        return attrs.boundaries(self.ntfs.cluster_size if self.ntfs else None)
+
+    def stream_report(
+        self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+    ) -> list[dict[str, Any]]:
+        """Return a JSON-friendly provenance report for the given stream."""
+        return [extent.as_dict() for extent in self.stream_map(name, attr_type)]
+
+    def stream_reports(
+        self, attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Return provenance reports for all streams of the given attribute type on this record."""
+        names = {attr.name for attr in self.attributes[attr_type]}
+        names.update(
+            issue.entry.AttributeName or ""
+            for issue in self.attribute_list_issues
+            if issue.entry.AttributeTypeCode == attr_type
+        )
+        return {name: self.stream_report(name, attr_type) for name in sorted(names)}
+
+    def provenance_report(self) -> dict[str, list[dict[str, Any]]]:
+        """Return provenance reports for all ``$DATA`` streams on this record."""
+        return self.stream_reports()
+
+    def _stream_attributes(self, name: str, attr_type: ATTRIBUTE_TYPE_CODE) -> AttributeCollection:
+        attrs = self.attributes.find(name, attr_type)
+        attrs.issues = [
+            issue
+            for issue in getattr(attrs, "issues", [])
+            if issue.entry.AttributeTypeCode == attr_type and (issue.entry.AttributeName or "").lower() == name.lower()
+        ]
+        return attrs
 
     def has_stream(self, name: str = "", attr_type: ATTRIBUTE_TYPE_CODE = ATTRIBUTE_TYPE_CODE.DATA) -> bool:
         """Return whether or not this record has attributes with the given name and type."""
