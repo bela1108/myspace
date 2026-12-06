@@ -125,6 +125,8 @@ strict = true
 
 [tool.ruff.lint.per-file-ignores]
 "tests/docs/**" = ["INP001"]
+"dissect/etl/reference.py" = ["RUF001", "RUF002", "RUF003"]
+"tests/test_etl_reference.py" = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["dissect.etl"]
