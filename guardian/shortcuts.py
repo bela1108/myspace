@@ -41,6 +41,7 @@ from guardian.utils import (
     get_group_obj_perms_model,
     get_identity,
     get_user_obj_perms_model,
+    resolve_group,
 )
 
 
@@ -803,7 +804,7 @@ def get_objects_for_user(
 
 
 def get_objects_for_group(
-    group: Group,
+    group: Group | str,
     perms: str | list[str],
     klass: type[T] | Manager[T] | QuerySet[T] | None = None,
     any_perm: bool = False,
@@ -812,7 +813,10 @@ def get_objects_for_group(
     """Get objects that a group has *all* the supplied permissions for.
 
     Parameters:
-        group (Group): `Group` instance for which objects would be returned.
+        group (Group | str): `Group` instance for which objects would be returned.
+            A group name given as text (legacy configuration style) is resolved
+            against the group model registered for the queried objects and is
+            only accepted when it uniquely identifies a single group.
         perms (str | list[str]): permission(s) which should be checked.
             If `klass` parameter is not given, those should be full permission
             names rather than only codenames (i.e. `auth.change_user`).
@@ -880,6 +884,10 @@ def get_objects_for_group(
     # At this point, we should have both ctype and queryset and they should
     # match which means: ctype.model_class() == queryset.model
     # we should also have `codenames` list
+
+    # Authorize against the actual group identity: resolve the group against
+    # the group model registered for the queried objects.
+    group = resolve_group(group, queryset.model)
 
     global_perms = set()
     if accept_global_perms:

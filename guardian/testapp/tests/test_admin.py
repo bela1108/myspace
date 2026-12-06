@@ -17,8 +17,10 @@ from django.test.client import Client
 from django.urls import reverse
 
 from guardian.admin import GuardedInlineAdminMixin, GuardedModelAdmin, ReinforcedGuardedModelAdmin
+from guardian.admin import GroupManage
 from guardian.models import Group
 from guardian.shortcuts import assign_perm, get_perms, get_perms_for_model, remove_perm
+from guardian.testapp.models import CustomGroup
 from guardian.testapp.models import LogEntryWithGroup as LogEntry
 from guardian.testapp.models import Post, Project, UserProfile
 from guardian.testapp.tests.conf import skipUnlessTestApp
@@ -304,6 +306,43 @@ if "django.contrib.admin" not in settings.INSTALLED_APPS:
     # TODO: use @unittest.skipUnless('django.contrib.admin' in settings.INSTALLED_APPS)
     #       if possible (requires Python 2.7, though)
     AdminTests = type("AdminTests", (TestCase,), {})
+
+
+@unittest.skipUnless("django.contrib.admin" in settings.INSTALLED_APPS, "django.contrib.admin must be installed")
+class GroupManageFormTest(TestCase):
+    """Tests the legacy text-based group configuration form.
+
+    A group name entered as text may only be used when it uniquely
+    identifies a single group of the registered group model.
+    """
+
+    def test_unique_name_resolves_to_registered_group(self):
+        group = Group.objects.create(name="editors")
+        CustomGroup.objects.create(name="editors")
+        form = GroupManage({"group": "editors"})
+        self.assertTrue(form.is_valid())
+        # The equally named group of the other model is never selected
+        self.assertEqual(form.cleaned_data["group"], group)
+
+    def test_unknown_name_is_invalid(self):
+        form = GroupManage({"group": "does-not-exist"})
+        self.assertFalse(form.is_valid())
+
+    def test_ambiguous_name_is_invalid_until_duplicate_removed(self):
+        with mock.patch(
+            "guardian.conf.settings.GROUP_OBJ_PERMS_MODEL",
+            "testapp.CustomGroupObjectPermission",
+        ):
+            CustomGroup.objects.create(name="editors")
+            duplicate = CustomGroup.objects.create(name="editors")
+            form = GroupManage({"group": "editors"})
+            self.assertFalse(form.is_valid())
+
+            # Once the ambiguous configuration is removed the name is usable
+            duplicate.delete()
+            form = GroupManage({"group": "editors"})
+            self.assertTrue(form.is_valid())
+            self.assertEqual(form.cleaned_data["group"], CustomGroup.objects.get(name="editors"))
 
 
 @unittest.skipUnless("django.contrib.admin" in settings.INSTALLED_APPS, "django.contrib.admin must be installed")

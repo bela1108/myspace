@@ -8,7 +8,7 @@ from django.utils.encoding import force_str
 
 from guardian.conf import settings as guardian_settings
 from guardian.ctypes import get_content_type
-from guardian.utils import get_group_obj_perms_model, get_identity, get_user_obj_perms_model
+from guardian.utils import get_group_obj_perms_model, get_identity, get_user_obj_perms_model, resolve_group
 
 
 def _get_pks_model_and_ctype(objects):
@@ -89,7 +89,7 @@ class ObjectPermissionChecker:
         if self.user:
             group_filters = {f"{related_name}__group__in": self.user.groups.all()}
         else:
-            group_filters = {f"{related_name}__group": self.group}
+            group_filters = {f"{related_name}__group": resolve_group(self.group, obj)}
 
         if model.objects.is_generic():
             group_filters.update(
@@ -214,7 +214,7 @@ class ObjectPermissionChecker:
         if self.user:
             group_filters = {"group__in": self.user.groups.all()}
         else:
-            group_filters = {"group": self.group}
+            group_filters = {"group": resolve_group(self.group, model)}
 
         group_model = get_group_obj_perms_model(model)
         if group_model.objects.is_generic():  # type: ignore[attr-defined]

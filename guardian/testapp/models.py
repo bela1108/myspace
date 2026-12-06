@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import AbstractBaseUser, AbstractUser
+from django.contrib.auth.models import Permission
 from django.db import models
 from django.utils import timezone
 
@@ -38,6 +39,35 @@ class ProjectGroupObjectPermission(GroupObjectPermissionBase):
 
 
 class GenericGroupObjectPermission(GroupObjectPermissionAbstract):
+    class Meta(GroupObjectPermissionAbstract.Meta):
+        abstract = False
+
+
+class CustomGroup(models.Model):
+    """Standalone custom group model (not derived from auth.Group).
+
+    Used to test that guardian authorizes against the actual registered group
+    model even when groups of different models share the same name. The name
+    is deliberately not unique so ambiguous text configuration can be tested.
+    """
+
+    name = models.CharField(max_length=150)
+    permissions = models.ManyToManyField(
+        Permission,
+        blank=True,
+        related_name="custom_groups",
+        related_query_name="custom_group",
+    )
+
+    def __str__(self):
+        return self.name
+
+
+class CustomGroupObjectPermission(GroupObjectPermissionAbstract):
+    """Generic group object permission model registered to CustomGroup."""
+
+    group = models.ForeignKey(CustomGroup, on_delete=models.CASCADE)
+
     class Meta(GroupObjectPermissionAbstract.Meta):
         abstract = False
 

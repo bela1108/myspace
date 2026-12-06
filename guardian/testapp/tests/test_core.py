@@ -1,4 +1,5 @@
 from itertools import chain
+from unittest import mock
 
 from django.apps import apps as django_apps
 from django.conf import settings
@@ -18,6 +19,7 @@ from guardian.management import create_anonymous_user
 from guardian.models import GroupObjectPermission, UserObjectPermission
 from guardian.shortcuts import assign_perm
 from guardian.testapp.models import (
+    CustomGroup,
     MixedGroupObjectPermission,
     Project,
     ProjectGroupObjectPermission,
@@ -786,3 +788,44 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
         # Ignore other queries that JOIN this table.
         group_selects = [q for q in queries if q["sql"].endswith(auth_group_from)]
         self.assertEqual(len(group_selects), 1)
+
+
+class ObjectPermissionCheckerGroupResolutionTest(TestCase):
+    """Tests that the checker authorizes against the actual group identity.
+
+    A public auth.Group and an internal CustomGroup share the same name.
+    Filter selection and prefetching must use the group model registered
+    for the checked objects, never the equally named group of another model.
+    """
+
+    def setUp(self):
+        self.obj = ContentType.objects.create(model="foo", app_label="guardian-tests")
+        self.public_group = Group.objects.create(name="editors")
+        self.internal_group = CustomGroup.objects.create(name="editors")
+        self.custom_perms_model = mock.patch(
+            "guardian.conf.settings.GROUP_OBJ_PERMS_MODEL",
+            "testapp.CustomGroupObjectPermission",
+        )
+        with self.custom_perms_model:
+            assign_perm("change_contenttype", self.internal_group, self.obj)
+
+    def test_group_filters_use_actual_group_identity(self):
+        with self.custom_perms_model:
+            checker = ObjectPermissionChecker(self.internal_group)
+            self.assertTrue(checker.has_perm("change_contenttype", self.obj))
+
+        # The equally named public group is not authorized for the object.
+        public_checker = ObjectPermissionChecker(self.public_group)
+        self.assertFalse(public_checker.has_perm("change_contenttype", self.obj))
+
+    def test_prefetch_perms_uses_actual_group_identity(self):
+        with self.custom_perms_model:
+            checker = ObjectPermissionChecker(self.internal_group)
+            checker.prefetch_perms([self.obj])
+            key = checker.get_local_cache_key(self.obj)
+            self.assertIn("change_contenttype", checker._obj_perms_cache[key])
+
+        public_checker = ObjectPermissionChecker(self.public_group)
+        public_checker.prefetch_perms([self.obj])
+        key = public_checker.get_local_cache_key(self.obj)
+        self.assertNotIn("change_contenttype", public_checker._obj_perms_cache[key])

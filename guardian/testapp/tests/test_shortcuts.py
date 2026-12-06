@@ -38,6 +38,7 @@ from guardian.shortcuts import (
 from guardian.testapp.models import (
     CharPKModel,
     ChildTestModel,
+    CustomGroup,
     TextPKModel,
     UUIDPKModel,
 )
@@ -1848,6 +1849,81 @@ class GetObjectsForGroup(TestCase):
             self.group1,
             ["auth.change_permission", "auth.change_group"],
         )
+
+
+class GetObjectsForGroupResolutionTest(TestCase):
+    """Tests purpose-specific group resolution in get_objects_for_group.
+
+    A public auth.Group and an internal CustomGroup share the same name.
+    Guardian must authorize against the group model registered for the
+    queried objects, so equally named groups of different models never
+    leak objects into each other's results.
+    """
+
+    def setUp(self):
+        self.obj1 = ContentType.objects.create(model="foo", app_label="guardian-tests")
+        self.public_group = Group.objects.create(name="editors")
+        self.internal_group = CustomGroup.objects.create(name="editors")
+        self.custom_perms_model = mock.patch(
+            "guardian.conf.settings.GROUP_OBJ_PERMS_MODEL",
+            "testapp.CustomGroupObjectPermission",
+        )
+
+    def test_internal_group_objects_only_counted_for_internal_identity(self):
+        with self.custom_perms_model:
+            assign_perm("change_contenttype", self.internal_group, self.obj1)
+            internal_objects = get_objects_for_group(self.internal_group, ["contenttypes.change_contenttype"])
+            self.assertEqual(set(internal_objects), {self.obj1})
+
+        # Same query parameters for the public group must not count the
+        # objects of the equally named internal group.
+        public_objects = get_objects_for_group(self.public_group, ["contenttypes.change_contenttype"])
+        self.assertEqual(set(public_objects), set())
+
+    def test_foreign_group_identity_rejected(self):
+        with self.custom_perms_model:
+            with self.assertRaises(NotUserNorGroup):
+                get_objects_for_group(self.public_group, ["contenttypes.change_contenttype"])
+
+    def test_string_group_resolves_to_registered_public_group(self):
+        assign_perm("change_contenttype", self.public_group, self.obj1)
+        objects = get_objects_for_group("editors", ["contenttypes.change_contenttype"])
+        self.assertEqual(set(objects), {self.obj1})
+
+    def test_string_group_resolution_is_purpose_specific(self):
+        with self.custom_perms_model:
+            assign_perm("change_contenttype", self.internal_group, self.obj1)
+            # The registered group model for this query is CustomGroup, so the
+            # same query parameters resolve the name to the internal group.
+            objects = get_objects_for_group("editors", ["contenttypes.change_contenttype"])
+            self.assertEqual(set(objects), {self.obj1})
+
+        # Without the custom registration the same name resolves to the
+        # public auth.Group, which has no permissions on the object.
+        objects = get_objects_for_group("editors", ["contenttypes.change_contenttype"])
+        self.assertEqual(set(objects), set())
+
+    def test_string_group_unknown_name_raises(self):
+        with self.assertRaises(Group.DoesNotExist):
+            get_objects_for_group("does-not-exist", ["contenttypes.change_contenttype"])
+
+    def test_ambiguous_string_group_refused_until_duplicate_removed(self):
+        duplicate = CustomGroup.objects.create(name="editors")
+        with self.custom_perms_model:
+            assign_perm("change_contenttype", self.internal_group, self.obj1)
+            # Ambiguous text configuration must not be resolved arbitrarily.
+            with self.assertRaises(CustomGroup.MultipleObjectsReturned):
+                get_objects_for_group("editors", ["contenttypes.change_contenttype"])
+
+        # The ambiguity in the custom model never affects the public count.
+        public_objects = get_objects_for_group("editors", ["contenttypes.change_contenttype"])
+        self.assertEqual(set(public_objects), set())
+
+        with self.custom_perms_model:
+            # Once the ambiguous configuration is removed, the count recovers.
+            duplicate.delete()
+            objects = get_objects_for_group("editors", ["contenttypes.change_contenttype"])
+            self.assertEqual(set(objects), {self.obj1})
 
 
 class ContentTypeCacheMixin:

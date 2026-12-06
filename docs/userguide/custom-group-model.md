@@ -104,3 +104,19 @@ GUARDIAN_MONKEY_PATCH_GROUP = False
 GUARDIAN_GROUP_OBJ_PERMS_MODEL = 'myapp.CustomGroupObjectPermission'
 ...
 ```
+
+## Group resolution in object queries
+
+Guardian object queries (`get_objects_for_group`,
+`ObjectPermissionChecker` filters and prefetching) always authorize against
+the group model registered for the queried objects - the model the `group`
+foreign key of the governing group object-permission model points to (see
+`guardian.utils.get_group_model`). A group of any other model is rejected,
+even if it shares a name with a registered group.
+
+`get_objects_for_group` also accepts a group name as plain text (legacy
+configuration style). The name is looked up in the registered group model
+only, and is accepted only when it uniquely identifies a single group. If
+no group or multiple groups of the registered model carry the name, the
+lookup raises `GroupModel.DoesNotExist` or
+`GroupModel.MultipleObjectsReturned` instead of resolving arbitrarily.

@@ -136,7 +136,7 @@ def get_identity(identity: Model) -> tuple[Any | None, Any | None]:
     if isinstance(identity, AnonymousUser):
         identity = get_anonymous_user()
 
-    group_model = get_group_obj_perms_model().group.field.related_model  # type: ignore[attr-defined]
+    group_model = get_group_model()
 
     # get identity from queryset model type
     if isinstance(identity, QuerySet):
@@ -525,6 +525,65 @@ def get_group_obj_perms_model(obj: Model | None = None) -> type[Model]:
 
     GroupObjectPermission = get_obj_perm_model_by_conf("GROUP_OBJ_PERMS_MODEL")
     return get_obj_perms_model(obj, GroupObjectPermissionBase, GroupObjectPermission)
+
+
+def get_group_model(obj: Model | type[Model] | None = None) -> type[Model]:
+    """Return the group model guardian authorizes against for the given 'obj'.
+
+    This is the model the 'group' foreign key of the group object-permission
+    model governing 'obj' points to. It is usually 'auth.Group', but projects
+    using a custom group object-permission model (see the
+    GUARDIAN_GROUP_OBJ_PERMS_MODEL setting) or direct foreign-key permission
+    models may register a different group model for all or only some objects.
+
+    Parameters:
+        obj (Model | type[Model] | None): Object or model class the group is
+            going to be authorized for. When None, the group model of the
+            generic group object-permission model is returned.
+
+    Returns:
+        The group model class registered for the given purpose.
+    """
+    return get_group_obj_perms_model(obj).group.field.related_model  # type: ignore[attr-defined, no-any-return]
+
+
+def resolve_group(group: Any, obj: Model | type[Model] | None = None) -> Model:
+    """Resolve 'group' to an instance of the group model registered for 'obj'.
+
+    Guardian object queries authorize against the *actual* group identity:
+    the group model registered for the queried objects (see 'get_group_model').
+    This resolver makes that resolution explicit at every call site instead of
+    relying on callers to pass the right kind of group.
+
+    Parameters:
+        group (Group | str): A group instance, or a group name as text
+            (legacy configuration style).
+        obj (Model | type[Model] | None): Object or model class the group is
+            resolved for. The group model registered for this purpose is used
+            for validation and name lookups.
+
+    Returns:
+        An instance of the group model registered for 'obj'.
+
+    Raises:
+        NotUserNorGroup: If 'group' is neither an instance of the registered
+            group model nor a string.
+        GroupModel.DoesNotExist: If a string name matches no group of the
+            registered model.
+        GroupModel.MultipleObjectsReturned: If a string name matches more than
+            one group of the registered model. Ambiguous text configuration is
+            refused rather than resolved arbitrarily.
+    """
+    group_model = get_group_model(obj)
+    if isinstance(group, group_model):
+        return group
+    if isinstance(group, str):
+        # Legacy text configuration: only accept names that uniquely identify
+        # a single group of the registered model.
+        return group_model.objects.get(name=group)
+    raise NotUserNorGroup(
+        "Group instance of %s or a unique group name is required (got %s)" % (group_model.__name__, group)
+    )
 
 
 def evict_obj_perms_cache(obj: Any) -> bool:

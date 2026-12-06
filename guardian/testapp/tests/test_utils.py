@@ -8,17 +8,24 @@ from django.test import TestCase, override_settings
 
 from guardian.exceptions import NotUserNorGroup
 from guardian.models import GroupObjectPermission, UserObjectPermission, UserObjectPermissionBase
-from guardian.testapp.models import Project, ProjectGroupObjectPermission, ProjectUserObjectPermission
+from guardian.testapp.models import (
+    CustomGroup,
+    Project,
+    ProjectGroupObjectPermission,
+    ProjectUserObjectPermission,
+)
 from guardian.testapp.tests.conf import skipUnlessTestApp
 from guardian.testapp.tests.test_core import ObjectPermissionTestCase
 from guardian.utils import (
     _get_anonymous_user_cached,
     _get_anonymous_user_uncached,
     get_anonymous_user,
+    get_group_model,
     get_group_obj_perms_model,
     get_identity,
     get_obj_perms_model,
     get_user_obj_perms_model,
+    resolve_group,
 )
 
 User = get_user_model()
@@ -165,6 +172,78 @@ class GetGroupObjPermsModelTest(TestCase):
         # model defined (i.e. while testing guardian app in some custom
         # project)
         self.assertEqual(get_group_obj_perms_model(Group), GroupObjectPermission)
+
+
+@skipUnlessTestApp
+class GetGroupModelTest(TestCase):
+    def test_default(self):
+        self.assertIs(get_group_model(), Group)
+        self.assertIs(get_group_model(ContentType), Group)
+
+    def test_direct_obj_perms_model(self):
+        # Project has a direct group object-permission model bound to auth.Group
+        self.assertIs(get_group_model(Project), Group)
+
+    def test_custom_group_model(self):
+        with patch(
+            "guardian.conf.settings.GROUP_OBJ_PERMS_MODEL",
+            "testapp.CustomGroupObjectPermission",
+        ):
+            self.assertIs(get_group_model(), CustomGroup)
+            self.assertIs(get_group_model(ContentType), CustomGroup)
+            # Direct permission models keep their own registered group model
+            self.assertIs(get_group_model(Project), Group)
+
+
+@skipUnlessTestApp
+class ResolveGroupTest(TestCase):
+    def setUp(self):
+        self.public_group = Group.objects.create(name="editors")
+        self.internal_group = CustomGroup.objects.create(name="editors")
+        self.custom_perms_model = patch(
+            "guardian.conf.settings.GROUP_OBJ_PERMS_MODEL",
+            "testapp.CustomGroupObjectPermission",
+        )
+
+    def test_instance_returned_unchanged(self):
+        self.assertIs(resolve_group(self.public_group), self.public_group)
+        with self.custom_perms_model:
+            self.assertIs(resolve_group(self.internal_group), self.internal_group)
+
+    def test_string_resolved_against_registered_group_model(self):
+        self.assertEqual(resolve_group("editors"), self.public_group)
+        with self.custom_perms_model:
+            self.assertEqual(resolve_group("editors"), self.internal_group)
+
+    def test_string_resolution_is_purpose_specific(self):
+        with self.custom_perms_model:
+            # Project permissions are registered to auth.Group even while the
+            # generic model is registered to CustomGroup
+            self.assertEqual(resolve_group("editors", Project), self.public_group)
+            self.assertEqual(resolve_group("editors", ContentType), self.internal_group)
+
+    def test_unknown_string_raises(self):
+        with self.assertRaises(Group.DoesNotExist):
+            resolve_group("does-not-exist")
+
+    def test_ambiguous_string_raises_until_duplicate_removed(self):
+        duplicate = CustomGroup.objects.create(name="editors")
+        with self.custom_perms_model:
+            with self.assertRaises(CustomGroup.MultipleObjectsReturned):
+                resolve_group("editors")
+            duplicate.delete()
+            self.assertEqual(resolve_group("editors"), self.internal_group)
+
+    def test_foreign_group_identity_rejected(self):
+        with self.custom_perms_model:
+            with self.assertRaises(NotUserNorGroup):
+                resolve_group(self.public_group)
+        with self.assertRaises(NotUserNorGroup):
+            resolve_group(self.internal_group)
+
+    def test_invalid_type_rejected(self):
+        with self.assertRaises(NotUserNorGroup):
+            resolve_group(123)
 
 
 class GetObjPermsModelTest(TestCase):

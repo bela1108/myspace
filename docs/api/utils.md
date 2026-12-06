@@ -10,4 +10,8 @@ django-guardian helper functions.
 
 ::: guardian.utils.get_identity
 
+::: guardian.utils.get_group_model
+
+::: guardian.utils.resolve_group
+
 ::: guardian.utils.clean_orphan_obj_perms

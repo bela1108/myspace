@@ -21,7 +21,7 @@ from guardian.shortcuts import (
     get_user_perms,
     get_users_with_perms,
 )
-from guardian.utils import get_group_obj_perms_model
+from guardian.utils import get_group_model
 
 
 class GuardedInlineAdminMixin:
@@ -389,7 +389,7 @@ class GuardedModelAdminMixin:
             return redirect(post_url)
 
         obj = get_object_or_404(self.get_queryset(request), pk=object_pk)
-        GroupModel = get_group_obj_perms_model(obj).group.field.related_model
+        GroupModel = get_group_model(obj)
         group = get_object_or_404(GroupModel, id=group_id)
         form_class = self.get_obj_perms_manage_group_form(request)
         form = form_class(group, obj, request.POST or None)
@@ -585,9 +585,9 @@ class GroupManage(forms.Form):
     def clean_group(self):
         """Returns `Group` instance based on the given group name."""
         name = self.cleaned_data["group"]
-        GroupModel = get_group_obj_perms_model().group.field.related_model
+        GroupModel = get_group_model()
         try:
             group = GroupModel.objects.get(name=name)
             return group
-        except GroupModel.DoesNotExist:
+        except (GroupModel.DoesNotExist, GroupModel.MultipleObjectsReturned):
             raise forms.ValidationError(self.fields["group"].error_messages["does_not_exist"])
