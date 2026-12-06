@@ -97,4 +97,26 @@ class WSConnection:
             yield from self.connection.events()
 
 
-__all__ = ("ConnectionType", "WSConnection")
+from .app import (  # noqa: E402
+    AppMessage,
+    BatchBacklog,
+    CapabilityReceipt,
+    CapabilitySession,
+    DispatchTable,
+    LocalCapabilityPair,
+    MessageDispatcher,
+    PendingBatch,
+)
+
+__all__ = (
+    "AppMessage",
+    "BatchBacklog",
+    "CapabilityReceipt",
+    "CapabilitySession",
+    "ConnectionType",
+    "DispatchTable",
+    "LocalCapabilityPair",
+    "MessageDispatcher",
+    "PendingBatch",
+    "WSConnection",
+)

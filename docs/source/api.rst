@@ -45,6 +45,18 @@ Handshake
 
 .. autofunction:: wsproto.handshake.server_extensions_handshake
 
+Capability Receipt Application Layer
+------------------------------------
+
+The optional application layer binds capability authorization to the actual
+accepted WebSocket subprotocol and to receiver dispatch.  It is intended for
+application-specific policy and does not change the core protocol state
+machine.
+
+.. automodule:: wsproto.app
+   :members:
+   :undoc-members:
+
 Events
 ------
 
