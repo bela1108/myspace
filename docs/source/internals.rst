@@ -25,6 +25,13 @@ Correlation ID
 .. automodule:: auditlog.cid
     :members: get_cid, set_cid
 
+Attribution
+-----------
+
+.. automodule:: auditlog.attribution
+    :members:
+    :member-order: bysource
+
 Signal receivers
 ----------------
 

@@ -527,6 +527,61 @@ manager::
 .. versionadded:: 2.1.0
 
 
+Seat and representative attribution
+***********************************
+
+When a request carries a time-boxed duty-seat context, Auditlog keeps the
+actual authenticated user as the log actor and separately records the lawful
+representative, opaque seat identifier and a public attribution reason.
+SeatCredential uses a two-hour TTL by default; expiry is evaluated when each
+log entry is saved, which makes handover boundaries easy to reproduce with a
+frozen clock.
+
+.. code-block:: python
+
+    from datetime import timedelta
+
+    from auditlog.attribution import SeatCredential
+    from auditlog.context import set_seat_context
+
+    seat = SeatCredential(
+        seat_id="DUTY-SEAT-07",
+        issued_at=issued_at,
+        representative=representative_user,
+        ttl=timedelta(hours=2),
+    )
+
+    with set_seat_context(seat, actor=request.user):
+        # request.user remains LogEntry.actor; a valid seat also stores the
+        # representative and attribution_reason=authorized_representative.
+        business_object.save()
+
+A credential at or after its expiry time resolves to
+expired_seat_credential.  The seat identifier and public reason remain
+available for review, but representative is not populated and no authorized
+representative attribution is written.  An operation without a seat context
+still records the authenticated user as a normal real-name actor with
+independent_real_name.
+
+Nested set_actor, set_extra_data and set_seat_context blocks use separate
+ContextVar layers.  When an inner block exits, the outer layer is restored;
+the signal receiver connected by each layer is disconnected as well.
+
+AuditlogMiddleware automatically passes a trusted source found on
+request.auditlog_seat_credential, request.auditlog_attribution or
+request.operator_context.  Another upstream middleware can configure
+AUDITLOG_ATTRIBUTION_GETTER as a callable or dotted import path receiving the
+request and returning a SeatCredential, mapping or AttributionDecision.
+Client-controlled headers should not be treated as seat credentials unless a
+trusted upstream component verifies them.
+
+The attribution_reason, representative, seat_id and attribution_data fields
+are available on LogEntry.  Use LogEntry.public_attribution for the reason
+and seat facts that can be exposed publicly; it does not include the
+representative user identity.  Custom log entry models subclassing
+AbstractLogEntry need a migration for the added fields.
+
+
 Disable auditlog
 ****************
 
@@ -675,4 +730,3 @@ The mixin provides the following configuration options:
 - ``show_auditlog_history_link``: Set to ``True`` to display the "View" link in the admin changelist
 - ``auditlog_history_template``: Template to use for rendering the history page (default: ``auditlog/object_history.html``)
 - ``auditlog_history_per_page``: Number of log entries to display per page (default: 10)
-

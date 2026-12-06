@@ -2,6 +2,10 @@
 
 ## Next Release
 
+#### Improvements
+
+- Add layered duty-seat attribution with separate actual actor, lawful representative and time-limited seat identity; expired credentials record a public reason without representative authorization. Nested audit contexts now restore their parent ContextVar layer.
+
 ## 3.4.2 (2026-11-08)
 
 #### Improvements

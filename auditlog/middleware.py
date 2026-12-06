@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.utils.module_loading import import_string
 
 from auditlog.cid import set_cid
 from auditlog.context import set_extra_data
@@ -54,12 +55,38 @@ class AuditlogMiddleware:
             return user
         return None
 
+    @staticmethod
+    def _get_attribution_source(request):
+        getter = getattr(settings, "AUDITLOG_ATTRIBUTION_GETTER", None)
+        if getter is not None:
+            if isinstance(getter, str):
+                getter = import_string(getter)
+            source = getter(request)
+            if source is not None:
+                return source
+
+        for attribute in (
+            "auditlog_attribution",
+            "auditlog_seat_credential",
+            "seat_credential",
+            "operator_context",
+            "auditlog_operator_context",
+        ):
+            source = getattr(request, attribute, None)
+            if source is not None:
+                return source
+        return None
+
     def get_extra_data(self, request):
         context_data = {}
         context_data["remote_addr"] = self._get_remote_addr(request)
         context_data["remote_port"] = self._get_remote_port(request)
 
         context_data["actor"] = self._get_actor(request)
+
+        attribution_source = self._get_attribution_source(request)
+        if attribution_source is not None:
+            context_data["attribution_source"] = attribution_source
 
         return context_data
 

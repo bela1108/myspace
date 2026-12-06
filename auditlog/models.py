@@ -25,6 +25,7 @@ from django.utils.encoding import smart_str
 from django.utils.translation import gettext_lazy as _
 
 from auditlog import get_logentry_model
+from auditlog.attribution import ATTRIBUTION_REASON_CHOICES
 from auditlog.diff import get_mask_function
 
 DEFAULT_OBJECT_REPR = "<error forming object repr>"
@@ -74,6 +75,10 @@ class LogEntryManager(models.Manager):
             if callable(get_additional_data):
                 kwargs.setdefault("additional_data", get_additional_data())
 
+            from auditlog.context import apply_active_attribution_to_kwargs
+
+            apply_active_attribution_to_kwargs(kwargs, model=self.model)
+
             # set correlation id
             kwargs.setdefault("cid", get_cid())
             return self.create(**kwargs)
@@ -117,6 +122,10 @@ class LogEntryManager(models.Manager):
             get_additional_data = getattr(instance, "get_additional_data", None)
             if callable(get_additional_data):
                 kwargs.setdefault("additional_data", get_additional_data())
+
+            from auditlog.context import apply_active_attribution_to_kwargs
+
+            apply_active_attribution_to_kwargs(kwargs, model=self.model)
 
             objects = [smart_str(instance) for instance in changed_queryset]
             kwargs["changes"] = {
@@ -387,6 +396,35 @@ class AbstractLogEntry(models.Model):
     actor_email = models.CharField(
         blank=True, null=True, max_length=254, verbose_name=_("actor email")
     )
+    attribution_reason = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        choices=ATTRIBUTION_REASON_CHOICES,
+        db_index=True,
+        verbose_name=_("public attribution reason"),
+    )
+    representative = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name=_("lawful representative"),
+        help_text=_("The representative authorized by a valid duty-seat credential."),
+    )
+    seat_id = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name=_("duty-seat identifier"),
+    )
+    attribution_data = models.JSONField(
+        blank=True,
+        null=True,
+        verbose_name=_("public attribution data"),
+    )
 
     objects = LogEntryManager()
 
@@ -408,6 +446,20 @@ class AbstractLogEntry(models.Model):
             fstring = _("Logged {repr:s}")
 
         return fstring.format(repr=self.object_repr)
+
+    @property
+    def public_attribution(self) -> dict[str, Any]:
+        """Return the public-safe attribution reason and seat facts."""
+        data = self.attribution_data if isinstance(self.attribution_data, dict) else {}
+        nested = data.get("auditlog_attribution")
+        if isinstance(nested, dict):
+            data = nested
+        return {
+            "reason": self.attribution_reason or data.get("reason", ""),
+            "seat_id": self.seat_id or data.get("seat_id"),
+            "seat_status": data.get("seat_status"),
+            "representative_attributed": self.representative_id is not None,
+        }
 
     @property
     def changes_dict(self):
