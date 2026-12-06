@@ -6,7 +6,7 @@ import os
 import warnings
 from dataclasses import asdict, dataclass
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.utils.deprecation import MiddlewareMixin
@@ -14,6 +14,11 @@ from django.utils.functional import SimpleLazyObject, empty
 
 from csp.constants import HEADER, HEADER_REPORT_ONLY
 from csp.exceptions import CSPNonceError
+from csp.reporting import (
+    apply_constraint_to_policy_parts,
+    build_report_constraint,
+    enforce_response_report_constraint,
+)
 from csp.utils import DIRECTIVES_T, build_policy
 
 if TYPE_CHECKING:
@@ -80,6 +85,8 @@ class CSPMiddleware(MiddlewareMixin):
             return response
 
         policy_parts = self.get_policy_parts(request=request, response=response)
+        report_constraint = self.get_report_constraint(request, response, report_only=False)
+        apply_constraint_to_policy_parts(policy_parts, report_constraint)
         csp = build_policy(**asdict(policy_parts))
         if csp:
             # Only set header if not already set and not an excluded prefix and not exempted.
@@ -90,8 +97,14 @@ class CSPMiddleware(MiddlewareMixin):
             is_not_excluded = not request.path_info.startswith(tuple(prefixes))
             if no_header and is_not_exempt and is_not_excluded:
                 response[HEADER] = csp
+            if is_not_exempt and is_not_excluded and not report_constraint.reporting_suppressed:
+                # Reconcile the real final header (including headers added by an
+                # exception page or a proxy/wrapper) with the response audience.
+                enforce_response_report_constraint(response, HEADER, report_constraint)
 
         policy_parts_ro = self.get_policy_parts(request=request, response=response, report_only=True)
+        report_constraint_ro = self.get_report_constraint(request, response, report_only=True)
+        apply_constraint_to_policy_parts(policy_parts_ro, report_constraint_ro)
         csp_ro = build_policy(**asdict(policy_parts_ro), report_only=True)
         if csp_ro:
             # Only set header if not already set and not an excluded prefix and not exempted.
@@ -102,6 +115,8 @@ class CSPMiddleware(MiddlewareMixin):
             is_not_excluded = not request.path_info.startswith(tuple(prefixes))
             if no_header and is_not_exempt and is_not_excluded:
                 response[HEADER_REPORT_ONLY] = csp_ro
+            if is_not_exempt and is_not_excluded and not report_constraint_ro.reporting_suppressed:
+                enforce_response_report_constraint(response, HEADER_REPORT_ONLY, report_constraint_ro)
 
         # Once we've written the header, accessing the `request.csp_nonce` will no longer trigger
         # the nonce to be added to the header. Instead we throw an error here to catch this since
@@ -115,6 +130,21 @@ class CSPMiddleware(MiddlewareMixin):
         warnings.warn("deprecated in favor of get_policy_parts", DeprecationWarning)
         policy_parts = self.get_policy_parts(request=request, response=response, report_only=False)
         return build_policy(**asdict(policy_parts))
+
+    def get_report_constraint(
+        self,
+        request: HttpRequest,
+        response: HttpResponseBase,
+        *,
+        report_only: bool = False,
+    ) -> Any:
+        """Resolve the optional report-purpose constraint for this response.
+
+        The constraint is opt-in via the ``REPORT_GROUPS`` / audience routing
+        configuration; without it the legacy policy behaviour is unchanged.
+        Subclasses may override this to customise audience or group selection.
+        """
+        return build_report_constraint(request, response, report_only=report_only)
 
     def build_policy_ro(self, request: HttpRequest, response: HttpResponseBase) -> str:
         warnings.warn("deprecated in favor of get_policy_parts", DeprecationWarning)

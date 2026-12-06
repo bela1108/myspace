@@ -119,6 +119,24 @@ policy.
        instead of ``csp.middleware.CSPMiddleware``.
        See :ref:`violation reporting <reports-chapter>` for more details.
 
+``REPORT_GROUPS``
+    Optional list (or mapping) of named report endpoint groups with a report purpose / audience
+    constraint. Each group supports ``name`` (the ``report-to`` / ``Report-To`` group name),
+    ``purpose`` (``public``, ``internal``/``security`` or ``external``/``vendor``),
+    ``report-uri`` (the legacy report destination) and ``endpoints`` (the Reporting API endpoints
+    emitted in the ``Report-To`` header). The middleware selects the group matching the response's
+    actual audience and rewrites the final ``report-uri`` / ``report-to`` directives.
+
+    .. seealso::
+       :ref:`Report purpose constraints <report-purpose-chapter>` for the full routing rules,
+       the ``csp.E003`` duplicate/misdirected group check and the security guarantees.
+
+``REPORT_AUDIENCE_PREFIXES``
+    Optional mapping of URL prefixes to an audience/purpose label, e.g.
+    ``{"/internal/": "internal"}``. Longest prefix wins. ``REPORT_GROUP_PREFIXES`` maps prefixes
+    directly to a ``REPORT_GROUPS`` name. ``REPORT_DEFAULT_AUDIENCE`` sets the fallback audience
+    (defaults to ``public``, which keeps the policy's ordinary ``report-uri``).
+
 ``DIRECTIVES``
     A dictionary of policy directives. Each key in the dictionary is a directive and the value is a
     list of sources for that directive. The following is a list of all the directives that can be

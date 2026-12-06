@@ -102,3 +102,43 @@ def csp(config: dict[str, Any] | None = None, REPORT_ONLY: bool = False, **kwarg
         return _wrapped
 
     return decorator
+
+
+def csp_report_purpose(
+    purpose: str | None = None,
+    *,
+    group: str | None = None,
+    REPORT_ONLY: bool = False,
+) -> _VIEW_DECORATOR_T:
+    """Mark a view response with the audience/purpose used by the report constraint.
+
+    ``purpose`` is one of ``"public"``, ``"internal"`` (security team) or
+    ``"external"`` (outsourced duty desk). ``group`` directly selects a named
+    ``REPORT_GROUPS`` entry. The middleware uses the marker on the final response
+    when choosing the ``report-uri`` / ``report-to`` destination.
+    """
+    if purpose is None and group is None:
+        raise RuntimeError(
+            "csp_report_purpose requires a purpose or group argument, e.g. "
+            "@csp_report_purpose('internal') or @csp_report_purpose(group='csp-security')."
+        )
+
+    def decorator(f: _VIEW_T) -> _VIEW_T:
+        @wraps(f)
+        def _wrapped(*a: Any, **kw: Any) -> HttpResponseBase:
+            resp = f(*a, **kw)
+            suffix = "_ro" if REPORT_ONLY else ""
+            if purpose is not None:
+                setattr(resp, f"_csp_report_audience{suffix}", purpose)
+            if group is not None:
+                setattr(resp, f"_csp_report_group{suffix}", group)
+            return resp
+
+        return _wrapped
+
+    return decorator
+
+
+def csp_report_group(group: str, *, purpose: str | None = None, REPORT_ONLY: bool = False) -> _VIEW_DECORATOR_T:
+    """Convenience decorator to route a view's CSP reports to a named report group."""
+    return csp_report_purpose(purpose, group=group, REPORT_ONLY=REPORT_ONLY)

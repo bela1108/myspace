@@ -12,6 +12,7 @@ from django.core.checks import Error, register
 from packaging.version import Version
 
 from csp.constants import NONCE
+from csp.reporting import load_report_policy_config, validate_report_groups
 
 if TYPE_CHECKING:
     from django.apps.config import AppConfig
@@ -127,3 +128,45 @@ def check_exclude_url_prefixes_is_not_string(app_configs: Sequence[AppConfig] | 
             )
 
     return errors
+
+
+@register(checks.Tags.security)
+def check_report_groups(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[Error]:
+    """
+    Check the optional report-purpose configuration (``REPORT_GROUPS`` and audience
+    routing).
+
+    Named report endpoint groups back the CSP ``report-to`` directive and the
+    ``Report-To`` header. Duplicate group names, unknown purposes, missing
+    destinations and misdirected duplicate definitions are reported so that a
+    restricted page can never resolve ``report-to`` to the wrong recipient
+    (for example an outsourced duty desk cleared for minimal information).
+    """
+    errors: list[Error] = []
+    seen_messages: set[str] = set()
+
+    for report_only in (False, True):
+        config = load_report_policy_config(report_only=report_only)
+        for issue in validate_report_groups(config.groups):
+            if issue.message in seen_messages:
+                continue
+            seen_messages.add(issue.message)
+            errors.append(
+                Error(
+                    issue.message,
+                    id="csp.E003",
+                    hint=(
+                        "Define distinct report group names with an explicit 'purpose' "
+                        "('public', 'internal'/'security' or 'external'/'vendor'), and route "
+                        "restricted pages to the internal security group."
+                    ),
+                )
+            )
+
+    return errors
+
+
+# Alternative entry-point names for the optional report-purpose constraint check.
+check_report_purpose = check_report_groups
+check_report_purpose_constraint = check_report_groups
+check_report_destinations = check_report_groups

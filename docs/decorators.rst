@@ -149,3 +149,32 @@ are in use, as shown below.
     )
     def myview(request):
         return render(...)
+
+
+``@csp_report_purpose`` / ``@csp_report_group``
+==============================================
+
+These decorators mark a view's response with the audience used by the optional
+:ref:`report purpose constraint <report-purpose-chapter>` (configured via
+``REPORT_GROUPS``). They do not change any other policy directive.
+
+.. code-block:: python
+
+    from csp.decorators import csp_report_group, csp_report_purpose
+
+
+    # Restricted page: its real CSP header reports only to the internal security group.
+    @csp_report_purpose("internal")
+    def internal_case_view(request):
+        return render(request, "internal/case.html")
+
+
+    # Explicitly select a named REPORT_GROUPS entry (e.g. the external duty desk).
+    @csp_report_group("csp-vendor")
+    def vendor_desk_view(request):
+        return render(request, "vendor/desk.html")
+
+The same marker can be set manually on the response as ``response._csp_report_audience = "internal"``
+or ``response._csp_report_group = "csp-security"``. The middleware resolves the audience from the
+final response, so the constraint still applies when an exception page or a proxy wrapper replaces
+the original view response.
