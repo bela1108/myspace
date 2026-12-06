@@ -9,3 +9,4 @@ ways to install dfDateTime, check the following instructions for more detail.
    :maxdepth: 2
 
   Installation instructions <Installation-instructions>
+  Time projections and reports <Time-projections-and-reports>

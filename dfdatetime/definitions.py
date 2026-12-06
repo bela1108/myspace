@@ -65,6 +65,27 @@ PRECISION_VALUES = frozenset(
     ]
 )
 
+# Ordered mapping of a precision value to its position in the precision
+# hierarchy. Coarser precisions have a lower rank, finer precisions a higher
+# rank. Precisions that do not fit a single calendar component such as the
+# 2 second FAT precision are positioned alongside their closest equivalent.
+PRECISION_RANKINGS = {
+    PRECISION_1_DAY: 10,
+    PRECISION_1_HOUR: 20,
+    PRECISION_1_MINUTE: 30,
+    PRECISION_2_SECONDS: 40,
+    PRECISION_1_SECOND: 40,
+    PRECISION_100_MILLISECONDS: 50,
+    PRECISION_10_MILLISECONDS: 50,
+    PRECISION_1_MILLISECOND: 50,
+    PRECISION_100_MICROSECONDS: 60,
+    PRECISION_10_MICROSECONDS: 60,
+    PRECISION_1_MICROSECOND: 60,
+    PRECISION_100_NANOSECONDS: 70,
+    PRECISION_10_NANOSECONDS: 70,
+    PRECISION_1_NANOSECOND: 70,
+}
+
 # Create a days per century lookup table.
 DAYS_PER_CENTURY = {}
 for year in range(-10000, 10000, 100):

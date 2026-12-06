@@ -180,6 +180,22 @@ dfdatetime.time\_elements module
    :show-inheritance:
    :undoc-members:
 
+dfdatetime.time\_projections module
+-----------------------------------
+
+.. automodule:: dfdatetime.time_projections
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+dfdatetime.time\_reports module
+--------------------------------
+
+.. automodule:: dfdatetime.time_reports
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 dfdatetime.uuid\_time module
 ----------------------------
 
