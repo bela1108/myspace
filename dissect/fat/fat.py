@@ -41,12 +41,27 @@ if TYPE_CHECKING:
 
 
 class FATFS:
-    def __init__(self, fh: BinaryIO, encoding: str = "ibm437"):
-        self.fh = fh
+    def __init__(
+        self,
+        fh: BinaryIO,
+        encoding: str = "ibm437",
+        offset: int = 0,
+        partition_offset: int | None = None,
+    ):
+        if partition_offset is not None:
+            offset = partition_offset
+
+        self.fh = RangeStream(fh, offset, None) if offset else fh
         self.encoding = encoding
 
-        fh.seek(0)
-        sector = fh.read(512)
+        # The offset of the volume inside the containing image. BPB_HiddSec is
+        # also surfaced below, but it is a claim made by the boot sector and is
+        # not necessarily the offset this stream was opened at.
+        self.offset = offset
+        self.base_offset = offset
+
+        self.fh.seek(0)
+        sector = self.fh.read(512)
         bpb_size = len(c_fat.Bpb)
         self.bpb = c_fat.Bpb(sector[:bpb_size])
         bpb16 = c_fat.Bpb16(sector[bpb_size:])
@@ -79,20 +94,267 @@ class FATFS:
         # FAT starts after reserved sectors
         # Only parse the first FAT for now
         fat_stream = RangeStream(
-            fh,
+            self.fh,
             self.bpb.BPB_RsvdSecCnt * self.sector_size,
             self.fat_size * self.sector_size,
         )
         self.fat = FAT(fat_stream, self.type)
-        self.data_stream = RangeStream(fh, self.first_data_sector * self.sector_size, data_sec * self.sector_size)
+        self.data_stream = RangeStream(
+            self.fh, self.first_data_sector * self.sector_size, data_sec * self.sector_size
+        )
 
-        # volume label with stripped padding
-        self.volume_label = bytes(self.bpb_ext.BS_VolLab).strip(b"\x20").decode(encoding)
+        # The boot sector and the root directory each contain a volume label.  Keep
+        # both claims (and their provenance) instead of silently treating either
+        # one as the identity of the volume.
+        self.boot_sector_offset = offset
+        self.boot_volume_label = _decode_volume_label(self.bpb_ext.BS_VolLab, encoding)
+        label_field = (c_fat.Bpb32 if self.type == Fattype.FAT32 else c_fat.Bpb16).fields["BS_VolLab"]
+        self.boot_label_offset = offset + bpb_size + label_field.offset
+        self.hidden_sectors = self.bpb.BPB_HiddSec
+        self.hidden_offset = self.bpb.BPB_HiddSec * self.bpb.BPB_BytsPerSec
+        self.partition_offset = offset
+        self.partition_start = offset
+        self.partition_hidden_offset = self.hidden_offset
+        self.partition_sector = self.bpb.BPB_HiddSec
+        self.partition_record = {
+            "offset": offset,
+            "hidden_sectors": self.bpb.BPB_HiddSec,
+            "total_sectors": self.total_sectors,
+            "bytes_per_sector": self.bpb.BPB_BytsPerSec,
+            "sectors_per_cluster": self.bpb.BPB_SecPerClus,
+            "fat_count": self.bpb.BPB_NumFATs,
+            "root_entry_count": self.bpb.BPB_RootEntCnt,
+            "media": self.bpb.BPB_Media,
+            "fat_size": self.fat_size,
+        }
 
         # volume serial number, hex encoded
         self.volume_id = f"{self.bpb_ext.BS_VolID:x}"
 
         self.root = RootDirectory(self)
+
+        self._root_volume_label: str | None = None
+        self._root_volume_labels: list[tuple[str, int]] | None = None
+        self._root_volume_label_error: Exception | None = None
+        self._root_volume_label_conflict = False
+
+        # FAT32 can carry a backup boot sector.  It is not part of the root
+        # directory testimony, but it is useful corroboration when the primary
+        # boot sector was only partially captured.
+        self.backup_boot_volume_label: str | None = None
+        if self.type == Fattype.FAT32 and bpb32.BPB_BkBootSec:
+            try:
+                start = bpb32.BPB_BkBootSec * self.bpb.BPB_BytsPerSec
+                self.fh.seek(start)
+                backup = self.fh.read(512)
+                if backup:
+                    backup_bpb = c_fat.Bpb(backup[:bpb_size])
+                    backup_bpb32 = c_fat.Bpb32(backup[bpb_size:])
+                    if backup_bpb32.BS_BootSig == 0x29:
+                        self.backup_boot_volume_label = _decode_volume_label(backup_bpb32.BS_VolLab, encoding)
+            except Exception:
+                self.backup_boot_volume_label = None
+
+    @property
+    def volume_label(self) -> str:
+        """The best available volume label claim.
+
+        This keeps the historical boot sector label as the primary value and
+        falls back to the root directory when the boot field is empty.  Use
+        :attr:`confirmed_volume_label` when a label should only be accepted if
+        both sources agree, and :attr:`volume_label_sources` to retain both
+        testimonies.
+        """
+        return self.boot_volume_label or self.root_volume_label or ""
+
+    @property
+    def volume_label_boot(self) -> str:
+        """Volume label claim from the FAT boot sector."""
+        return self.boot_volume_label
+
+    @property
+    def volume_label_from_boot_sector(self) -> str:
+        """Volume label claim from the FAT boot sector."""
+        return self.boot_volume_label
+
+    @property
+    def root_volume_label(self) -> str | None:
+        """Volume label claim from a non-deleted root directory entry."""
+        self._scan_root_volume_labels()
+        return self._root_volume_label
+
+    @property
+    def volume_label_root(self) -> str | None:
+        """Volume label claim from the root directory."""
+        return self.root_volume_label
+
+    @property
+    def volume_label_from_root_directory(self) -> str | None:
+        """Volume label claim from the root directory."""
+        return self.root_volume_label
+
+    @property
+    def root_directory_volume_label(self) -> str | None:
+        """Volume label claim from the root directory."""
+        return self.root_volume_label
+
+    @property
+    def boot_sector_volume_label(self) -> str:
+        """Volume label claim from the FAT boot sector."""
+        return self.boot_volume_label
+
+    @property
+    def root_volume_labels(self) -> list[tuple[str, int]]:
+        """All volume label entries found in the root directory, with offsets."""
+        self._scan_root_volume_labels()
+        return list(self._root_volume_labels or [])
+
+    @property
+    def root_volume_label_error(self) -> Exception | None:
+        """The exception that interrupted the root directory scan, if any."""
+        self._scan_root_volume_labels()
+        return self._root_volume_label_error
+
+    @property
+    def root_volume_label_conflict(self) -> bool:
+        """Whether the root directory contains more than one distinct volume label."""
+        self._scan_root_volume_labels()
+        return self._root_volume_label_conflict
+
+    @property
+    def volume_label_verified(self) -> bool:
+        """Whether both sources independently agree on the volume label."""
+        return self.volume_label_consistent
+
+    @property
+    def volume_label_mismatch(self) -> bool:
+        """Whether the boot sector and root directory expose different labels."""
+        boot = self.boot_volume_label
+        root = self.root_volume_label
+        return bool(boot and root and boot != root)
+
+    @property
+    def volume_label_source(self) -> str | None:
+        """Human readable description of the sources supporting the label."""
+        boot = self.boot_volume_label
+        root = self.root_volume_label
+        if self.root_volume_label_conflict or (boot and root and boot != root):
+            return None
+        if boot and root:
+            return "boot_sector+root_directory"
+        if boot:
+            return "boot_sector"
+        if root:
+            return "root_directory"
+        return None
+
+    @property
+    def volume_labels(self) -> dict[str, str | None]:
+        """Alias for :attr:`volume_label_sources`."""
+        return self.volume_label_sources
+
+    @property
+    def partition(self) -> dict[str, int]:
+        """Alias for :attr:`partition_record`."""
+        return self.partition_record
+
+    @property
+    def boot_volume_labels(self) -> list[tuple[str, int]]:
+        """Boot sector label copies (primary boot sector and FAT32 backup)."""
+        labels = [(self.boot_volume_label, self.boot_label_offset)]
+        if self.backup_boot_volume_label is not None:
+            backup_sector = self.bpb_ext.BPB_BkBootSec if self.type == Fattype.FAT32 else 0
+            labels.append(
+                (
+                    self.backup_boot_volume_label,
+                    self.boot_label_offset + backup_sector * self.sector_size,
+                )
+            )
+        return labels
+
+    @property
+    def confirmed_volume_label(self) -> str | None:
+        """The label, but only when both sources independently agree."""
+        return self.volume_label if self.volume_label_consistent else None
+
+    @property
+    def volume_label_consistent(self) -> bool:
+        """Whether both sources are readable and agree with each other."""
+        return bool(self.boot_volume_label and self.root_volume_label == self.boot_volume_label)
+
+    @property
+    def volume_label_sources(self) -> dict[str, str | None]:
+        """Volume label claims keyed by their source."""
+        return {
+            "boot_sector": self.boot_volume_label or None,
+            "root_directory": self.root_volume_label,
+        }
+
+    @property
+    def volume_label_claims(self) -> list[dict[str, str | int | None]]:
+        """Structured volume label claims with their provenance."""
+        root_scan_offset = self._root_directory_offset()
+        claims: list[dict[str, str | int | None]] = [
+            {
+                "source": "boot_sector",
+                "label": self.boot_volume_label or None,
+                "offset": self.boot_label_offset,
+            }
+        ]
+        for label, entry_offset in self.root_volume_labels:
+            claims.append(
+                {
+                    "source": "root_directory",
+                    "label": label,
+                    "offset": root_scan_offset + entry_offset if root_scan_offset is not None else entry_offset,
+                }
+            )
+        return claims
+
+    @property
+    def volume_label_report(self) -> dict[str, object]:
+        """A reviewable report that keeps incomplete sources separate."""
+        error = self.root_volume_label_error
+        return {
+            "claims": self.volume_label_claims,
+            "sources": self.volume_label_sources,
+            "consistent": self.volume_label_consistent,
+            "confirmed_label": self.confirmed_volume_label,
+            "root_directory_conflict": self.root_volume_label_conflict,
+            "root_directory_error": repr(error) if error is not None else None,
+            "partition": self.partition_record,
+        }
+
+    def _root_directory_offset(self) -> int | None:
+        if self.type in (Fattype.FAT12, Fattype.FAT16):
+            root_dir_sector = self.bpb.BPB_RsvdSecCnt + (self.fat_size * self.bpb.BPB_NumFATs)
+            return self.offset + root_dir_sector * self.sector_size
+        return None
+
+    def _scan_root_volume_labels(self) -> None:
+        if self._root_volume_labels is not None:
+            return
+
+        labels: list[tuple[str, int]] = []
+        self._root_volume_label_error = None
+        try:
+            for entry in self.root.iterdir():
+                if entry.is_volume_id():
+                    # Volume labels live in the raw 11 byte name field; the
+                    # regular short-name rendering inserts a dot between the
+                    # 8.3 components and must not be used here.
+                    label = _decode_volume_label(entry.dirent.DIR_Name, self.encoding)
+                    if label:
+                        labels.append((label, entry.offset))
+        except Exception as exc:  # noqa: BLE001
+            # A truncated or gapped offline image can end in the middle of the
+            # root directory. Keep every complete volume-label entry we saw.
+            self._root_volume_label_error = exc
+
+        distinct = {label for label, _ in labels}
+        self._root_volume_label_conflict = len(distinct) > 1
+        self._root_volume_label = next(iter(distinct)) if len(distinct) == 1 else None
+        self._root_volume_labels = labels
 
     def get(self, path: str, dirent: DirectoryEntry | RootDirectory | None = None) -> DirectoryEntry | RootDirectory:
         dirent = dirent if dirent else self.root
@@ -248,6 +510,7 @@ class DirectoryEntry:
         self.name = None
         self.short_name = None
 
+        self.offset = fh.tell()
         buf = fh.read(32)
         dirent = c_fat.Dirent(buf)
 
@@ -451,6 +714,15 @@ class RootDirectory(DirectoryEntry):
 
 def mask(v: int, bits: int) -> int:
     return v & ((1 << bits) - 1)
+
+
+def _decode_volume_label(raw: bytes, encoding: str) -> str:
+    """Decode an 11 byte FAT volume label field.
+
+    Empty fields are padded with either spaces or NUL bytes.  Invalid bytes are
+    replaced instead of aborting a forensic parser over a damaged image.
+    """
+    return bytes(raw).split(b"\x00", 1)[0].strip(b" ").decode(encoding, errors="replace")
 
 
 def _iter_dirent(

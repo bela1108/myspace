@@ -30,8 +30,14 @@ log.setLevel(os.getenv("DISSECT_LOG_EXFAT", "CRITICAL"))
 
 
 class ExFAT:
-    def __init__(self, fh: BinaryIO):
-        self.filesystem = fh
+    def __init__(self, fh: BinaryIO, offset: int = 0, partition_offset: int | None = None):
+        if partition_offset is not None:
+            offset = partition_offset
+
+        self.offset = offset
+        self.partition_offset = offset
+        self.filesystem = RangeStream(fh, offset, None) if offset else fh
+        fh = self.filesystem
         fh.seek(0)
 
         self.vbr = c_exfat.EXFAT_HEADER(fh.read(512))
@@ -57,7 +63,49 @@ class ExFAT:
 
         self.alloc_bitmap = self.root_directory.bitmap_entry
         self.upcase_table = self.root_directory.upcase_entry
-        self.volume_label = self.root_directory.volume_entry.volume_label.strip("\x00")
+        volume_entry = self.root_directory.volume_entry
+        self.volume_label = volume_entry.volume_label.strip("\x00") if volume_entry else ""
+        self.boot_volume_label = ""
+        self.root_volume_label = self.volume_label
+        self.volume_label_sources = {
+            "boot_sector": None,
+            "root_directory": self.volume_label or None,
+        }
+        self.volume_label_claims = [
+            {
+                "source": "root_directory",
+                "label": self.volume_label or None,
+                "offset": self.offset + self.root_dir_sector * self.sector_size,
+            }
+        ]
+        self.volume_label_consistent = False
+        self.volume_label_verified = False
+        self.volume_label_mismatch = False
+        self.volume_label_source = "root_directory" if self.volume_label else None
+        self.confirmed_volume_label = None
+        self.root_volume_label_conflict = False
+        self.root_volume_label_error = None
+        self.volume_id = f"{self.vbr.volume_serial:x}"
+        self.volume_offset = self.vbr.volume_offset
+        self.partition_record = {
+            "offset": offset,
+            "volume_offset": self.vbr.volume_offset,
+            "volume_sector_count": self.vbr.volume_sector_count,
+            "bytes_per_sector": self.sector_size,
+            "sectors_per_cluster": 2**self.vbr.sectors_per_cluster_exp,
+            "fat_count": self.vbr.number_of_fats,
+            "fat_sector": self.vbr.fat_sector,
+            "fat_sector_count": self.vbr.fat_sector_count,
+        }
+        self.volume_label_report = {
+            "claims": self.volume_label_claims,
+            "sources": self.volume_label_sources,
+            "consistent": self.volume_label_consistent,
+            "confirmed_label": self.confirmed_volume_label,
+            "root_directory_conflict": False,
+            "root_directory_error": None,
+            "partition": self.partition_record,
+        }
 
     def cluster_to_sector(self, cluster: int) -> int | None:
         """Returns the clusters' corresponding sector address.
