@@ -338,6 +338,11 @@ it when possible, and always counts the body bytes received from the ASGI server
 This also supports requests without `Content-Length` and prevents an understated
 header from bypassing the limit.
 
+An oversized `Content-Length` is rejected with a `413` response even if the
+downstream application returns without starting a response or reading the body.
+When the body is within the limit, the middleware leaves unread request messages
+to the ASGI server instead of consuming them on the application's behalf.
+
 ## GZipMiddleware
 
 Handles GZip responses for any request that includes `"gzip"` in the `Accept-Encoding` header.

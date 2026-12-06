@@ -52,6 +52,9 @@ class RequestBodyLimitResponder:
         self.content_length: int | None = None
         self.total_size = 0
         self.response_started = False
+        self.body_complete = False
+        self.disconnected = False
+        self._limit_exceeded = False
 
     @property
     def scope(self) -> Scope:
@@ -83,6 +86,7 @@ class RequestBodyLimitResponder:
         self._receive = receive
         self._send = send
         self.content_length = _get_content_length(scope)
+        self.body_complete = self.content_length == 0
         scope[_BODY_LIMIT_RESPONDER_SCOPE_KEY] = self
 
         try:
@@ -94,6 +98,15 @@ class RequestBodyLimitResponder:
             await response(scope, receive, send)
         except _RequestBodyLimitResponseSent:
             pass
+        else:
+            if (
+                not self.response_started
+                and not self.disconnected
+                and self.content_length is not None
+                and self.content_length > self.max_body_size
+            ):
+                response = PlainTextResponse("Content Too Large", status_code=413)
+                await response(scope, receive, send)
         finally:
             scope.pop(_BODY_LIMIT_RESPONDER_SCOPE_KEY, None)
             if isinstance(previous_scope_limit, _Missing):
@@ -102,14 +115,24 @@ class RequestBodyLimitResponder:
                 scope[MAX_BODY_SIZE_SCOPE_KEY] = previous_scope_limit
 
     async def receive_with_limit(self) -> Message:
+        if self.disconnected:
+            return {"type": "http.disconnect"}
+        if self._limit_exceeded:
+            raise _RequestBodyTooLarge
         if self.content_length is not None and self.content_length > self.max_body_size:
+            self._limit_exceeded = True
             raise _RequestBodyTooLarge
 
         message = await self.receive()
         if message["type"] == "http.request":
             self.total_size += len(message.get("body", b""))
+            if not message.get("more_body", False):
+                self.body_complete = True
             if self.total_size > self.max_body_size:
+                self._limit_exceeded = True
                 raise _RequestBodyTooLarge
+        elif message["type"] == "http.disconnect":
+            self.disconnected = True
         return message
 
     async def send_with_limit(self, message: Message) -> None:

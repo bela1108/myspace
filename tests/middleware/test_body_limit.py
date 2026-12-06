@@ -366,3 +366,234 @@ def test_multipart_file_counts_towards_limit(test_client_factory: TestClientFact
     client = test_client_factory(app)
     response = client.post("/", files={"file": ("example.txt", b"x" * 1024)})
     assert response.status_code == 413
+
+
+@pytest.mark.anyio
+async def test_streaming_segments_and_empty_frames_are_forwarded() -> None:
+    messages = [
+        {"type": "http.request", "body": b"", "more_body": True},
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.request", "body": b"", "more_body": True},
+        {"type": "http.request", "body": b"3", "more_body": False},
+    ]
+    received: list[Message] = []
+
+    async def receive() -> Message:
+        return messages.pop(0)
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        while True:
+            message = await receive()
+            received.append(message)
+            if message["type"] != "http.request" or not message.get("more_body", False):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+    middleware = RequestBodyLimitMiddleware(app, max_body_size=10)
+
+    await middleware(scope, receive, send)
+
+    assert received == [
+        {"type": "http.request", "body": b"", "more_body": True},
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.request", "body": b"", "more_body": True},
+        {"type": "http.request", "body": b"3", "more_body": False},
+    ]
+    assert sent[0]["status"] == 200
+    assert MAX_BODY_SIZE_SCOPE_KEY not in scope
+
+
+@pytest.mark.anyio
+async def test_early_content_length_response_does_not_consume_body() -> None:
+    messages = [
+        {"type": "http.request", "body": b"123", "more_body": True},
+        {"type": "http.request", "body": b"456", "more_body": False},
+    ]
+    receive_calls: list[Message] = []
+    received: list[Message] = []
+
+    async def receive() -> Message:
+        message = messages.pop(0)
+        receive_calls.append(message)
+        return message
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        while True:
+            message = await receive()
+            received.append(message)
+            if message["type"] != "http.request" or not message.get("more_body", False):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/",
+        "headers": [(b"content-length", b"6")],
+    }
+    middleware = RequestBodyLimitMiddleware(app, max_body_size=5)
+
+    await middleware(scope, receive, send)
+
+    assert receive_calls == []
+    assert received == []
+    assert sent[0]["status"] == 413
+    assert sent[1]["body"] == b"Content Too Large"
+
+
+@pytest.mark.anyio
+async def test_body_is_not_forwarded_after_limit_is_exceeded() -> None:
+    messages = [
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.request", "body": b"34", "more_body": True},
+        {"type": "http.request", "body": b"56", "more_body": True},
+        {"type": "http.request", "body": b"78", "more_body": False},
+    ]
+    receive_calls: list[Message] = []
+    received: list[Message] = []
+
+    async def receive() -> Message:
+        message = messages.pop(0)
+        receive_calls.append(message)
+        return message
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            while True:
+                message = await receive()
+                received.append(message)
+                if message["type"] != "http.request" or not message.get("more_body", False):
+                    break
+        except HTTPException:
+            with pytest.raises(HTTPException):
+                await receive()
+            raise
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+    middleware = RequestBodyLimitMiddleware(app, max_body_size=5)
+
+    await middleware(scope, receive, send)
+
+    assert received == [
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.request", "body": b"34", "more_body": True},
+    ]
+    assert receive_calls == [
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.request", "body": b"34", "more_body": True},
+        {"type": "http.request", "body": b"56", "more_body": True},
+    ]
+    assert sent[0]["status"] == 413
+
+
+@pytest.mark.anyio
+async def test_downstream_exit_without_reading_body_rejects_and_next_request_succeeds() -> None:
+    messages = [
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.request", "body": b"3", "more_body": False},
+    ]
+
+    async def receive() -> Message:
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["path"] == "/reject":
+            return
+        body = b""
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            body += message.get("body", b"")
+            if not message.get("more_body", False):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": body})
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    middleware = RequestBodyLimitMiddleware(app, max_body_size=5)
+    reject_scope: Scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/reject",
+        "headers": [(b"content-length", b"6")],
+    }
+
+    await middleware(reject_scope, receive, send)
+
+    assert sent[0]["status"] == 413
+    assert MAX_BODY_SIZE_SCOPE_KEY not in reject_scope
+
+    accepted_scope: Scope = {"type": "http", "method": "POST", "path": "/accepted", "headers": []}
+    await middleware(accepted_scope, receive, send)
+
+    assert sent[-2]["status"] == 200
+    assert sent[-1]["body"] == b"123"
+    assert MAX_BODY_SIZE_SCOPE_KEY not in accepted_scope
+
+
+@pytest.mark.anyio
+async def test_disconnect_cleanup_allows_next_request() -> None:
+    messages = [
+        {"type": "http.request", "body": b"12", "more_body": True},
+        {"type": "http.disconnect"},
+        {"type": "http.request", "body": b"34", "more_body": False},
+    ]
+    receive_calls: list[Message] = []
+
+    async def receive() -> Message:
+        message = messages.pop(0)
+        receive_calls.append(message)
+        return message
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        while True:
+            message = await receive()
+            if message["type"] != "http.request" or not message.get("more_body", False):
+                break
+        if message["type"] == "http.disconnect":
+            assert (await receive())["type"] == "http.disconnect"
+            return
+        if message["type"] == "http.request":
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+    middleware = RequestBodyLimitMiddleware(app, max_body_size=5)
+
+    await middleware(scope, receive, send)
+    assert sent == []
+    assert len(receive_calls) == 2
+    assert MAX_BODY_SIZE_SCOPE_KEY not in scope
+
+    scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+    await middleware(scope, receive, send)
+    assert sent[0]["status"] == 200
+    assert sent[1]["body"] == b"ok"
