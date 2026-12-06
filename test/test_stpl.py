@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import with_statement
 import unittest
-from bottle import SimpleTemplate, TemplateError, view, template, touni, tob, html_quote
+from bottle import (SimpleTemplate, TemplateError, TemplateHelperRegistry,
+                    view, template, touni, tob, html_quote)
 import re, os
 import traceback
 from .tools import chdir
@@ -236,6 +237,151 @@ class TestSimpleTemplate(unittest.TestCase):
             SyntaxError. '''
         tpl = "% m = 'x' if True else 'y'\n{{m}}"
         self.assertRenders(tpl, 'x')
+
+
+class TestTemplateHelpers(unittest.TestCase):
+    """ Purpose-aware helper resolution (internal vs. external reports). """
+
+    VIEWS = os.path.join(os.path.dirname(__file__), 'views')
+
+    def setUp(self):
+        self.calls = []
+        self.registry = TemplateHelperRegistry()
+        self.registry.register('money', self._money_internal,
+                               purpose='internal')
+        self.registry.register('money', self._money_external,
+                               purpose='external')
+
+    def _money_internal(self, amount):
+        self.calls.append(('internal', amount))
+        return 'INT $%.2f rate=%.3f' % (amount, 7.123)
+
+    def _money_external(self, amount):
+        self.calls.append(('external', amount))
+        return 'EXT $%.2f' % amount
+
+    def render(self, source, purpose, **kwargs):
+        tpl = SimpleTemplate(source, lookup=[self.VIEWS])
+        return tpl.render(purpose=purpose, helpers=self.registry, **kwargs)
+
+    def test_purpose_selects_helper_and_records_calls(self):
+        tpl = SimpleTemplate('{{money(100)}}', lookup=[self.VIEWS])
+        internal = tpl.render(purpose='internal', helpers=self.registry)
+        external = tpl.render(purpose='external', helpers=self.registry)
+        self.assertEqual(touni('INT $100.00 rate=7.123'), internal)
+        self.assertEqual(touni('EXT $100.00'), external)
+        self.assertEqual([('internal', 100), ('external', 100)], self.calls)
+
+    def test_interleaved_reports_use_distinct_helpers_and_bytes(self):
+        tpl = SimpleTemplate('amount={{money(100)}}', lookup=[self.VIEWS])
+        first = tpl.render(purpose='internal', helpers=self.registry)
+        second = tpl.render(purpose='external', helpers=self.registry)
+        third = tpl.render(purpose='internal', helpers=self.registry)
+        self.assertEqual(b'amount=INT $100.00 rate=7.123', tob(first))
+        self.assertEqual(b'amount=EXT $100.00', tob(second))
+        self.assertEqual(b'amount=INT $100.00 rate=7.123', tob(third))
+        self.assertEqual([('internal', 100), ('external', 100),
+                          ('internal', 100)], self.calls)
+
+    def test_compiled_syntax_artifact_is_reused_across_purposes(self):
+        tpl = SimpleTemplate('{{money(1)}}', lookup=[self.VIEWS])
+        compiled = tpl.co
+        tpl.render(purpose='internal', helpers=self.registry)
+        tpl.render(purpose='external', helpers=self.registry)
+        tpl.render(purpose='internal', helpers=self.registry)
+        self.assertIs(compiled, tpl.co)
+
+    def test_external_render_cannot_see_internal_helper(self):
+        external_only = TemplateHelperRegistry()
+        external_only.register('money', self._money_external,
+                               purpose='external')
+        tpl = SimpleTemplate('{{money(1)}}', lookup=[self.VIEWS])
+        self.assertRaises(NameError, tpl.render, purpose='internal',
+                          helpers=external_only)
+        self.assertEqual([], self.calls)
+        self.assertRaises(TemplateError, external_only.resolve, 'money',
+                          'internal')
+
+    def test_render_context_cannot_override_registered_helper(self):
+        out = self.render('{{money(1)}}', 'external',
+                          money=lambda amount: 'LEAK')
+        self.assertEqual(touni('EXT $1.00'), out)
+        self.assertEqual([('external', 1)], self.calls)
+
+    def test_global_helper_is_fallback_and_overridable_by_purpose(self):
+        registry = TemplateHelperRegistry()
+        registry.register('money', self._money_external)
+        tpl = SimpleTemplate('{{money(2)}}', lookup=[self.VIEWS])
+        self.assertEqual(touni('EXT $2.00'),
+                         tpl.render(purpose='internal', helpers=registry))
+        registry.register('money', self._money_internal, purpose='internal')
+        self.assertEqual(touni('INT $2.00 rate=7.123'),
+                         tpl.render(purpose='internal', helpers=registry))
+        self.assertEqual(touni('EXT $2.00'),
+                         tpl.render(purpose='external', helpers=registry))
+
+    def test_reregistered_helper_is_used_after_redeploy(self):
+        tpl = SimpleTemplate('{{money(9)}}', lookup=[self.VIEWS])
+        self.registry.register('money', lambda amount: 'EXT2 $%.2f' % amount,
+                               purpose='external')
+        self.assertEqual(touni('EXT2 $9.00'),
+                         tpl.render(purpose='external', helpers=self.registry))
+        self.assertEqual(touni('INT $9.00 rate=7.123'),
+                         tpl.render(purpose='internal', helpers=self.registry))
+
+    def test_include_inherits_purpose_and_helpers(self):
+        with chdir(__file__):
+            tpl = SimpleTemplate(name='stpl_helper_include',
+                                 lookup=['./views/'])
+            internal = tpl.render(purpose='internal', helpers=self.registry)
+            external = tpl.render(purpose='external', helpers=self.registry)
+        self.assertEqual(touni('before INT $5.00 rate=7.123\n'
+                               'child INT $7.00 rate=7.123\nafter\n'),
+                         internal)
+        self.assertEqual(touni('before EXT $5.00\nchild EXT $7.00\nafter\n'),
+                         external)
+        self.assertEqual([('internal', 5), ('internal', 7),
+                          ('external', 5), ('external', 7)], self.calls)
+
+    def test_rebase_inherits_purpose_and_helpers(self):
+        with chdir(__file__):
+            tpl = SimpleTemplate(name='stpl_helper_rebase',
+                                 lookup=['./views/'])
+            out = tpl.render(purpose='internal', helpers=self.registry)
+        self.assertIn(touni('BASE[inner INT $2.00 rate=7.123'), out)
+        self.assertIn(touni('money=INT $1.00 rate=7.123'), out)
+        self.assertEqual([('internal', 2), ('internal', 1)], self.calls)
+
+    def test_template_shortcut_passes_purpose_and_registry(self):
+        out = template('{{money(3)}}', template_purpose='external',
+                       template_helpers=self.registry)
+        self.assertEqual(touni('EXT $3.00'), out)
+        self.assertEqual([('external', 3)], self.calls)
+
+    def test_unregister_unknown_helper_raises(self):
+        self.assertRaises(TemplateError, self.registry.unregister, 'money',
+                          'public')
+        self.registry.unregister('money', purpose='external')
+        self.assertRaises(TemplateError, self.registry.resolve, 'money',
+                          'external')
+        self.assertEqual(self._money_internal,
+                         self.registry.resolve('money', 'internal'))
+
+    def test_module_registry_is_used_by_default(self):
+        from bottle import TEMPLATE_HELPERS
+        try:
+            TEMPLATE_HELPERS.register('money', self._money_external)
+            tpl = SimpleTemplate('{{money(6)}}', lookup=[self.VIEWS])
+            self.assertEqual(touni('EXT $6.00'), tpl.render())
+            self.assertEqual(touni('EXT $6.00'),
+                             tpl.render(purpose='internal'))
+            TEMPLATE_HELPERS.register('money', self._money_internal,
+                                      purpose='internal')
+            self.assertEqual(touni('INT $6.00 rate=7.123'),
+                             tpl.render(purpose='internal'))
+        finally:
+            TEMPLATE_HELPERS.unregister('money')
+            TEMPLATE_HELPERS.unregister('money', purpose='internal')
 
 
 class TestSTPLDir(unittest.TestCase):

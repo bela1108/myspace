@@ -201,6 +201,52 @@ variables in different ways::
 .. currentmodule:: bottle
 
 
+Purpose-aware Template Helpers
+==============================
+
+The same template may be rendered for different purposes, e.g. an internal
+report that may use privileged data and an external report that must not see
+it. A :class:`TemplateHelperRegistry` stores callable helpers under a name
+and an explicit purpose and resolves them again for every render, while the
+compiled template code is still cached and reused::
+
+    from bottle import SimpleTemplate, TemplateHelperRegistry
+
+    registry = TemplateHelperRegistry()
+    registry.register('money', internal_money, purpose='internal')
+    registry.register('money', external_money, purpose='external')
+
+    tpl = SimpleTemplate('Total: {{money(amount)}}')
+    tpl.render(purpose='internal', helpers=registry, amount=100)
+    tpl.render(purpose='external', helpers=registry, amount=100)
+
+Resolution rules:
+
+* A helper registered with a ``purpose`` is only visible to renders of that
+  same purpose. A purpose-specific helper overrides a global helper of the
+  same name; helpers registered for other purposes are never returned, so a
+  missing registration fails explicitly instead of silently falling back to a
+  more privileged helper. Unknown helper names raise :exc:`NameError` while
+  rendering; :meth:`TemplateHelperRegistry.resolve` raises
+  :class:`TemplateError`.
+* Helpers registered without a purpose are global, unprivileged fallbacks for
+  all renders.
+* Registered helpers take precedence over template defaults and render-time
+  variables, so callers cannot override a permission-checked helper through
+  the rendering context.
+* The ``purpose`` and registry are propagated through ``include()`` and
+  ``rebase()``, so sub-templates resolve the same set of helpers.
+* Re-registering a name replaces the callable immediately; the next render
+  uses the new version without recompiling the template.
+
+The :func:`template` shortcut accepts the same options as
+``template_purpose`` and ``template_helpers`` keyword arguments. A module-wide
+registry is available as :data:`TEMPLATE_HELPERS` and is used when no explicit
+registry is passed.
+
+.. autoclass:: TemplateHelperRegistry
+   :members:
+
 :class:`SimpleTemplate` API
 ==============================
 

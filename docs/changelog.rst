@@ -54,6 +54,7 @@ Release 0.14 (in development)
 .. rubric:: New features
 
 * ``bottle.HTTPError`` raised on invalid JSON now include the underlying exception in the ``exception`` field.
+* :class:`bottle.TemplateHelperRegistry` allows :class:`bottle.SimpleTemplate` helpers to be registered for an explicit rendering purpose. The ``purpose`` and registry passed to ``SimpleTemplate.render()`` (or ``template_purpose`` / ``template_helpers`` passed to :func:`bottle.template`) determine which callable of a shared helper name is used, and the selection is propagated through ``include()`` and ``rebase()``. Purpose-specific helpers never fall back across purposes, and compiled template code is still reused across renders.
 
 
 Release 0.13
@@ -272,4 +273,3 @@ This is an incomplete list of new features and improved functionality.
 * New :func:`get`, :func:`post`, :func:`put` and :func:`delete` decorators.
 * The :class:`SimpleTemplate` engine got full unicode support.
 * Lots of non-critical bugfixes.
-

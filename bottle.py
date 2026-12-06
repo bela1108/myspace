@@ -4107,6 +4107,64 @@ class Jinja2Template(BaseTemplate):
             return (f.read().decode(self.encoding), fname, lambda: False)
 
 
+class TemplateHelperRegistry(object):
+    """ Stores callable template helpers and resolves them for an explicit
+        rendering purpose.
+
+        A helper registered with a ``purpose`` is only visible to renders of
+        that exact purpose. A helper registered without a purpose acts as a
+        global, unprivileged fallback. Purpose-specific helpers override
+        global helpers of the same name; helpers registered for another
+        purpose are never returned, so a failed or missing registration can
+        not silently fall back to a helper with different privileges.
+    """
+
+    def __init__(self):
+        self._global = {}
+        self._purposes = {}
+
+    def register(self, name, func, purpose=None):
+        """ Register ``func`` as helper ``name``. Can be used as a
+            decorator. Re-registering a name replaces the previous callable,
+            so a redeployed helper is picked up by the next render. """
+        if purpose is None:
+            self._global[name] = func
+        else:
+            self._purposes.setdefault(purpose, {})[name] = func
+        return func
+
+    def unregister(self, name, purpose=None):
+        """ Remove a previously registered helper. """
+        table = self._global if purpose is None \
+            else self._purposes.get(purpose, {})
+        if name not in table:
+            raise TemplateError('Template helper %r is not registered for '
+                                'purpose %r.' % (name, purpose))
+        del table[name]
+
+    def resolve(self, name, purpose=None):
+        """ Return the helper registered for ``purpose`` (or the global
+            helper). Raises :class:`TemplateError` if no matching helper is
+            registered; helpers of other purposes are never considered. """
+        if purpose is not None:
+            table = self._purposes.get(purpose, {})
+            if name in table:
+                return table[name]
+        if name in self._global:
+            return self._global[name]
+        raise TemplateError('Template helper %r is not registered for '
+                            'purpose %r.' % (name, purpose))
+
+    def helpers(self, purpose=None):
+        """ Return a fresh dict of all helpers visible to ``purpose``.
+            Purpose-specific helpers override global helpers; helpers of
+            other purposes are not included. """
+        visible = dict(self._global)
+        if purpose is not None:
+            visible.update(self._purposes.get(purpose, {}))
+        return visible
+
+
 class SimpleTemplate(BaseTemplate):
     def prepare(self,
                 escape_func=html_escape,
@@ -4142,20 +4200,24 @@ class SimpleTemplate(BaseTemplate):
     def _rebase(self, _env, _name=None, **kwargs):
         _env['_rebase'] = (_name, kwargs)
 
-    def _include(self, _env, _name=None, **kwargs):
+    def _include(self, _env, _name=None, _purpose=None, _helpers=None,
+                 **kwargs):
         env = _env.copy()
         env.update(kwargs)
         if _name not in self.cache:
             self.cache[_name] = self.__class__(name=_name, lookup=self.lookup, syntax=self.syntax)
-        return self.cache[_name].execute(env['_stdout'], env)
+        return self.cache[_name].execute(env['_stdout'], env,
+                                         purpose=_purpose, helpers=_helpers)
 
-    def execute(self, _stdout, kwargs):
+    def execute(self, _stdout, kwargs, purpose=None, helpers=None):
+        helpers = helpers if helpers is not None else TEMPLATE_HELPERS
         env = self.defaults.copy()
         env.update(kwargs)
         env.update({
             '_stdout': _stdout,
             '_printlist': _stdout.extend,
-            'include': functools.partial(self._include, env),
+            'include': functools.partial(self._include, env,
+                                         _purpose=purpose, _helpers=helpers),
             'rebase': functools.partial(self._rebase, env),
             '_rebase': None,
             '_str': self._str,
@@ -4164,22 +4226,27 @@ class SimpleTemplate(BaseTemplate):
             'setdefault': env.setdefault,
             'defined': env.__contains__
         })
+        # Registered helpers win over render variables and defaults, so a
+        # caller can not override a permission-checked helper through the
+        # rendering context. Resolution is bound to the current purpose.
+        env.update(helpers.helpers(purpose))
         exec(self.co, env)
         if env.get('_rebase'):
             subtpl, rargs = env.pop('_rebase')
             rargs['base'] = ''.join(_stdout)  # copy stdout
             del _stdout[:]  # clear stdout
-            return self._include(env, subtpl, **rargs)
+            return self._include(env, subtpl, _purpose=purpose,
+                                 _helpers=helpers, **rargs)
         return env
 
-    def render(self, *args, **kwargs):
+    def render(self, *args, purpose=None, helpers=None, **kwargs):
         """ Render the template using keyword arguments as local variables. """
         env = {}
         stdout = []
         for dictarg in args:
             env.update(dictarg)
         env.update(kwargs)
-        self.execute(stdout, env)
+        self.execute(stdout, env, purpose=purpose, helpers=helpers)
         return ''.join(stdout)
 
 
@@ -4382,6 +4449,8 @@ def template(*args, **kwargs):
         kwargs.update(dictarg)
     adapter = kwargs.pop('template_adapter', SimpleTemplate)
     lookup = kwargs.pop('template_lookup', TEMPLATE_PATH)
+    purpose = kwargs.pop('template_purpose', None)
+    helpers = kwargs.pop('template_helpers', None)
     tplid = (id(lookup), tpl)
     if tplid not in TEMPLATES or DEBUG:
         settings = kwargs.pop('template_settings', {})
@@ -4394,7 +4463,7 @@ def template(*args, **kwargs):
             TEMPLATES[tplid] = adapter(name=tpl, lookup=lookup, **settings)
     if not TEMPLATES[tplid]:
         abort(500, 'Template (%s) not found' % tpl)
-    return TEMPLATES[tplid].render(kwargs)
+    return TEMPLATES[tplid].render(kwargs, purpose=purpose, helpers=helpers)
 
 
 mako_template = functools.partial(template, template_adapter=MakoTemplate)
@@ -4442,6 +4511,8 @@ jinja2_view = functools.partial(view, template_adapter=Jinja2Template)
 
 TEMPLATE_PATH = ['./', './views/']
 TEMPLATES = {}
+#: Global registry of purpose-aware SimpleTemplate helpers.
+TEMPLATE_HELPERS = TemplateHelperRegistry()
 DEBUG = False
 NORUN = False  # If set, run() does nothing. Used by load_app()
 
