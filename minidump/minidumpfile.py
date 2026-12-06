@@ -19,6 +19,7 @@ from minidump.constants import MINIDUMP_STREAM_TYPE
 from minidump.directory import MINIDUMP_DIRECTORY
 from minidump.streams.SystemInfoStream import PROCESSOR_ARCHITECTURE
 from minidump.structures.peb import PEB
+from minidump.evidence import build_evidence_registry
 
 
 class MinidumpFile:
@@ -78,6 +79,16 @@ class MinidumpFile:
 
 	def get_reader(self):
 		return MinidumpFileReader(self)
+
+	def build_evidence_registry(self, annotator=None, comment_annotators=None):
+		"""Indexes fault codes from the exception stream and comment streams.
+
+		Machine-produced exception markers (capture time) and human comment
+		annotations (post-incident) share the same code index but keep their
+		own provenance and evidentiary weight.
+		"""
+		return build_evidence_registry(self, annotator=annotator,
+			comment_annotators=comment_annotators)
 
 	def _parse(self):
 		self.__parse_header()

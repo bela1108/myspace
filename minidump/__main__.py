@@ -9,6 +9,7 @@ from minidump.minidumpfile import MinidumpFile
 from minidump.common_structs import hexdump
 from minidump.minidumpshell import MinidumpShell
 from minidump._version import __banner__
+from minidump.evidence import normalize_code
 
 
 def run():
@@ -28,6 +29,9 @@ def run():
 	parser.add_argument('--handles', action='store_true', help='List handles')
 	parser.add_argument('--misc', action='store_true', help='Show misc info')
 	parser.add_argument('--peb', action='store_true', help='Show PEB info')
+	parser.add_argument('--evidence', action='store_true', help='Index fault codes with provenance (exception stream vs. comments)')
+	parser.add_argument('--evidence-code', action='append', help='Restrict the evidence index to one fault code (repeatable)')
+	parser.add_argument('--annotator', help='Identity of the person who attached the comment stream annotations')
 	parser.add_argument('--all', action='store_true', help='Show all info')
 	parser.add_argument('-r', '--read-addr', type=lambda x: int(x,0), help='Dump a memory region from the process\'s addres space')
 	parser.add_argument('-s', '--read-size', type=lambda x: int(x,0), default = 0x20, help='Dump a memory region from the process\'s addres space')
@@ -94,6 +98,22 @@ def run():
 		if args.all or args.peb:
 			if mf.peb is not None:
 				print(str(mf.peb))
+
+		if args.evidence:
+			registry = mf.build_evidence_registry(annotator=args.annotator)
+			if args.evidence_code:
+				for code in args.evidence_code:
+					for record in registry.search(code):
+						print(str(record))
+				report = registry.corroboration_report()
+				for code in args.evidence_code:
+					normalized = normalize_code(code)
+					if normalized in report:
+						entry = report[normalized]
+						print('Co-occurrence under %s (mutually_corroborated=%s): %s' % (
+							normalized, entry['mutually_corroborated'], entry['note']))
+			else:
+				print(str(registry))
 
 		if args.read_addr:
 			buff_reader = reader.get_buffered_reader()

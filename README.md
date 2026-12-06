@@ -26,7 +26,10 @@ Once in the shell, all commands are documented. Use the `?` command to see all o
 
 # Advanced usage
 After parsing the minidump file, you can use the MinidumpFileReader and MinidumpBufferedReader objects to perform various searches/reads in the dumped process' address space.  
-Those objects will be able to read and search the VA of the dumped process and have a notion on integer sizes based on the CPU arch.
+Those objects will be able to read and search the VA of the dumped process and have a notion on integer sizes based on the CPU arch.  
+
+# Evidence provenance registry
+A fault code can appear in two places with very different evidentiary value: the machine-written `ExceptionStream` (captured at incident time) and a `CommentStreamA`/`CommentStreamW` note attached later by a person. `MinidumpFile.build_evidence_registry()` indexes both under the same normalized code so a case-wide lookup finds each occurrence, while keeping origin, acquisition phase, annotator identity and evidentiary weight on separate records. A comment is always `human_testimony` and can never verify itself; a stream marker is `stream_marker` and can be re-read byte-for-byte from the original file via `EvidenceRegistry.verify_record()`. Identical code text is never treated as mutual corroboration (see `corroboration_report()`). The CLI exposes the same index with `--evidence`, `--evidence-code` and `--annotator`.
 
 # Creating minidump file
 The ```createminidump.py``` script in the utils folder uses the Windows API to create minidump files. This script can also dump processes running on a different user context by enabling ```SeDebugPrivilege```.  
