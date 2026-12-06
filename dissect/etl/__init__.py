@@ -1,5 +1,23 @@
 from __future__ import annotations
 
+from dissect.etl.correlation import (
+    CorrelationEngine,
+    CorrelationResult,
+    CorrelationStatus,
+    IdentifierLineage,
+    MatchingWindow,
+    Observation,
+    ReconciliationChange,
+    ReinstallMarker,
+    Relation,
+    SessionStart,
+    SubjectCluster,
+    correlate,
+    correlate_records,
+    observation_from_etl_event,
+    observations_from_etl_events,
+    reconcile_subjects,
+)
 from dissect.etl.etl import ETL, Buffer
 from dissect.etl.exceptions import (
     Error,
@@ -15,12 +33,28 @@ from dissect.etl.exceptions import (
 __all__ = [
     "ETL",
     "Buffer",
+    "CorrelationEngine",
+    "CorrelationResult",
+    "CorrelationStatus",
     "Error",
     "ExtendedDataItemException",
+    "IdentifierLineage",
     "InvalidBufferError",
     "InvalidHeaderError",
     "InvalidHookIdException",
     "InvalidMarkerError",
     "InvalidRecordError",
     "ManifestNotFoundError",
+    "MatchingWindow",
+    "Observation",
+    "ReconciliationChange",
+    "ReinstallMarker",
+    "Relation",
+    "SessionStart",
+    "SubjectCluster",
+    "correlate",
+    "correlate_records",
+    "observation_from_etl_event",
+    "observations_from_etl_events",
+    "reconcile_subjects",
 ]
