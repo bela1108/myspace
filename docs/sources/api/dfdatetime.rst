@@ -180,6 +180,30 @@ dfdatetime.time\_elements module
    :show-inheritance:
    :undoc-members:
 
+dfdatetime.conversion\_provenance module
+----------------------------------------
+
+.. automodule:: dfdatetime.conversion_provenance
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+dfdatetime.evidence\_review module
+-----------------------------------
+
+.. automodule:: dfdatetime.evidence_review
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+dfdatetime.time\_zone\_rules module
+-------------------------------------
+
+.. automodule:: dfdatetime.time_zone_rules
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 dfdatetime.uuid\_time module
 ----------------------------
 
