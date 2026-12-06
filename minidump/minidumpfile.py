@@ -79,6 +79,11 @@ class MinidumpFile:
 	def get_reader(self):
 		return MinidumpFileReader(self)
 
+	def build_read_route(self, **kwargs):
+		"""Build the source-attested exception/context/memory read route."""
+		from minidump.read_route import build_read_route
+		return build_read_route(self, **kwargs)
+
 	def _parse(self):
 		self.__parse_header()
 		self.__parse_directories()
