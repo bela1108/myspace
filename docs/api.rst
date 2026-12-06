@@ -154,6 +154,46 @@ Data Structures
    :members:
 
 
+Controlled Form Manifests
+-------------------------
+
+Legacy forms can express an ordered list as repeated fields with the same
+name. A separate structured field may carry an approval that records the list
+as it was signed. The following helpers normalize form, JSON and plugin output
+into one order-aware snapshot, then compare the signer's and executor's views.
+
+.. autoclass:: Manifest
+   :members:
+
+.. autoclass:: Shipment
+   :members:
+
+.. autoclass:: ManifestApproval
+   :members:
+
+.. autoclass:: ManifestCheck
+   :members:
+
+.. autoclass:: ControlledForm
+   :members:
+
+.. autoclass:: ManifestError
+
+.. autofunction:: form_manifest
+
+.. autofunction:: verify_manifest
+
+Example::
+
+    form = ControlledForm()
+    approval = form.approve(request.forms, signer='finance')
+    # Persist approval.as_dict() in a separate structured field or record.
+
+    check = form.check(request, 'dispatch')
+    if not check.dispatch_allowed:
+        abort(409, check.reason)
+
+
 Request routing
 ===============
 
@@ -228,4 +268,3 @@ Misc utilities
 .. autofunction:: load
 
 .. autofunction:: load_app
-   

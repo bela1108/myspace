@@ -89,7 +89,7 @@ import _thread as thread
 from urllib.parse import urljoin, SplitResult as UrlSplitResult
 from urllib.parse import urlencode, quote as urlquote, unquote as urlunquote
 from http.cookies import SimpleCookie, Morsel, CookieError
-from collections.abc import MutableMapping as DictMixin
+from collections.abc import MutableMapping as DictMixin, Mapping
 from types import ModuleType as new_module
 import pickle
 from io import BytesIO
@@ -1259,6 +1259,37 @@ class BaseRequest:
                 raise HTTPError(400, 'Invalid JSON', exception=err)
         return None
 
+    def controlled_form(self, **kwargs):
+        """ Return a :class:`ControlledForm` helper bound to this request.
+
+            The helper parses the request body into a canonical
+            :class:`Manifest` and compares it with the structured approval
+            stored in the request. See :class:`ControlledForm` for the field
+            names and the accepted source representations.
+        """
+        return ControlledForm(**kwargs)
+
+    def manifest(self, **kwargs):
+        """ Return the canonical :class:`Manifest` for this request.
+
+            Free-form remarks are intentionally not part of the manifest.
+            Raises :class:`ManifestError` if the controlled fields are
+            ambiguous or malformed.
+        """
+        return self.controlled_form(**kwargs).parse(self).manifest
+
+    def verify_manifest(self, operation='dispatch', **kwargs):
+        """ Compare this request with the approval embedded in it.
+
+            With ``operation='dispatch'`` this succeeds only if the manifest
+            observed by the signer and the manifest observed by the executor
+            are structurally identical. ``operation='save'`` additionally
+            permits changes that only affect ordinary remarks.
+
+            :return: A :class:`ManifestCheck` that records both views.
+        """
+        return self.controlled_form(**kwargs).check(self, operation)
+
     def _iter_body(self, read, bufsize):
         maxread = max(0, self.content_length)
         while maxread:
@@ -2166,6 +2197,501 @@ class FormsDict(MultiDict):
         if name.startswith('__') and name.endswith('__'):
             return super(FormsDict, self).__getattr__(name)
         return self.get(name, default=default)
+
+
+###############################################################################
+# Controlled Form Manifests ######################################################
+###############################################################################
+# Legacy forms regularly encode ordered lists as repeated fields with the same
+# name. A later, separate structured field may carry a signed approval.  The
+# helpers below put both representations on the same canonical footing so that
+# the data seen before and after signing can be compared without relying on the
+# transport that delivered it.
+
+
+class ManifestError(HTTPError):
+    """ Raised when controlled form data is ambiguous or malformed. """
+
+    def __init__(self, msg):
+        HTTPError.__init__(self, 400, "ManifestError: " + msg)
+
+
+def _freeze(value):
+    """ Return a hashable, order-aware representation of a JSON-like value. """
+    if isinstance(value, Mapping):
+        return tuple(sorted((str(k), _freeze(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(v) for v in value)
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _as_text(value, label):
+    if value is None or isinstance(value, (Mapping, list, tuple)):
+        raise ManifestError("%s must be a scalar value" % label)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode('utf8', 'surrogateescape')
+    return str(value)
+
+
+def _field_names(value):
+    if isinstance(value, str):
+        return (value,)
+    return tuple(str(name) for name in value)
+
+
+def _field_values(pairs, names, label, multiple=False):
+    """ Collect values for one logical field.
+
+        Different aliases are treated as ambiguous rather than merged: merging
+        them would let a client smuggle a second manifest past a single-field
+        approval check. Repeating the *same* field name is allowed only when
+        the field is explicitly multi-valued.
+    """
+    hits = {}
+    for key, value in pairs:
+        if key in names:
+            hits.setdefault(key, []).append(value)
+    if len(hits) > 1:
+        raise ManifestError("conflicting %s fields: %s" %
+                            (label, ', '.join(sorted(hits))))
+    if not hits:
+        return []
+    values = next(iter(hits.values()))
+    if not multiple and len(values) > 1:
+        raise ManifestError("%s must be single-valued" % label)
+    return values
+
+
+class Shipment:
+    """ One ordered shipment entry in a controlled manifest.
+
+        :attr:`identity` is the stable shipment identifier. :attr:`details`
+        keeps any additional declared fields so that a shipment detail change is
+        still visible to a structural comparison.
+    """
+    __slots__ = ('identity', 'details')
+
+    def __init__(self, identity, details=None):
+        self.identity = identity
+        self.details = dict(details or {})
+
+    def key(self):
+        return (self.identity, _freeze(self.details))
+
+    def as_dict(self):
+        data = {'id': self.identity}
+        data.update(self.details)
+        return data
+
+    def __repr__(self):
+        return 'Shipment(%r)' % (self.identity,)
+
+
+class Manifest:
+    """ A canonical, ordered snapshot of a controlled form payload.
+
+        The manifest holds the transfer identifier and the identities of all
+        shipments in their registered (approval) order. Ordinary remarks are
+        deliberately excluded: they are unsigned and may change without a new
+        approval. Two manifests are structurally equal only if the transfer id
+        and every shipment identity, detail and position agree.
+    """
+    __slots__ = ('transfer', 'shipments')
+
+    def __init__(self, transfer=None, shipments=()):
+        self.transfer = transfer
+        self.shipments = tuple(shipments)
+
+    @property
+    def identities(self):
+        return tuple(shipment.identity for shipment in self.shipments)
+
+    def key(self):
+        return (self.transfer, tuple(shipment.key() for shipment in self.shipments))
+
+    def is_empty(self):
+        return self.transfer is None and not self.shipments
+
+    def as_dict(self):
+        return {'transfer': self.transfer,
+                'shipments': [shipment.as_dict() for shipment in self.shipments]}
+
+    def __eq__(self, other):
+        return isinstance(other, Manifest) and self.key() == other.key()
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __bool__(self):
+        return not self.is_empty()
+
+    def __repr__(self):
+        return 'Manifest(transfer=%r, shipments=%r)' % (self.transfer, self.identities)
+
+
+def _normalize_shipments(entries):
+    normalized = []
+    declared_orders = 0
+    for index, entry in enumerate(entries):
+        if entry is None:
+            raise ManifestError("shipment entry #%d is empty" % (index + 1))
+        order = None
+        if isinstance(entry, Mapping) or (hasattr(entry, 'items') and
+                                          not isinstance(entry, (str, bytes, bytearray))):
+            data = dict((str(k), v) for k, v in entry.items())
+            identity = None
+            for key in ('id', 'shipment_id', 'identity'):
+                if key in data:
+                    identity = data.pop(key)
+                    break
+            if identity is None:
+                raise ManifestError("shipment entry #%d has no identity" % (index + 1))
+            if 'order' in data:
+                order = data.pop('order')
+                try:
+                    order = int(order)
+                except (TypeError, ValueError):
+                    raise ManifestError("shipment entry #%d has an invalid order" %
+                                        (index + 1))
+                declared_orders += 1
+            details = data
+        else:
+            identity = entry
+            details = {}
+        normalized.append([order, index,
+                           Shipment(_as_text(identity, "shipment entry #%d" % (index + 1)),
+                                    details)])
+
+    if declared_orders:
+        if declared_orders != len(normalized):
+            raise ManifestError("either all or no shipment entries must declare an order")
+        orders = [item[0] for item in normalized]
+        if len(set(orders)) != len(orders):
+            raise ManifestError("shipment order values must be unique")
+        normalized.sort(key=lambda item: item[0])
+    return [item[2] for item in normalized]
+
+
+def _build_manifest(pairs, transfer_fields, shipment_fields):
+    transfer_values = _field_values(pairs, transfer_fields, 'transfer id')
+    transfer = _as_text(transfer_values[0], 'transfer id') if transfer_values else None
+    if transfer == '':
+        transfer = None
+
+    values = _field_values(pairs, shipment_fields, 'shipment', multiple=True)
+    entries = []
+    for value in values:
+        if isinstance(value, (list, tuple)):
+            entries.extend(value)
+        else:
+            entries.append(value)
+    return Manifest(transfer, _normalize_shipments(entries))
+
+
+class ManifestApproval:
+    """ A structured approval and the manifest observed by the signer.
+
+        ``signature`` is opaque to this helper. Supply a ``signature_verifier``
+        to :class:`ControlledForm` if the approval must be authenticated; the
+        structural comparison is always performed locally.
+    """
+    def __init__(self, manifest, signer=None, signature=None, metadata=None):
+        self.manifest = manifest
+        self.signer = signer
+        self.signature = signature
+        self.metadata = dict(metadata or {})
+
+    @classmethod
+    def from_value(cls, value, transfer_fields=('transfer', 'transfer_id'),
+                   shipment_fields=('shipment', 'shipments')):
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, (bytes, bytearray)):
+            value = bytes(value).decode('utf8', 'surrogateescape')
+        if isinstance(value, str):
+            if not value.strip():
+                raise ManifestError("approval field is empty")
+            try:
+                value = json_loads(value)
+            except Exception as err:
+                raise ManifestError("approval is not valid JSON: %s" % err)
+        if not hasattr(value, 'items'):
+            raise ManifestError("approval must be a structured object")
+        data = dict((str(k), v) for k, v in value.items())
+        nested = data.get('manifest')
+        if nested is not None:
+            if not hasattr(nested, 'items'):
+                raise ManifestError("approval manifest must be a structured object")
+            manifest_data = dict((str(k), v) for k, v in nested.items())
+        else:
+            manifest_data = data
+        manifest = _build_manifest([(k, v) for k, v in manifest_data.items()],
+                                   transfer_fields, shipment_fields)
+        signer = data.get('signer', data.get('signed_by'))
+        signature = data.get('signature', data.get('sig'))
+        metadata = dict((k, v) for k, v in data.items()
+                        if k not in ('manifest', 'signer', 'signed_by', 'signature', 'sig')
+                        and k not in transfer_fields and k not in shipment_fields)
+        return cls(manifest, signer=signer, signature=signature, metadata=metadata)
+
+    def as_dict(self):
+        data = self.manifest.as_dict()
+        data['signer'] = self.signer
+        data['signature'] = self.signature
+        data.update(self.metadata)
+        return data
+
+    def to_json(self):
+        return json_dumps(self.as_dict())
+
+    def __repr__(self):
+        return 'ManifestApproval(signer=%r, manifest=%r)' % (self.signer, self.manifest)
+
+
+def _controlled_pairs(source):
+    """ Return an ordered list of ``(field, value)`` pairs from any supported source.
+
+        Supported sources include a :class:`BaseRequest`, a :class:`MultiDict`
+        (e.g. :attr:`Request.forms`), a plain mapping (e.g. :attr:`Request.json`
+        or a mapping produced by a forms plugin), a JSON or url-encoded string,
+        and a simple object whose attributes hold the fields.
+    """
+    if source is None:
+        return []
+    if isinstance(source, BaseRequest):
+        ctype = source.environ.get('CONTENT_TYPE', '').lower().split(';')[0]
+        if ctype in ('application/json', 'application/json-rpc'):
+            return _controlled_pairs(source.json or {})
+        return list(source.forms.allitems())
+    if isinstance(source, MultiDict):
+        return list(source.allitems())
+    if isinstance(source, (bytes, bytearray)):
+        source = bytes(source).decode('utf8', 'surrogateescape')
+    if isinstance(source, str):
+        if source.lstrip()[:1] in ('{', '['):
+            try:
+                data = json_loads(source)
+            except Exception as err:
+                raise ManifestError("invalid JSON payload: %s" % err)
+            return _controlled_pairs(data)
+        return _parse_qsl(source, 'utf8')
+    if isinstance(source, Mapping):
+        return [(str(k), v) for k, v in source.items()]
+    if hasattr(source, 'allitems'):
+        return list(source.allitems())
+    if hasattr(source, 'items') and callable(source.items):
+        return [(str(k), v) for k, v in source.items()]
+    if hasattr(source, '__dict__'):
+        return [(str(k), v) for k, v in vars(source).items() if not k.startswith('_')]
+    if isinstance(source, (list, tuple)):
+        try:
+            return [(str(k), v) for k, v in source]
+        except (TypeError, ValueError):
+            raise ManifestError("unsupported controlled form source")
+    raise ManifestError("unsupported controlled form source: %s" % type(source).__name__)
+
+
+class ControlledPayload:
+    """ The parsed form of a controlled submission. """
+    __slots__ = ('manifest', 'approval', 'remark')
+
+    def __init__(self, manifest, approval=None, remark=''):
+        self.manifest = manifest
+        self.approval = approval
+        self.remark = remark
+
+    def __repr__(self):
+        return 'ControlledPayload(%r, approval=%r, remark=%r)' % (
+            self.manifest, self.approval, self.remark)
+
+
+class ManifestCheck:
+    """ Result of comparing an approval with an execution-time payload. """
+    __slots__ = ('operation', 'allowed', 'dispatch_allowed', 'signer_manifest',
+                 'executor_manifest', 'signature_ok', 'remark', 'reason')
+
+    def __init__(self, operation, allowed, dispatch_allowed, signer_manifest,
+                 executor_manifest, signature_ok, remark, reason):
+        self.operation = operation
+        self.allowed = allowed
+        self.dispatch_allowed = dispatch_allowed
+        self.signer_manifest = signer_manifest
+        self.executor_manifest = executor_manifest
+        self.signature_ok = signature_ok
+        self.remark = remark
+        self.reason = reason
+
+    @property
+    def manifest_match(self):
+        return bool(self.signer_manifest is not None and
+                    self.signer_manifest.key() == self.executor_manifest.key())
+
+    def __bool__(self):
+        return self.allowed
+
+    def as_dict(self):
+        """ Return a record of both observed manifests and the verdict. """
+        return {
+            'operation': self.operation,
+            'allowed': self.allowed,
+            'dispatch_allowed': self.dispatch_allowed,
+            'manifest_match': self.manifest_match,
+            'signature_ok': self.signature_ok,
+            'remark': self.remark,
+            'signer_manifest': (self.signer_manifest.as_dict()
+                                if self.signer_manifest is not None else None),
+            'executor_manifest': self.executor_manifest.as_dict(),
+            'reason': self.reason,
+        }
+
+    def __repr__(self):
+        return ('ManifestCheck(operation=%r, allowed=%r, dispatch_allowed=%r, '
+                'signer_manifest=%r, executor_manifest=%r, reason=%r)') % (
+            self.operation, self.allowed, self.dispatch_allowed,
+            self.signer_manifest, self.executor_manifest, self.reason)
+
+
+class ControlledForm:
+    """ Parse and verify a controlled form submission.
+
+        The legacy representation uses repeated fields with the same name for
+        the ordered shipment list. The same semantics can be delivered as JSON
+        (a list under ``shipments``) or through a forms plugin that already
+        produced a mapping. :meth:`parse` normalizes all three into one
+        :class:`Manifest`.
+
+        The optional ``approval`` field is a structured object (or a JSON
+        string) that records the signer's manifest. :meth:`check` compares it
+        with the executor's manifest and records both views.
+
+        :param transfer_field: Field name(s) for the transfer id.
+        :param shipment_field: Field name(s) for the ordered shipment list.
+        :param remark_field: Field name(s) for the unsigned public remark.
+        :param approval_field: Field name(s) for the structured approval.
+        :param signature_verifier: Optional callable receiving a
+            :class:`ManifestApproval` and returning ``True`` if its signature
+            is trusted. Structural checks run even without a verifier.
+    """
+
+    def __init__(self, transfer_field=('transfer', 'transfer_id'),
+                 shipment_field=('shipment', 'shipments'),
+                 remark_field='remark', approval_field='approval',
+                 signature_verifier=None):
+        self.transfer_fields = _field_names(transfer_field)
+        self.shipment_fields = _field_names(shipment_field)
+        self.remark_fields = _field_names(remark_field)
+        self.approval_fields = _field_names(approval_field)
+        self.signature_verifier = signature_verifier
+
+    def parse(self, source):
+        """ Normalize *source* into a :class:`ControlledPayload`. """
+        pairs = _controlled_pairs(source)
+        manifest = _build_manifest(pairs, self.transfer_fields, self.shipment_fields)
+        remarks = _field_values(pairs, self.remark_fields, 'remark')
+        remark = _as_text(remarks[0], 'remark') if remarks else ''
+        approvals = _field_values(pairs, self.approval_fields, 'approval')
+        if approvals and not (isinstance(approvals[0], str) and not approvals[0].strip()):
+            approval = ManifestApproval.from_value(approvals[0],
+                                                  self.transfer_fields,
+                                                  self.shipment_fields)
+        else:
+            approval = None
+        return ControlledPayload(manifest, approval, remark)
+
+    def approve(self, source, signer=None, signature=None, **metadata):
+        """ Build the structured approval a signing party would store.
+
+            The returned :class:`ManifestApproval` captures the manifest as it
+            was observed by the signer, independent of later remarks.
+        """
+        payload = self.parse(source)
+        return ManifestApproval(payload.manifest, signer=signer,
+                                signature=signature, metadata=metadata)
+
+    def check(self, source, operation='dispatch'):
+        """ Compare the embedded approval with *source*'s manifest.
+
+            ``dispatch`` is allowed only when both sides agree on shipment
+            identity and order. ``save`` also allows remark-only changes and
+            keeps legacy remark-only routes working. Any shipment update still
+            requires a matching approval.
+        """
+        if operation not in ('dispatch', 'save'):
+            raise ValueError("operation must be 'dispatch' or 'save'")
+        payload = self.parse(source)
+        return self._evaluate(payload, payload.approval, operation)
+
+    def check_against(self, source, approval, operation='dispatch'):
+        """ Compare *source* with an approval stored outside the form.
+
+            This is useful when the signing party kept the structured approval
+            in a separate record instead of submitting it with the form.
+        """
+        if operation not in ('dispatch', 'save'):
+            raise ValueError("operation must be 'dispatch' or 'save'")
+        payload = self.parse(source)
+        if approval is not None and not isinstance(approval, ManifestApproval):
+            if isinstance(approval, str) and not approval.strip():
+                approval = None
+            elif isinstance(approval, (bytes, bytearray)) and not approval.strip():
+                approval = None
+            else:
+                approval = ManifestApproval.from_value(approval,
+                                                       self.transfer_fields,
+                                                       self.shipment_fields)
+        return self._evaluate(payload, approval, operation)
+
+    def _evaluate(self, payload, approval, operation):
+        executor = payload.manifest
+        signer = approval.manifest if approval is not None else None
+        signature_ok = True
+        if approval is not None and self.signature_verifier is not None:
+            signature_ok = bool(self.signature_verifier(approval))
+        manifest_match = bool(signer is not None and signature_ok and
+                              signer.key() == executor.key())
+
+        if operation == 'dispatch':
+            allowed = manifest_match
+            if allowed:
+                reason = 'signer and executor manifests match'
+            elif approval is None:
+                reason = 'no structured approval found'
+            elif not signature_ok:
+                reason = 'approval signature was rejected'
+            else:
+                reason = 'signer and executor manifests differ'
+        else:
+            if manifest_match:
+                allowed, reason = True, 'approved manifest unchanged; remark may change'
+            elif approval is None and executor.is_empty():
+                allowed, reason = True, 'remark-only update without a shipment manifest'
+            elif approval is None:
+                allowed, reason = False, 'shipment update requires a structured approval'
+            elif not signature_ok:
+                allowed, reason = False, 'shipment update approval signature was rejected'
+            else:
+                allowed, reason = False, 'shipment update does not match the approved manifest'
+
+        return ManifestCheck(operation, allowed, manifest_match, signer, executor,
+                             signature_ok, payload.remark, reason)
+
+    def check_dispatch(self, source):
+        return self.check(source, 'dispatch')
+
+    def check_save(self, source):
+        return self.check(source, 'save')
+
+
+def form_manifest(source, **kwargs):
+    """ Return the canonical :class:`Manifest` for *source*. """
+    return ControlledForm(**kwargs).parse(source).manifest
+
+
+def verify_manifest(source, operation='dispatch', **kwargs):
+    """ Compare *source* with its embedded approval. """
+    return ControlledForm(**kwargs).check(source, operation)
 
 
 class HeaderDict(MultiDict):

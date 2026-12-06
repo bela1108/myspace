@@ -54,6 +54,7 @@ Release 0.14 (in development)
 .. rubric:: New features
 
 * ``bottle.HTTPError`` raised on invalid JSON now include the underlying exception in the ``exception`` field.
+* Added controlled form manifest helpers (:class:`ControlledForm`, :class:`Manifest` and :class:`ManifestApproval`) that normalize repeated form fields, JSON arrays and forms-plugin output into the same order-aware snapshot. A structured approval records the manifest observed by the signer; :meth:`ControlledForm.check` only permits dispatch when the signer and executor agree on shipment identity and order, allows remark-only saves, and rejects shipment updates without a matching approval.
 
 
 Release 0.13
@@ -272,4 +273,3 @@ This is an incomplete list of new features and improved functionality.
 * New :func:`get`, :func:`post`, :func:`put` and :func:`delete` decorators.
 * The :class:`SimpleTemplate` engine got full unicode support.
 * Lots of non-critical bugfixes.
-
