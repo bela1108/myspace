@@ -215,3 +215,25 @@ appropriate reply. For example,
 
     Both client and server connections must remember to reply to
     ``Ping`` events initiated by the remote party.
+
+Delivery evidence
+-----------------
+
+Control events and application messages are separate kinds of evidence. A
+complete ``Ping``/``Pong`` exchange proves that the WebSocket link was active
+and that the peer responded at the WebSocket layer. It does not prove that a
+specific application message was received, that a review reply was processed,
+or that the application sent an acknowledgment.
+
+Application delivery needs evidence in application messages. Reassemble
+fragmented ``TextMessage`` or ``BytesMessage`` events until
+``message_finished`` is true, then match the complete message to the
+application acknowledgment identifier. Control frames can legally arrive
+between fragments; they remain ``Ping`` or ``Pong`` events and are not part
+of the application payload.
+
+If a batch acknowledgment names several message IDs, check each ID against an
+independently observed reply. A shared acknowledgment cannot supply missing
+evidence for a reply that never arrived, and a reply without its own matching
+acknowledgment remains evidence that the application message reached the
+WebSocket peer, but not evidence that the application completed delivery.
