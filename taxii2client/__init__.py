@@ -21,4 +21,16 @@ MEDIA_TYPE_TAXII_V20 = "application/vnd.oasis.taxii+json; version=2.0"
 MEDIA_TYPE_TAXII_V21 = "application/taxii+json;version=2.1"
 
 from .v21 import *  # This import will always be the latest TAXII 2.X version
+from .purpose import (
+    ArchiveAdapter,
+    CollectionAdapter,
+    CollectionBinding,
+    CollectionRegistry,
+    EventStore,
+    GeneralSampleIndex,
+    IngestionPipeline,
+    PaginationAdapter,
+    PURPOSE_EVENT_PROCESSING,
+    PURPOSE_GENERAL_SAMPLE_LIBRARY,
+)
 from .version import __version__
