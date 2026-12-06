@@ -49,6 +49,8 @@ from . import dataset
 MODULES.append(dataset)
 from . import db_url
 MODULES.append(db_url)
+from . import delete_guard
+MODULES.append(delete_guard)
 from . import extra_fields
 MODULES.append(extra_fields)
 try:

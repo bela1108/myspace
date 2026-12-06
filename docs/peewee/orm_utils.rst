@@ -1511,3 +1511,73 @@ Query Helpers
       Return the :class:`SelectQuery` for the requested page, with
       appropriate ``LIMIT`` and ``OFFSET`` applied. Returns a 404 if
       ``check_bounds=True`` and the page is empty.
+
+
+Delete Guard
+------------
+
+.. module:: playhouse.delete_guard
+
+``playhouse.delete_guard`` provides controlled validation for ORM delete
+conditions. The validator walks Peewee expression nodes directly and only
+allows whitelisted model fields, date predicates, SQL NULL state checks,
+boolean predicates, ``AND``, ``OR``, and ``NOT``.
+
+SQL comparisons use SQL's three-valued logic. Comparisons against ``NULL``
+evaluate to unknown rather than true or false, and negating an unknown
+predicate remains unknown. Unknown rows are therefore not selected for
+deletion. Raw SQL fragments, functions, subqueries, cross-model fields, and
+other unverifiable nodes raise :class:`DeleteConditionError`.
+
+.. function:: validate_delete_condition(model, expression, fields=None)
+
+   Validate a Peewee expression without evaluating it against a row.
+
+   :param Model model: The model whose fields may appear in the expression.
+   :param expression: A Peewee expression node.
+   :param fields: Optional explicit whitelist of DateField and BooleanField
+       instances.
+   :raises DeleteConditionError: The expression contains a node that cannot
+       be verified.
+
+.. function:: compare_delete_rules(database, model, expression, sql_condition, probe_rows, sql_params=None, fields=None)
+
+   Rewrite the validated ORM expression onto a temporary SQLite table and
+   execute the ORM rule and a parameterized SQL condition against the same
+   probe rows. Return a list of mismatch dictionaries describing selected and
+   protected status for every row where the rules differ. An empty list means
+   the two rules are equivalent on the supplied data. Only SQLite databases
+   are supported because the probe uses a database-local temporary table.
+
+   :param SqliteDatabase database: SQLite database used for the probe.
+   :param Model model: Model with a single primary key.
+   :param expression: Validated Peewee delete condition.
+   :param str sql_condition: SQL text following ``WHERE`` in the probe
+       query. Prefer parameter placeholders and pass values separately.
+   :param list probe_rows: Dictionaries containing every model field and
+       unique primary-key values.
+   :param tuple sql_params: Values bound to the SQL placeholders.
+   :raises DeleteConditionError: The ORM expression or SQL rule cannot be
+       verified, or the probe input is invalid.
+
+.. function:: build_delete_plan(database, model, expression, sql_condition=None, probe_rows=None, sql_params=None, fields=None)
+
+   Validate the ORM expression and, when a SQL condition and probe rows are
+   supplied, require both rules to select the same temporary rows before
+   returning a delete query. The returned plan always uses the verified ORM
+   expression, never the raw SQL text.
+
+   .. code-block:: python
+
+      condition = (
+          (Audit.retained_until < cutoff) &
+          Audit.archived.is_null(False))
+
+      plan = build_delete_plan(
+          database,
+          Audit,
+          condition,
+          'retained_until < ? AND archived IS NOT NULL',
+          probe_rows,
+          [cutoff])
+      plan.execute()
