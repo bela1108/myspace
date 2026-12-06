@@ -675,6 +675,16 @@ def get_objects_for_user(
     # match which means: ctype.model_class() == queryset.model
     # we should also have `codenames` list
 
+    # Read-only cold storage stubs share one resolver with single object
+    # checks and prefetching, covering both direct and generic permission
+    # models without duplicating the inheritance rules here.
+    from guardian.archive import registry
+
+    if registry.binding_for(queryset.model) is not None:
+        if user.is_anonymous:
+            user = get_anonymous_user()
+        return registry.filter_queryset(user, queryset, codenames, any_perm=any_perm)
+
     # First check if user is superuser and if so, return queryset immediately
     if with_superuser and user.is_superuser:
         return queryset
@@ -880,6 +890,11 @@ def get_objects_for_group(
     # At this point, we should have both ctype and queryset and they should
     # match which means: ctype.model_class() == queryset.model
     # we should also have `codenames` list
+
+    from guardian.archive import registry
+
+    if registry.binding_for(queryset.model) is not None:
+        return registry.filter_queryset(group, queryset, codenames, any_perm=any_perm)
 
     global_perms = set()
     if accept_global_perms:

@@ -164,3 +164,90 @@ class TextPKModel(models.Model):
     """
 
     text_pk = models.TextField(primary_key=True)
+
+
+class Exhibit(models.Model):
+    """Live evidence record that can be moved into cold storage.
+
+    While an exhibit is being transferred to cold storage there is a window in
+    which both the live record and the read-only :class:`ColdStorageExhibit`
+    placeholder keeping its number exist. Once the transfer completes only the
+    cold storage placeholder remains.
+    """
+
+    number = models.CharField(max_length=64, unique=True)
+    title = models.CharField(max_length=128)
+
+    class Meta:
+        default_permissions = ("add", "change", "delete", "view", "export")
+
+    def __str__(self):
+        return self.number
+
+
+class ColdStorageExhibit(models.Model):
+    """Read-only placeholder that keeps the number of an archived exhibit."""
+
+    number = models.CharField(max_length=64, unique=True)
+    title = models.CharField(max_length=128)
+
+    class Meta:
+        default_permissions = ("add", "change", "delete", "view", "export")
+
+    def __str__(self):
+        return self.number
+
+
+class ExhibitUserObjectPermission(UserObjectPermissionBase):
+    """Direct per-user permission model for live exhibits."""
+
+    content_object = models.ForeignKey("Exhibit", on_delete=models.CASCADE)
+
+
+class ExhibitGroupObjectPermission(GroupObjectPermissionBase):
+    """Direct per-group permission model for live exhibits."""
+
+    content_object = models.ForeignKey("Exhibit", on_delete=models.CASCADE)
+
+
+class ColdStorageExhibitUserObjectPermission(UserObjectPermissionBase):
+    """Direct per-user permission model for cold storage placeholders."""
+
+    content_object = models.ForeignKey("ColdStorageExhibit", on_delete=models.CASCADE)
+
+
+class ColdStorageExhibitGroupObjectPermission(GroupObjectPermissionBase):
+    """Direct per-group permission model for cold storage placeholders."""
+
+    content_object = models.ForeignKey("ColdStorageExhibit", on_delete=models.CASCADE)
+
+
+class GenericExhibit(models.Model):
+    """Live evidence whose permissions live only in the generic guardian tables.
+
+    Unlike :class:`Exhibit`, no direct object permission model points at this
+    model, so permission checks go through guardian's generic foreign key
+    entry (content type + object pk).
+    """
+
+    number = models.CharField(max_length=64, unique=True)
+    title = models.CharField(max_length=128)
+
+    class Meta:
+        default_permissions = ("add", "change", "delete", "view", "export")
+
+    def __str__(self):
+        return self.number
+
+
+class ColdStorageGenericExhibit(models.Model):
+    """Read-only stub for :class:`GenericExhibit`, also using generic perms."""
+
+    number = models.CharField(max_length=64, unique=True)
+    title = models.CharField(max_length=128)
+
+    class Meta:
+        default_permissions = ("add", "change", "delete", "view", "export")
+
+    def __str__(self):
+        return self.number

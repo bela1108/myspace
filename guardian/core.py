@@ -79,6 +79,11 @@ class ObjectPermissionChecker:
             return True
         if "." in perm:
             _, perm = perm.split(".", 1)
+        from guardian.archive import registry
+
+        if registry.is_stub(obj):
+            identity = self.user if self.user else self.group
+            return registry.has_perm(identity, perm, obj, checker=self)
         return perm in self.get_perms(obj)
 
     def get_group_filters(self, obj):
@@ -160,10 +165,28 @@ class ObjectPermissionChecker:
         if self.user and not self.user.is_active:
             return []
 
+        # Read-only cold storage stubs resolve back to their archived identity
+        # through one shared registry, so single checks honour the same
+        # inheritance rules as list views and the batch prefetch cache.
+        from guardian.archive import registry
+
+        if registry.is_stub(obj):
+            identity = self.user if self.user else self.group
+            return sorted(registry.get_perms(identity, obj, checker=self))
+
         # Superusers have every permission, so the prefetch cache (which only
         # holds explicitly assigned permissions) is not used for them.
         if guardian_settings.AUTO_PREFETCH and not (self.user and self.user.is_superuser):
             self._prefetch_cache()
+
+        return self._get_row_perms(obj)
+
+    def _get_row_perms(self, obj: Model) -> list[str]:
+        """Permissions stored on this concrete row, without archive resolution.
+
+        Used internally by the archive registry so that resolving a stub's
+        inherited identity does not recurse back into the stub itself.
+        """
 
         ctype = get_content_type(obj)
         key = self.get_local_cache_key(obj)
@@ -201,6 +224,7 @@ class ObjectPermissionChecker:
             return []
 
         pks, model, ctype = _get_pks_model_and_ctype(objects)
+        target_model = model
 
         if self.user and self.user.is_superuser:
             perms: Iterable = list(Permission.objects.filter(content_type=ctype).values_list("codename", flat=True))
@@ -259,6 +283,20 @@ class ObjectPermissionChecker:
                 key = (ctype.id, force_str(perm.content_object_id))
 
             self._obj_perms_cache[key].append(perm.permission.codename)
+
+        from guardian.archive import registry
+
+        binding = registry.binding_for(target_model)
+        if binding is not None:
+            identity = self.user if self.user else self.group
+            stubs_by_pk = {force_str(stub.pk): stub for stub in target_model.objects.filter(pk__in=pks)}
+            for pk in pks:
+                stub = stubs_by_pk.get(force_str(pk))
+                if stub is None:
+                    continue
+                key = (ctype.id, force_str(pk))
+                effective = registry.get_perms(identity, stub, checker=self)
+                self._obj_perms_cache[key] = list(set(self._obj_perms_cache[key]) | effective)
 
         return True
 

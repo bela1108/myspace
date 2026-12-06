@@ -18,6 +18,10 @@ from guardian.management import create_anonymous_user
 from guardian.models import GroupObjectPermission, UserObjectPermission
 from guardian.shortcuts import assign_perm
 from guardian.testapp.models import (
+    ColdStorageExhibitGroupObjectPermission,
+    ColdStorageExhibitUserObjectPermission,
+    ExhibitGroupObjectPermission,
+    ExhibitUserObjectPermission,
     MixedGroupObjectPermission,
     Project,
     ProjectGroupObjectPermission,
@@ -76,7 +80,9 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
             query_count = len(connection.queries)
             res = checker.has_perm("change_group", self.group)
             if "guardian.testapp" in settings.INSTALLED_APPS:
-                expected = 5
+                # Each direct object-permission model contributes a content
+                # type lookup; the exhibit/cold-storage direct models add two.
+                expected = 7
             else:
                 # TODO: This is strange, need to investigate; totally not sure
                 # why there are more queries if testapp is not included
@@ -427,6 +433,10 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
         ProjectGroupObjectPermission.enabled = False
         MixedGroupObjectPermission.enabled = False
         ReverseMixedUserObjectPermission.enabled = False
+        ExhibitUserObjectPermission.enabled = False
+        ExhibitGroupObjectPermission.enabled = False
+        ColdStorageExhibitUserObjectPermission.enabled = False
+        ColdStorageExhibitGroupObjectPermission.enabled = False
         try:
             from django.db import connection
 
@@ -502,6 +512,10 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
             ProjectGroupObjectPermission.enabled = True
             MixedGroupObjectPermission.enabled = True
             ReverseMixedUserObjectPermission.enabled = True
+            ExhibitUserObjectPermission.enabled = True
+            ExhibitGroupObjectPermission.enabled = True
+            ColdStorageExhibitUserObjectPermission.enabled = True
+            ColdStorageExhibitGroupObjectPermission.enabled = True
 
     def test_autoprefetch_superuser_perms(self):
         settings.DEBUG = True
@@ -510,6 +524,10 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
         ProjectGroupObjectPermission.enabled = False
         MixedGroupObjectPermission.enabled = False
         ReverseMixedUserObjectPermission.enabled = False
+        ExhibitUserObjectPermission.enabled = False
+        ExhibitGroupObjectPermission.enabled = False
+        ColdStorageExhibitUserObjectPermission.enabled = False
+        ColdStorageExhibitGroupObjectPermission.enabled = False
         try:
             from django.db import connection
 
@@ -548,6 +566,10 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
             ProjectGroupObjectPermission.enabled = True
             MixedGroupObjectPermission.enabled = True
             ReverseMixedUserObjectPermission.enabled = True
+            ExhibitUserObjectPermission.enabled = True
+            ExhibitGroupObjectPermission.enabled = True
+            ColdStorageExhibitUserObjectPermission.enabled = True
+            ColdStorageExhibitGroupObjectPermission.enabled = True
 
     def test_autoprefetch_superuser_get_perms(self):
         """With AUTO_PREFETCH on, get_perms() must still return every permission
@@ -603,6 +625,10 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
         ProjectGroupObjectPermission.enabled = False
         MixedGroupObjectPermission.enabled = False
         ReverseMixedUserObjectPermission.enabled = False
+        ExhibitUserObjectPermission.enabled = False
+        ExhibitGroupObjectPermission.enabled = False
+        ColdStorageExhibitUserObjectPermission.enabled = False
+        ColdStorageExhibitGroupObjectPermission.enabled = False
         try:
             from django.db import connection
 
@@ -651,6 +677,10 @@ class ObjectPermissionCheckerTest(ObjectPermissionTestCase):
             ProjectGroupObjectPermission.enabled = True
             MixedGroupObjectPermission.enabled = True
             ReverseMixedUserObjectPermission.enabled = True
+            ExhibitUserObjectPermission.enabled = True
+            ExhibitGroupObjectPermission.enabled = True
+            ColdStorageExhibitUserObjectPermission.enabled = True
+            ColdStorageExhibitGroupObjectPermission.enabled = True
 
     def test_autoprefetch_direct_rel_perms(self):
         """AUTO_PREFETCH must also pick up permissions stored in a direct
