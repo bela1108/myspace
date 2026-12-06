@@ -24,3 +24,9 @@ class CoseInvalidKey(Exception):
 
 class CoseException(Exception):
     pass
+
+
+class ReceiverResponsibilityError(CoseException):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.route_errors = args[1] if len(args) > 1 else {}

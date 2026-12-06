@@ -67,11 +67,14 @@ class CoseRecipient(CoseMessage, metaclass=abc.ABCMeta):
             p_alg = None
 
         u_alg = cls._parse_header(recipient[1], allow_unknown_attributes).get(headers.Algorithm)
+        nested_recipients = list(recipient[3:])
 
         if p_alg is not None:
-            return cls._RCPT_CLASSES[p_alg].from_cose_obj(recipient, allow_unknown_attributes, context=context)
+            return cls._RCPT_CLASSES[p_alg].from_cose_obj(recipient, allow_unknown_attributes, context=context,
+                                                           nested_recipients=nested_recipients)
         elif u_alg is not None:
-            return cls._RCPT_CLASSES[u_alg].from_cose_obj(recipient, allow_unknown_attributes, context=context)
+            return cls._RCPT_CLASSES[u_alg].from_cose_obj(recipient, allow_unknown_attributes, context=context,
+                                                           nested_recipients=nested_recipients)
         else:
             raise CoseException("No algorithm specified in recipient structure")
 
@@ -190,12 +193,13 @@ class DirectEncryption(CoseRecipient):
 
     @classmethod
     def from_cose_obj(cls, cose_obj: list, allow_unknown_attributes: bool, *args, **kwargs) -> 'DirectEncryption':
+        nested_recipients = kwargs.pop('nested_recipients', [])
         msg = super().from_cose_obj(cose_obj, allow_unknown_attributes)
         msg.context = kwargs.get("context")
 
         if msg.payload != b"":
             raise CoseMalformedMessage("Recipient class DIRECT_ENCRYPTION must have a zero-length ciphertext.")
-        if len(msg.recipients):
+        if len(msg.recipients) or nested_recipients:
             raise CoseMalformedMessage("Recipient class DIRECT_ENCRYPTION cannot carry other recipients.")
 
         alg = msg.get_attr(headers.Algorithm)
@@ -249,8 +253,10 @@ class DirectEncryption(CoseRecipient):
 class KeyWrap(CoseRecipient):
     @classmethod
     def from_cose_obj(cls, cose_obj: list, allow_unknown_attributes: bool, *args, **kwargs) -> 'KeyWrap':
-        msg = super().from_cose_obj(cose_obj, allow_unknown_attributes)
-        msg.context = kwargs.get('context')
+        nested_recipients = list(kwargs.pop('nested_recipients', []))
+        context = kwargs.pop('context', None)
+        msg = super().from_cose_obj(cose_obj, allow_unknown_attributes, *args, **kwargs)
+        msg.context = context
 
         # only AE algorithms supported thus the protected header must be empty
         alg = msg.get_attr(headers.Algorithm)
@@ -261,8 +267,8 @@ class KeyWrap(CoseRecipient):
         if msg.payload == b'':
             raise CoseMalformedMessage(f'Recipient class KEY_WRAP must carry the encrypted CEK in its payload')
 
-        msg.recipients = [CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient') for r in
-                          msg.recipients]
+        msg.recipients = [CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient')
+                          for r in nested_recipients[0]] if nested_recipients else list(msg.recipients)
 
         return msg
 
@@ -375,6 +381,7 @@ class DirectKeyAgreement(CoseRecipient):
 
     @classmethod
     def from_cose_obj(cls, cose_obj: list, allow_unknown_attributes: bool, *args, **kwargs) -> 'DirectKeyAgreement':
+        nested_recipients = kwargs.pop('nested_recipients', [])
         msg = super().from_cose_obj(cose_obj, allow_unknown_attributes)
         msg.context = kwargs.get('context')
 
@@ -382,7 +389,7 @@ class DirectKeyAgreement(CoseRecipient):
         if alg in {EcdhEsHKDF256, EcdhEsHKDF512} and msg.get_attr(headers.EphemeralKey) is None:
             raise CoseMalformedMessage(f'Recipient class {cls.__name__} must carry an ephemeral COSE key object')
 
-        if len(msg.recipients):
+        if len(msg.recipients) or nested_recipients:
             raise CoseMalformedMessage(f'Recipient class {cls.__name__} cannot carry more recipients')
 
         return msg
@@ -474,15 +481,17 @@ class KeyAgreementWithKeyWrap(CoseRecipient):
                       *args,
                       **kwargs) -> 'KeyAgreementWithKeyWrap':
 
-        msg = super().from_cose_obj(cose_obj, allow_unknown_attributes)
-        msg.context = kwargs.get('context')
+        nested_recipients = list(kwargs.pop('nested_recipients', []))
+        context = kwargs.pop('context', None)
+        msg = super().from_cose_obj(cose_obj, allow_unknown_attributes, *args, **kwargs)
+        msg.context = context
 
         if msg.payload == b'':
             raise CoseMalformedMessage(
                 f'Recipient class KEY_AGREEMENT_WITH_KEY_WRAP must carry the encrypted CEK in its payload')
 
-        msg.recipients = [CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient') for r in
-                          msg.recipients]
+        msg.recipients = [CoseRecipient.create_recipient(r, allow_unknown_attributes, context='Rec_Recipient')
+                          for r in nested_recipients[0]] if nested_recipients else list(msg.recipients)
 
         return msg
 

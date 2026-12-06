@@ -9,6 +9,8 @@ from pycose.keys.symmetric import SymmetricKey
 from pycose.messages import enccommon, cosemessage
 from pycose.messages.recipient import DirectEncryption, DirectKeyAgreement, KeyWrap, KeyAgreementWithKeyWrap, \
     CoseRecipient
+from pycose.exceptions import ReceiverResponsibilityError
+from pycose.receiver_policy import ReceiverManifest
 
 if TYPE_CHECKING:
     from pycose.keys.symmetric import SK
@@ -121,6 +123,52 @@ class EncMessage(enccommon.EncCommon):
             raise CoseException('Unsupported COSE recipient class')
 
         return payload
+
+    def decrypt_with_local_responsibility(self, manifest: ReceiverManifest) -> bytes:
+        """Decrypt only when unique local receivers satisfy the deployment manifest."""
+        successful_recipients = []
+        route_errors = {}
+        plaintext = None
+        original_key = self.key
+        original_recipient_keys = [recipient.key for recipient in self.recipients]
+
+        try:
+            for index, recipient in enumerate(self.recipients):
+                route = (index, *self._recipient_route(recipient))
+                try:
+                    candidate = self.decrypt(recipient)
+                except Exception as exc:
+                    route_errors[route] = exc
+                    continue
+
+                successful_recipients.append(recipient)
+                if plaintext is None:
+                    plaintext = candidate
+
+            if not successful_recipients:
+                raise ReceiverResponsibilityError("No recipient route could decrypt the message", route_errors)
+
+            try:
+                manifest.authorize(successful_recipients)
+            except ReceiverResponsibilityError as exc:
+                raise ReceiverResponsibilityError(str(exc), route_errors) from exc
+
+            if route_errors:
+                raise ReceiverResponsibilityError(
+                    "Local receiver responsibility is incomplete because one or more recipient routes failed",
+                    route_errors)
+
+            return plaintext
+        finally:
+            self.key = original_key
+            for recipient, key in zip(self.recipients, original_recipient_keys):
+                recipient.key = key
+
+    @staticmethod
+    def _recipient_route(recipient: 'Recipient'):
+        algorithm = recipient.get_attr(headers.Algorithm)
+        kid = recipient.get_attr(headers.KID)
+        return algorithm.identifier if algorithm is not None else None, kid
 
     @property
     def recipients(self) -> List['Recipient']:
