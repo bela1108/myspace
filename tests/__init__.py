@@ -9,6 +9,8 @@ from peewee import OperationalError
 MODULES = []
 
 # Core modules.
+from . import archive_maintenance
+MODULES.append(archive_maintenance)
 from . import db_tests
 MODULES.append(db_tests)
 from . import fields

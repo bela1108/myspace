@@ -34,6 +34,6 @@ else:
 setup(
     name='peewee',
     packages=['playhouse', 'peewee-stubs'],
-    py_modules=['peewee', 'pwiz'],
+    py_modules=['peewee', 'pwiz', 'archive_maintenance'],
     package_data={'peewee-stubs': ['*.pyi']},
     ext_modules=ext_modules)
