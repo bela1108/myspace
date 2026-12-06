@@ -22,10 +22,18 @@ from huey.exceptions import RateLimitExceeded
 from huey.exceptions import RETRYING_EXCEPTIONS
 from huey.exceptions import ResultTimeout
 from huey.exceptions import RetryTask
+from huey.exceptions import ResultAccessDenied
 from huey.exceptions import TaskException
 from huey.exceptions import TaskLockedException
 from huey.exceptions import TaskTimeout
 from huey.registry import Registry
+from huey.security import BODY
+from huey.security import FAILURE
+from huey.security import FailureCode
+from huey.security import ResultGrant
+from huey.security import ResultPolicy
+from huey.security import TICKET
+from huey.security import Ticket
 from huey.serializer import Serializer
 from huey.storage import BlackHoleStorage
 from huey.storage import CySqliteStorage
@@ -95,12 +103,20 @@ class Huey(object):
     def __init__(self, name='huey', results=True, store_none=False, utc=True,
                  immediate=False, serializer=None, compression=False,
                  use_zlib=False, immediate_use_memory=True, storage_class=None,
-                 store_intermediate_errors=True, **storage_kwargs):
+                 store_intermediate_errors=True, guard_results=False,
+                 secure_results=False, result_policy=None, result_secret=None,
+                 **storage_kwargs):
 
         self.name = name
         self.results = results
         self.store_none = store_none
         self.store_intermediate_errors = store_intermediate_errors
+        self.guard_results = bool(guard_results or secure_results)
+        if isinstance(result_policy, ResultPolicy):
+            self._result_policy = result_policy
+        else:
+            self._result_policy = ResultPolicy(
+                name, secret=result_secret)
         self.utc = utc
         self._immediate = immediate
         self.immediate_use_memory = immediate_use_memory
@@ -126,6 +142,12 @@ class Huey(object):
         self._signal = S.Signal()
         self._tasks_in_flight = set()
         self._timeout_handler = None  # This is consumer-specific.
+        self._sealed_ids = set()
+        self._public_failures = {}
+
+    @property
+    def result_policy(self):
+        return self._result_policy
 
     def get_task_wrapper_class(self):
         return TaskWrapper
@@ -301,11 +323,30 @@ class Huey(object):
         message = self.serializer.deserialize(data)
         return self._registry.create_task(message)
 
-    def enqueue(self, task):
+    def enqueue(self, task, purpose=None, case_id=None, result_scope=None,
+                sealed=None, subject=None):
         if isinstance(task, group):
             return ResultGroup([self.enqueue(t) for t in task.tasks])
         elif isinstance(task, chord):
             return self._enqueue_chord(task)
+
+        if purpose is not None:
+            task.purpose = purpose
+        if case_id is not None:
+            task.case_id = case_id
+        if result_scope is not None:
+            task.result_scope = result_scope
+        if sealed is not None:
+            task.sealed = sealed
+        if subject is not None:
+            task.subject = subject
+
+        # Mark locally-enqueued task instances. This proves to
+        # issue_result_grant() that a task object originated in this queue;
+        # a bare identifier or a look-alike task object does not qualify.
+        task._queue_token = self._result_policy.secret
+        if self._is_sealed_task(task):
+            self._sealed_ids.add(task.id)
 
         # Resolve the expiration time when the task is enqueued.
         if task.expires:
@@ -361,14 +402,92 @@ class Huey(object):
         else:
             self.enqueue(head)
 
-        return Result(self, tail)
+        return self._result_for_task(tail)
 
     def _pipeline_results(self, task):
         results = []
         while task is not None:
-            results.append(Result(self, task))
+            results.append(self._result_for_task(task))
             task = task.on_complete
         return results
+
+    def _result_for_task(self, task, purpose=None, case_id=None, subject=None):
+        purpose = purpose if purpose is not None else getattr(task, 'purpose', None)
+        case_id = case_id if case_id is not None else getattr(task, 'case_id', None)
+        grant = self._result_policy.issue(
+            task.id, case_id=case_id, purpose='owner', scope=BODY,
+            subject=subject)
+        return Result(self, task, grant=grant, purpose=purpose,
+                      case_id=case_id, subject=subject)
+
+    def issue_result_grant(self, result_or_task, purpose=None, case_id=None,
+                           scope=None, subject=None):
+        """Issue an unforgeable grant for a local result.
+
+        The queue uses this internally to authorize review/results access. A
+        ticket identifier is not accepted as a substitute for a task or an
+        already-issued grant.
+        """
+        if isinstance(result_or_task, Result):
+            if not result_or_task._grant or not result_or_task._verify_grant(
+                    result_or_task._grant, scope=BODY):
+                raise ResultAccessDenied(
+                    'cannot grant access from an unowned result handle',
+                    result_id=result_or_task.id, purpose=purpose,
+                    case_id=case_id, required_scope=BODY)
+            result_id = result_or_task.id
+            case_id = case_id if case_id is not None else result_or_task.case_id
+        elif isinstance(result_or_task, Task):
+            if getattr(result_or_task, '_queue_token', None) != \
+                    self._result_policy.secret:
+                raise ResultAccessDenied(
+                    'cannot grant access from an unknown task instance',
+                    result_id=result_or_task.id, purpose=purpose,
+                    case_id=case_id, required_scope=BODY)
+            result_id = result_or_task.id
+            case_id = case_id if case_id is not None else result_or_task.case_id
+        elif isinstance(result_or_task, str):
+            raise ResultAccessDenied(
+                'a ticket identifier is not a capability',
+                result_id=result_or_task, purpose=purpose, case_id=case_id,
+                required_scope=BODY)
+        else:
+            raise ResultAccessDenied(
+                'unrecognized result handle', purpose=purpose,
+                case_id=case_id, required_scope=BODY)
+        case_ok = (case_id is None or case_id ==
+                   (result_or_task.case_id if isinstance(
+                       result_or_task, (Result, Task)) else None))
+        effective_scope = self._result_policy.scope_for(
+            purpose=purpose, scope=scope, case_ok=case_ok)
+        return self._result_policy.issue(
+            result_id, case_id=case_id, purpose=purpose,
+            scope=effective_scope, subject=subject)
+
+    grant_result = issue_result_grant
+
+    def check_result_purpose(self, result, purpose=None, case_id=None,
+                             grant=None, scope=None):
+        if not isinstance(result, Result):
+            if isinstance(result, str):
+                result = Result(
+                    self, Task(id=result, sealed=result in self._sealed_ids),
+                    grant=grant, purpose=purpose, case_id=case_id)
+            else:
+                result = self._result_for_task(result)
+        return result.check_purpose(purpose=purpose, case_id=case_id,
+                                    grant=grant, scope=scope)
+
+    authorize_result = check_result_purpose
+
+    def _failure_key(self, task_id):
+        return '%s:failure:%s' % (self.name, task_id)
+
+    def _is_sealed_task(self, task):
+        return bool(self.guard_results or getattr(task, 'sealed', False) or
+                    getattr(task, 'case_id', None) or
+                    getattr(task, 'purpose', None) or
+                    getattr(task, 'result_scope', None))
 
     def dequeue(self):
         data = self.storage.dequeue()
@@ -386,14 +505,28 @@ class Huey(object):
         return self.storage.put_if_empty(key, self.serializer.serialize(data),
                                          ttl)
 
-    def get_raw(self, key, peek=False):
+    def _is_sealed_result_id(self, key):
+        return isinstance(key, str) and key in self._sealed_ids
+
+    def _check_storage_grant(self, key, grant=None):
+        if not self._is_sealed_result_id(key):
+            return True
+        if isinstance(grant, ResultGrant) and self._result_policy.verify(
+                grant, result_id=key, scope=BODY, require_case=False):
+            return True
+        raise ResultAccessDenied(
+            'no body grant for sealed result %s' % key, result_id=key,
+            required_scope=BODY)
+
+    def get_raw(self, key, peek=False, grant=None):
+        self._check_storage_grant(key, grant)
         if peek:
             return self.storage.peek_data(key)
         else:
             return self.storage.pop_data(key)
 
-    def get(self, key, peek=False):
-        data = self.get_raw(key, peek)
+    def get(self, key, peek=False, grant=None):
+        data = self.get_raw(key, peek, grant=grant)
         if data is not EmptyData:
             return self.serializer.deserialize(data)
 
@@ -430,6 +563,8 @@ class Huey(object):
             return self._execute(task, timestamp)
 
     def _execute(self, task, timestamp):
+        if self._is_sealed_task(task):
+            self._sealed_ids.add(task.id)
         if self._pre_execute:
             try:
                 self._run_pre_execute(task)
@@ -512,28 +647,54 @@ class Huey(object):
         if exception is None:
             if store and (task_value is not None or self.store_none):
                 self.put_result(task.id, task_value)
+            self._public_failures.pop(task.id, None)
             self._run_post_execute(task, task_value, exception)
             self._emit(S.SIGNAL_COMPLETE, task)
             if task.on_complete:
-                task.on_complete.extend_data(task_value)
+                self._deliver_completion(task, task.on_complete, task_value)
                 self.enqueue(task.on_complete)
             if task.chord_config is not None:
-                self._check_chord(task.chord_config, task_value)
+                self._check_chord(task.chord_config, task_value, task=task)
         else:
             final = not task.retries
             surface = final or (self.store_intermediate_errors and
                                 not isinstance(exception, RETRYING_EXCEPTIONS))
+            sealed = self._is_sealed_task(task)
+            error = None
             if surface:
-                error = Error(self.build_error_result(task, exception))
+                public = self._public_failure(task, exception, final)
+                self._public_failures[task.id] = public
+                if sealed:
+                    error = Error(self.build_public_error_result(
+                        task, exception))
+                else:
+                    error = Error(self.build_error_result(task, exception))
                 next_task = task if store else None
-                while next_task is not None:
-                    self.put_result(next_task.id, error)
-                    next_task = next_task.on_complete if final else None
+                # An intermediate retry error must not poison a sealed result
+                # handle. Only final errors are stored as task results.
+                if final or not sealed:
+                    while next_task is not None:
+                        if sealed and next_task is not task:
+                            public = self._public_failure(task, exception,
+                                                          final)
+                            self.put_result(next_task.id, Error(
+                                public.metadata))
+                        else:
+                            self.put_result(next_task.id, error)
+                        next_task = (next_task.on_complete if final else None)
             self._run_post_execute(task, task_value, exception)
             if surface and task.on_error:
                 # Copy, as on_error is shared across retries.
                 handler = copy.copy(task.on_error)
-                handler.extend_data(exception)
+                if sealed or self._is_failure_handler(handler):
+                    payload = self._public_failure(task, exception, final)
+                else:
+                    payload = exception
+                if not isinstance(payload, Exception):
+                    payload = self._keyword_payload(
+                        handler, payload,
+                        ('code', 'failure_code', 'error', 'failure'))
+                handler.extend_data(payload)
                 self.enqueue(handler)
             if final:
                 self._abort_chord_member(task, error)
@@ -545,12 +706,13 @@ class Huey(object):
 
     def _abort_chord_member(self, task, value):
         # The rest of the pipeline won't run, so report to its chord here.
+        source = task
         while task is not None:
             if task.chord_config is not None:
-                return self._check_chord(task.chord_config, value)
+                return self._check_chord(task.chord_config, value, source)
             task = task.on_complete
 
-    def _check_chord(self, cc, value):
+    def _check_chord(self, cc, value, task=None):
         chord_key = 'chord:%s' % cc.cid
         result_key = 'chord:%s:%s' % (cc.cid, cc.idx)
         self.put_result(result_key, value)
@@ -566,8 +728,107 @@ class Huey(object):
                 self.delete(key)
 
             callback = cc.callback
+            if self._is_sealed_task(callback):
+                case_ok = (task is not None and task.case_id is not None and
+                           callback.case_id == task.case_id)
+                scope = self.result_policy.scope_for(
+                    purpose=callback.purpose, scope=callback.result_scope,
+                    case_ok=case_ok)
+                if scope == TICKET:
+                    ticket_id = task.id if task is not None else None
+                    case_id = task.case_id if task is not None else None
+                    results = [Ticket(ticket_id, case_id, callback.purpose)]
+                elif scope == FAILURE:
+                    if task is None:
+                        results = [FailureCode(final=True)]
+                    else:
+                        results = [self._public_failure(task, None, True)]
             callback.extend_data((results,))
             self.enqueue(callback)
+
+    def _public_failure(self, task, exception=None, final=True):
+        return self._result_policy.public_failure(
+            task_id=getattr(task, 'id', None), exception=exception,
+            retries=getattr(task, 'retries', 0),
+            final=final, case_id=getattr(task, 'case_id', None))
+
+    def _is_failure_handler(self, task):
+        return self._result_policy.scope_for(
+            purpose=getattr(task, 'purpose', None),
+            scope=getattr(task, 'result_scope', None)) == FAILURE
+
+    def _successor_scope(self, producer, successor):
+        producer_case = getattr(producer, 'case_id', None)
+        successor_case = getattr(successor, 'case_id', None)
+        effective_case = (successor_case if successor_case is not None else
+                          producer_case)
+        case_ok = (producer_case is None or effective_case is None or
+                   effective_case == producer_case)
+
+        if not (self._is_sealed_task(producer) or
+                self._is_sealed_task(successor)):
+            return BODY
+
+        if getattr(successor, 'purpose', None) is not None or \
+                getattr(successor, 'result_scope', None) is not None:
+            return self._result_policy.scope_for(
+                purpose=getattr(successor, 'purpose', None),
+                scope=getattr(successor, 'result_scope', None),
+                case_ok=case_ok)
+        return TICKET
+
+    def _deliver_completion(self, producer, successor, task_value):
+        scope = self._successor_scope(producer, successor)
+        if scope == BODY:
+            payload = task_value
+        elif scope == TICKET:
+            payload = Ticket(producer.id, getattr(producer, 'case_id', None),
+                             getattr(successor, 'purpose', None))
+        else:
+            payload = self._public_failure(producer, None, True)
+
+        if scope == TICKET:
+            payload = self._keyword_payload(
+                successor, payload,
+                ('ticket', 'ticket_id', 'work_order', 'work_order_id'))
+        elif scope == FAILURE:
+            payload = self._keyword_payload(
+                successor, payload,
+                ('code', 'failure_code', 'error', 'failure'))
+        elif not isinstance(payload, dict):
+            payload = self._keyword_payload(
+                successor, payload,
+                ('result', 'value', 'finding', 'body', 'data'))
+        successor.extend_data(payload)
+        successor.parent_result_id = producer.id
+        return payload
+
+    def _keyword_payload(self, task, payload, names):
+        func = getattr(task, 'original_func', None)
+        if func is None:
+            task_class = getattr(task, 'task_class', None)
+            func = getattr(task_class, 'original_func', None) \
+                    if task_class is not None else None
+        if func is None:
+            return payload
+        try:
+            params = inspect.signature(func).parameters
+        except (TypeError, ValueError):
+            return payload
+
+        keyword_only = [name for name, param in params.items()
+                        if name in names and param.kind == param.KEYWORD_ONLY]
+        if keyword_only:
+            return {keyword_only[0]: payload}
+
+        positional = [param for param in params.values()
+                      if param.kind in (param.POSITIONAL_ONLY,
+                                        param.POSITIONAL_OR_KEYWORD)]
+        has_var_kw = any(param.kind == param.VAR_KEYWORD
+                         for param in params.values())
+        if has_var_kw and not positional and names:
+            return {names[0]: payload}
+        return payload
 
     def _requeue_task(self, task, timestamp, retry_eta=None):
         task.retries -= 1
@@ -605,6 +866,16 @@ class Huey(object):
             except Exception:
                 logger.exception('Unhandled exception calling post-execute '
                                  'hook %s for %s.', name, task)
+
+    def build_public_error_result(self, task, exception):
+        failure = self._public_failure(task, exception, True)
+        return {
+            'error': failure.code,
+            'code': failure.code,
+            'retries': task.retries,
+            'task_id': task.id,
+            'public': True,
+        }
 
     def build_error_result(self, task, exception):
         tb = ''.join(traceback.format_exception(
@@ -778,18 +1049,25 @@ class Huey(object):
         return RateLimit(self, name, limit, per, retry=retry)
 
     def _result_handle(self, task):
-        return Result(self, task)
+        return self._result_for_task(task)
 
     def result(self, id, blocking=False, timeout=None, backoff=1.15,
-               max_delay=1.0, revoke_on_timeout=False, preserve=False):
-        task_result = Result(self, Task(id=id))
+               max_delay=1.0, revoke_on_timeout=False, preserve=False,
+               purpose=None, case_id=None, grant=None, scope=None):
+        sealed = id in self._sealed_ids
+        task_result = Result(self, Task(id=id, case_id=case_id, sealed=sealed),
+                             grant=grant, purpose=purpose, case_id=case_id)
         return task_result.get(
             blocking=blocking,
             timeout=timeout,
             backoff=backoff,
             max_delay=max_delay,
             revoke_on_timeout=revoke_on_timeout,
-            preserve=preserve)
+            preserve=preserve,
+            purpose=purpose,
+            case_id=case_id,
+            grant=grant,
+            scope=scope)
 
 
 class Task(object):
@@ -799,11 +1077,18 @@ class Task(object):
     default_retry_delay = 0
     default_retry_backoff = 0
     default_timeout = None
+    default_case_id = None
+    default_purpose = None
+    default_result_scope = None
+    default_sealed = None
+    default_subject = None
 
     def __init__(self, args=None, kwargs=None, id=None, eta=None, retries=None,
                  retry_delay=None, priority=None, expires=None,
                  on_complete=None, on_error=None, expires_resolved=None,
-                 timeout=None, chord_config=None, retry_backoff=None):
+                 timeout=None, chord_config=None, retry_backoff=None,
+                 case_id=None, purpose=None, result_scope=None, sealed=None,
+                 subject=None):
         self.name = type(self).__name__
         self.args = () if args is None else args
         self.kwargs = {} if kwargs is None else kwargs
@@ -823,8 +1108,28 @@ class Task(object):
         self.chord_config = chord_config
         self._deadline = None
 
+        self.case_id = case_id if case_id is not None else \
+                self._class_setting('case_id')
+        self.purpose = purpose if purpose is not None else \
+                self._class_setting('purpose')
+        self.result_scope = result_scope if result_scope is not None else \
+                self._class_setting('result_scope')
+        self.sealed = sealed if sealed is not None else \
+                self._class_setting('sealed')
+        self.subject = subject if subject is not None else \
+                self._class_setting('subject')
+
         self.on_complete = on_complete
         self.on_error = on_error
+
+    def _class_setting(self, name):
+        default = getattr(type(self), 'default_%s' % name, None)
+        if default is not None:
+            return default
+        for alias in _CLASS_SETTING_ALIASES.get(name, (name,)):
+            if alias in type(self).__dict__:
+                return type(self).__dict__[alias]
+        return None
 
     @property
     def data(self):
@@ -851,6 +1156,10 @@ class Task(object):
             rep += ', on error %s' % self.on_error
         if self.chord_config:
             rep += ', chord %s' % self.chord_config.cid
+        if self.case_id:
+            rep += ', case %s' % self.case_id
+        if self.purpose:
+            rep += ', purpose=%s' % self.purpose
         return rep
 
     def __hash__(self):
@@ -893,17 +1202,29 @@ class Task(object):
             self.args = self.args + (data,)
 
     def then(self, task, *args, **kwargs):
+        options = _pop_result_options(task, kwargs)
+        successor = _signature(task, args, kwargs)
+        _apply_result_options(successor, options)
         if self.on_complete:
-            self.on_complete.then(task, *args, **kwargs)
+            tail = self.on_complete
+            while tail.on_complete is not None:
+                tail = tail.on_complete
+            tail.on_complete = successor
         else:
-            self.on_complete = _signature(task, args, kwargs)
+            self.on_complete = successor
         return self
 
     def error(self, task, *args, **kwargs):
+        options = _pop_result_options(task, kwargs, error=True)
+        handler = _signature(task, args, kwargs)
+        _apply_result_options(handler, options, error=True)
         if self.on_error:
-            self.on_error.error(task, *args, **kwargs)
+            tail = self.on_error
+            while tail.on_error is not None:
+                tail = tail.on_error
+            tail.on_error = handler
         else:
-            self.on_error = _signature(task, args, kwargs)
+            self.on_error = handler
         return self
 
     def execute(self):
@@ -925,6 +1246,81 @@ def _signature(task, args=(), kwargs=None):
         return task.s(*args, **(kwargs or {}))
     if args: task.extend_data(args)
     if kwargs: task.extend_data(kwargs)
+    return task
+
+
+_RESULT_OPTION_ALIASES = (
+    ('purpose', ('_purpose', 'result_purpose', '_result_purpose')),
+    ('case_id', ('_case_id', 'result_case_id', '_case')),
+    ('result_scope', ('_scope', 'result_scope', '_result_scope')),
+    ('sealed', ('_sealed',)),
+    ('subject', ('_subject',)),
+)
+
+_CLASS_SETTING_ALIASES = {
+    'case_id': ('case_id', 'case', 'case_key', 'tenant'),
+    'purpose': ('purpose', 'access_purpose', 'role'),
+    'result_scope': ('result_scope', 'scope', 'access_scope'),
+    'sealed': ('sealed', 'sealed_result'),
+    'subject': ('subject', 'principal'),
+}
+
+
+def _task_accepts_kwarg(task, name):
+    func = getattr(task, 'original_func', None)
+    task_class = getattr(task, 'task_class', None)
+    if func is None and task_class is not None:
+        func = getattr(task_class, 'original_func', None)
+    if func is None and not isinstance(task, Task):
+        return None
+    if func is None:
+        return False
+    try:
+        params = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return None
+    return (name in params or any(p.kind == p.VAR_KEYWORD
+                                  for p in params.values()))
+
+
+def _pop_result_options(task, kwargs, error=False):
+    options = {}
+    for canonical, aliases in _RESULT_OPTION_ALIASES:
+        for alias in aliases:
+            if alias in kwargs:
+                value = kwargs.pop(alias)
+                if value is not None:
+                    options[canonical] = value
+                break
+
+    # Also accept the natural names when they are not part of the task
+    # function's signature. This makes ``then(review, purpose='review')``
+    # convenient without breaking tasks that legitimately use these names.
+    natural_names = {
+        'purpose': 'purpose', 'access_purpose': 'purpose',
+        'role': 'purpose', 'audience': 'purpose',
+        'case_id': 'case_id', 'case': 'case_id', 'case_key': 'case_id',
+        'tenant': 'case_id',
+        'result_scope': 'result_scope', 'scope': 'result_scope',
+        'access_scope': 'result_scope',
+        'sealed': 'sealed', 'sealed_result': 'sealed',
+        'subject': 'subject', 'principal': 'subject',
+    }
+    for name, canonical in natural_names.items():
+        if name not in kwargs:
+            continue
+        accepts = _task_accepts_kwarg(task, name)
+        if accepts is False:
+            options.setdefault(canonical, kwargs.pop(name))
+        else:
+            options.setdefault(canonical, kwargs[name])
+    return options
+
+
+def _apply_result_options(task, options, error=False):
+    for name, value in options.items():
+        if value is not None:
+            setattr(task, name, value)
     return task
 
 
@@ -978,6 +1374,7 @@ class TaskWrapper(object):
         attrs = {
             'context': context,
             'execute': execute,
+            'original_func': staticmethod(func),
             '__module__': func.__module__,
             '__doc__': func.__doc__}
         attrs.update(settings)
@@ -1042,6 +1439,7 @@ class TaskWrapper(object):
         return self.func(*args, **kwargs)
 
     def s(self, *args, **kwargs):
+        options = _pop_result_options(self, kwargs)
         eta = kwargs.pop('eta', None)
         delay = kwargs.pop('delay', None)
         if delay is not None and isinstance(delay, datetime.timedelta):
@@ -1057,7 +1455,12 @@ class TaskWrapper(object):
                                retry_backoff=kwargs.pop('retry_backoff', None),
                                priority=kwargs.pop('priority', None),
                                expires=kwargs.pop('expires', None),
-                               timeout=kwargs.pop('timeout', None))
+                               timeout=kwargs.pop('timeout', None),
+                               case_id=options.get('case_id'),
+                               purpose=options.get('purpose'),
+                               result_scope=options.get('result_scope'),
+                               sealed=options.get('sealed'),
+                               subject=options.get('subject'))
 
 
 class TaskLock(object):
@@ -1160,7 +1563,10 @@ class group(object):
         self.tasks = tasks
 
     def then(self, task, *args, **kwargs):
-        return chord(self.tasks, _signature(task, args, kwargs))
+        options = _pop_result_options(task, kwargs)
+        callback = _signature(task, args, kwargs)
+        _apply_result_options(callback, options)
+        return chord(self.tasks, callback)
 
     def error(self, *args, **kwargs):
         for task in self.tasks:
@@ -1205,11 +1611,27 @@ class Result(object):
         result2 = my_task(2, 3)
         print(result(blocking=True, timeout=4))
     """
-    def __init__(self, huey, task):
+    def __init__(self, huey, task, grant=None, purpose=None, case_id=None,
+                 sealed=None, subject=None):
         self.huey = huey
+        if isinstance(task, str):
+            bare = True
+            task = Task(id=task, case_id=case_id, purpose=purpose,
+                        sealed=True if sealed is None else sealed,
+                        subject=subject)
+        else:
+            bare = False
         self.task = task
         self.revoke_id = task.revoke_id
         self._result = EmptyData
+        self._grant = grant
+        self.bare = bare
+        self.purpose = purpose if purpose is not None else \
+                getattr(task, 'purpose', None)
+        self.case_id = case_id if case_id is not None else \
+                getattr(task, 'case_id', None)
+        self.subject = subject if subject is not None else \
+                getattr(task, 'subject', None)
 
     def __repr__(self):
         return '<Result: task %s>' % self.id
@@ -1221,13 +1643,114 @@ class Result(object):
     def __call__(self, *args, **kwargs):
         return self.get(*args, **kwargs)
 
-    def is_ready(self):
-        return self._get() is not EmptyData
+    def is_ready(self, purpose=None, case_id=None, grant=None, scope=None):
+        try:
+            value = self.get_raw_result(purpose=purpose, case_id=case_id,
+                                        grant=grant, scope=scope)
+        except ResultAccessDenied:
+            return False
+        return value is not None and value is not EmptyData
+
+    @property
+    def is_sealed(self):
+        if getattr(self.huey, 'guard_results', False):
+            return True
+        return bool(getattr(self.task, 'sealed', False) or
+                    self.case_id is not None or
+                    self.purpose is not None or
+                    getattr(self.task, 'result_scope', None) or
+                    self.bare)
+
+    sealed = is_sealed
+
+    @property
+    def ticket_id(self):
+        return self.id
+
+    @property
+    def work_order_id(self):
+        return self.id
+
+    def _failure_key(self):
+        key_factory = getattr(self.huey, '_failure_key', None)
+        if key_factory is not None:
+            return key_factory(self.id)
+        return 'failure:%s' % self.id
+
+    def _ticket(self):
+        return Ticket(self.id, self.case_id, self.purpose)
+
+    def ticket(self):
+        return self._ticket()
+
+    def receipt(self):
+        return self._ticket()
+
+    get_ticket = ticket
+
+    def _read_public_failure(self, blocking=False, timeout=None, backoff=1.15,
+                             max_delay=1.0):
+        cached = getattr(self.huey, '_public_failures', {}).get(self.id)
+        if cached is not None:
+            return cached
+        if blocking:
+            # Wait for the task to finish, but never read the result key.
+            self.huey.storage.wait_result(self.id, timeout, backoff, max_delay)
+            cached = getattr(self.huey, '_public_failures', {}).get(self.id)
+            if cached is not None:
+                return cached
+        key = self._failure_key()
+        res = self.huey.get_raw(key, peek=True)
+        if res is EmptyData:
+            return None
+        value = self.huey.serializer.deserialize(res)
+        if isinstance(value, FailureCode):
+            return value
+        return None
+
+    def public_failure(self, default=None):
+        value = self._read_public_failure()
+        if value is None:
+            value = default or FailureCode(
+                task_id=self.id, case_id=self.case_id,
+                final=False)
+        return value
+
+    def _case_matches(self, case_id):
+        task_case = getattr(self.task, 'case_id', None)
+        requested = case_id if case_id is not None else self.case_id
+        if task_case is None:
+            return True
+        if requested is None:
+            return True
+        return task_case == requested
+
+    def _resolve_scope(self, purpose=None, scope=None, case_id=None):
+        case_ok = self._case_matches(case_id)
+        if purpose is None and scope is None:
+            if self._grant is not None and self._verify_grant(
+                    self._grant, scope=BODY, case_id=case_id):
+                return BODY
+            if not self.is_sealed:
+                return BODY
+            purpose = self.purpose
+            if purpose is None:
+                # No purpose was declared and no body capability is present:
+                # fail closed rather than treating the identifier as access.
+                return BODY
+        return self.huey.result_policy.scope_for(
+            purpose=purpose, scope=scope, case_ok=case_ok)
+
+    def _verify_grant(self, grant, purpose=None, scope=None, case_id=None):
+        return self.huey.result_policy.verify(
+            grant, result_id=self.id, purpose=purpose, scope=scope,
+            case_id=case_id, require_case=False)
 
     def _get(self, preserve=False):
         task_id = self.id
         if self._result is EmptyData:
-            res = self.huey.get_raw(task_id, peek=preserve)
+            res = self.huey.get_raw(task_id, peek=preserve,
+                                    grant=self._grant)
 
             if res is not EmptyData:
                 self._result = self.huey.serializer.deserialize(res)
@@ -1238,7 +1761,29 @@ class Result(object):
             return self._result
 
     def get_raw_result(self, blocking=False, timeout=None, backoff=1.15,
-                       max_delay=1.0, revoke_on_timeout=False, preserve=False):
+                       max_delay=1.0, revoke_on_timeout=False, preserve=False,
+                       purpose=None, case_id=None, grant=None, scope=None):
+        scope = self._resolve_scope(purpose, scope, case_id)
+
+        if scope == TICKET:
+            return self._ticket()
+        elif scope == FAILURE:
+            value = self._read_public_failure(
+                blocking, timeout, backoff, max_delay)
+            if value is not None:
+                return value
+            return FailureCode(task_id=self.id, case_id=self.case_id,
+                               final=False)
+
+        request_grant = grant if grant is not None else self._grant
+        if self.is_sealed and not self._verify_grant(
+                request_grant, purpose=None, scope=BODY, case_id=case_id):
+            raise ResultAccessDenied(
+                'no body grant for result %s (case=%s, purpose=%s)' % (
+                    self.id, self.case_id, self.purpose),
+                result_id=self.id, purpose=self.purpose,
+                case_id=self.case_id, required_scope=BODY)
+
         res = self._get(preserve)
         if res is not EmptyData:
             return res
@@ -1255,12 +1800,62 @@ class Result(object):
         raise ResultTimeout('timed out waiting for result')
 
     def get(self, blocking=False, timeout=None, backoff=1.15, max_delay=1.0,
-            revoke_on_timeout=False, preserve=False):
+            revoke_on_timeout=False, preserve=False, purpose=None,
+            case_id=None, grant=None, scope=None):
         result = self.get_raw_result(blocking, timeout, backoff, max_delay,
-                                     revoke_on_timeout, preserve)
+                                     revoke_on_timeout, preserve,
+                                     purpose=purpose, case_id=case_id,
+                                     grant=grant, scope=scope)
         if result is not None and isinstance(result, Error):
             raise TaskException(result.metadata)
         return result
+
+    def check_purpose(self, purpose=None, case_id=None, grant=None,
+                      scope=None):
+        scope = self._resolve_scope(purpose, scope, case_id)
+        if scope == TICKET:
+            return Ticket(self.id, case_id or self.case_id, purpose)
+        if scope == FAILURE:
+            return self.public_failure()
+        if not self.is_sealed:
+            return BODY
+        request_grant = grant if grant is not None else self._grant
+        if not self._verify_grant(request_grant, scope=BODY,
+                                  case_id=case_id):
+            raise ResultAccessDenied(
+                'purpose check failed for result %s' % self.id,
+                result_id=self.id, purpose=purpose, case_id=case_id,
+                required_scope=BODY)
+        return BODY
+
+    verify_purpose = check_purpose
+    validate_purpose = check_purpose
+
+    def is_authorized(self, purpose=None, case_id=None, grant=None,
+                      scope=None):
+        requested = purpose if purpose is not None else self.purpose
+        try:
+            result = self.check_purpose(purpose, case_id, grant, scope)
+        except ResultAccessDenied:
+            return False
+        if scope is None:
+            normalized = str(requested or '').strip().lower()
+            if normalized in self.huey.result_policy.body_purposes:
+                return result == BODY
+        return True
+
+    def granted(self, purpose=None, case_id=None, scope=None, subject=None):
+        """Return a new handle carrying a narrowed body grant."""
+        grant = self.huey.issue_result_grant(
+            self, purpose=purpose, case_id=case_id, scope=scope,
+            subject=subject)
+        return Result(self.huey, self.task, grant=grant, purpose=purpose,
+                      case_id=case_id if case_id is not None else self.case_id,
+                      subject=subject)
+
+    for_purpose = granted
+    with_purpose = granted
+    authorize = granted
 
     def is_revoked(self):
         return self.huey.is_revoked(self.task, peek=True)
@@ -1298,11 +1893,18 @@ class Result(object):
             timeout=self.task.timeout,
             chord_config=self.task.chord_config,
             on_complete=on_complete,
-            on_error=on_error)
+            on_error=on_error,
+            case_id=self.task.case_id,
+            purpose=self.task.purpose,
+            result_scope=self.task.result_scope,
+            sealed=self.task.sealed,
+            subject=self.task.subject)
         return self.huey.enqueue(task)
 
     def reset(self):
         self._result = EmptyData
+
+ResultHandle = Result
 
 
 class ResultGroup(object):

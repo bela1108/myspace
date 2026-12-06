@@ -4,6 +4,17 @@ class TaskLockedException(HueyException): pass
 class ResultTimeout(HueyException): pass
 class TaskTimeout(HueyException): pass
 
+class ResultAccessDenied(HueyException):
+    """Raised when a result is read without a grant for its purpose."""
+    def __init__(self, message=None, result_id=None, purpose=None,
+                 case_id=None, required_scope=None):
+        self.result_id = result_id
+        self.purpose = purpose
+        self.case_id = case_id
+        self.required_scope = required_scope
+        super(ResultAccessDenied, self).__init__(
+            message or 'result access denied')
+
 class RateLimitExceeded(HueyException):
     def __init__(self, key, delay, retry=True):
         self.key, self.delay, self.retry = key, delay, retry

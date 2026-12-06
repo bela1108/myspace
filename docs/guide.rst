@@ -1114,6 +1114,55 @@ For more information, see:
 * :py:meth:`Task.error`
 * :py:class:`TaskException`
 
+Purpose-bound result access
+---------------------------
+
+Tasks may declare a ``case_id`` and a ``purpose``. These declarations are
+checked by the local queue whenever a task result would otherwise be passed to
+a successor or read through a :py:class:`Result` handle. This is useful when a
+case result must be shown to an internal reviewer, while an external broker is
+only allowed to forward the work-order identifier.
+
+.. code-block:: python
+
+    @huey.task(case_id='case-1')
+    def settle():
+        return {'finding': 'sealed conclusion'}
+
+    @huey.task(case_id='case-1', purpose='review')
+    def review(**finding):
+        ...  # Receives the result body: same case + review purpose.
+
+    @huey.task(purpose='external')
+    def forward(ticket):
+        ...  # Receives a Ticket (the work-order id), never the body.
+
+    @huey.task(purpose='failure')
+    def notify_failure(code):
+        ...  # Receives a public FailureCode, never exception details.
+
+The acceptable scopes are ``body``, ``ticket`` and ``failure``. A purpose may
+also be supplied explicitly when chaining a task::
+
+    settle.s().then(review, _purpose='review', _case_id='case-1')
+
+A :py:class:`Ticket` is deliberately just a string identifier. It cannot be
+converted into a :py:class:`ResultGrant` or used to read a result body, even if
+the external task happens to have the same name as an internal task. Attempting
+to read a sealed body without a matching grant raises
+:py:class:`ResultAccessDenied`.
+
+Failure callbacks attached to a sealed task receive a stable
+:py:class:`FailureCode` (for example, ``task_failed``). The original exception,
+traceback and result body are not exposed. The code can also be obtained
+without touching the result key::
+
+    result.get(purpose='failure')
+
+Authorized handles remain usable across retries: intermediate attempts do not
+poison the handle, the final success can be read normally, and a handle made
+from a bare identifier still cannot reclaim a result that was already consumed.
+
 .. _groups-and-chords:
 
 Groups and Chords
