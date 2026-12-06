@@ -34,3 +34,45 @@ routes = [
 
 app = Starlette(routes=routes)
 ```
+
+### `PushPromiseMiddleware`
+
+Use this middleware when an endpoint registers a push promise before the final
+response headers are known. The middleware keeps those promises in the current
+request until it receives `http.response.start`, then sends them before the
+main document headers.
+
+The middleware only applies this behavior when the ASGI server advertises the
+`http.response.push` extension. Without that extension, requests and responses
+pass through unchanged.
+
+Promises for paths listed in `public_paths` are always delivered. Other paths
+are delivered only when the final main document has a private `Cache-Control`
+header, so a response that becomes a public error page cannot reveal an
+internal preview path.
+
+```python
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.push import PushPromiseMiddleware
+from starlette.routing import Route
+
+
+async def homepage(request):
+    await request.send_push_promise("/static/style.css")
+
+
+app = Starlette(
+    routes=[Route("/", homepage)],
+    middleware=[Middleware(PushPromiseMiddleware)],
+)
+```
+
+The default public path prefix is `/static`. Pass `public_paths` to configure
+additional paths, such as `/assets` or a CDN mount.
+
+```python
+middleware = [
+    Middleware(PushPromiseMiddleware, public_paths=["/static", "/assets", "/cdn"])
+]
+```
