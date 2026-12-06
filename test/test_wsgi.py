@@ -170,6 +170,39 @@ class TestWsgi(ServerTestBase):
         self.assertTrue('b=b' in c)
         self.assertTrue('c=c; Path=/' in c)
 
+    def test_cookie_survives_early_http_response(self):
+        @bottle.route('/early')
+        def test():
+            bottle.response.set_cookie('old-label', 'keep', path='/')
+            res = HTTPResponse('moved', 302)
+            res.set_header('Location', '/next')
+            res.set_cookie('new-label', 'value', path='/sign')
+            return res
+        result = self.urlopen('/early')
+        self.assertEqual(302, result['code'])
+        cookies = result['header']['Set-Cookie'].split(',')
+        cookies = [c.strip() for c in cookies]
+        self.assertIn('old-label=keep; Path=/', cookies)
+        self.assertIn('new-label=value; Path=/sign', cookies)
+
+    def test_cookie_survives_abort(self):
+        @bottle.route('/abort')
+        def test():
+            bottle.response.set_cookie('old-label', 'keep', path='/')
+            bottle.abort(500)
+        result = self.urlopen('/abort')
+        self.assertEqual(500, result['code'])
+        self.assertEqual('old-label=keep; Path=/', result['header']['Set-Cookie'])
+
+    def test_cookie_survives_failing_response_iteration(self):
+        @bottle.route('/fail')
+        def test():
+            bottle.response.set_cookie('old-label', 'keep', path='/')
+            yield 1 / 0
+        result = self.urlopen('/fail')
+        self.assertEqual(500, result['code'])
+        self.assertEqual('old-label=keep; Path=/', result['header']['Set-Cookie'])
+
 
 class TestErrorHandling(ServerTestBase):
     def test_error_routing(self):

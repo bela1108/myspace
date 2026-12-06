@@ -442,6 +442,18 @@ The :meth:`Response.set_cookie <BaseResponse.set_cookie>` method accepts a numbe
 
 If neither `expires` nor `max_age` is set, the cookie expires at the end of the browser session or as soon as the browser window is closed. There are some other gotchas you should consider when using cookies:
 
+A pending cookie is identified by its name, domain and path. Setting the same
+name with a different ``domain`` or ``path`` creates an additional cookie and
+produces a separate ``Set-Cookie`` header. Setting the same scope again
+replaces the pending cookie, and :meth:`Response.delete_cookie
+<BaseResponse.delete_cookie>` only expires the cookie with exactly the same
+scope. Cookies set on the thread-local :data:`response` object are committed
+when the response headers are built. If a handler returns or raises an
+:exc:`HTTPResponse` (including redirects and errors), that response's cookies
+are merged with the pending cookies by scope; only cookies with an identical
+scope are overridden. This keeps still-valid cookies from earlier steps intact
+when a later step fails.
+
 * Cookies are limited to 4 KB of text in most browsers.
 * Some users configure their browsers to not accept cookies at all. Most search engines ignore cookies too. Make sure that your application still works without cookies.
 * Cookies are stored at client side and are not encrypted in any way. Whatever you store in a cookie, the user can read it. Worse than that, an attacker might be able to steal a user's cookies through `XSS <https://en.wikipedia.org/wiki/HTTP_cookie#Cookie_theft_and_session_hijacking>`_ vulnerabilities on your side. Some viruses are known to read the browser cookies, too. Thus, never store confidential information in cookies.
@@ -803,4 +815,3 @@ Glossary
    source directory
       The directory which, including its subdirectories, contains all
       source files for one Sphinx project.
-

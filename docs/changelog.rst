@@ -50,6 +50,7 @@ Release 0.14 (in development)
 .. rubric:: Changes
 
 * Form values, query parameters, path elements and cookies are now always decoded as `utf8` with `errors='surrogateescape'`. This is the correct approach for almost all modern web applications, but still allows applications to recover the original byte sequence if needed. This also means that ``bottle.FormsDict`` no longer re-encodes PEP-3333 `latin1` strings to `utf8` on demand (via attribute access). The ``FormsDict.getunicode()`` and ``FormsDict.decode()`` methods are deprecated and do nothing, as all values are already transcoded to `utf8`.
+* Pending response cookies are now tracked by their full scope (name, domain and path). Equally named cookies on different domains or paths are no longer overwritten, and :meth:`BaseResponse.delete_cookie <BaseResponse.delete_cookie>` only expires the matching scope. Cookies from :class:`HTTPResponse` and :class:`HTTPError` objects are merged into the pending response cookies instead of replacing the whole cookie set, so valid cookies survive redirects, error responses and early returns.
 
 .. rubric:: New features
 
@@ -272,4 +273,3 @@ This is an incomplete list of new features and improved functionality.
 * New :func:`get`, :func:`post`, :func:`put` and :func:`delete` decorators.
 * The :class:`SimpleTemplate` engine got full unicode support.
 * Lots of non-critical bugfixes.
-

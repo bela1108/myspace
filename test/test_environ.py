@@ -680,6 +680,58 @@ class TestResponse(unittest.TestCase):
                    if name.title() == 'Set-Cookie'])
         self.assertEqual('name1=value; samesite=strict', cookies[0].lower())
 
+    def test_clone_cookie_preserves_cookie_scopes(self):
+        r = BaseResponse()
+        r.set_cookie('label', 'old', domain='example.com', path='/')
+        r.set_cookie('label', 'new', domain='example.com', path='/sign')
+        r2 = r.copy(BaseResponse)
+        cookies = [value for name, value in r2.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(2, len(cookies))
+        self.assertIn('label=old; Domain=example.com; Path=/', cookies)
+        self.assertIn('label=new; Domain=example.com; Path=/sign', cookies)
+
+    def test_set_cookie_same_name_different_path(self):
+        r = BaseResponse()
+        r.set_cookie('label', 'old', path='/')
+        r.set_cookie('label', 'new', path='/sign')
+        cookies = [value for name, value in r.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(2, len(cookies))
+        self.assertIn('label=old; Path=/', cookies)
+        self.assertIn('label=new; Path=/sign', cookies)
+
+    def test_set_cookie_same_name_different_domain(self):
+        r = BaseResponse()
+        r.set_cookie('label', 'a', domain='example.com')
+        r.set_cookie('label', 'b', domain='other.example.com')
+        cookies = [value for name, value in r.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(2, len(cookies))
+
+    def test_set_cookie_same_scope_replaces(self):
+        r = BaseResponse()
+        r.set_cookie('label', 'old', domain='Example.COM', path='/sign')
+        r.set_cookie('label', 'new', domain='example.com', path='/sign')
+        cookies = [value for name, value in r.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(1, len(cookies))
+        self.assertIn('label=new', cookies[0])
+
+    def test_delete_cookie_only_removes_matching_scope(self):
+        response = BaseResponse()
+        response.set_cookie('label', 'old', domain='example.com', path='/')
+        response.set_cookie('label', 'new', domain='example.com', path='/sign')
+        response.delete_cookie('label', domain='example.com', path='/sign')
+        cookies = [value for name, value in response.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(2, len(cookies))
+        # The old label on a different path must survive the deletion.
+        self.assertIn('label=old; Domain=example.com; Path=/', cookies)
+        delete = [c for c in cookies if 'Max-Age=-1' in c]
+        self.assertEqual(1, len(delete))
+        self.assertIn('Path=/sign', delete[0])
+
     def test_delete_cookie(self):
         response = BaseResponse()
         response.set_cookie('name', 'value')
@@ -687,6 +739,29 @@ class TestResponse(unittest.TestCase):
         cookies = [value for name, value in response.headerlist
                    if name.title() == 'Set-Cookie']
         self.assertTrue('Max-Age=-1' in cookies[0])
+
+    def test_http_response_apply_preserves_unrelated_cookies(self):
+        target = BaseResponse()
+        target.set_cookie('old-label', 'keep', domain='example.com', path='/')
+        source = bottle.HTTPResponse('redirect', 302)
+        source.set_cookie('new-label', 'value', domain='example.com', path='/sign')
+        source.apply(target)
+        cookies = [value for name, value in target.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(2, len(cookies))
+        self.assertIn('old-label=keep; Domain=example.com; Path=/', cookies)
+        self.assertIn('new-label=value; Domain=example.com; Path=/sign', cookies)
+
+    def test_http_response_apply_overrides_matching_cookie_scope(self):
+        target = BaseResponse()
+        target.set_cookie('label', 'old', path='/')
+        source = bottle.HTTPResponse('', 302)
+        source.set_cookie('label', 'new', path='/')
+        source.apply(target)
+        cookies = [value for name, value in target.headerlist
+                   if name.title() == 'Set-Cookie']
+        self.assertEqual(1, len(cookies))
+        self.assertIn('label=new', cookies[0])
 
     def test_set_header(self):
         response = BaseResponse()

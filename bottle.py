@@ -1592,6 +1592,19 @@ class HeaderProperty:
         del obj[self.name]
 
 
+def _cookie_domain(domain):
+    """ Normalize a cookie domain for scope comparisons. """
+    if not domain:
+        return None
+    domain = str(domain).lower()
+    return domain[1:] if domain.startswith('.') else domain
+
+
+def _cookie_path(path):
+    """ Normalize a cookie path for scope comparisons. """
+    return str(path) if path else None
+
+
 class BaseResponse:
     """ Storage class for a response body as well as headers and cookies.
 
@@ -1644,10 +1657,9 @@ class BaseResponse:
         copy.status = self.status
         copy._headers = dict((k, v[:]) for (k, v) in self._headers.items())
         if self._cookies:
-            cookies = copy._cookies = SimpleCookie()
+            cookies = copy._cookies = {}
             for k, v in self._cookies.items():
-                cookies[k] = v.value
-                cookies[k].update(v)  # also copy cookie attributes
+                cookies[k] = v.copy()
         return copy
 
     def __iter__(self):
@@ -1782,8 +1794,11 @@ class BaseResponse:
             :param maxage: maximum age in seconds. (default: None)
             :param expires: a datetime object or UNIX timestamp. (default: None)
             :param domain: the domain that is allowed to read the cookie.
-              (default: current domain)
-            :param path: limits the cookie to a given path (default: current path)
+              (default: current domain) The domain is part of the cookie
+              identity and compared case-insensitively.
+            :param path: limits the cookie to a given path (default: current path).
+              The path is part of the cookie identity and only the matching
+              scope is replaced or deleted.
             :param secure: limit the cookie to HTTPS connections (default: off).
             :param httponly: prevents client-side javascript to read this cookie
               (default: off, requires Python 2.6 or newer).
@@ -1793,6 +1808,12 @@ class BaseResponse:
             If neither `expires` nor `maxage` is set (default), the cookie will
             expire at the end of the browser session (as soon as the browser
             window is closed).
+
+            A cookie is identified by its name, domain and path. Calling this
+            method again with the same scope replaces the pending cookie, while
+            an equally named cookie with a different domain or path is kept and
+            sent as an additional ``Set-Cookie`` header. Pending cookies are
+            committed to the response when :attr:`headerlist` is built.
 
             Signed cookies may store any pickle-able object and are
             cryptographically signed to prevent manipulation. Keep in mind that
@@ -1809,7 +1830,7 @@ class BaseResponse:
             save, not to store secret information at client side.
         """
         if not self._cookies:
-            self._cookies = SimpleCookie()
+            self._cookies = {}
 
         # Monkey-patch Cookie lib to support 'SameSite' parameter
         # https://tools.ietf.org/html/draft-west-first-party-cookies-07#section-4.1
@@ -1832,7 +1853,15 @@ class BaseResponse:
         if len(name) + len(value) > 3800:
             raise ValueError('Content does not fit into a cookie.')
 
-        self._cookies[name] = value
+        # Cookies are identified by their full scope (name, domain and path),
+        # not just their name. This allows the same cookie name to coexist on
+        # different domains or paths, which is required for staged workflows
+        # that invalidate an old cookie only after a later step succeeds.
+        scope = (name, _cookie_domain(options.get('domain')),
+                 _cookie_path(options.get('path')))
+        cookie_store = SimpleCookie()
+        cookie_store[name] = value
+        cookie = self._cookies[scope] = cookie_store[name]
 
         for key, value in options.items():
             if key in ('max_age', 'maxage'):  # 'maxage' variant added in 0.13
@@ -1847,11 +1876,13 @@ class BaseResponse:
                     raise CookieError("Invalid value for SameSite")
             if key in ('secure', 'httponly') and not value:
                 continue
-            self._cookies[name][key] = value
+            cookie[key] = value
 
     def delete_cookie(self, key, **kwargs):
         """ Delete a cookie. Be sure to use the same `domain` and `path`
-            settings as used to create the cookie. """
+            settings as used to create the cookie. Only the cookie with that
+            exact scope is expired; equally named cookies on other domains or
+            paths are left untouched. """
         kwargs['max_age'] = -1
         kwargs['expires'] = 0
         self.set_cookie(key, '', **kwargs)
@@ -1921,11 +1952,26 @@ class HTTPResponse(Response, BottleException):
         super(HTTPResponse, self).__init__(body, status, headers, **more_headers)
 
     def apply(self, other):
-        """ Copy the state of this response to a different :class:`Response` object. """
+        """ Copy the state of this response to a different :class:`Response` object.
+
+            Status, headers and body replace the target response. Cookies are
+            merged by scope instead of replacing the target cookie set, so
+            cookies already pending on the target survive unless this response
+            defines a cookie with the same name, domain and path.
+        """
         other._status_code = self._status_code
         other._status_line = self._status_line
         other._headers = self._headers
-        other._cookies = self._cookies
+        if self._cookies:
+            # Cookies are additive side effects, not part of the status or
+            # header state. Merge by scope so an early HTTPResponse or an
+            # error response does not silently drop still-valid cookies that
+            # were set on the thread-local response object. Cookies with the
+            # same scope are overridden by this response.
+            if not other._cookies:
+                other._cookies = {}
+            for scope, cookie in self._cookies.items():
+                other._cookies[scope] = cookie.copy()
         other.body = self.body
 
 
