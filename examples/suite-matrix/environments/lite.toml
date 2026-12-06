@@ -1,0 +1,28 @@
+schema = "pip-audit-suite-environment/v1"
+suite = "atlas-mesh:lite"
+
+[build_environment]
+builder = "atlas-build-cluster"
+implementation = "atlas-py"
+python_version = "unknown"
+platform = "atlas-node-7"
+resolver = "cluster hand-off manifest"
+resolved_at = "2026-12-06T19:30:00+08:00"
+
+[[packages]]
+name = "click"
+version = "8.1.7"
+
+[[packages]]
+name = "edge-mesh"
+version = "1.8.0"
+role = "cpu-control-plane"
+extra = "lite"
+purpose = "Routes neighbor announcements and control messages on the CPU gateway."
+
+[[packages]]
+name = "cpu-router"
+version = "2.1.0"
+role = "control-routing"
+extra = "lite"
+purpose = "Implements the CPU-only routing table and retry policy."

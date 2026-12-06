@@ -1,0 +1,28 @@
+schema = "pip-audit-suite-environment/v1"
+suite = "atlas-mesh:accel"
+
+[build_environment]
+builder = "github-actions"
+implementation = "CPython"
+python_version = "3.12.13"
+platform = "linux-x86_64"
+resolver = "pip-audit VirtualEnv dry-run report"
+resolved_at = "2026-12-06T18:00:00+08:00"
+
+[[packages]]
+name = "click"
+version = "8.1.7"
+
+[[packages]]
+name = "edge-mesh"
+version = "1.8.0"
+role = "gpu-dataplane"
+extra = "accel"
+purpose = "Forwards GPU tensor frames between inference workers over the mesh data plane."
+
+[[packages]]
+name = "gpu-bridge"
+version = "0.9.2"
+role = "gpu-interop"
+extra = "accel"
+purpose = "Bridges the mesh data plane to the local GPU runtime."

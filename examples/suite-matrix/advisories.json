@@ -1,0 +1,19 @@
+{
+  "schema": "pip-audit-offline-advisories/v1",
+  "advisories": [
+    {
+      "id": "ADV-ATLAS-2026-007",
+      "aliases": ["CVE-2026-51824"],
+      "description": "edge-mesh 1.8.0 的邻居通告握手帧解析存在越界读：畸形帧可导致进程崩溃，并可能泄露相邻内存。该物理包在 accel 组合中承担 GPU 数据面转发（gpu-dataplane），在 lite 组合中承担 CPU 控制面路由（cpu-control-plane），两条相互独立的调用路径都会触发同一条漏洞记录。",
+      "fix_versions": ["1.9.0"],
+      "affected": [
+        {
+          "name": "edge-mesh",
+          "ranges": [
+            {"introduced": "1.0.0", "fixed": "1.9.0"}
+          ]
+        }
+      ]
+    }
+  ]
+}

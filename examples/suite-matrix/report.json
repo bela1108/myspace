@@ -1,0 +1,371 @@
+{
+  "schema": "pip-audit-suite-report/v1",
+  "name": "atlas-mesh",
+  "generated_at": "2026-12-06T17:45:26.754349+00:00",
+  "matrix": {
+    "path": "examples/suite-matrix/suite-matrix.toml",
+    "project_dir": "examples/suite-matrix",
+    "exclusive_groups": [
+      {
+        "name": "runtime",
+        "extras": [
+          "accel",
+          "lite"
+        ]
+      }
+    ],
+    "suites": [
+      {
+        "suite_id": "atlas-mesh:accel",
+        "label": "GPU-accelerated data plane (extra accel)",
+        "combination": [
+          "accel"
+        ],
+        "environment_path": "examples/suite-matrix/environments/accel.toml",
+        "decision": "pass",
+        "release_eligible": true,
+        "environment_status": "recognized",
+        "blockers": []
+      },
+      {
+        "suite_id": "atlas-mesh:lite",
+        "label": "CPU-only control plane (extra lite)",
+        "combination": [
+          "lite"
+        ],
+        "environment_path": "examples/suite-matrix/environments/lite.toml",
+        "decision": "fail",
+        "release_eligible": false,
+        "environment_status": "unrecognized",
+        "blockers": [
+          "atlas-mesh:lite: unrecognized build environment (unknown Python implementation: 'atlas-py'; unparseable Python version: 'unknown'; unrecognized platform tag: 'atlas-node-7'); the resolved environment cannot be verified",
+          "atlas-mesh:lite: open vulnerability ADV-ATLAS-2026-007 in edge-mesh==1.8.0 is not covered by an active waiver scope"
+        ]
+      }
+    ]
+  },
+  "waiver": {
+    "waiver_id": "WAIVER-ATLAS-2026-007",
+    "title": "Risk acceptance for ADV-ATLAS-2026-007 in the accel (GPU) combination only",
+    "signer": "R. Chen, Risk Acceptance Board",
+    "signed_at": "2026-12-02T09:30:00+08:00",
+    "signature": "sha256:7c1f9a2e0b4d4a6e8f1c3d5b7a9e0f2c4d6b8a1e3f5c7d9b0a2e4f6c8d1b3a5",
+    "path": "examples/suite-matrix/waiver-accel.toml",
+    "scopes": [
+      {
+        "scope_index": 0,
+        "suite_id": "atlas-mesh:accel",
+        "combination": null,
+        "vuln_ids": [
+          "ADV-ATLAS-2026-007",
+          "CVE-2026-51824"
+        ],
+        "reason": "The accel GPU deployment is network-isolated and the vulnerable handshake path is reachable only from trusted inference workers; ingress ACLs and runtime monitoring are in place.",
+        "expires_at": "2027-12-02T00:00:00+08:00"
+      }
+    ]
+  },
+  "suites": [
+    {
+      "suite_id": "atlas-mesh:accel",
+      "label": "GPU-accelerated data plane (extra accel)",
+      "combination": [
+        "accel"
+      ],
+      "decision": "pass",
+      "release_eligible": true,
+      "blockers": [],
+      "boundary": {
+        "directory_dependency": {
+          "stage": "directory_dependency",
+          "kind": "pyproject.optional-dependencies",
+          "reference": "examples/suite-matrix/pyproject.toml",
+          "detail": {
+            "project_dir": "examples/suite-matrix",
+            "selected_extras": [
+              "accel"
+            ],
+            "extra_requirements": {
+              "accel": [
+                "edge-mesh==1.8.0",
+                "gpu-bridge==0.9.2"
+              ]
+            },
+            "declared_extra_names": [
+              "accel",
+              "lite"
+            ]
+          }
+        },
+        "environment_resolution": {
+          "stage": "environment_resolution",
+          "kind": "resolved-environment-manifest",
+          "reference": "examples/suite-matrix/environments/accel.toml",
+          "detail": {
+            "packages": [
+              {
+                "name": "click",
+                "version": "8.1.7"
+              },
+              {
+                "name": "edge-mesh",
+                "version": "1.8.0"
+              },
+              {
+                "name": "gpu-bridge",
+                "version": "0.9.2"
+              }
+            ],
+            "build_environment": {
+              "builder": "github-actions",
+              "implementation": "cpython",
+              "python_version": "3.12.13",
+              "platform": "linux-x86_64",
+              "resolver": "pip-audit VirtualEnv dry-run report",
+              "status": "recognized",
+              "recognition_reasons": []
+            }
+          }
+        },
+        "approval": {
+          "stage": "approval",
+          "kind": "waiver-scope",
+          "reference": "examples/suite-matrix/waiver-accel.toml",
+          "detail": {
+            "waiver_id": "WAIVER-ATLAS-2026-007",
+            "scopes_targeting_suite": [
+              {
+                "scope_index": 0,
+                "suite_id": "atlas-mesh:accel",
+                "combination": null,
+                "vuln_ids": [
+                  "ADV-ATLAS-2026-007",
+                  "CVE-2026-51824"
+                ],
+                "reason": "The accel GPU deployment is network-isolated and the vulnerable handshake path is reachable only from trusted inference workers; ingress ACLs and runtime monitoring are in place.",
+                "active": true,
+                "expires_at": "2027-12-02T00:00:00+08:00"
+              }
+            ]
+          }
+        }
+      },
+      "environment": {
+        "builder": "github-actions",
+        "implementation": "cpython",
+        "python_version": "3.12.13",
+        "platform": "linux-x86_64",
+        "resolver": "pip-audit VirtualEnv dry-run report",
+        "status": "recognized",
+        "recognition_reasons": []
+      },
+      "findings": [
+        {
+          "suite_id": "atlas-mesh:accel",
+          "package": {
+            "name": "edge-mesh",
+            "canonical_name": "edge-mesh",
+            "version": "1.8.0"
+          },
+          "use": {
+            "name": "edge-mesh",
+            "version": "1.8.0",
+            "role": "gpu-dataplane",
+            "extra": "accel",
+            "purpose": "Forwards GPU tensor frames between inference workers over the mesh data plane."
+          },
+          "vulnerability": {
+            "id": "ADV-ATLAS-2026-007",
+            "aliases": [
+              "CVE-2026-51824"
+            ],
+            "description": "edge-mesh 1.8.0 的邻居通告握手帧解析存在越界读：畸形帧可导致进程崩溃，并可能泄露相邻内存。该物理包在 accel 组合中承担 GPU 数据面转发（gpu-dataplane），在 lite 组合中承担 CPU 控制面路由（cpu-control-plane），两条相互独立的调用路径都会触发同一条漏洞记录。",
+            "fix_versions": [
+              "1.9.0"
+            ]
+          },
+          "disposition": "waived",
+          "waiver_id": "WAIVER-ATLAS-2026-007",
+          "waiver_reason": "The accel GPU deployment is network-isolated and the vulnerable handshake path is reachable only from trusted inference workers; ingress ACLs and runtime monitoring are in place."
+        }
+      ]
+    },
+    {
+      "suite_id": "atlas-mesh:lite",
+      "label": "CPU-only control plane (extra lite)",
+      "combination": [
+        "lite"
+      ],
+      "decision": "fail",
+      "release_eligible": false,
+      "blockers": [
+        "atlas-mesh:lite: unrecognized build environment (unknown Python implementation: 'atlas-py'; unparseable Python version: 'unknown'; unrecognized platform tag: 'atlas-node-7'); the resolved environment cannot be verified",
+        "atlas-mesh:lite: open vulnerability ADV-ATLAS-2026-007 in edge-mesh==1.8.0 is not covered by an active waiver scope"
+      ],
+      "boundary": {
+        "directory_dependency": {
+          "stage": "directory_dependency",
+          "kind": "pyproject.optional-dependencies",
+          "reference": "examples/suite-matrix/pyproject.toml",
+          "detail": {
+            "project_dir": "examples/suite-matrix",
+            "selected_extras": [
+              "lite"
+            ],
+            "extra_requirements": {
+              "lite": [
+                "edge-mesh==1.8.0",
+                "cpu-router==2.1.0"
+              ]
+            },
+            "declared_extra_names": [
+              "accel",
+              "lite"
+            ]
+          }
+        },
+        "environment_resolution": {
+          "stage": "environment_resolution",
+          "kind": "resolved-environment-manifest",
+          "reference": "examples/suite-matrix/environments/lite.toml",
+          "detail": {
+            "packages": [
+              {
+                "name": "click",
+                "version": "8.1.7"
+              },
+              {
+                "name": "edge-mesh",
+                "version": "1.8.0"
+              },
+              {
+                "name": "cpu-router",
+                "version": "2.1.0"
+              }
+            ],
+            "build_environment": {
+              "builder": "atlas-build-cluster",
+              "implementation": "atlas-py",
+              "python_version": "unknown",
+              "platform": "atlas-node-7",
+              "resolver": "cluster hand-off manifest",
+              "status": "unrecognized",
+              "recognition_reasons": [
+                "unknown Python implementation: 'atlas-py'",
+                "unparseable Python version: 'unknown'",
+                "unrecognized platform tag: 'atlas-node-7'"
+              ]
+            }
+          }
+        },
+        "approval": {
+          "stage": "approval",
+          "kind": "waiver-scope",
+          "reference": "examples/suite-matrix/waiver-accel.toml",
+          "detail": {
+            "waiver_id": "WAIVER-ATLAS-2026-007",
+            "scopes_targeting_suite": []
+          }
+        }
+      },
+      "environment": {
+        "builder": "atlas-build-cluster",
+        "implementation": "atlas-py",
+        "python_version": "unknown",
+        "platform": "atlas-node-7",
+        "resolver": "cluster hand-off manifest",
+        "status": "unrecognized",
+        "recognition_reasons": [
+          "unknown Python implementation: 'atlas-py'",
+          "unparseable Python version: 'unknown'",
+          "unrecognized platform tag: 'atlas-node-7'"
+        ]
+      },
+      "findings": [
+        {
+          "suite_id": "atlas-mesh:lite",
+          "package": {
+            "name": "edge-mesh",
+            "canonical_name": "edge-mesh",
+            "version": "1.8.0"
+          },
+          "use": {
+            "name": "edge-mesh",
+            "version": "1.8.0",
+            "role": "cpu-control-plane",
+            "extra": "lite",
+            "purpose": "Routes neighbor announcements and control messages on the CPU gateway."
+          },
+          "vulnerability": {
+            "id": "ADV-ATLAS-2026-007",
+            "aliases": [
+              "CVE-2026-51824"
+            ],
+            "description": "edge-mesh 1.8.0 的邻居通告握手帧解析存在越界读：畸形帧可导致进程崩溃，并可能泄露相邻内存。该物理包在 accel 组合中承担 GPU 数据面转发（gpu-dataplane），在 lite 组合中承担 CPU 控制面路由（cpu-control-plane），两条相互独立的调用路径都会触发同一条漏洞记录。",
+            "fix_versions": [
+              "1.9.0"
+            ]
+          },
+          "disposition": "open",
+          "waiver_id": null,
+          "waiver_reason": null
+        }
+      ]
+    }
+  ],
+  "vulnerability_summary": [
+    {
+      "id": "ADV-ATLAS-2026-007",
+      "aliases": [
+        "CVE-2026-51824"
+      ],
+      "description": "edge-mesh 1.8.0 的邻居通告握手帧解析存在越界读：畸形帧可导致进程崩溃，并可能泄露相邻内存。该物理包在 accel 组合中承担 GPU 数据面转发（gpu-dataplane），在 lite 组合中承担 CPU 控制面路由（cpu-control-plane），两条相互独立的调用路径都会触发同一条漏洞记录。",
+      "description_variants": [
+        "edge-mesh 1.8.0 的邻居通告握手帧解析存在越界读：畸形帧可导致进程崩溃，并可能泄露相邻内存。该物理包在 accel 组合中承担 GPU 数据面转发（gpu-dataplane），在 lite 组合中承担 CPU 控制面路由（cpu-control-plane），两条相互独立的调用路径都会触发同一条漏洞记录。"
+      ],
+      "fix_versions": [
+        "1.9.0"
+      ],
+      "occurrences": [
+        {
+          "suite_id": "atlas-mesh:accel",
+          "package": "edge-mesh",
+          "version": "1.8.0",
+          "role": "gpu-dataplane",
+          "extra": "accel",
+          "disposition": "waived",
+          "waiver_id": "WAIVER-ATLAS-2026-007"
+        },
+        {
+          "suite_id": "atlas-mesh:lite",
+          "package": "edge-mesh",
+          "version": "1.8.0",
+          "role": "cpu-control-plane",
+          "extra": "lite",
+          "disposition": "open",
+          "waiver_id": null
+        }
+      ],
+      "eligibility": {
+        "atlas-mesh:accel": "waived:WAIVER-ATLAS-2026-007",
+        "atlas-mesh:lite": "open"
+      }
+    }
+  ],
+  "gate": {
+    "status": "fail",
+    "approved_suite_ids": [
+      "atlas-mesh:accel"
+    ],
+    "blocked_suite_ids": [
+      "atlas-mesh:lite"
+    ],
+    "reasons": [
+      "atlas-mesh:lite: unrecognized build environment (unknown Python implementation: 'atlas-py'; unparseable Python version: 'unknown'; unrecognized platform tag: 'atlas-node-7'); the resolved environment cannot be verified",
+      "atlas-mesh:lite: open vulnerability ADV-ATLAS-2026-007 in edge-mesh==1.8.0 is not covered by an active waiver scope"
+    ]
+  },
+  "options": {
+    "allow_unrecognized_environment": false
+  }
+}

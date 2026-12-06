@@ -1,0 +1,12 @@
+schema = "pip-audit-waiver/v1"
+waiver_id = "WAIVER-ATLAS-2026-007"
+title = "Risk acceptance for ADV-ATLAS-2026-007 in the accel (GPU) combination only"
+signer = "R. Chen, Risk Acceptance Board"
+signed_at = "2026-12-02T09:30:00+08:00"
+signature = "sha256:7c1f9a2e0b4d4a6e8f1c3d5b7a9e0f2c4d6b8a1e3f5c7d9b0a2e4f6c8d1b3a5"
+
+[[scopes]]
+suite_id = "atlas-mesh:accel"
+vuln_ids = ["ADV-ATLAS-2026-007", "CVE-2026-51824"]
+reason = "The accel GPU deployment is network-isolated and the vulnerable handshake path is reachable only from trusted inference workers; ingress ACLs and runtime monitoring are in place."
+expires_at = "2027-12-02T00:00:00+08:00"

@@ -1,0 +1,57 @@
+{
+  "schema": "pip-audit-suite-signoff/v1",
+  "generated_at": "2026-12-06T17:46:01.387413+00:00",
+  "matrix": "atlas-mesh",
+  "waiver_id": "WAIVER-ATLAS-2026-007",
+  "gate": {
+    "status": "fail",
+    "approved_suite_ids": [
+      "atlas-mesh:accel"
+    ],
+    "blocked_suite_ids": [
+      "atlas-mesh:lite"
+    ],
+    "reasons": [
+      "atlas-mesh:lite: unrecognized build environment (unknown Python implementation: 'atlas-py'; unparseable Python version: 'unknown'; unrecognized platform tag: 'atlas-node-7'); the resolved environment cannot be verified",
+      "atlas-mesh:lite: open vulnerability ADV-ATLAS-2026-007 in edge-mesh==1.8.0 is not covered by an active waiver scope"
+    ]
+  },
+  "combinations": [
+    {
+      "suite_id": "atlas-mesh:accel",
+      "label": "GPU-accelerated data plane (extra accel)",
+      "combination": [
+        "accel"
+      ],
+      "decision": "pass",
+      "release_eligible": true,
+      "environment_status": "recognized",
+      "waiver_id": "WAIVER-ATLAS-2026-007",
+      "waived_vulnerability_ids": [
+        "ADV-ATLAS-2026-007"
+      ],
+      "open_vulnerability_ids": [],
+      "blockers": []
+    },
+    {
+      "suite_id": "atlas-mesh:lite",
+      "label": "CPU-only control plane (extra lite)",
+      "combination": [
+        "lite"
+      ],
+      "decision": "fail",
+      "release_eligible": false,
+      "environment_status": "unrecognized",
+      "waiver_id": "WAIVER-ATLAS-2026-007",
+      "waived_vulnerability_ids": [],
+      "open_vulnerability_ids": [
+        "ADV-ATLAS-2026-007"
+      ],
+      "blockers": [
+        "atlas-mesh:lite: unrecognized build environment (unknown Python implementation: 'atlas-py'; unparseable Python version: 'unknown'; unrecognized platform tag: 'atlas-node-7'); the resolved environment cannot be verified",
+        "atlas-mesh:lite: open vulnerability ADV-ATLAS-2026-007 in edge-mesh==1.8.0 is not covered by an active waiver scope"
+      ]
+    }
+  ],
+  "note": "Eligibility is scoped to the listed combinations only; a waiver for one combination does not cover another combination."
+}

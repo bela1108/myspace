@@ -1,0 +1,19 @@
+schema = "pip-audit-suite-matrix/v1"
+name = "atlas-mesh"
+project_dir = "."
+
+[[exclusive_groups]]
+name = "runtime"
+extras = ["accel", "lite"]
+
+[[suites]]
+id = "atlas-mesh:accel"
+label = "GPU-accelerated data plane (extra accel)"
+extras = ["accel"]
+environment = "environments/accel.toml"
+
+[[suites]]
+id = "atlas-mesh:lite"
+label = "CPU-only control plane (extra lite)"
+extras = ["lite"]
+environment = "environments/lite.toml"
