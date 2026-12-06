@@ -24,7 +24,13 @@ from ._impl import HookImpl
 
 
 _HookExec: TypeAlias = Callable[
-    [str, Sequence[HookImpl], Mapping[str, object], bool],
+    [
+        str,
+        Sequence[HookImpl],
+        Mapping[str, object],
+        bool,
+        Callable[[HookImpl, Mapping[str, object]], Mapping[str, object]],
+    ],
     object | list[object],
 ]
 
@@ -105,7 +111,16 @@ class HookCaller:
                 f"Hook {self.spec.name!r} is already registered "
                 f"within namespace {self.spec.namespace}"
             )
-        self.spec = HookSpec(specmodule_or_class, self.name, spec_opts)
+        spec = HookSpec(specmodule_or_class, self.name, spec_opts)
+        if spec.public_args is not None:
+            spec_args = set(spec.argnames) | set(spec.kwargnames)
+            unknown_args = spec.public_args - spec_args
+            if unknown_args:
+                raise ValueError(
+                    f"Unknown public hook argument(s) {unknown_args} for hook "
+                    f"{self.name!r}"
+                )
+        self.spec = spec
         if spec_opts.get("historic"):
             self._call_history = []
 
@@ -151,6 +166,16 @@ class HookCaller:
     def __repr__(self) -> str:
         return f"<HookCaller {self.name!r}>"
 
+    def _caller_kwargs(
+        self, hookimpl: HookImpl, kwargs: Mapping[str, object]
+    ) -> Mapping[str, object]:
+        public_args = self.spec.public_args if self.spec is not None else None
+        if hookimpl.internal or public_args is None:
+            return kwargs
+        return {
+            argname: kwargs[argname] for argname in public_args if argname in kwargs
+        }
+
     def _apply_defaults(self, kwargs: Mapping[str, object]) -> Mapping[str, object]:
         if self.spec is None or not self.spec.kwargdefaults:
             return kwargs
@@ -195,7 +220,11 @@ class HookCaller:
         firstresult = self.spec.opts.get("firstresult", False) if self.spec else False
         # Copy because plugins may register other plugins during iteration (#438).
         return self._hookexec(
-            self.name, self._hookimpls.copy(), call_kwargs, firstresult
+            self.name,
+            self._hookimpls.copy(),
+            call_kwargs,
+            firstresult,
+            self._caller_kwargs,
         )
 
     def call_historic(
@@ -219,7 +248,9 @@ class HookCaller:
         # Historizing hooks don't return results.
         # Remember firstresult isn't compatible with historic.
         # Copy because plugins may register other plugins during iteration (#438).
-        res = self._hookexec(self.name, self._hookimpls.copy(), kwargs, False)
+        res = self._hookexec(
+            self.name, self._hookimpls.copy(), kwargs, False, self._caller_kwargs
+        )
         if result_callback is None:
             return
         if isinstance(res, list):
@@ -244,6 +275,7 @@ class HookCaller:
             "trylast": False,
             "tryfirst": False,
             "specname": None,
+            "internal": False,
         }
         hookimpls = self._hookimpls.copy()
         for method in methods:
@@ -259,14 +291,18 @@ class HookCaller:
                 i -= 1
             hookimpls.insert(i + 1, hookimpl)
         firstresult = self.spec.opts.get("firstresult", False) if self.spec else False
-        return self._hookexec(self.name, hookimpls, kwargs, firstresult)
+        return self._hookexec(
+            self.name, hookimpls, kwargs, firstresult, self._caller_kwargs
+        )
 
     def _maybe_apply_history(self, method: HookImpl) -> None:
         """Apply call history to a new hookimpl if it is marked as historic."""
         if self.is_historic():
             assert self._call_history is not None
             for kwargs, result_callback in self._call_history:
-                res = self._hookexec(self.name, [method], kwargs, False)
+                res = self._hookexec(
+                    self.name, [method], kwargs, False, self._caller_kwargs
+                )
                 if res and result_callback is not None:
                     # XXX: remember firstresult isn't compat with historic
                     assert isinstance(res, list)

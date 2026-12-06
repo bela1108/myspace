@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 import inspect
 import sys
 import types
@@ -48,6 +49,7 @@ class HookspecMarker:
         historic: bool = False,
         warn_on_impl: Warning | None = None,
         warn_on_impl_args: Mapping[str, Warning] | None = None,
+        public_args: AbstractSet[str] | None = None,
     ) -> _F: ...
 
     @overload
@@ -58,6 +60,7 @@ class HookspecMarker:
         historic: bool = ...,
         warn_on_impl: Warning | None = ...,
         warn_on_impl_args: Mapping[str, Warning] | None = ...,
+        public_args: AbstractSet[str] | None = ...,
     ) -> Callable[[_F], _F]: ...
 
     def __call__(
@@ -67,6 +70,7 @@ class HookspecMarker:
         historic: bool = False,
         warn_on_impl: Warning | None = None,
         warn_on_impl_args: Mapping[str, Warning] | None = None,
+        public_args: AbstractSet[str] | None = None,
     ) -> _F | Callable[[_F], _F]:
         """If passed a function, directly sets attributes on the function
         which will make it discoverable to :meth:`PluginManager.add_hookspecs`.
@@ -93,6 +97,11 @@ class HookspecMarker:
             See :ref:`warn_on_impl`.
 
             .. versionadded:: 1.5
+
+        :param public_args:
+            If given, only these hook arguments are passed to externally
+            registered hook implementations. Internal hook implementations
+            registered with ``internal=True`` may receive all hook arguments.
         """
 
         def setattr_hookspec_opts(func: _F) -> _F:
@@ -103,6 +112,7 @@ class HookspecMarker:
                 "historic": historic,
                 "warn_on_impl": warn_on_impl,
                 "warn_on_impl_args": warn_on_impl_args,
+                "public_args": public_args,
             }
             setattr(func, self.project_name + "_spec", opts)
             return func
@@ -137,6 +147,7 @@ class HookimplMarker:
         trylast: bool = ...,
         specname: str | None = ...,
         wrapper: bool = ...,
+        internal: bool = ...,
     ) -> _F: ...
 
     @overload
@@ -149,6 +160,7 @@ class HookimplMarker:
         trylast: bool = ...,
         specname: str | None = ...,
         wrapper: bool = ...,
+        internal: bool = ...,
     ) -> Callable[[_F], _F]: ...
 
     def __call__(
@@ -160,6 +172,7 @@ class HookimplMarker:
         trylast: bool = False,
         specname: str | None = None,
         wrapper: bool = False,
+        internal: bool = False,
     ) -> _F | Callable[[_F], _F]:
         """If passed a function, directly sets attributes on the function
         which will make it discoverable to :meth:`PluginManager.register`.
@@ -208,6 +221,11 @@ class HookimplMarker:
             name when matching this hook implementation to a hook specification
             during registration. See :ref:`specname`.
 
+        :param internal:
+            If ``True``, the implementation belongs to the host application and
+            may receive hook arguments not included in the specification's
+            ``public_args``.
+
         .. versionadded:: 1.2.0
             The ``wrapper`` parameter.
         """
@@ -220,6 +238,7 @@ class HookimplMarker:
                 "tryfirst": tryfirst,
                 "trylast": trylast,
                 "specname": specname,
+                "internal": internal,
             }
             setattr(func, self.project_name + "_impl", opts)
             return func
@@ -338,6 +357,7 @@ class HookSpec:
         "name",
         "namespace",
         "opts",
+        "public_args",
         "warn_on_impl",
         "warn_on_impl_args",
     )
@@ -357,5 +377,6 @@ class HookSpec:
         defaults = inspect.unwrap(self.function).__defaults__
         self.kwargdefaults = dict(zip(self.kwargnames, defaults or ()))
         self.opts = opts
+        self.public_args = opts.get("public_args")
         self.warn_on_impl = opts.get("warn_on_impl")
         self.warn_on_impl_args = opts.get("warn_on_impl_args")

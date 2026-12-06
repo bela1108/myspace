@@ -175,17 +175,32 @@ class PluginManager:
         methods: Sequence[HookImpl],
         kwargs: Mapping[str, object],
         firstresult: bool,
+        kwargs_for_impl: Callable[
+            [HookImpl, Mapping[str, object]], Mapping[str, object]
+        ],
     ) -> object | list[object]:
         # called from all hookcaller instances.
         # enable_tracing will set its own wrapping function at self._inner_hookexec
-        return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+        return self._inner_hookexec(
+            hook_name, methods, kwargs, firstresult, kwargs_for_impl
+        )
 
-    def register(self, plugin: _Plugin, name: str | None = None) -> str | None:
+    def register(
+        self,
+        plugin: _Plugin,
+        name: str | None = None,
+        *,
+        internal: bool = False,
+    ) -> str | None:
         """Register a plugin and return its name.
 
         :param name:
             The name under which to register the plugin. If not specified, a
             name is generated using :func:`get_canonical_name`.
+
+        :param internal:
+            Whether the plugin is provided by the host application and may
+            receive hook arguments not exposed to externally registered plugins.
 
         :returns:
             The plugin name. If the name is blocked from registering, returns
@@ -222,6 +237,8 @@ class PluginManager:
             hookimpl_opts = self.parse_hookimpl_opts(plugin, attr_name)
             if hookimpl_opts is not None:
                 normalize_hookimpl_opts(hookimpl_opts)
+                if internal:
+                    hookimpl_opts["internal"] = True
                 found = _static_hook_attr(plugin, attr_name)
                 # Only reachable when a subclass overrode parse_hookimpl_opts
                 # to claim an attribute pluggy cannot bind.
@@ -464,6 +481,20 @@ class PluginManager:
                 "can not be found in the hookspec",
             )
 
+        public_args = hook.spec.public_args
+        if public_args is not None and not hookimpl.internal:
+            not_public_args = (
+                set(hookimpl.argnames) | set(hookimpl.kwargnames)
+            ) - public_args
+            if not_public_args:
+                raise PluginValidationError(
+                    hookimpl.plugin,
+                    f"Plugin {hookimpl.plugin_name!r} for hook {hook.name!r}\n"
+                    f"hookimpl definition: {_formatdef(hookimpl.function)}\n"
+                    f"Argument(s) {not_public_args} are not available to "
+                    "external hook implementations",
+                )
+
         if hook.spec.warn_on_impl_args:
             for hookimpl_argname in hookimpl.argnames + hookimpl.kwargnames:
                 argname_warning = hook.spec.warn_on_impl_args.get(hookimpl_argname)
@@ -607,10 +638,19 @@ class PluginManager:
             hook_impls: Sequence[HookImpl],
             caller_kwargs: Mapping[str, object],
             firstresult: bool,
+            kwargs_for_impl: Callable[
+                [HookImpl, Mapping[str, object]], Mapping[str, object]
+            ],
         ) -> object | list[object]:
             before(hook_name, hook_impls, caller_kwargs)
             outcome = Result.from_call(
-                lambda: oldcall(hook_name, hook_impls, caller_kwargs, firstresult)
+                lambda: oldcall(
+                    hook_name,
+                    hook_impls,
+                    caller_kwargs,
+                    firstresult,
+                    kwargs_for_impl,
+                )
             )
             after(outcome, hook_name, hook_impls, caller_kwargs)
             return outcome.get_result()

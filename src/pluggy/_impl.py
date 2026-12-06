@@ -30,6 +30,7 @@ class HookImpl:
         "argnames",
         "function",
         "hookwrapper",
+        "internal",
         "kwargnames",
         "optionalhook",
         "opts",
@@ -69,6 +70,8 @@ class HookImpl:
         #: Whether the hook implementation is an :ref:`old-style wrapper
         #: <old_style_hookwrappers>`.
         self.hookwrapper: Final = hook_impl_opts["hookwrapper"]
+        #: Whether this implementation is part of the host application.
+        self.internal: Final = hook_impl_opts["internal"]
         #: Whether validation against a hook specification is :ref:`optional
         #: <optionalhook>`.
         self.optionalhook: Final = hook_impl_opts["optionalhook"]

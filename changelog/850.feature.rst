@@ -1,0 +1,1 @@
+Hook specifications can now declare ``public_args`` so externally registered plugins only receive an explicitly allowed subset of hook arguments, while plugins registered as internal may receive the full hook payload.

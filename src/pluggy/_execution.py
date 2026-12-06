@@ -4,6 +4,7 @@ Hook call execution (multicall) machinery.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -22,6 +23,10 @@ from ._warnings import PluggyTeardownRaisedWarning
 # Need to distinguish between old- and new-style hook wrappers.
 # Wrapping with a tuple is the fastest type-safe way I found to do it.
 Teardown: TypeAlias = Generator[None, object, object]
+
+_KwargsForImpl: TypeAlias = Callable[
+    [HookImpl, Mapping[str, object]], Mapping[str, object]
+]
 
 
 def run_old_style_hookwrapper(
@@ -91,6 +96,7 @@ def _multicall(
     hook_impls: Sequence[HookImpl],
     caller_kwargs: Mapping[str, object],
     firstresult: bool,
+    kwargs_for_impl: _KwargsForImpl | None = None,
 ) -> object | list[object]:
     """Execute a call into multiple python functions/methods and return the
     result(s).
@@ -104,12 +110,17 @@ def _multicall(
     try:  # run impl and wrapper setup functions in a loop
         for hook_impl in reversed(hook_impls):
             try:
-                args = [caller_kwargs[argname] for argname in hook_impl.argnames]
+                impl_kwargs = (
+                    kwargs_for_impl(hook_impl, caller_kwargs)
+                    if kwargs_for_impl is not None
+                    else caller_kwargs
+                )
+                args = [impl_kwargs[argname] for argname in hook_impl.argnames]
                 if hook_impl.kwargnames:
                     kwargs = {
-                        argname: caller_kwargs[argname]
+                        argname: impl_kwargs[argname]
                         for argname in hook_impl.kwargnames
-                        if argname in caller_kwargs
+                        if argname in impl_kwargs
                     } or None
                 else:
                     kwargs = None

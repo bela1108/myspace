@@ -660,6 +660,41 @@ callers:
 .. versionadded:: 1.7
     Hookspec argument defaults.
 
+.. _hook_argument_visibility:
+
+Hook argument visibility
+^^^^^^^^^^^^^^^^^^^^^^^^
+A host can expose a stable subset of a hook's arguments to externally supplied
+plugins while keeping additional arguments for its own built-in plugins. Pass
+the allowed names as ``public_args`` when defining the hook specification:
+
+.. code-block:: python
+
+    @hookspec(public_args={"contract_type"})
+    def review_contract(contract_type, participants, review_notes):
+        pass
+
+
+    class ExternalPlugin:
+        @hookimpl
+        def review_contract(self, contract_type):
+            return contract_type
+
+
+    class InternalPlugin:
+        @hookimpl
+        def review_contract(self, contract_type, participants, review_notes):
+            return contract_type, participants, review_notes
+
+
+    pm.register(ExternalPlugin())
+    pm.register(InternalPlugin(), internal=True)
+
+External implementations can only declare and receive arguments named in
+``public_args``. Pluggy applies the same filtering to wrappers and to historic
+calls replayed during registration, so an external implementation cannot obtain
+internal values through those paths.
+
 .. _firstresult:
 
 First result only

@@ -5,6 +5,7 @@ Configuration types for hook specifications and implementations.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from typing import TypedDict
 
 
@@ -22,6 +23,9 @@ class HookspecOpts(TypedDict):
     #:
     #: .. versionadded:: 1.5
     warn_on_impl_args: Mapping[str, Warning] | None
+    #: Names of arguments which may be passed to externally registered
+    #: hook implementations. Arguments not listed remain internal.
+    public_args: AbstractSet[str] | None
 
 
 class HookimplOpts(TypedDict):
@@ -43,6 +47,9 @@ class HookimplOpts(TypedDict):
     trylast: bool
     #: The name of the hook specification to match, see :ref:`specname`.
     specname: str | None
+    #: Whether the implementation belongs to the host application and may
+    #: receive arguments which are not public to externally registered plugins.
+    internal: bool
 
 
 def normalize_hookimpl_opts(opts: HookimplOpts) -> None:
@@ -52,3 +59,4 @@ def normalize_hookimpl_opts(opts: HookimplOpts) -> None:
     opts.setdefault("hookwrapper", False)
     opts.setdefault("optionalhook", False)
     opts.setdefault("specname", None)
+    opts.setdefault("internal", False)
