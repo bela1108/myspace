@@ -3,6 +3,14 @@ Changelog
 
 ## Master
 
+* Serialize tasks and results using a metadata envelope. Queue inspection
+  (`pending()`, `scheduled()`, stats dashboards and backup listings) reads
+  only the envelope header and never invokes the deserializer. Payloads are
+  decoded only for explicitly permitted purposes, and the allowed purposes
+  are preserved across scheduling, retries and result recovery. Legacy
+  records remain readable through registered legacy channels; unknown
+  formats produce a stable metadata summary.
+
 [View commits](https://github.com/coleifer/huey/compare/3.5.4...master)
 
 ## 3.5.4

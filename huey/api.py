@@ -26,7 +26,15 @@ from huey.exceptions import TaskException
 from huey.exceptions import TaskLockedException
 from huey.exceptions import TaskTimeout
 from huey.registry import Registry
+from huey.serializer import DEFAULT_TASK_PURPOSES
+from huey.serializer import KIND_RESULT
+from huey.serializer import KIND_TASK
+from huey.serializer import PURPOSE_BACKUP
+from huey.serializer import PURPOSE_CONSUMER
+from huey.serializer import PURPOSE_PUBLIC
 from huey.serializer import Serializer
+from huey.serializer import TaskSummary
+from huey.serializer import normalize_purposes
 from huey.storage import BlackHoleStorage
 from huey.storage import CySqliteStorage
 from huey.storage import FileStorage
@@ -169,7 +177,8 @@ class Huey(object):
         return Consumer(self, **options)
 
     def task(self, retries=0, retry_delay=0, retry_backoff=0, priority=None,
-             context=False, name=None, expires=None, timeout=None, **kwargs):
+             context=False, name=None, expires=None, timeout=None,
+             purposes=None, **kwargs):
         TaskWrapper = self.task_wrapper_class
         def decorator(func):
             return TaskWrapper(
@@ -183,12 +192,13 @@ class Huey(object):
                 default_priority=priority,
                 default_expires=expires,
                 default_timeout=timeout,
+                default_purposes=purposes,
                 **kwargs)
         return decorator
 
     def periodic_task(self, validate_datetime, retries=0, retry_delay=0,
                       retry_backoff=0, priority=None, context=False, name=None,
-                      expires=None, timeout=None, **kwargs):
+                      expires=None, timeout=None, purposes=None, **kwargs):
         TaskWrapper = self.task_wrapper_class
         def decorator(func):
             def method_validate(self, timestamp):
@@ -205,6 +215,7 @@ class Huey(object):
                 default_priority=priority,
                 default_expires=expires,
                 default_timeout=timeout,
+                default_purposes=purposes,
                 validate_datetime=method_validate,
                 task_base=PeriodicTask,
                 **kwargs)
@@ -293,19 +304,133 @@ class Huey(object):
     def _emit(self, signal, task, *args, **kwargs):
         self._signal.send(signal, task, *args, **kwargs)
 
-    def serialize_task(self, task):
+    def serialize_task(self, task, purposes=None, allowed_purposes=None):
+        task = self._materialize_shell(task)
+        if purposes is None and allowed_purposes is not None:
+            purposes = allowed_purposes
+        if purposes is not None:
+            task.purposes = normalize_purposes(purposes)
+        metadata = self._task_metadata(task)
+        purposes = task.purposes or DEFAULT_TASK_PURPOSES
         message = self._registry.create_message(task)
-        return self.serializer.serialize(message)
+        return self.serializer.serialize(
+            message, metadata=metadata, purposes=purposes)
 
-    def deserialize_task(self, data):
-        message = self.serializer.deserialize(data)
-        return self._registry.create_task(message)
+    def _task_metadata(self, task):
+        metadata = {
+            'version': 1,
+            'kind': KIND_TASK,
+            'id': task.id,
+            'name': type(task).__name__,
+            'type': type(task).__name__,
+            'task': self._registry.task_to_string(type(task)),
+            'eta': task.eta,
+            'retries': task.retries,
+            'retry_delay': task.retry_delay,
+            'retry_backoff': task.retry_backoff,
+            'priority': task.priority,
+            'expires': task.expires,
+            'expires_resolved': task.expires_resolved,
+            'timeout': task.timeout,
+            'on_complete': task.on_complete is not None,
+            'on_error': task.on_error is not None,
+            'chord': bool(task.chord_config),
+        }
+        return metadata
 
-    def enqueue(self, task):
+    def deserialize_task(self, data, purpose=None, envelope=None):
+        envelope = envelope or self.serializer.read(data)
+        message = self.serializer.deserialize(data, purpose=purpose)
+        task = self._registry.create_task(message)
+        if message.purposes is not None:
+            task.purposes = normalize_purposes(message.purposes)
+        elif task.purposes is None:
+            task.purposes = DEFAULT_TASK_PURPOSES
+        return task
+
+    def read_task_metadata(self, data, purpose=PURPOSE_PUBLIC):
+        """Read the stable, code-free summary of a serialized record.
+
+        The payload is never deserialized, regardless of the purpose passed.
+        The *purpose* argument documents the audience requesting the data and
+        is intentionally not allowed to unlock payload bytes.
+        """
+        return self.serializer.read(data).summary()
+
+    read_task_summary = read_task_metadata
+    peek_task = read_task_metadata
+    peek_task_metadata = read_task_metadata
+
+    def safe_read(self, data):
+        return self.serializer.read(data)
+
+    def _materialize_shell(self, task):
+        data = getattr(task, '_shell_data', None)
+        if data is None or isinstance(task, TaskSummary):
+            return task
+        envelope = getattr(task, '_shell_envelope', None)
+        return self.deserialize_task(data, purpose=PURPOSE_CONSUMER,
+                                     envelope=envelope)
+
+    def _task_shell(self, data):
+        envelope = self.serializer.read(data)
+        if envelope.legacy:
+            return envelope.summary()
+        meta = envelope.metadata
+        task_str = meta.get('task')
+        TaskClass = self._registry._registry.get(task_str)
+        if TaskClass is None:
+            return None  # Match historical behavior: skip unregistered tasks.
+        try:
+            task = TaskClass(
+                (),
+                {},
+                id=meta.get('id'),
+                eta=meta.get('eta'),
+                retries=meta.get('retries'),
+                retry_delay=meta.get('retry_delay'),
+                retry_backoff=meta.get('retry_backoff'),
+                priority=meta.get('priority'),
+                expires=meta.get('expires'),
+                expires_resolved=meta.get('expires_resolved'),
+                timeout=meta.get('timeout'),
+                purposes=envelope.purposes or DEFAULT_TASK_PURPOSES)
+        except Exception:
+            logger.exception('Unable to build task metadata summary.')
+            return envelope.summary()
+
+        task._shell_data = data
+        task._shell_envelope = envelope
+        task.execute = self._shell_executor(task)
+        return task
+
+    def _shell_executor(self, shell):
+        huey = self
+        def execute():
+            return huey._materialize_shell(shell).execute()
+        return execute
+
+    def _task_shells(self, messages):
+        accum = []
+        for msg in messages:
+            shell = self._task_shell(msg)
+            if shell is not None:
+                accum.append(shell)
+        return accum
+
+    def enqueue(self, task, purposes=None, allowed_purposes=None):
         if isinstance(task, group):
-            return ResultGroup([self.enqueue(t) for t in task.tasks])
+            return ResultGroup([self.enqueue(t, purposes=purposes,
+                                             allowed_purposes=allowed_purposes)
+                                for t in task.tasks])
         elif isinstance(task, chord):
             return self._enqueue_chord(task)
+
+        task = self._materialize_shell(task)
+        if purposes is None and allowed_purposes is not None:
+            purposes = allowed_purposes
+        if purposes is not None:
+            task.purposes = normalize_purposes(purposes)
 
         # Resolve the expiration time when the task is enqueued.
         if task.expires:
@@ -370,17 +495,40 @@ class Huey(object):
             task = task.on_complete
         return results
 
-    def dequeue(self):
+    def dequeue(self, purpose=PURPOSE_CONSUMER):
         data = self.storage.dequeue()
         if data is not None:
-            return self.deserialize_task(data)
+            return self.deserialize_task(data, purpose=purpose)
+
+    def dequeue_raw(self):
+        """Remove and return the next record without decoding its payload."""
+        return self.storage.dequeue()
+
+    def backup_dequeue(self):
+        """Disaster-recovery alias for :meth:`dequeue_raw`."""
+        return self.dequeue_raw()
+
+    def safe_deserialize(self, data, purpose=None):
+        """Decode when permitted, otherwise return a stable summary."""
+        envelope = self.serializer.read(data)
+        allowed = (envelope.allows(purpose) if not envelope.legacy else
+                   self.serializer._legacy_allows(envelope, purpose))
+        if not allowed:
+            return envelope.summary()
+        if not envelope.legacy and envelope.metadata.get('kind') == KIND_TASK:
+            return self.deserialize_task(envelope, purpose=purpose,
+                                         envelope=envelope)
+        return self.serializer.deserialize(envelope, purpose=purpose)
 
     def put(self, key, data):
         return self.storage.put_data(key, self.serializer.serialize(data))
 
-    def put_result(self, key, data):
-        return self.storage.put_data(key, self.serializer.serialize(data),
-                                     is_result=True)
+    def put_result(self, key, data, purposes=None):
+        metadata = {'version': 1, 'kind': KIND_RESULT, 'id': key}
+        return self.storage.put_data(
+            key, self.serializer.serialize(data, metadata=metadata,
+                                           purposes=purposes),
+            is_result=True)
 
     def put_if_empty(self, key, data, ttl=None):
         return self.storage.put_if_empty(key, self.serializer.serialize(data),
@@ -392,13 +540,21 @@ class Huey(object):
         else:
             return self.storage.pop_data(key)
 
-    def get(self, key, peek=False):
+    def get(self, key, peek=False, purpose=None):
         data = self.get_raw(key, peek)
         if data is not EmptyData:
-            return self.serializer.deserialize(data)
+            return self.serializer.deserialize(data, purpose=purpose)
 
     def delete(self, key):
         return self.storage.delete_data(key)
+
+    def get_metadata(self, key, peek=False):
+        """Return the stable envelope summary for a stored value."""
+        data = self.get_raw(key, peek)
+        if data is not EmptyData:
+            return self.serializer.read(data).summary()
+
+    get_summary = get_metadata
 
     def _timeout_context(self, task):
         if not task.timeout or self._timeout_handler is None:
@@ -411,6 +567,8 @@ class Huey(object):
                 datetime.datetime.now())
 
     def execute(self, task, timestamp=None):
+        if getattr(task, '_shell_data', None) is not None:
+            task = self._materialize_shell(task)
         if timestamp is None:
             timestamp = self._get_timestamp()
 
@@ -511,7 +669,8 @@ class Huey(object):
         store = self.results and not isinstance(task, PeriodicTask)
         if exception is None:
             if store and (task_value is not None or self.store_none):
-                self.put_result(task.id, task_value)
+                self.put_result(task.id, task_value,
+                                purposes=task.purposes)
             self._run_post_execute(task, task_value, exception)
             self._emit(S.SIGNAL_COMPLETE, task)
             if task.on_complete:
@@ -527,7 +686,8 @@ class Huey(object):
                 error = Error(self.build_error_result(task, exception))
                 next_task = task if store else None
                 while next_task is not None:
-                    self.put_result(next_task.id, error)
+                    self.put_result(next_task.id, error,
+                                    purposes=next_task.purposes)
                     next_task = next_task.on_complete if final else None
             self._run_post_execute(task, task_value, exception)
             if surface and task.on_error:
@@ -702,16 +862,17 @@ class Huey(object):
         logger.info('Added task %s to schedule, eta %s', task.id, eta)
         self._emit(S.SIGNAL_SCHEDULED, task)
 
-    def read_schedule(self, timestamp=None):
+    def read_schedule(self, timestamp=None, purpose=PURPOSE_CONSUMER):
         if timestamp is None:
             timestamp = self._get_timestamp()
-        return self._deserialize_all(self.storage.read_schedule(timestamp))
+        return self._deserialize_all(self.storage.read_schedule(timestamp),
+                                     purpose=purpose)
 
-    def _deserialize_all(self, messages):
+    def _deserialize_all(self, messages, purpose=PURPOSE_CONSUMER):
         accum = []
         for msg in messages:
             try:
-                accum.append(self.deserialize_task(msg))
+                accum.append(self.deserialize_task(msg, purpose=purpose))
             except Exception:
                 logger.exception('Unable to deserialize task.')
         return accum
@@ -727,14 +888,58 @@ class Huey(object):
             timestamp = self._get_timestamp()
         return task.eta is None or task.eta <= timestamp
 
-    def pending(self, limit=None):
-        return self._deserialize_all(self.storage.enqueued_items(limit))
+    def pending(self, limit=None, purpose=None, metadata=False):
+        items = self.storage.enqueued_items(limit)
+        if metadata or self._metadata_only(purpose):
+            return [self.read_task_metadata(item, purpose) for item in items]
+        return self._task_shells(items)
+
+    def pending_metadata(self, limit=None, purpose=PURPOSE_PUBLIC):
+        return [self.read_task_metadata(item, purpose)
+                for item in self.storage.enqueued_items(limit)]
+
+    pending_summaries = pending_metadata
 
     def pending_count(self):
         return self.storage.queue_size()
 
-    def scheduled(self, limit=None):
-        return self._deserialize_all(self.storage.scheduled_items(limit))
+    def scheduled(self, limit=None, purpose=None, metadata=False):
+        items = self.storage.scheduled_items(limit)
+        if metadata or self._metadata_only(purpose):
+            return [self.read_task_metadata(item, purpose) for item in items]
+        return self._task_shells(items)
+
+    def scheduled_metadata(self, limit=None, purpose=PURPOSE_PUBLIC):
+        return [self.read_task_metadata(item, purpose)
+                for item in self.storage.scheduled_items(limit)]
+
+    scheduled_summaries = scheduled_metadata
+
+    def _metadata_only(self, purpose):
+        if purpose is None:
+            return False
+        normalized = normalize_purposes((purpose,))
+        return bool(normalized & {PURPOSE_PUBLIC, PURPOSE_BACKUP})
+
+    def backup_items(self, limit=None, include_scheduled=True):
+        """Return raw serialized records without decoding their payloads."""
+        items = list(self.storage.enqueued_items(limit))
+        if include_scheduled:
+            items.extend(self.storage.scheduled_items(limit))
+        return items
+
+    def backup_list(self, limit=None, include_scheduled=True,
+                    purpose=PURPOSE_BACKUP):
+        """Metadata-only listing for disaster-recovery/backup processes."""
+        items = self.backup_items(limit, include_scheduled)
+        return [self.read_task_metadata(item, purpose) for item in items]
+
+    backup_records = backup_items
+
+    def restore_items(self, items):
+        """Re-enqueue raw records unchanged, preserving their purposes."""
+        for data in items:
+            self.storage.enqueue(data)
 
     def scheduled_count(self):
         return self.storage.schedule_size()
@@ -803,7 +1008,8 @@ class Task(object):
     def __init__(self, args=None, kwargs=None, id=None, eta=None, retries=None,
                  retry_delay=None, priority=None, expires=None,
                  on_complete=None, on_error=None, expires_resolved=None,
-                 timeout=None, chord_config=None, retry_backoff=None):
+                 timeout=None, chord_config=None, retry_backoff=None,
+                 purposes=None):
         self.name = type(self).__name__
         self.args = () if args is None else args
         self.kwargs = {} if kwargs is None else kwargs
@@ -821,6 +1027,8 @@ class Task(object):
         self.expires_resolved = expires_resolved
         self.timeout = timeout if timeout is not None else self.default_timeout
         self.chord_config = chord_config
+        self.purposes = purposes if purposes is not None else \
+            getattr(type(self), 'default_purposes', None)
         self._deadline = None
 
         self.on_complete = on_complete
@@ -829,6 +1037,14 @@ class Task(object):
     @property
     def data(self):
         return (self.args, self.kwargs)
+
+    @property
+    def allowed_purposes(self):
+        return self.purposes
+
+    @allowed_purposes.setter
+    def allowed_purposes(self, value):
+        self.purposes = value
 
     def __repr__(self):
         rep = '%s.%s: %s' % (self.__module__, self.name, self.id)
@@ -998,7 +1214,8 @@ class TaskWrapper(object):
 
     def schedule(self, args=None, kwargs=None, eta=None, delay=None,
                  priority=None, retries=None, retry_delay=None,
-                 retry_backoff=None, expires=None, timeout=None, id=None):
+                 retry_backoff=None, expires=None, timeout=None, id=None,
+                 purposes=None):
         if eta is None and delay is None:
             if isinstance(args, (int, float)):
                 delay = args
@@ -1024,7 +1241,8 @@ class TaskWrapper(object):
             retry_backoff=retry_backoff,
             priority=priority,
             expires=expires,
-            timeout=timeout)
+            timeout=timeout,
+            purposes=purposes)
         return self.huey.enqueue(task)
 
     def _apply(self, it):
@@ -1057,7 +1275,8 @@ class TaskWrapper(object):
                                retry_backoff=kwargs.pop('retry_backoff', None),
                                priority=kwargs.pop('priority', None),
                                expires=kwargs.pop('expires', None),
-                               timeout=kwargs.pop('timeout', None))
+                               timeout=kwargs.pop('timeout', None),
+                               purposes=kwargs.pop('purposes', None))
 
 
 class TaskLock(object):
@@ -1230,7 +1449,8 @@ class Result(object):
             res = self.huey.get_raw(task_id, peek=preserve)
 
             if res is not EmptyData:
-                self._result = self.huey.serializer.deserialize(res)
+                self._result = self.huey.serializer.deserialize(
+                    res, purpose=PURPOSE_CONSUMER)
                 return self._result
             else:
                 return res
@@ -1298,7 +1518,8 @@ class Result(object):
             timeout=self.task.timeout,
             chord_config=self.task.chord_config,
             on_complete=on_complete,
-            on_error=on_error)
+            on_error=on_error,
+            purposes=getattr(self.task, 'purposes', None))
         return self.huey.enqueue(task)
 
     def reset(self):

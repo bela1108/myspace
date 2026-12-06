@@ -25,6 +25,37 @@ The full list of signals and their ordering is in :ref:`signals`. Signals
 fire in the process that runs the task, so the recording handlers must be
 registered in a module the consumer imports.
 
+Metadata-only inspection
+------------------------
+
+Serialized tasks and results use an envelope: a small, code-free JSON header
+plus an opaque payload.  Listing APIs read only the header, so they never
+unpickle a task argument or execute a result payload:
+
+* :py:meth:`Huey.pending` and :py:meth:`Huey.scheduled` return task handles
+  whose id, type and scheduling metadata come from the header.  Accessing the
+  full payload (for example, by passing the handle to :py:meth:`Huey.execute`)
+  decodes it on demand.
+* :py:meth:`Huey.pending_metadata`, :py:meth:`Huey.scheduled_metadata` and
+  :py:meth:`Huey.backup_list` return stable summaries without decoding the
+  payload.  These are suitable for dashboards, health checks and disaster-recovery
+  exports.
+* :py:meth:`Huey.backup_items` returns raw records that can be re-enqueued
+  unchanged with :py:meth:`Huey.restore_items`; the allowed purposes travel
+  with the record.
+
+Internal consumers pass an explicit purpose when decoding.  Public and backup
+purposes never unlock a payload.  Legacy records from older Huey versions can
+still be consumed through registered legacy channels; when a record's format
+or permissions are unclear, callers receive a stable summary only.
+
+The allowed purposes can be set when defining or enqueueing a task, and are
+carried forward unchanged when the task is re-scheduled or retried::
+
+    @huey.task(purposes={'consumer'})
+    def restricted_task(payload):
+        ...
+
 Counters from signals
 ---------------------
 

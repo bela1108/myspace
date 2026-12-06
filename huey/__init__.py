@@ -18,5 +18,15 @@ from huey.api import crontab
 from huey.api import group
 from huey.exceptions import CancelExecution
 from huey.exceptions import RetryTask
+from huey.exceptions import SerializationPermissionError
+from huey.exceptions import UnsupportedSerialization
+from huey.serializer import PURPOSE_BACKUP
+from huey.serializer import PURPOSE_CONSUMER
+from huey.serializer import PURPOSE_PUBLIC
+from huey.serializer import PURPOSE_RESULT
+from huey.serializer import Serializer
+from huey.serializer import SignedSerializer
+from huey.serializer import TaskEnvelope
+from huey.serializer import TaskSummary
 from huey.utils import Error
 from huey.utils import SKIPPED

@@ -371,16 +371,17 @@ def live_counts(huey):
 
 def pending_tasks(huey, limit=50):
     try:
-        return [{'task': type(t).__name__, 'id': t.id, 'priority': t.priority,
-                 'eta': t.eta} for t in huey.pending(limit)]
+        return [{'task': t['name'] or t['task'], 'id': t['id'],
+                 'priority': t['priority'], 'eta': t['eta']}
+                for t in huey.pending_metadata(limit)]
     except Exception:
         return []
 
 
 def scheduled_tasks(huey, limit=50):
     try:
-        return [{'task': type(t).__name__, 'id': t.id, 'eta': t.eta}
-                for t in huey.scheduled(limit)]
+        return [{'task': t['name'] or t['task'], 'id': t['id'], 'eta': t['eta']}
+                for t in huey.scheduled_metadata(limit)]
     except Exception:
         return []
 

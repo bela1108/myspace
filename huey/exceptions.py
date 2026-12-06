@@ -1,4 +1,29 @@
 class HueyException(Exception): pass
+
+class SerializationPermissionError(HueyException, PermissionError):
+    """Raised when a serialized payload is not permitted for the purpose
+    requested by the caller.  Inherits from ``PermissionError`` so callers
+    can use either the Huey or the standard exception hierarchy."""
+    def __init__(self, purpose=None, allowed=None):
+        self.purpose = purpose
+        self.allowed = tuple(sorted(allowed or ()))
+        message = 'payload may not be deserialized for purpose %r' % purpose
+        if self.allowed:
+            message += ' (allowed: %s)' % ', '.join(self.allowed)
+        super(SerializationPermissionError, self).__init__(message)
+
+# Compatibility-friendly alias.
+PurposeNotAllowed = SerializationPermissionError
+
+class UnsupportedSerialization(HueyException):
+    """Raised for legacy or unknown serialization formats which have no
+    registered decoder.  Callers doing a best-effort inspection should use
+    :meth:`Serializer.read` and inspect the stable summary instead."""
+    def __init__(self, channel=None):
+        self.channel = channel
+        super(UnsupportedSerialization, self).__init__(
+            'no decoder registered for serialization channel %r' % channel)
+
 class ConfigurationError(HueyException): pass
 class TaskLockedException(HueyException): pass
 class ResultTimeout(HueyException): pass

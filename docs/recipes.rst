@@ -65,19 +65,19 @@ You can also inspect the actual tasks in the queue:
 
 .. code-block:: python
 
-    # List all pending tasks (deserializes each one, can be expensive).
+    # List pending task metadata without decoding any task payload.
     for task in huey.pending():
-        print(task.name, task.id, task.args)
+        print(task.name, task.id)
 
     # List all scheduled tasks.
     for task in huey.scheduled():
         print(task.name, task.id, task.eta)
 
 .. note::
-    :py:meth:`Huey.pending` and :py:meth:`Huey.scheduled` deserialize every
-    task in the queue, which can be slow if the queue is very large. Use
-    :py:meth:`Huey.pending_count` and :py:meth:`Huey.scheduled_count` when you
-    only need the count.
+    :py:meth:`Huey.pending` and :py:meth:`Huey.scheduled` read envelope
+    metadata only; the task payload is decoded lazily if it is passed to the
+    consumer.  Use :py:meth:`Huey.pending_count` and
+    :py:meth:`Huey.scheduled_count` when you only need the count.
 
 
 .. _recipe-task-metrics:
