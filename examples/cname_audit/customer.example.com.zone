@@ -1,0 +1,28 @@
+$ORIGIN customer.example.com.
+$TTL 3600
+@       IN SOA   ns1.customer.example.com. hostmaster.customer.example.com. (
+                 2026120702 ; serial
+                 3600       ; refresh
+                 600        ; retry
+                 604800     ; expire
+                 300 )      ; minimum
+@       IN NS    ns1.customer.example.com.
+@       IN NS    ns2.customer.example.com.
+ns1     IN A     192.0.2.61
+ns2     IN A     192.0.2.62
+
+; --- 不完整边界：lab 子区域已下放 NS，但子区域文件尚未提供 ---
+lab     IN NS    ns1.lab.customer.example.com.
+ns1.lab IN A     192.0.2.71
+
+; 合法链落点（实际可达的授权区域记录）
+app     IN A     192.0.2.110
+app     IN AAAA  2001:db8::110
+
+; 末跳尚未交割：指向未提供、未授权的 ops.example.net
+pending IN CNAME finish.ops.example.net.
+
+; retired 已在本次切换中删除，legacy 链因此悬空
+
+; --- 独立公开记录（与任何链无关，应继续可公开）---
+docs    IN A     192.0.2.120

@@ -1,0 +1,36 @@
+$ORIGIN example.com.
+$TTL 3600
+@            IN SOA   ns1.example.com. hostmaster.example.com. (
+                      2026120701 ; serial
+                      3600       ; refresh
+                      600        ; retry
+                      604800     ; expire
+                      300 )      ; minimum
+@            IN NS    ns1.example.com.
+@            IN NS    ns2.example.com.
+ns1          IN A     192.0.2.53
+ns2          IN A     192.0.2.54
+
+; --- 父子区域交接：customer.example.com 已交割给客户运营 ---
+customer     IN NS    ns1.customer.example.com.
+customer     IN NS    ns2.customer.example.com.
+ns1.customer IN A     192.0.2.61
+ns2.customer IN A     192.0.2.62
+
+; --- 待审核的链头记录 ---
+; 合法内归属链：www -> app.customer（落点在客户获准区域内）
+www          IN CNAME app.customer.example.com.
+; 末跳尚未交割：promo -> pending.customer -> finish.ops.example.net（外部区域未提供）
+promo        IN CNAME pending.customer.example.com.
+; 落点未授权：mirror -> status.example.com（回本业务区，非客户获准区域）
+mirror       IN CNAME status.example.com.
+; 链中循环（配置事故）
+loop-a       IN CNAME loop-b.example.com.
+loop-b       IN CNAME loop-a.example.com.
+; 同名冲突：conflict 的 TXT 由演示脚本直接注入（区文件加载器与节点 API 均会拒绝）
+conflict     IN CNAME app.customer.example.com.
+; 阶段性切换期间的旧记录：retired.customer 已在新版客户区中移除
+legacy       IN CNAME retired.customer.example.com.
+
+; --- 独立公开记录（与任何链无关，应继续可公开）---
+status       IN A     192.0.2.80
