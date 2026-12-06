@@ -1,0 +1,24 @@
+{
+  "usage": "material_archive",
+  "required_policy_oids": [
+    "1.3.6.1.4.1.99999.140.56.1"
+  ],
+  "policy_labels": {
+    "1.3.6.1.4.1.99999.140.56.1": "材料归档政策",
+    "1.3.6.1.4.1.99999.140.56.9": "材料归档政策"
+  },
+  "leaf_fingerprint": "990753a2ddf212644672179f84a9d41f8acf41235b5cfbe7367d95f5beb2b2e4",
+  "trust_anchor_fingerprints": [
+    "849f6517039360ce61ff542898a8577be7112f671475d33b88211ad0600ef7c8",
+    "f3193711da7ad9a9c6ae863bee0156d01956d16ec47750d30fa7957fce4a2662"
+  ],
+  "validation_time": "2026-12-07T10:30:00Z",
+  "verify_signatures": true,
+  "required_key_usage": [
+    "digital_signature"
+  ],
+  "required_extended_key_usage": [
+    "1.3.6.1.4.1.99999.140.56.10"
+  ],
+  "max_path_depth": 8
+}
