@@ -33,6 +33,7 @@ The `playhouse` namespace contains numerous extensions to Peewee. These include 
     * Model-to-dict serializer
     * Dict-to-model deserializer
 * [Hybrid attributes](http://docs.peewee-orm.com/en/latest/peewee/playhouse.html#hybrid)
+* [Publication privacy](http://docs.peewee-orm.com/en/latest/peewee/orm_utils.html#publication-privacy): minimum-sample grouped counts based on distinct protected objects.
 * [Signals](http://docs.peewee-orm.com/en/latest/peewee/playhouse.html#signals): pre/post-save, pre/post-delete, pre-init.
 * [Dataset](http://docs.peewee-orm.com/en/latest/peewee/playhouse.html#dataset): high-level API for working with databases popuarlized by the [project of the same name](https://dataset.readthedocs.io/).
 * [Key/Value Store](http://docs.peewee-orm.com/en/latest/peewee/playhouse.html#kv): key/value store using SQLite. Supports *smart indexing*, for *Pandas*-style queries.

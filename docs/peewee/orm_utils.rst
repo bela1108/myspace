@@ -518,6 +518,59 @@ other fields have defaults (``active`` defaults to ``True``, ``bio`` defaults
 to ``None``, and ``created`` uses a ``default_factory``).
 
 
+.. _publication-privacy:
+
+Publication Privacy
+-------------------
+
+.. module:: playhouse.privacy
+
+``playhouse.privacy`` builds grouped publication queries that enforce a
+minimum sample size. Counts use distinct protected-object primary keys, so
+one-to-many joins do not inflate the published number. Composite primary keys
+are supported, along with the source query's joins, filters, and composite
+``GROUP BY`` clauses.
+
+.. function:: public_group_counts(query, object_model, minimum_sample=5, count_alias='object_count', row_count_alias='row_count')
+
+   :param ModelSelect query: Grouped source query containing the publication
+       joins and filters.
+   :param Model object_model: Joined model whose primary key identifies a
+       protected object. It must be included in the source query.
+   :param int minimum_sample: Smallest distinct object count that may be
+       published.
+   :param str count_alias: Alias for the distinct object count.
+   :param str row_count_alias: Alias for the underlying joined row count.
+   :returns: A ``PublicGroupCounts`` namedtuple containing ``groups``,
+       ``total``, and ``audit`` queries.
+
+   ``groups`` returns only groups that meet the minimum sample contract.
+   ``total`` sums only those published rows, preventing a small group from
+   being inferred by subtracting published totals from an unrestricted total.
+   ``audit`` retains both distinct object counts and joined row counts for
+   internal verification, but must not be exposed publicly.
+
+   .. code-block:: python
+
+      from playhouse.privacy import public_group_counts
+
+      source = (ArchiveGroup
+                .select(ArchiveGroup.month, ArchiveRecord, ProtectedObject)
+                .join(ProtectedObject)
+                .join(ArchiveRecord)
+                .where(ArchiveRecord.archived == False)
+                .group_by(ArchiveGroup.month))
+
+      publication = public_group_counts(
+          source,
+          ProtectedObject,
+          minimum_sample=5)
+
+      public_rows = list(publication.groups.tuples())
+      public_total = publication.total.scalar()
+      internal_audit = list(publication.audit.tuples())
+
+
 .. _hybrid:
 
 Hybrid Attributes

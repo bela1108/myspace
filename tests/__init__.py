@@ -76,6 +76,8 @@ from . import mysql_ext
 MODULES.append(mysql_ext)
 from . import pool
 MODULES.append(pool)
+from . import privacy
+MODULES.append(privacy)
 from . import schema_diff
 MODULES.append(schema_diff)
 try:
