@@ -15,6 +15,7 @@ import tomli_w
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
+from pip_audit._provenance import merge_provenance, provenance_from_index_urls
 from pip_audit._dependency_source import (
     DependencyFixError,
     DependencySource,
@@ -52,6 +53,11 @@ class PyProjectSource(DependencySource):
         `state` is an `AuditState` to use for state callbacks.
         """
         self.filename = filename
+        self._index_url = index_url
+        self._extra_index_urls = extra_index_urls
+        self._configured_provenance = provenance_from_index_urls(
+            [index_url, *extra_index_urls] if index_url is not None else extra_index_urls
+        )
         self.state = state
 
     def collect(self) -> Iterator[Dependency]:
@@ -95,15 +101,24 @@ class PyProjectSource(DependencySource):
                 req_file.flush()
 
                 # Try to install the generated requirements file.
-                ve = VirtualEnv(install_args=["-r", req_file.name], state=self.state)
+                ve = VirtualEnv(
+                    install_args=["-r", req_file.name],
+                    index_url=self._index_url,
+                    extra_index_urls=self._extra_index_urls,
+                    state=self.state,
+                )
                 try:
                     ve.create(ve_dir)
                 except VirtualEnvError as exc:
                     raise PyProjectSourceError(str(exc)) from exc
 
                 # Now query the installed packages.
-                for name, version in ve.installed_packages:
-                    yield ResolvedDependency(name=name, version=version)
+                for name, version, provenance in ve.installed_packages:
+                    yield ResolvedDependency(
+                        name=name,
+                        version=version,
+                        provenance=merge_provenance(self._configured_provenance, provenance),
+                    )
 
     def fix(self, fix_version: ResolvedFixVersion) -> None:
         """

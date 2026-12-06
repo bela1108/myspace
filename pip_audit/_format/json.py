@@ -8,6 +8,15 @@ import json
 from typing import Any, cast
 
 import pip_audit._fix as fix
+from pip_audit._provenance import (
+    DisclosurePolicy,
+    dependency_key,
+    merge_result,
+    private_dependency_count,
+    private_location_count,
+    provenance_payload,
+    public_result,
+)
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat
@@ -19,7 +28,12 @@ class JsonFormat(VulnerabilityFormat):
     JSON objects.
     """
 
-    def __init__(self, output_desc: bool, output_aliases: bool):
+    def __init__(
+        self,
+        output_desc: bool,
+        output_aliases: bool,
+        disclosure_policy: DisclosurePolicy = DisclosurePolicy.Internal,
+    ):
         """
         Create a new `JsonFormat`.
 
@@ -31,6 +45,7 @@ class JsonFormat(VulnerabilityFormat):
         """
         self.output_desc = output_desc
         self.output_aliases = output_aliases
+        self.disclosure_policy = disclosure_policy
 
     @property
     def is_manifest(self) -> bool:
@@ -50,28 +65,60 @@ class JsonFormat(VulnerabilityFormat):
 
         See `VulnerabilityFormat.format`.
         """
+        safe_result = self._result_for_policy(result)
+        safe_fixes = self._fixes_for_policy(fixes, safe_result)
         output_json = {
-            "dependencies": [self._format_dep(dep, vulns) for dep, vulns in result.items()],
-            "fixes": [self._format_fix(f) for f in fixes],
+            "dependencies": [
+                self._format_dep(dep, vulns) for dep, vulns in safe_result.items()
+            ],
+            "fixes": [self._format_fix(f) for f in safe_fixes],
         }
+        if self.disclosure_policy is DisclosurePolicy.Public:
+            output_json["private_dependencies"] = private_dependency_count(result)
+            output_json["private_locations"] = private_location_count(result)
         return json.dumps(output_json)
+
+    def _result_for_policy(
+        self, result: dict[service.Dependency, list[service.VulnerabilityResult]]
+    ) -> dict[service.Dependency, list[service.VulnerabilityResult]]:
+        if self.disclosure_policy is DisclosurePolicy.Public:
+            return public_result(result)
+        return merge_result(result)
+
+    def _fixes_for_policy(
+        self,
+        fixes: list[fix.FixVersion],
+        safe_result: dict[service.Dependency, list[service.VulnerabilityResult]],
+    ) -> list[fix.FixVersion]:
+        if self.disclosure_policy is not DisclosurePolicy.Public:
+            return fixes
+        safe_keys = {dependency_key(dep) for dep in safe_result}
+        return [item for item in fixes if dependency_key(item.dep) in safe_keys]
 
     def _format_dep(
         self, dep: service.Dependency, vulns: list[service.VulnerabilityResult]
     ) -> dict[str, Any]:
         if dep.is_skipped():
             dep = cast(service.SkippedDependency, dep)
-            return {
+            payload = {
                 "name": dep.canonical_name,
                 "skip_reason": dep.skip_reason,
             }
+            provenance = provenance_payload(getattr(dep, "provenance", None), self.disclosure_policy)
+            if provenance:
+                payload["provenance"] = provenance
+            return payload
 
         dep = cast(service.ResolvedDependency, dep)
-        return {
+        payload = {
             "name": dep.canonical_name,
             "version": str(dep.version),
             "vulns": [self._format_vuln(vuln) for vuln in vulns],
         }
+        provenance = provenance_payload(getattr(dep, "provenance", None), self.disclosure_policy)
+        if provenance:
+            payload["provenance"] = provenance
+        return payload
 
     def _format_vuln(self, vuln: service.VulnerabilityResult) -> dict[str, Any]:
         vuln_json = {

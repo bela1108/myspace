@@ -10,6 +10,7 @@ import tomli
 from packaging.version import Version
 
 from pip_audit._dependency_source import DependencyFixError, DependencySource, DependencySourceError
+from pip_audit._provenance import DependencyProvenance, DependencyProvenanceSource
 from pip_audit._fix import ResolvedFixVersion
 from pip_audit._service import Dependency, ResolvedDependency
 from pip_audit._service.interface import SkippedDependency
@@ -81,12 +82,31 @@ class PyLockSource(DependencySource):
                 raise PyLockSourceError(f"invalid package #{idx}: no name")
 
             version = package.get("version")
+            provenance = self._provenance_from_package(package)
             if version:
-                yield ResolvedDependency(name, Version(version))
+                yield ResolvedDependency(name, Version(version), provenance=provenance)
             else:
                 # Versions are optional in PEP 751, e.g. for source tree specifiers.
                 # We mark these as skipped.
-                yield SkippedDependency(name, "no version specified")
+                yield SkippedDependency(name, "no version specified", provenance=provenance)
+
+    def _provenance_from_package(
+        self, package: dict
+    ) -> DependencyProvenance | None:
+        locations = tuple(
+            location for location in package.get("locations", []) if isinstance(location, str)
+        )
+        sources = tuple(
+            DependencyProvenanceSource(
+                name=source.get("name", "unknown"),
+                url=source.get("url"),
+                public=bool(source.get("public", False)),
+            )
+            for source in package.get("sources", [])
+            if isinstance(source, dict)
+        )
+        provenance = DependencyProvenance(sources=sources, locations=locations)
+        return provenance if sources or locations else None
 
     def fix(self, fix_version: ResolvedFixVersion) -> None:  # pragma: no cover
         """

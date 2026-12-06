@@ -516,6 +516,17 @@ For example, for Google Artifact registry, the hard-coded username is `oauth2acc
 See [#742](https://github.com/pypa/pip-audit/issues/742) and
 [pip#11971](https://github.com/pypa/pip/issues/11971) for additional context.
 
+#### Internal and public disclosure
+
+`pip-audit` retains dependency provenance internally, including configured index URLs and
+direct artifact URLs. Dependencies that normalize to the same PEP 503 name are merged, while
+each distinct source and location is retained in the internal report.
+
+Use `--disclosure public` when generating a report for external readers. In this mode,
+`pip-audit` renders public package sources, omits private index URLs and artifact locations,
+and reports only numeric aggregates for private sources. The default `--disclosure internal`
+mode remains suitable for internal audits and includes the complete provenance.
+
 ## Tips and Tricks
 
 ### Running against a `pipenv` project

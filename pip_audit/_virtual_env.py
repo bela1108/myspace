@@ -14,6 +14,11 @@ from types import SimpleNamespace
 
 from packaging.version import Version
 
+from ._provenance import (
+    DependencyProvenance,
+    PRIVATE_LOCATION_LABEL,
+    source_from_download_info,
+)
 from ._state import AuditState
 from ._subprocess import CalledProcessError, run
 
@@ -68,7 +73,7 @@ class VirtualEnv(venv.EnvBuilder):
         self._install_args = install_args
         self._index_url = index_url
         self._extra_index_urls = extra_index_urls
-        self._packages: list[tuple[str, Version]] | None = None
+        self._packages: list[tuple[str, Version, DependencyProvenance]] | None = None
         self._state = state
 
     def create(self, env_dir: str | bytes | PathLike[str] | PathLike[bytes]) -> None:
@@ -166,24 +171,37 @@ class VirtualEnv(venv.EnvBuilder):
                 run(package_install_cmd, log_stdout=True, state=self._state)
             except CalledProcessError as cpe:
                 # TODO: Propagate the subprocess's error output better here.
-                logger.error(f"internal pip failure: {cpe.stderr}")
-                raise VirtualEnvError(f"Failed to install packages: {package_install_cmd}") from cpe
+                redacted_command = _redact_install_command(package_install_cmd)
+                logger.error(
+                    "internal pip failure: %s",
+                    redacted_command,
+                )
+                raise VirtualEnvError(f"Failed to install packages: {redacted_command}") from cpe
 
             self._state.update_state("Processing package list from isolated environment")
 
             install_report = json.load(tmp)
             package_list = install_report["install"]
 
-            # Convert into a series of name, version pairs
+            # Convert into a series of name, version, provenance triples.
             self._packages = []
             for package in package_list:
                 package_metadata = package["metadata"]
+                download_info = package.get("download_info", {})
+                source = source_from_download_info(download_info)
+                sources = (source,) if source is not None else ()
+                location = download_info.get("url")
+                locations = (location,) if isinstance(location, str) else ()
                 self._packages.append(
-                    (package_metadata["name"], Version(package_metadata["version"]))
+                    (
+                        package_metadata["name"],
+                        Version(package_metadata["version"]),
+                        DependencyProvenance(sources=sources, locations=locations),
+                    )
                 )
 
     @property
-    def installed_packages(self) -> Iterator[tuple[str, Version]]:
+    def installed_packages(self) -> Iterator[tuple[str, Version, DependencyProvenance]]:
         """
         A property to inspect the list of packages installed in the virtual environment.
 
@@ -213,3 +231,21 @@ class VirtualEnvError(Exception):
     """
 
     pass
+
+
+def _redact_install_command(command: list[str]) -> list[str]:
+    redacted = []
+    redact_next = False
+    for argument in command:
+        if redact_next:
+            redacted.append(PRIVATE_LOCATION_LABEL)
+            redact_next = False
+        elif argument in {"--index-url", "--extra-index-url"}:
+            redacted.append(argument)
+            redact_next = True
+        elif argument.startswith("--index-url=") or argument.startswith("--extra-index-url="):
+            option, _separator, _value = argument.partition("=")
+            redacted.append(f"{option}={PRIVATE_LOCATION_LABEL}")
+        else:
+            redacted.append(argument)
+    return redacted

@@ -5,6 +5,7 @@ import pytest
 
 import pip_audit._cli
 from pip_audit._cli import (
+    DisclosurePolicyChoice,
     OutputFormatChoice,
     ProgressSpinnerChoice,
     VulnerabilityAliasChoice,
@@ -24,6 +25,31 @@ class TestOutputFormatChoice:
     def test_str(self):
         for choice in OutputFormatChoice:
             assert str(choice) == choice.value
+
+
+class TestDisclosurePolicyChoice:
+    def test_redacts_private_index_arguments(self, monkeypatch):
+        parser = pip_audit._cli._parser()
+        monkeypatch.setattr(
+            pip_audit._cli,
+            "_parse_args",
+            lambda *a: parser.parse_args(
+                [
+                    "--index-url",
+                    "https://private.example/simple/",
+                    "--extra-index-url",
+                    "https://pypi.org/simple/",
+                ]
+            ),
+        )
+
+        args = pip_audit._cli._parse_args(parser)
+
+        assert args.disclosure is DisclosurePolicyChoice.Internal
+        assert pip_audit._cli._redact_url(args.index_url) == "private-location"
+        assert pip_audit._cli._redact_url(args.extra_index_urls[0]) == (
+            "https://pypi.org/simple/"
+        )
 
 
 class TestVulnerabilityServiceChoice:

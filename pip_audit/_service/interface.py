@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, NewType
 
 from packaging.utils import canonicalize_name
 from packaging.version import Version
+
+from pip_audit._provenance import DependencyProvenance
 
 VulnerabilityID = NewType("VulnerabilityID", str)
 
@@ -39,6 +41,11 @@ class Dependency:
 
     Use the `canonicalized_name` property when a canonicalized form is necessary.
     """
+
+    provenance: DependencyProvenance | None = field(default=None, kw_only=True)
+
+    def with_provenance(self, provenance: DependencyProvenance | None) -> Dependency:
+        return replace(self, provenance=provenance)
 
     def __init__(self, *_args: Any, **_kwargs: Any) -> None:
         """

@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from pip_audit._dependency_source import DependencySource
+from pip_audit._provenance import dependency_key, merge_dependencies
 from pip_audit._service import Dependency, VulnerabilityResult, VulnerabilityService
 
 logger = logging.getLogger(__name__)
@@ -83,7 +84,7 @@ class Auditor:
             logger.info(f"Dry run: would have audited {len(list(specs))} packages")
             yield from ()
         else:
-            for dep, vulns in self._service.query_all(specs):
+            for dep, vulns in self._service.query_all(_dedupe_dependencies(specs)):
                 unique_vulns: list[VulnerabilityResult] = []
                 seen_aliases: set[str] = set()
 
@@ -103,3 +104,15 @@ class Auditor:
                     _add_unique_vulnerability(unique_vulns, seen_aliases, v)
 
                 yield dep, unique_vulns
+
+
+def _dedupe_dependencies(specs: Iterator[Dependency]) -> Iterator[Dependency]:
+    unique: dict[tuple[str, str | None], Dependency] = {}
+    for spec in specs:
+        key = dependency_key(spec)
+        existing = unique.get(key)
+        if existing is None:
+            unique[key] = spec
+        else:
+            unique[key] = merge_dependencies(existing, spec)
+    yield from unique.values()

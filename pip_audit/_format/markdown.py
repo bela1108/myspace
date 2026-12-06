@@ -10,6 +10,13 @@ from typing import cast
 from packaging.version import Version
 
 import pip_audit._fix as fix
+from pip_audit._provenance import (
+    DisclosurePolicy,
+    dependency_key,
+    merge_result,
+    provenance_payload,
+    public_result,
+)
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat, pypi_url, vuln_id_url
@@ -26,7 +33,12 @@ class MarkdownFormat(VulnerabilityFormat):
     Markdown tables.
     """
 
-    def __init__(self, output_desc: bool, output_aliases: bool) -> None:
+    def __init__(
+        self,
+        output_desc: bool,
+        output_aliases: bool,
+        disclosure_policy: DisclosurePolicy = DisclosurePolicy.Internal,
+    ) -> None:
         """
         Create a new `MarkdownFormat`.
 
@@ -38,6 +50,7 @@ class MarkdownFormat(VulnerabilityFormat):
         """
         self.output_desc = output_desc
         self.output_aliases = output_aliases
+        self.disclosure_policy = disclosure_policy
 
     @property
     def is_manifest(self) -> bool:
@@ -55,8 +68,10 @@ class MarkdownFormat(VulnerabilityFormat):
         Returns a Markdown formatted string representing a set of vulnerability results and applied
         fixes.
         """
-        output = self._format_vuln_results(result, fixes)
-        skipped_deps_output = self._format_skipped_deps(result)
+        safe_result = self._result_for_policy(result)
+        safe_fixes = self._fixes_for_policy(fixes, safe_result)
+        output = self._format_vuln_results(safe_result, safe_fixes)
+        skipped_deps_output = self._format_skipped_deps(safe_result)
         if skipped_deps_output:
             # If we wrote the results table already, we need to add some line breaks to ensure that
             # the skipped dependency table renders correctly.
@@ -64,6 +79,23 @@ class MarkdownFormat(VulnerabilityFormat):
                 output += "\n"
             output += skipped_deps_output
         return output
+
+    def _result_for_policy(
+        self, result: dict[service.Dependency, list[service.VulnerabilityResult]]
+    ) -> dict[service.Dependency, list[service.VulnerabilityResult]]:
+        if self.disclosure_policy is DisclosurePolicy.Public:
+            return public_result(result)
+        return merge_result(result)
+
+    def _fixes_for_policy(
+        self,
+        fixes: list[fix.FixVersion],
+        safe_result: dict[service.Dependency, list[service.VulnerabilityResult]],
+    ) -> list[fix.FixVersion]:
+        if self.disclosure_policy is not DisclosurePolicy.Public:
+            return fixes
+        safe_keys = {dependency_key(dep) for dep in safe_result}
+        return [item for item in fixes if dependency_key(item.dep) in safe_keys]
 
     def _format_vuln_results(
         self,
@@ -81,12 +113,22 @@ class MarkdownFormat(VulnerabilityFormat):
         if self.output_desc:
             header += " | Description"
             border += " | ---"
+        if any(not dep.is_skipped() and getattr(dep, "provenance", None) for dep in result):
+            header += " | Sources"
+            border += " | ---"
 
         vuln_rows = [
             self._format_vuln(
                 cast(service.ResolvedDependency, dep),
                 vuln,
-                next((f for f in fixes if f.dep == dep), None),
+            next(
+                (
+                    f
+                    for f in fixes
+                    if dependency_key(f.dep) == dependency_key(dep)
+                ),
+                None,
+            ),
             )
             for dep, vulns in result.items()
             if not dep.is_skipped()
@@ -122,7 +164,16 @@ class MarkdownFormat(VulnerabilityFormat):
             vuln_text += f" | {linked_aliases}"
         if self.output_desc:
             vuln_text += f" | {vuln.description}"
+        provenance = provenance_payload(getattr(dep, "provenance", None), self.disclosure_policy)
+        if provenance:
+            vuln_text += f" | {self._format_provenance(provenance)}"
         return vuln_text
+
+    def _format_provenance(self, provenance: dict) -> str:
+        parts = [source["name"] for source in provenance.get("sources", [])]
+        if provenance.get("private_sources"):
+            parts.append(f"{provenance['private_sources']} private source(s)")
+        return ",".join(parts)
 
     def _format_fix_versions(self, fix_versions: list[Version]) -> str:
         return ",".join([str(version) for version in fix_versions])
@@ -147,6 +198,10 @@ class MarkdownFormat(VulnerabilityFormat):
         border = "--- | ---"
 
         skipped_dep_rows: list[str] = []
+        include_sources = any(getattr(dep, "provenance", None) for dep in result.keys() if dep.is_skipped())
+        if include_sources:
+            header += " | Sources"
+            border += " | ---"
         for dep in result.keys():
             if dep.is_skipped():
                 dep = cast(service.SkippedDependency, dep)
@@ -163,4 +218,6 @@ class MarkdownFormat(VulnerabilityFormat):
         ) + "\n".join(skipped_dep_rows)
 
     def _format_skipped_dep(self, dep: service.SkippedDependency) -> str:
-        return f"{dep.name} | {dep.skip_reason}"
+        provenance = provenance_payload(getattr(dep, "provenance", None), self.disclosure_policy)
+        source_text = f" | {self._format_provenance(provenance)}" if provenance else ""
+        return f"{dep.name} | {dep.skip_reason}{source_text}"

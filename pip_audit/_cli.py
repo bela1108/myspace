@@ -25,6 +25,13 @@ from pip_audit._dependency_source import (
 )
 from pip_audit._dependency_source.pylock import PyLockSource
 from pip_audit._fix import ResolvedFixVersion, SkippedFixVersion, resolve_fix_versions
+from pip_audit._provenance import PRIVATE_LOCATION_LABEL, DisclosurePolicy
+from pip_audit._provenance import (
+    merge_result,
+    public_result,
+    sanitize_message,
+    source_from_index_url,
+)
 from pip_audit._format import (
     ColumnsFormat,
     CycloneDxFormat,
@@ -79,17 +86,28 @@ class OutputFormatChoice(str, enum.Enum):
     CycloneDxXml = "cyclonedx-xml"
     Markdown = "markdown"
 
-    def to_format(self, output_desc: bool, output_aliases: bool) -> VulnerabilityFormat:
+    def to_format(
+        self,
+        output_desc: bool,
+        output_aliases: bool,
+        disclosure_policy: DisclosurePolicy = DisclosurePolicy.Internal,
+    ) -> VulnerabilityFormat:
         if self is OutputFormatChoice.Columns:
-            return ColumnsFormat(output_desc, output_aliases)
+            return ColumnsFormat(output_desc, output_aliases, disclosure_policy)
         elif self is OutputFormatChoice.Json:
-            return JsonFormat(output_desc, output_aliases)
+            return JsonFormat(output_desc, output_aliases, disclosure_policy)
         elif self is OutputFormatChoice.CycloneDxJson:
-            return CycloneDxFormat(inner_format=CycloneDxFormat.InnerFormat.Json)
+            return CycloneDxFormat(
+                inner_format=CycloneDxFormat.InnerFormat.Json,
+                disclosure_policy=disclosure_policy,
+            )
         elif self is OutputFormatChoice.CycloneDxXml:
-            return CycloneDxFormat(inner_format=CycloneDxFormat.InnerFormat.Xml)
+            return CycloneDxFormat(
+                inner_format=CycloneDxFormat.InnerFormat.Xml,
+                disclosure_policy=disclosure_policy,
+            )
         elif self is OutputFormatChoice.Markdown:
-            return MarkdownFormat(output_desc, output_aliases)
+            return MarkdownFormat(output_desc, output_aliases, disclosure_policy)
         else:
             assert_never(self)  # pragma: no cover
 
@@ -106,6 +124,20 @@ class VulnerabilityServiceChoice(str, enum.Enum):
     Osv = "osv"
     Pypi = "pypi"
     Esms = "esms"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+@enum.unique
+class DisclosurePolicyChoice(str, enum.Enum):
+    """Supported dependency-provenance disclosure policies."""
+
+    Internal = "internal"
+    Public = "public"
+
+    def to_policy(self) -> DisclosurePolicy:
+        return DisclosurePolicy(self.value)
 
     def __str__(self) -> str:
         return self.value
@@ -192,6 +224,14 @@ def _fatal(msg: str) -> NoReturn:  # pragma: no cover
     sys.exit(1)
 
 
+def _redact_url(url: str | None) -> str | None:
+    if url is None:
+        return None
+    if source_from_index_url(url).public:
+        return url
+    return PRIVATE_LOCATION_LABEL
+
+
 def _parser() -> argparse.ArgumentParser:  # pragma: no cover
     parser = argparse.ArgumentParser(
         prog="pip-audit",
@@ -235,6 +275,17 @@ def _parser() -> argparse.ArgumentParser:  # pragma: no cover
         default=os.environ.get("PIP_AUDIT_FORMAT", OutputFormatChoice.Columns),
         metavar="FORMAT",
         help=_enum_help("the format to emit audit results in", OutputFormatChoice),
+    )
+    parser.add_argument(
+        "--disclosure",
+        type=DisclosurePolicyChoice,
+        choices=DisclosurePolicyChoice,
+        default=DisclosurePolicyChoice.Internal,
+        metavar="POLICY",
+        help=_enum_help(
+            "control whether private index locations are included in formatted output",
+            DisclosurePolicyChoice,
+        ),
     )
     parser.add_argument(
         "-s",
@@ -403,7 +454,10 @@ def _parse_args(parser: argparse.ArgumentParser) -> argparse.Namespace:  # pragm
     if args.verbose >= 2:
         logging.getLogger().setLevel("DEBUG")
 
-    logger.debug(f"parsed arguments: {args}")
+    safe_args = argparse.Namespace(**vars(args))
+    safe_args.index_url = _redact_url(safe_args.index_url)
+    safe_args.extra_index_urls = [_redact_url(url) for url in safe_args.extra_index_urls]
+    logger.debug(f"parsed arguments: {safe_args}")
 
     return args
 
@@ -457,7 +511,11 @@ def audit() -> None:  # pragma: no cover
 
     output_desc = args.desc.to_bool(args.format)
     output_aliases = args.aliases.to_bool(args.format)
-    formatter = args.format.to_format(output_desc, output_aliases)
+    formatter = args.format.to_format(
+        output_desc,
+        output_aliases,
+        args.disclosure.to_policy(),
+    )
 
     # Check for flags that are only valid with project paths
     if args.project_path is None:
@@ -572,11 +630,11 @@ def audit() -> None:  # pragma: no cover
                     pkg_count += 1
                     vuln_count += len(vulns)
         except DependencySourceError as e:
-            _fatal(str(e))
+            _fatal(sanitize_message(str(e), result))
         except VulnServiceConnectionError as e:
             # The most common source of connection errors is corporate blocking,
             # so we offer a bit of advice.
-            logger.error(str(e))
+            logger.error(sanitize_message(str(e), result))
             _fatal(
                 "Tip: your network may be blocking this service. "
                 "Try another service with `-s SERVICE`"
@@ -584,11 +642,20 @@ def audit() -> None:  # pragma: no cover
 
         # If the `--fix` flag has been applied, find a set of suitable fix versions and upgrade the
         # dependencies at the source
+        reported_result = (
+            public_result(result)
+            if args.disclosure is DisclosurePolicyChoice.Public
+            else merge_result(result)
+        )
+        pkg_count = sum(1 for vulnerabilities in reported_result.values() if vulnerabilities)
+        vuln_count = sum(len(vulnerabilities) for vulnerabilities in reported_result.values())
+        skip_count = sum(1 for dependency in reported_result if dependency.is_skipped())
         fixes = []
         fixed_pkg_count = 0
         fixed_vuln_count = 0
         if args.fix:
-            for fix in resolve_fix_versions(service, result, state):
+            fix_result = reported_result
+            for fix in resolve_fix_versions(service, fix_result, state):
                 if args.dry_run:
                     if fix.is_skipped():
                         fix = cast(SkippedFixVersion, fix)
@@ -606,9 +673,15 @@ def audit() -> None:  # pragma: no cover
                     try:
                         source.fix(fix)
                         fixed_pkg_count += 1
-                        fixed_vuln_count += len(result[fix.dep])
+                        fixed_key = (fix.dep.canonical_name, str(fix.dep.version))
+                        matching_dep = next(
+                            dep
+                            for dep in reported_result
+                            if (dep.canonical_name, str(dep.version)) == fixed_key
+                        )
+                        fixed_vuln_count += len(reported_result[matching_dep])
                     except DependencySourceError as dse:
-                        skip_reason = str(dse)
+                        skip_reason = sanitize_message(str(dse), result)
                         logger.debug(skip_reason)
                         fix = SkippedFixVersion(fix.dep, skip_reason)
                 fixes.append(fix)
@@ -633,7 +706,7 @@ def audit() -> None:  # pragma: no cover
             )
         print(summary_msg, file=sys.stderr)
         with _output_io(args.output) as io:
-            print(formatter.format(result, fixes), file=io)
+            print(formatter.format(reported_result, fixes), file=io)
         if pkg_count != fixed_pkg_count:
             sys.exit(1)
     else:
@@ -649,4 +722,4 @@ def audit() -> None:  # pragma: no cover
         # even if nothing other than a dependency summary is present.
         if skip_count > 0 or formatter.is_manifest:
             with _output_io(args.output) as io:
-                print(formatter.format(result, fixes), file=io)
+                print(formatter.format(reported_result, fixes), file=io)

@@ -18,6 +18,7 @@ from pip_audit._dependency_source import (
     requirement,
 )
 from pip_audit._fix import ResolvedFixVersion
+from pip_audit._provenance import DependencyProvenance
 from pip_audit._service import ResolvedDependency, SkippedDependency
 from pip_audit._state import AuditState
 from pip_audit._virtual_env import VirtualEnv, VirtualEnvError
@@ -519,7 +520,13 @@ def test_requirement_source_disable_pip_editable_skip(req_file):
     )
 
     specs = list(source.collect())
-    assert specs == [SkippedDependency(name="flask", skip_reason="requirement marked as editable")]
+    assert specs == [
+        SkippedDependency(
+            name="flask",
+            skip_reason="requirement marked as editable",
+            provenance=DependencyProvenance(locations=("file:flask.py#egg=flask==2.0.1",)),
+        )
+    ]
 
 
 def test_requirement_source_disable_pip_editable_skip_with_hashes(req_file):
@@ -540,7 +547,11 @@ def test_requirement_source_disable_pip_editable_skip_with_hashes(req_file):
 
     specs = list(source.collect())
     assert specs == [
-        SkippedDependency(name="-e file:.", skip_reason="requirement marked as editable"),
+        SkippedDependency(
+            name="-e file:.",
+            skip_reason="requirement marked as editable",
+            provenance=DependencyProvenance(locations=("file:.",)),
+        ),
         ResolvedDependency(name="wheel", version=Version("0.38.1")),
     ]
 
@@ -883,6 +894,11 @@ def test_requirement_source_disable_pip_unpinned_url(req_file):
         SkippedDependency(
             name="flask",
             skip_reason="URL requirements cannot be pinned to a specific package version",
+            provenance=DependencyProvenance(
+                locations=(
+                    "https://github.com/pallets/flask/archive/refs/tags/2.0.1.tar.gz#egg=flask",
+                )
+            ),
         )
     ]
 
@@ -899,6 +915,7 @@ def test_requirement_source_disable_pip_editable_with_egg_fragment(req_file):
         SkippedDependency(
             name="flask",
             skip_reason="URL requirements cannot be pinned to a specific package version",
+            provenance=DependencyProvenance(locations=("file:flask.py#egg=flask==2.0.1",)),
         )
         in specs
     )
@@ -912,6 +929,7 @@ def test_requirement_source_disable_pip_editable_without_egg_fragment(req_file):
         SkippedDependency(
             name="-e file:flask.py",
             skip_reason="could not deduce package version from URL requirement",
+            provenance=DependencyProvenance(locations=("file:flask.py",)),
         )
         in specs
     )

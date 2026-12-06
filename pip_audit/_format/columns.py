@@ -13,6 +13,13 @@ from typing import Any, cast
 from packaging.version import Version
 
 import pip_audit._fix as fix
+from pip_audit._provenance import (
+    DisclosurePolicy,
+    dependency_key,
+    merge_result,
+    provenance_payload,
+    public_result,
+)
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat, pypi_url, vuln_id_url
@@ -53,7 +60,12 @@ class ColumnsFormat(VulnerabilityFormat):
     columns.
     """
 
-    def __init__(self, output_desc: bool, output_aliases: bool):
+    def __init__(
+        self,
+        output_desc: bool,
+        output_aliases: bool,
+        disclosure_policy: DisclosurePolicy = DisclosurePolicy.Internal,
+    ):
         """
         Create a new `ColumnFormat`.
 
@@ -65,6 +77,7 @@ class ColumnsFormat(VulnerabilityFormat):
         """
         self.output_desc = output_desc
         self.output_aliases = output_aliases
+        self.disclosure_policy = disclosure_policy
 
     @property
     def is_manifest(self) -> bool:
@@ -84,23 +97,34 @@ class ColumnsFormat(VulnerabilityFormat):
 
         See `VulnerabilityFormat.format`.
         """
+        safe_result = self._result_for_policy(result)
+        safe_fixes = self._fixes_for_policy(fixes, safe_result)
         vuln_data: list[list[Any]] = []
         header = ["Name", "Version", "ID", "Fix Versions"]
-        if fixes:
+        if safe_fixes:
             header.append("Applied Fix")
         if self.output_aliases:
             header.append("Aliases")
         if self.output_desc:
             header.append("Description")
+        if any(not dep.is_skipped() and getattr(dep, "provenance", None) for dep in safe_result):
+            header.append("Sources")
         vuln_data.append(header)
 
         vuln_rows = [
             self._format_vuln(
                 cast(service.ResolvedDependency, dep),
                 vuln,
-                next((f for f in fixes if f.dep == dep), None),
+                next(
+                    (
+                        f
+                        for f in safe_fixes
+                        if dependency_key(f.dep) == dependency_key(dep)
+                    ),
+                    None,
+                ),
             )
-            for dep, vulns in result.items()
+            for dep, vulns in safe_result.items()
             if not dep.is_skipped()
             for vuln in vulns
         ]
@@ -125,12 +149,14 @@ class ColumnsFormat(VulnerabilityFormat):
         # Now display the skipped dependencies
         skip_data = [
             self._format_skipped_dep(cast(service.SkippedDependency, dep))
-            for dep in result.keys()
+            for dep in safe_result.keys()
             if dep.is_skipped()
         ]
 
         if skip_data:
             skip_data.insert(0, ["Name", "Skip Reason"])
+            if any(len(row) > 2 for row in skip_data[1:]):
+                skip_data[0].append("Sources")
             skip_strings, sizes = tabulate(skip_data)
             skip_strings.insert(1, " ".join("-" * x for x in sizes))
 
@@ -142,6 +168,23 @@ class ColumnsFormat(VulnerabilityFormat):
                 columns_string += row
 
         return columns_string
+
+    def _result_for_policy(
+        self, result: dict[service.Dependency, list[service.VulnerabilityResult]]
+    ) -> dict[service.Dependency, list[service.VulnerabilityResult]]:
+        if self.disclosure_policy is DisclosurePolicy.Public:
+            return public_result(result)
+        return merge_result(result)
+
+    def _fixes_for_policy(
+        self,
+        fixes: list[fix.FixVersion],
+        safe_result: dict[service.Dependency, list[service.VulnerabilityResult]],
+    ) -> list[fix.FixVersion]:
+        if self.disclosure_policy is not DisclosurePolicy.Public:
+            return fixes
+        safe_keys = {dependency_key(dep) for dep in safe_result}
+        return [item for item in fixes if dependency_key(item.dep) in safe_keys]
 
     def _format_vuln(
         self,
@@ -162,16 +205,29 @@ class ColumnsFormat(VulnerabilityFormat):
             vuln_data.append(", ".join(link(a, vuln_id_url(a)) for a in vuln.aliases))
         if self.output_desc:
             vuln_data.append(vuln.description)
+        provenance = provenance_payload(getattr(dep, "provenance", None), self.disclosure_policy)
+        if provenance:
+            vuln_data.append(self._format_provenance(provenance))
         return vuln_data
 
     def _format_fix_versions(self, fix_versions: list[Version]) -> str:
         return ",".join([str(version) for version in fix_versions])
 
     def _format_skipped_dep(self, dep: service.SkippedDependency) -> list[Any]:
-        return [
+        row = [
             dep.canonical_name,
             dep.skip_reason,
         ]
+        provenance = provenance_payload(getattr(dep, "provenance", None), self.disclosure_policy)
+        if provenance:
+            row.append(self._format_provenance(provenance))
+        return row
+
+    def _format_provenance(self, provenance: dict[str, Any]) -> str:
+        parts = [source["name"] for source in provenance.get("sources", [])]
+        if provenance.get("private_sources"):
+            parts.append(f"{provenance['private_sources']} private source(s)")
+        return ",".join(parts)
 
     def _format_applied_fix(self, applied_fix: fix.FixVersion) -> str:
         if applied_fix.is_skipped():

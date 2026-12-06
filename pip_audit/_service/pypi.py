@@ -82,7 +82,8 @@ class PyPIService(VulnerabilityService):
                     f"{spec.canonical_name} ({spec.version})"
                 )
                 logger.debug(skip_reason)
-                return SkippedDependency(name=spec.name, skip_reason=skip_reason), []
+                skipped = SkippedDependency(name=spec.name, skip_reason=skip_reason)
+                return skipped.with_provenance(spec.provenance), []
             raise ServiceError from http_error
 
         response_json = response.json()

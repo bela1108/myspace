@@ -28,6 +28,12 @@ from pip_audit._dependency_source import (
     DependencySourceError,
     InvalidRequirementSpecifier,
 )
+from pip_audit._provenance import (
+    DependencyProvenance,
+    merge_dependencies,
+    merge_provenance,
+    provenance_from_index_urls,
+)
 from pip_audit._fix import ResolvedFixVersion
 from pip_audit._service import Dependency
 from pip_audit._service.interface import ResolvedDependency, SkippedDependency
@@ -88,6 +94,9 @@ class RequirementSource(DependencySource):
         self._skip_editable = skip_editable
         self._index_url = index_url
         self._extra_index_urls = extra_index_urls
+        self._configured_provenance = provenance_from_index_urls(
+            [index_url, *extra_index_urls] if index_url is not None else extra_index_urls
+        )
         self.state = state
         self._dep_cache: dict[Path, set[Dependency]] = {}
 
@@ -182,8 +191,12 @@ class RequirementSource(DependencySource):
             raise RequirementSourceError(str(exc)) from exc
 
         # Now query the installed packages.
-        for name, version in ve.installed_packages:
-            yield ResolvedDependency(name=name, version=version)
+        for name, version, provenance in ve.installed_packages:
+            yield ResolvedDependency(
+                name=name,
+                version=version,
+                provenance=merge_provenance(self._configured_provenance, provenance),
+            )
 
     def fix(self, fix_version: ResolvedFixVersion) -> None:
         """
@@ -299,12 +312,17 @@ class RequirementSource(DependencySource):
         Collect pre-resolved (pinned) dependencies.
         """
         req_specifiers: dict[str, SpecifierSet] = {}
+        collected: dict[tuple[str, str | None], Dependency] = {}
         for req in reqs:
+            provenance = self._provenance_for_requirement(req)
             if self._skip_editable and req.is_editable:
-                yield SkippedDependency(
+                dependency = SkippedDependency(
                     name=req.name or req.requirement_line.line,
                     skip_reason="requirement marked as editable",
+                    provenance=provenance,
                 )
+                key = (canonicalize_name(dependency.name), None)
+                self._add_collected_dependency(collected, key, dependency)
                 continue
             if not req.hash_options and require_hashes:
                 raise RequirementSourceError(f"requirement {req.dumps()} does not contain a hash")
@@ -315,20 +333,24 @@ class RequirementSource(DependencySource):
                 #
                 # In this case, we can't audit the dependency so we should signal to the
                 # caller that we're skipping it.
-                yield SkippedDependency(
+                dependency = SkippedDependency(
                     name=req.requirement_line.line,
                     skip_reason="could not deduce package version from URL requirement",
+                    provenance=provenance,
                 )
+                key = (canonicalize_name(dependency.name), None)
+                self._add_collected_dependency(collected, key, dependency)
                 continue
             if req.marker is not None and not req.marker.evaluate():
                 # TODO(ww): Remove this `no cover` pragma once we're 3.10+.
                 # See: https://github.com/nedbat/coveragepy/issues/198
                 continue  # pragma: no cover
 
-            duplicate_req_specifier = req_specifiers.get(req.name)
+            canonical_name = canonicalize_name(req.name or "")
+            duplicate_req_specifier = req_specifiers.get(canonical_name)
 
             if not duplicate_req_specifier:
-                req_specifiers[req.name] = req.specifier
+                req_specifiers[canonical_name] = req.specifier
 
             # We have a duplicate requirement for the same package
             # but different specifiers, meaning a badly resolved requirements.txt
@@ -336,10 +358,6 @@ class RequirementSource(DependencySource):
                 raise RequirementSourceError(
                     f"package {req.name} has duplicate requirements: {str(req)}"
                 )
-            else:
-                # We have a duplicate requirement for the same package and the specifier matches
-                # As they would return the same result from the audit, there no need to yield it a second time.
-                continue  # pragma: no cover
 
             # NOTE: URL dependencies cannot be pinned, so skipping them
             # makes sense (under the same principle of skipping dependencies
@@ -347,9 +365,10 @@ class RequirementSource(DependencySource):
             # what `pip --no-deps` does (installs the URL dependency, but
             # not any subdependencies).
             if req.is_url:
-                yield SkippedDependency(
+                dependency = SkippedDependency(
                     name=req.name,
                     skip_reason="URL requirements cannot be pinned to a specific package version",
+                    provenance=provenance,
                 )
             elif not req.specifier:
                 raise RequirementSourceError(f"requirement {req.name} is not pinned: {str(req)}")
@@ -360,7 +379,42 @@ class RequirementSource(DependencySource):
                         f"requirement {req.name} is not pinned to an exact version: {str(req)}"
                     )
 
-                yield ResolvedDependency(req.name, Version(pinned_specifier.group("version")))
+                dependency = ResolvedDependency(
+                    req.name,
+                    Version(pinned_specifier.group("version")),
+                    provenance=provenance,
+                )
+            key = (canonical_name, str(getattr(dependency, "version", "")))
+            self._add_collected_dependency(collected, key, dependency)
+        yield from collected.values()
+
+    def _add_collected_dependency(
+        self,
+        collected: dict[tuple[str, str | None], Dependency],
+        key: tuple[str, str | None],
+        dependency: Dependency,
+    ) -> None:
+        existing = collected.get(key)
+        if existing is None:
+            collected[key] = dependency
+        else:
+            collected[key] = merge_dependencies(existing, dependency)
+
+    def _provenance_for_requirement(
+        self, req: InstallRequirement
+    ) -> DependencyProvenance | None:
+        locations = []
+        if req.req is not None and req.req.url is not None:
+            locations.append(req.req.url)
+        if req.link is not None and req.link.url not in locations:
+            locations.append(req.link.url)
+        provenance = merge_provenance(
+            self._configured_provenance,
+            DependencyProvenance(locations=tuple(locations)),
+        )
+        if provenance is not None and not provenance.sources and not provenance.locations:
+            return None
+        return provenance
 
 
 class RequirementSourceError(DependencySourceError):

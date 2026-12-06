@@ -14,6 +14,7 @@ from cyclonedx.model.component import Component
 from cyclonedx.model.vulnerability import BomTarget, Vulnerability
 
 import pip_audit._fix as fix
+from pip_audit._provenance import DisclosurePolicy, merge_result, public_result
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat
@@ -66,7 +67,11 @@ class CycloneDxFormat(VulnerabilityFormat):
         Json = output.OutputFormat.JSON
         Xml = output.OutputFormat.XML
 
-    def __init__(self, inner_format: CycloneDxFormat.InnerFormat):
+    def __init__(
+        self,
+        inner_format: CycloneDxFormat.InnerFormat,
+        disclosure_policy: DisclosurePolicy = DisclosurePolicy.Internal,
+    ):
         """
         Create a new `CycloneDxFormat`.
 
@@ -74,6 +79,7 @@ class CycloneDxFormat(VulnerabilityFormat):
         """
 
         self._inner_format = inner_format
+        self.disclosure_policy = disclosure_policy
 
     @property
     def is_manifest(self) -> bool:
@@ -96,7 +102,12 @@ class CycloneDxFormat(VulnerabilityFormat):
         if fixes:
             logger.warning("--fix output is unsupported by CycloneDX formats")
 
-        bom = _pip_audit_result_to_bom(result)
+        safe_result = (
+            public_result(result)
+            if self.disclosure_policy is DisclosurePolicy.Public
+            else merge_result(result)
+        )
+        bom = _pip_audit_result_to_bom(safe_result)
         formatter = output.make_outputter(
             bom=bom,
             output_format=self._inner_format.value,

@@ -97,7 +97,14 @@ dependencies = [
 
 def test_pyproject_source_virtualenv_error(monkeypatch, req_file):
     class MockVirtualEnv:
-        def __init__(self, install_args: list[str], state: AuditState) -> None:
+        def __init__(
+            self,
+            *,
+            install_args: list[str],
+            index_url: str | None = None,
+            extra_index_urls: list[str] = [],
+            state: AuditState,
+        ) -> None:
             pass
 
         def create(self, dir: Path) -> None:
