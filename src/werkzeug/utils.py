@@ -348,7 +348,9 @@ def send_file(
     :param as_attachment: Indicate to a browser that it should offer to save the
         file instead of displaying it.
     :param download_name: The default name browsers will use when saving the
-        file. Defaults to the passed file name.
+        file. Defaults to the passed file name. Pass an empty string to omit
+        the ``Content-Disposition`` filename without using the file name from
+        the path.
     :param conditional: Enable conditional and range responses based on request
         headers.
     :param etag: Generate a strong ETag based on the file's last modified time
@@ -369,6 +371,9 @@ def send_file(
 
     .. versionchanged:: 3.2
         Improve handling of conditional and range requests.
+
+        An empty ``download_name`` omits the ``Content-Disposition``
+        filename instead of using the path's file name.
 
         Path, size, and modification time are detected from file-like objects.
         The position is set to the beginning.
@@ -454,10 +459,15 @@ def send_file(
         download_name = os.path.basename(path)
 
     if mimetype is None:
-        if download_name is None:
+        if not download_name:
+            type_name = os.fspath(path) if path is not None else None
+        else:
+            type_name = download_name
+
+        if type_name is None:
             mimetype = "application/octet-stream"
         else:
-            mimetype, encoding = mimetypes.guess_type(download_name)
+            mimetype, encoding = mimetypes.guess_type(type_name)
 
             if mimetype is None:
                 mimetype = "application/octet-stream"
@@ -467,7 +477,7 @@ def send_file(
             if encoding is not None and not as_attachment:
                 headers["Content-Encoding"] = encoding
 
-    if download_name is not None:
+    if download_name:
         if download_name.isascii():
             names = {"filename": download_name}
         else:
@@ -480,6 +490,9 @@ def send_file(
         value = "attachment" if as_attachment else "inline"
         headers.set("Content-Disposition", value, **names)
     elif as_attachment:
+        if path is not None:
+            file.close()
+
         raise TypeError(
             "No name provided for attachment. Either pass 'download_name', or"
             " pass a path instead of a file."

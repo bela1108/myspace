@@ -6,7 +6,6 @@ import pathlib
 import typing as t
 
 import pytest
-
 from werkzeug.exceptions import NotFound
 from werkzeug.http import http_date
 from werkzeug.test import create_environ
@@ -88,6 +87,15 @@ def test_object_attachment_requires_name():
         io.BytesIO(b"test"), environ, as_attachment=True, download_name="test.txt"
     ) as rv:
         assert rv.headers["Content-Disposition"] == "attachment; filename=test.txt"
+
+
+def test_empty_download_name_omits_disposition():
+    with send_file(txt_path, environ, download_name="") as rv:
+        assert "Content-Disposition" not in rv.headers
+        assert rv.mimetype == "text/plain"
+
+    with pytest.raises(TypeError, match="attachment"):
+        send_file(txt_path, environ, download_name="", as_attachment=True)
 
 
 @pytest.mark.parametrize(

@@ -3,6 +3,10 @@
 Version 3.2.0
 -------------
 
+-   Add ``werkzeug.downloads`` for serving approved download names while
+    keeping stored file names out of responses. ``send_file`` accepts an
+    empty ``download_name`` to omit the ``Content-Disposition`` filename without
+    inferring one from the path.
 -   Drop support for Python 3.9 and 3.10. :pr:`3098`
 -   Remove previous deprecated code: :pr:`3099`
 
