@@ -1,0 +1,38 @@
+{
+ "signatures": [
+  {
+   "keyid": "eb74526d12618b8ffb550a689d30bc78a6a8a3c4b3f5adf12d2953fb355c6bdb",
+   "sig": "7ee1e7c09d4e2ccb284e025b286c9bb35d9717e513e948bfa85b13730c0671a4b8476bb5d5d1b51f338a13afbac7552f68acebbd68f9641607a511860169c902"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "expires": "2036-12-04T20:02:38Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "firmware/primary/firmware-1.0.0.bin": {
+    "custom": {
+     "firmware_version": "1.0.0",
+     "product": "isolated-node-firmware",
+     "variant": "primary"
+    },
+    "hashes": {
+     "sha256": "389de027afbee521851b9b8fd6a6247ab55dde337d9e8e13f1cfd6cdf4de5b7b"
+    },
+    "length": 191
+   },
+   "firmware/secondary/firmware-1.0.0.bin": {
+    "custom": {
+     "firmware_version": "1.0.0",
+     "product": "isolated-node-firmware",
+     "variant": "secondary"
+    },
+    "hashes": {
+     "sha256": "a92599d557343f4bd2c3d1eb9f31bfdb00961a8aa973f696793d393e29038dcd"
+    },
+    "length": 202
+   }
+  },
+  "version": 1
+ }
+}

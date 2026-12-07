@@ -1,0 +1,26 @@
+{
+  "schema": "tuf-offline-observation-extension/v1",
+  "records": [
+    {
+      "schema": "tuf-offline-observation-extension/v1",
+      "record_id": "EXT-OBS-20261208-PRIMARY-001",
+      "decision": "approved",
+      "node_id": "isolated-node-067",
+      "target": {
+        "path": "firmware/primary/firmware-1.0.0.bin",
+        "firmware_version": "1.0.0",
+        "digest": "sha256:389de027afbee521851b9b8fd6a6247ab55dde337d9e8e13f1cfd6cdf4de5b7b"
+      },
+      "observation_deadline": "2029-12-31T23:59:59+08:00",
+      "issued_at": "2026-12-08T01:00:00+08:00",
+      "approver_group": "firmware-observation-approval-group",
+      "rationale": "Approval group extends the installation observation window for the primary 1.0.0 firmware digest bound to this isolated node and trust snapshot. The same-version secondary artifact is not covered.",
+      "trust_snapshot": {
+        "root_version": 1,
+        "snapshot_version": 1,
+        "targets_version": 1,
+        "snapshot_digest": "sha256:17ba4048c92b3209b730b16070953db7ed7fab619c380a81efc2ed87c2ccd59b"
+      }
+    }
+  ]
+}

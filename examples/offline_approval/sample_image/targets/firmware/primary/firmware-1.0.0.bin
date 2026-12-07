@@ -1,0 +1,4 @@
+ISOLATED-NODE FIRMWARE IMAGE
+product=node-firmware version=1.0.0 variant=primary
+build=2026-12-07T18:00Z channels=offline-observation
+this digest is the one approved by the observation group

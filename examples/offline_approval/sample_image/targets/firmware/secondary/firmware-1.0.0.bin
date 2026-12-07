@@ -1,0 +1,4 @@
+ISOLATED-NODE FIRMWARE IMAGE
+product=node-firmware version=1.0.0 variant=secondary
+build=2026-12-07T18:05Z channels=offline-observation
+same version label, different bytes; no extension record binds it
