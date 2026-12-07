@@ -14,10 +14,21 @@ from dissect.fat.exceptions import (
 )
 from dissect.fat.exfat import ExFAT
 from dissect.fat.fat import FATFS
+from dissect.fat.lineage import (
+    Boundary,
+    BoundaryKind,
+    LineageRecord,
+    LineageReport,
+    LineageStatus,
+    Observation,
+    compare_lineage,
+)
 
 __all__ = [
     "FATFS",
     "BadClusterError",
+    "Boundary",
+    "BoundaryKind",
     "EmptyDirectoryError",
     "Error",
     "ExFAT",
@@ -27,5 +38,10 @@ __all__ = [
     "InvalidDirectoryError",
     "InvalidHeaderMagic",
     "LastEmptyDirectoryError",
+    "LineageRecord",
+    "LineageReport",
+    "LineageStatus",
     "NotADirectoryError",
+    "Observation",
+    "compare_lineage",
 ]

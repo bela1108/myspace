@@ -248,7 +248,14 @@ class DirectoryEntry:
         self.name = None
         self.short_name = None
 
+        # Offset of the first record of this entry within the parent directory stream,
+        # and the raw on-disk bytes of the entry (long name records included).
+        # Kept for traceability back to the physical directory slot.
+        self.offset = fh.tell()
+        raw = bytearray()
+
         buf = fh.read(32)
+        raw += buf
         dirent = c_fat.Dirent(buf)
 
         if dirent.DIR_Name[0] == 0xE5:
@@ -268,6 +275,7 @@ class DirectoryEntry:
                     found_last = True
 
                 buf = fh.read(32)
+                raw += buf
                 ldirent = c_fat.Ldirent(buf)
 
             self.dirent = c_fat.Dirent(buf)
@@ -278,6 +286,8 @@ class DirectoryEntry:
             self.name = c_fat.wchar[None](name_reduce + b"\x00\x00")
         else:
             self.dirent = dirent
+
+        self.raw = bytes(raw)
 
         dir_name = bytearray(self.dirent.DIR_Name)
         if dir_name[0] == 0x05:
@@ -375,6 +385,9 @@ class RootDirectory(DirectoryEntry):
         self.fs = fs
         self.name = "\\"
         self.short_name = self.name
+
+        self.offset = None
+        self.raw = b""
 
         self._runlist = None
         self._entries = None
