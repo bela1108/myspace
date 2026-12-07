@@ -1,0 +1,37 @@
+{
+  "kind": "dissect.sqlite3.collection-manifest",
+  "version": 1,
+  "database": "split_generation.sqlite",
+  "page_size": 512,
+  "cut_page": 5,
+  "records": [
+    {
+      "record_id": "collection-pass-before-commit",
+      "generation": "pre-commit",
+      "start_page": 1,
+      "end_page": 5,
+      "source": "generation_zero.sqlite",
+      "note": "First partition copy: pages read before the update/insert commit.",
+      "change_counter": 4
+    },
+    {
+      "record_id": "collection-pass-after-commit",
+      "generation": "post-commit",
+      "start_page": 6,
+      "end_page": 11,
+      "source": "generation_one.sqlite",
+      "note": "Later partition copy: the same page numbers read after the commit.",
+      "change_counter": 5
+    }
+  ],
+  "commits": [
+    {
+      "generation": "post-commit",
+      "change_counter": 5
+    },
+    {
+      "generation": "pre-commit",
+      "change_counter": 4
+    }
+  ]
+}

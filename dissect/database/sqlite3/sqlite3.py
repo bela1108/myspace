@@ -18,11 +18,12 @@ from dissect.database.sqlite3.util import parse_table_columns_constraints
 from dissect.database.sqlite3.wal import WAL
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from types import TracebackType
 
     from typing_extensions import Self
 
+    from dissect.database.sqlite3.snapshot import SnapshotInspector
     from dissect.database.sqlite3.wal import Checkpoint
 
 ENCODING = {
@@ -195,6 +196,18 @@ class SQLite3:
 
             yield Index(self, *cell.values)
 
+    def snapshot_inspector(self, manifest: Any = None) -> SnapshotInspector:
+        """Create a snapshot consistency inspector for this database.
+
+        Snapshot consistency determination is optional and never changes the regular page
+        reading or cursor traversal behavior. The manifest argument may be a CollectionManifest,
+        a mapping with collection records, or a JSON path/file-like object describing the local
+        collection records and the page ranges copied in each generation.
+        """
+        from dissect.database.sqlite3.snapshot import SnapshotInspector
+
+        return SnapshotInspector(self, manifest)
+
     def raw_page(self, num: int) -> bytes:
         """Retrieve the raw frame data for the given page number.
 
@@ -366,6 +379,10 @@ class Index:
 
     def __repr__(self) -> str:
         return f"<Index name={self.name} page={self.page}>"
+
+    def cells(self) -> Iterator[Cell]:
+        """Yield all cells of the index B-tree, including interior index pages."""
+        yield from walk_tree(self.sqlite, self.sqlite.page(self.page))
 
 
 class Row:
@@ -581,7 +598,24 @@ class Cell:
         return self._values
 
 
-def walk_tree(sqlite: SQLite3, page: Page) -> Iterator[Cell]:
+def walk_tree(
+    sqlite: SQLite3,
+    page: Page,
+    on_page: Callable[[Page], None] | None = None,
+) -> Iterator[Cell]:
+    """Walk a SQLite B-tree starting at page and yield its leaf cells.
+
+    Interior table and index pages are traversed through their left-child pointers and their
+    right-most pointer, so the intermediate pages used by table and index trees are always
+    visited.
+
+    If on_page is provided it is called once for every visited Page, including the root and
+    all interior pages. This lets optional snapshot consistency analysis record the exact page
+    set touched by a traversal without re-implementing the cursor walk.
+    """
+    if on_page is not None:
+        on_page(page)
+
     if page.header.flags in (
         c_sqlite3.PAGE_TYPE_LEAF_TABLE,
         c_sqlite3.PAGE_TYPE_LEAF_INDEX,
@@ -590,13 +624,9 @@ def walk_tree(sqlite: SQLite3, page: Page) -> Iterator[Cell]:
             yield cell
     else:
         for cell in page.cells():
-            left_page = sqlite.page(cell.left_page)
-            for cell in walk_tree(sqlite, left_page):
-                yield cell
+            yield from walk_tree(sqlite, sqlite.page(cell.left_page), on_page=on_page)
 
-        right_page = sqlite.page(page.right_page)
-        for cell in walk_tree(sqlite, right_page):
-            yield cell
+        yield from walk_tree(sqlite, sqlite.page(page.right_page), on_page=on_page)
 
 
 def read_record(fh: BinaryIO, encoding: str) -> tuple[list[int], list[int | float | str | bytes | None]]:
