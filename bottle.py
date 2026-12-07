@@ -102,6 +102,20 @@ json_loads = lambda s: json_lds(touni(s))
 callable = lambda x: hasattr(x, '__call__')
 _UNSET = object()
 
+REQUEST_SECURITY_CLEARANCE = 'bottle.request.security_clearance'
+RESPONSE_SECURITY_LEVEL = 'bottle.response.security_level'
+_INVALID_SECURITY_LEVEL = object()
+
+
+def _security_level(value):
+    try:
+        level = int(value)
+    except (TypeError, ValueError):
+        raise ValueError('Security level must be an integer.')
+    if level < 0:
+        raise ValueError('Security level must not be negative.')
+    return level
+
 
 def _wsgi_recode(src):
     """ Translate a PEP-3333 latin1-string to utf8+surrogateescape """
@@ -226,6 +240,10 @@ class lazy_attribute:
 
 class BottleException(Exception):
     """ A base class for exceptions used by bottle. """
+    pass
+
+
+class _SecurityLevelError(BottleException):
     pass
 
 ###############################################################################
@@ -687,7 +705,19 @@ class Bottle:
                 request.path_shift(path_depth)
                 rs = HTTPResponse([])
 
+                def validate_response_level():
+                    level = request.environ.get(RESPONSE_SECURITY_LEVEL)
+                    if level is None or level is _INVALID_SECURITY_LEVEL:
+                        return
+                    try:
+                        return _security_level(level)
+                    except ValueError:
+                        request.environ[RESPONSE_SECURITY_LEVEL] = \
+                            _INVALID_SECURITY_LEVEL
+                        raise
+
                 def start_response(status, headerlist, exc_info=None):
+                    validate_response_level()
                     if exc_info:
                         _raise(*exc_info)
                     status = _wsgi_recode(status)
@@ -697,7 +727,16 @@ class Bottle:
                         rs.add_header(name, value)
                     return rs.body.append
 
-                body = app(request.environ, start_response)
+                try:
+                    body = app(request.environ, start_response)
+                except ValueError:
+                    request.environ[RESPONSE_SECURITY_LEVEL] = \
+                        _INVALID_SECURITY_LEVEL
+                    body = []
+                level = validate_response_level()
+                if level is not None:
+                    response.security_level = max(
+                        response.security_level, level)
                 rs.body = itertools.chain(rs.body, body) if rs.body else body
                 return rs
             finally:
@@ -1056,11 +1095,37 @@ class Bottle:
             new_iter = _closeiter(new_iter, out.close)
         return new_iter
 
+    def _apply_security_policy(self, out):
+        def reject(status, body, level=0):
+            _try_close(out)
+            response._headers = {}
+            response._cookies = None
+            response.status = status
+            response._security_level = level
+            return self._cast(tob(body))
+
+        try:
+            clearance = request.security_clearance
+        except ValueError:
+            return reject(400, 'Bad Request')
+        if clearance is None:
+            return out
+        if request.environ.get(RESPONSE_SECURITY_LEVEL) is \
+                _INVALID_SECURITY_LEVEL:
+            return reject(400, 'Bad Request')
+        level = response.security_level
+        if level > clearance:
+            return reject(404, 'Not Found', level)
+        if hasattr(out, '__iter__'):
+            out = _SecurityLevelIterable(out, clearance, response)
+        return out
+
     def wsgi(self, environ, start_response):
         """ The bottle WSGI-interface. """
         out = None
         try:
             out = self._cast(self._handle(environ))
+            out = self._apply_security_policy(out)
             # rfc2616 section 4.3
             if response._status_code in (100, 101, 204, 304) \
                or environ['REQUEST_METHOD'] == 'HEAD':
@@ -1069,6 +1134,11 @@ class Bottle:
             exc_info = environ.get('bottle.exc_info')
             if exc_info is not None:
                 del environ['bottle.exc_info']
+            previous = environ.get(RESPONSE_SECURITY_LEVEL, 0)
+            level = (0 if previous is _INVALID_SECURITY_LEVEL
+                     else _security_level(previous))
+            environ[RESPONSE_SECURITY_LEVEL] = max(
+                level, response.security_level)
             start_response(response._wsgi_status_line(), response.headerlist, exc_info)
             return out
         except (KeyboardInterrupt, SystemExit, MemoryError):
@@ -1156,6 +1226,17 @@ class BaseRequest:
     def method(self):
         """ The ``REQUEST_METHOD`` value as an uppercase string. """
         return self.environ.get('REQUEST_METHOD', 'GET').upper()
+
+    @property
+    def security_clearance(self):
+        """ Maximum response security level allowed by this WSGI caller.
+
+        Return ``None`` when the caller did not enable security level
+        propagation.
+        """
+        if REQUEST_SECURITY_CLEARANCE not in self.environ:
+            return None
+        return _security_level(self.environ[REQUEST_SECURITY_CLEARANCE])
 
     @DictProperty('environ', 'bottle.request.headers', read_only=True)
     def headers(self):
@@ -1625,6 +1706,7 @@ class BaseResponse:
         """
         self._cookies = None
         self._headers = {}
+        self._security_level = 0
         self.body = body
         self.status = status or self.default_status
         if headers:
@@ -1643,6 +1725,7 @@ class BaseResponse:
         copy = cls()
         copy.status = self.status
         copy._headers = dict((k, v[:]) for (k, v) in self._headers.items())
+        copy._security_level = self._security_level
         if self._cookies:
             cookies = copy._cookies = SimpleCookie()
             for k, v in self._cookies.items():
@@ -1656,6 +1739,23 @@ class BaseResponse:
     def close(self):
         if hasattr(self.body, 'close'):
             self.body.close()
+
+    @property
+    def security_level(self):
+        """ Minimum caller clearance required to read this response.
+
+        This value can only stay the same or increase during request
+        processing.
+        """
+        return self._security_level
+
+    @security_level.setter
+    def security_level(self, value):
+        level = _security_level(value)
+        if level < self._security_level:
+            raise _SecurityLevelError(
+                'Response security level cannot be lowered.')
+        self._security_level = level
 
     @property
     def status_line(self):
@@ -1902,6 +2002,7 @@ class LocalResponse(BaseResponse):
     _status_code = _local_property()
     _cookies = _local_property()
     _headers = _local_property()
+    _security_level = _local_property()
     body = _local_property()
 
 
@@ -1922,10 +2023,12 @@ class HTTPResponse(Response, BottleException):
 
     def apply(self, other):
         """ Copy the state of this response to a different :class:`Response` object. """
+        level = max(self._security_level, other._security_level)
         other._status_code = self._status_code
         other._status_line = self._status_line
         other._headers = self._headers
         other._cookies = self._cookies
+        other._security_level = level
         other.body = self.body
 
 
@@ -2541,6 +2644,28 @@ class _closeiter:
     def close(self):
         for func in self.close_callbacks:
             func()
+
+
+class _SecurityLevelIterable:
+    def __init__(self, iterator, clearance, response):
+        self.iterator = iterator
+        self.clearance = clearance
+        self.response = response
+
+    def __iter__(self):
+        self.iterator = iter(self.iterator)
+        return self
+
+    def __next__(self):
+        item = next(self.iterator)
+        level = self.response.security_level
+        if level > self.clearance:
+            self.close()
+            raise StopIteration
+        return item
+
+    def close(self):
+        _try_close(self.iterator)
 
 
 def _try_close(obj):

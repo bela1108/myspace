@@ -124,6 +124,13 @@ The :class:`Response` class stores the HTTP status code as well as headers and c
 .. autoclass:: LocalResponse
    :members:
 
+WSGI callers may pass ``bottle.request.security_clearance`` in the WSGI
+environment to limit the maximum response security level they are allowed to
+read. Handlers mark a response through
+:attr:`BaseResponse.security_level`. Bottle replaces an over-classified
+response with a neutral ``404 Not Found`` before headers are sent, and also
+enforces the level on streaming response iterators.
+
 
 Data Structures
 ===============
@@ -228,4 +235,3 @@ Misc utilities
 .. autofunction:: load
 
 .. autofunction:: load_app
-   
