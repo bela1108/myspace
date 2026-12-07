@@ -86,6 +86,54 @@ For help on the calculator options run:
 
     $ cvss_calculator --help
 
+Supplier score imports with provenance and locks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Weekly supplier batches can be imported through the cvss.supplier_import
+module without changing the CVSS kernel.  Supplier base and temporal metrics
+update the computed score, while supplier environment metrics remain external
+claims.  Customer security-owner locks in LockedEnvironmentRegistry always win
+for the same subject and metric; supplier imports never mutate those locks.
+
+When an environment metric has no effective customer value, the merged vector
+omits it and the existing CVSS3 implementation applies the CVSS 3.1 default:
+CR/IR/AR use X with multiplier 1.0, while missing modified metrics inherit
+their corresponding base metric.  Each result contains layer provenance,
+per-field dispositions, candidate claims, explanations, the effective vector,
+and recomputable scores.
+
+.. code-block:: python
+
+    from cvss.supplier_import import LockedEnvironmentRegistry, import_supplier_score
+
+    registry = LockedEnvironmentRegistry()
+    registry.lock(
+        "checkout-service", "CR", "H", signed_by="security-owner"
+    )
+    result = import_supplier_score(
+        {
+            "subject_id": "checkout-service",
+            "supplier_id": "acme",
+            "signoff_status": "signed_off",
+            "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        },
+        registry,
+    )
+    print(result.scores)
+    print(result.report())
+
+Offline JSON, JSONL, or flat CSV batches can be processed with the command
+line interface:
+
+::
+
+    python -m cvss.supplier_import import suppliers.json \
+        --local-locks customer-environment-locks.json \
+        --output supplier-import-report.json
+
+The original CVSS2, CVSS3, and CVSS4 vector APIs remain unchanged and bare
+vectors continue to score exactly as before.
+
 Testing
 -------
 
