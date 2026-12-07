@@ -2,6 +2,15 @@
 
 ## Development
 
+* Added optional controlled projection to `ijson.parse` and `ijson.items`
+  via the new `projection` argument and `ijson.ControlledProjection` policy.
+  Records are buffered whole and only published at their closing object/array
+  boundary once the policy returns a truthy verdict, so a classification
+  label appearing after a record's body can no longer cause the body to leak
+  early. Source prefixes are preserved, buffering is bounded per record by
+  `max_buffer_events` (raising `ijson.ProjectionBufferLimit`), nested labels
+  govern their enclosing record, and truncated or interrupted records that
+  never reach a boundary are withheld instead of defaulting to public.
 * Fixed handling of integers longer than `sys.get_int_max_str_digits()`:
   the `yajl2_c` backend no longer crashes on them, and all backends
   now raise the `ValueError` produced by `int()` (#188).

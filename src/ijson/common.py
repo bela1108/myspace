@@ -7,6 +7,8 @@ import io
 import warnings
 
 from ijson import compat, utils, utils35
+from ijson.utils import sendable_list
+from ijson.projection import projection_basecoro
 
 
 class JSONError(Exception):
@@ -237,16 +239,38 @@ def _basic_parse_pipeline(backend, config):
     )
 
 
+def _projection_piece(projection):
+    if projection is None:
+        return ()
+    return ((projection_basecoro, (projection,), {}),)
+
+
 def _parse_pipeline(backend, config):
+    projection = config.pop('projection', None)
     return (
-        (backend['parse_basecoro'], [], {}),
-        (backend['basic_parse_basecoro'], [], config)
+        _projection_piece(projection) +
+        (
+            (backend['parse_basecoro'], [], {}),
+            (backend['basic_parse_basecoro'], [], config)
+        )
     )
 
 
 def _items_pipeline(backend, prefix, map_type, config):
+    projection = config.pop('projection', None)
+    if projection is None:
+        return (
+            (backend['items_basecoro'], (prefix,), {'map_type': map_type}),
+            (backend['parse_basecoro'], [], {}),
+            (backend['basic_parse_basecoro'], [], config)
+        )
+    # Gate the prefixed parse events first, then assemble items only from the
+    # values the policy published. items_basecoro waits for a complete value,
+    # so withheld records never produce an object and truncated ones never
+    # resolve into a default-public result.
     return (
-        (backend['items_basecoro'], (prefix,), {'map_type': map_type}),
+        (items_basecoro, (prefix,), {'map_type': map_type}),
+        (projection_basecoro, (projection,), {}),
         (backend['parse_basecoro'], [], {}),
         (backend['basic_parse_basecoro'], [], config)
     )
@@ -330,6 +354,39 @@ def _get_source(source):
     return source
 
 
+def _projected_events(events, projection):
+    """
+    Wraps a generator of prefixed (prefix, event, value) parse events applying
+    the controlled projection gate. Used by backends (e.g. the C one) whose
+    pulling routines bypass the shared coroutine pipeline.
+    """
+    gated = sendable_list()
+    coro = projection_basecoro(gated, projection)
+    try:
+        for event in events:
+            coro.send(event)
+            for released in gated:
+                yield released
+            del gated[:]
+    finally:
+        # Anything still buffered belongs to a value that never reached its
+        # closing boundary; drop it instead of publishing it by default.
+        coro.close()
+
+
+async def _projected_events_async(events, projection):
+    """Async counterpart of _projected_events for async iterables."""
+    gated = utils35.sendable_deque()
+    coro = projection_basecoro(gated, projection)
+    try:
+        async for event in events:
+            coro.send(event)
+            while gated:
+                yield gated.popleft()
+    finally:
+        coro.close()
+
+
 def _make_basic_parse_gen(backend):
     def basic_parse_gen(file_obj, buf_size=64*1024, **config):
         return utils.coros2gen(
@@ -368,6 +425,11 @@ def _make_kvitems_gen(backend):
 
 def _make_basic_parse(backend):
     def basic_parse(source, buf_size=64*1024, **config):
+        if 'projection' in config:
+            raise ValueError(
+                "projection is only supported by ijson.parse and ijson.items, "
+                "which carry the prefix information the policy needs"
+            )
         source = _get_source(source)
         if is_async_file(source):
             return backend['basic_parse_async'](
@@ -383,44 +445,63 @@ def _make_basic_parse(backend):
 
 def _make_parse(backend):
     def parse(source, buf_size=64*1024, **config):
+        projection = config.pop('projection', None)
         source = _get_source(source)
         if is_async_file(source):
             return backend['parse_async'](
-                source, buf_size=buf_size, **config
+                source, buf_size=buf_size, projection=projection, **config
             )
         elif is_file(source):
             return backend['parse_gen'](
-                source, buf_size=buf_size, **config
+                source, buf_size=buf_size, projection=projection, **config
             )
         elif is_iterable(source):
-            return utils.coros2gen(source,
-                (backend['parse_basecoro'], (), {})
+            pipeline = _projection_piece(projection) + (
+                (backend['parse_basecoro'], (), {}),
             )
+            return utils.coros2gen(source, *pipeline)
         raise ValueError("Unknown source type: %r" % type(source))
     return parse
 
 
 def _make_items(backend):
     def items(source, prefix, map_type=None, buf_size=64*1024, **config):
+        projection = config.pop('projection', None)
         source = _get_source(source)
         if is_async_file(source):
             return backend['items_async'](
-                source, prefix, map_type=map_type, buf_size=buf_size, **config
+                source, prefix, map_type=map_type, buf_size=buf_size,
+                projection=projection, **config
             )
         elif is_file(source):
             return backend['items_gen'](
-                source, prefix, map_type=map_type, buf_size=buf_size, **config
+                source, prefix, map_type=map_type, buf_size=buf_size,
+                projection=projection, **config
             )
         elif is_iterable(source):
-            return utils.coros2gen(source,
-                (backend['items_basecoro'], (prefix,), {'map_type': map_type})
-            )
+            if projection is None:
+                pipeline = (
+                    (backend['items_basecoro'], (prefix,),
+                     {'map_type': map_type}),
+                )
+            else:
+                # The iterable already yields prefixed parse events.
+                pipeline = (
+                    (items_basecoro, (prefix,), {'map_type': map_type}),
+                    (projection_basecoro, (projection,), {}),
+                )
+            return utils.coros2gen(source, *pipeline)
         raise ValueError("Unknown source type: %r" % type(source))
     return items
 
 
 def _make_kvitems(backend):
     def kvitems(source, prefix, map_type=None, buf_size=64*1024, **config):
+        if 'projection' in config:
+            raise ValueError(
+                "projection is only supported by ijson.parse and ijson.items, "
+                "which carry the prefix information the policy needs"
+            )
         source = _get_source(source)
         if is_async_file(source):
             return backend['kvitems_async'](

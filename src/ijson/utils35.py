@@ -90,3 +90,22 @@ def _make_kvitems_async(backend):
             *common._kvitems_pipeline(backend, prefix, map_type, config)
         )
     return kvitems_async
+
+async def items_from_events_async(events, prefix, map_type=None):
+    """
+    Builds and yields Python objects from an async iterable of prefixed parse
+    events, applying the shared items_basecoro. Used to derive projected items
+    from a gated async event stream without re-implementing object assembly.
+    """
+    results = sendable_deque()
+    coro = utils.chain(
+        results,
+        (common.items_basecoro, (prefix,), {'map_type': map_type})
+    )
+    try:
+        async for event in events:
+            coro.send(event)
+            while results:
+                yield results.popleft()
+    finally:
+        coro.close()

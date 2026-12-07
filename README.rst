@@ -116,6 +116,52 @@ In that case one can use the ``kvitems`` function instead:
         do_something_with(name)
 
 
+Controlled projection
+---------------------
+
+Sometimes a record carries a classification or control label
+(e.g. ``"public"`` versus ``"restricted"``)
+that decides whether its contents may be handed to the consumer,
+and that label can appear *after* the rest of the record.
+Emitting events or objects field by field would then leak the body
+before the label is even read.
+
+To avoid this, ``ijson.parse`` and ``ijson.items`` accept an optional
+``projection`` argument with an ``ijson.ControlledProjection`` policy.
+The parser then holds each record back until it reaches its closing
+(object/array) boundary, asks the policy for a verdict, and only releases the
+buffered events -- with their original prefixes, so source locations are
+preserved -- when the verdict is truthy. Records that never reach their
+boundary because the stream is truncated or reading is interrupted are simply
+dropped: an unclassified record is never published as ``"public"`` by default.
+
+.. code-block:: python
+
+    import ijson
+
+    class PublishPublic(ijson.ControlledProjection):
+        def verdict_for_key(self, prefix, key, value):
+            if key == 'classification':
+                return value == 'public'
+        def classify(self, prefix, events):
+            # No explicit label seen at the boundary -> withhold by default
+            return False
+
+    with open('records.json', 'rb') as f:
+        # Only records explicitly labelled "public" come out
+        for record in ijson.items(f, 'item', projection=PublishPublic()):
+            handle(record)
+
+The same policy works on ``ijson.parse`` (a gated event stream), on the
+``*_coro`` push coroutines, on async iterables and on plain event iterables.
+A plain callable with the same signature as ``classify(prefix, events)`` is
+also accepted. The amount of data buffered for a single unclassified record
+is bounded by the policy's ``max_buffer_events`` attribute, which raises
+``ijson.ProjectionBufferLimit`` when exceeded; set it to ``None`` to disable
+the cap. Projection is only available on ``parse`` and ``items``, the entry
+points that carry prefix information.
+
+
 Lower-level interfaces
 ----------------------
 

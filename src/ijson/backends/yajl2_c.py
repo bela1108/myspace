@@ -9,7 +9,7 @@
 Wrapper for _yajl2 C extension module
 '''
 
-from ijson import common, compat, utils
+from ijson import common, compat, utils, utils35
 from . import _yajl2
 
 
@@ -34,12 +34,20 @@ def parse_basecoro(target, **kwargs):
 
 def parse_gen(file, **kwargs):
     f = compat.bytes_reader(file)
+    projection = kwargs.pop('projection', None)
     buf_size = _get_buf_size(kwargs)
-    return _yajl2.parse(f, buf_size, **kwargs)
+    events = _yajl2.parse(f, buf_size, **kwargs)
+    if projection is not None:
+        events = common._projected_events(events, projection)
+    return events
 
 def parse_async(file, **kwargs):
+    projection = kwargs.pop('projection', None)
     buf_size = _get_buf_size(kwargs)
-    return _yajl2.parse_async(file, buf_size, **kwargs)
+    events = _yajl2.parse_async(file, buf_size, **kwargs)
+    if projection is not None:
+        events = common._projected_events_async(events, projection)
+    return events
 
 @utils.coroutine
 def kvitems_basecoro(target, prefix, map_type=None, **kwargs):
@@ -60,11 +68,25 @@ def items_basecoro(target, prefix, map_type=None, **kwargs):
 
 def items_gen(file, prefix, map_type=None, **kwargs):
     f = compat.bytes_reader(file)
+    projection = kwargs.pop('projection', None)
     buf_size = _get_buf_size(kwargs)
-    return _yajl2.items(f, buf_size, prefix, map_type, **kwargs)
+    if projection is None:
+        return _yajl2.items(f, buf_size, prefix, map_type, **kwargs)
+    # Parse the single underlying stream once, gate the source-preserving
+    # events, then assemble items so an object is only built once its boundary
+    # verdict is public.
+    events = _yajl2.parse(f, buf_size, **kwargs)
+    gated = common._projected_events(events, projection)
+    return utils.coros2gen(gated, (common.items_basecoro, (prefix,),
+                                   {'map_type': map_type}))
 
 def items_async(file, prefix, map_type=None, **kwargs):
+    projection = kwargs.pop('projection', None)
     buf_size = _get_buf_size(kwargs)
-    return _yajl2.items_async(file, buf_size, prefix, map_type, **kwargs)
+    if projection is None:
+        return _yajl2.items_async(file, buf_size, prefix, map_type, **kwargs)
+    events = _yajl2.parse_async(file, buf_size, **kwargs)
+    gated = common._projected_events_async(events, projection)
+    return utils35.items_from_events_async(gated, prefix, map_type)
 
 common.enrich_backend(globals())
