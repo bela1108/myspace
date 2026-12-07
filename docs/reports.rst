@@ -11,6 +11,28 @@ information about how the policy was violated.
 Note: django-csp no longer handles report processing itself, so you will need to stand up your own
 app to receive them, or else make use of a third-party report processing service.
 
+Offline canary coverage
+-----------------------
+A period with no alerts is only a zero-violation observation when the canary had complete report
+coverage. ``csp.rollout_coverage`` checks the report-only policy, excluded routes, report delivery,
+and sampling configuration before making an approval recommendation. Excluded routes count as covered
+only when they are present in ``observed_excluded_routes`` from an offline collection source. Each
+observation window must name a report endpoint, reconcile its covered and expected request counts, and
+have successful report delivery. Sampling must remain unchanged at exactly 100% for the full canary
+window.
+
+Use ``evaluate_canary_coverage`` with a local canary record. The evaluation returns:
+
+- ``approved`` / ``可审批`` when report-only collection covered the full scope, delivery succeeded,
+  sampling remained at 100%, and no alerts were received.
+- ``pending_sampling`` / ``待采样`` when zero alerts cannot be trusted because coverage is missing or
+  incomplete.
+- ``pending_fix`` / ``待修复`` when the covered canary received one or more violation alerts.
+
+Three synthetic records demonstrating these outcomes are available in
+``csp.local_canary_records.LOCAL_CANARY_RECORDS``. They are intended for local approval workflows and
+do not send data to an external reporting service.
+
 
 Throttling the number of reports
 --------------------------------
