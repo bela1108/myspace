@@ -580,12 +580,22 @@ class Step(SupplyChainItem):
       expected_command: A list of command and command arguments, expected to
           perform the step.
 
+      signer_constraints: An optional policy that further restricts what a
+          signer of this step may record, keyed by functionary keyid. Each
+          entry is a dict with optional "materials" and "products" lists of
+          allowed artifact path patterns (fnmatch syntax). If a signer has an
+          entry, every material/product recorded in their link must match at
+          least one pattern of the corresponding list; a missing list means no
+          artifacts of that category are approved. Signers without an entry
+          are not restricted beyond the regular pubkey authorization.
+
     """
 
     _type = attr.ib()
     pubkeys = attr.ib()
     expected_command = attr.ib()
     threshold = attr.ib()
+    signer_constraints = attr.ib()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -593,6 +603,7 @@ class Step(SupplyChainItem):
         self.pubkeys = kwargs.get("pubkeys", [])
         self.expected_command = kwargs.get("expected_command", [])
         self.threshold = kwargs.get("threshold", 1)
+        self.signer_constraints = kwargs.get("signer_constraints", {})
 
         self.validate()
 
@@ -655,6 +666,30 @@ class Step(SupplyChainItem):
             raise securesystemslib.exceptions.FormatError(
                 "The expected command field is malformed!"
             )
+
+    def _validate_signer_constraints(self):
+        """Private method to check that the optional signer constraints policy
+        is a dict of keyids to material/product pattern lists."""
+        if not isinstance(self.signer_constraints, dict):
+            raise securesystemslib.exceptions.FormatError(
+                "The signer_constraints field should be a dict!"
+            )
+
+        for keyid, constraint in self.signer_constraints.items():
+            _check_hex(keyid)
+
+            if not isinstance(constraint, dict):
+                raise securesystemslib.exceptions.FormatError(
+                    "Each signer constraint should be a dict!"
+                )
+
+            for category in constraint:
+                if category not in ("materials", "products"):
+                    raise securesystemslib.exceptions.FormatError(
+                        f"Invalid signer constraint category '{category}',"
+                        " must be 'materials' or 'products'."
+                    )
+                _check_str_list(constraint[category])
 
 
 @attr.s(repr=False, init=False)

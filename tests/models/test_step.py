@@ -21,6 +21,7 @@
 
 import unittest
 
+import attr
 import securesystemslib.exceptions
 
 from in_toto.models.layout import Step
@@ -93,6 +94,56 @@ class TestStepValidator(unittest.TestCase):
         step = Step()
         step.set_expected_command_from_string("echo 'foo bar'")
         self.assertListEqual(step.expected_command, ["echo", "foo bar"])
+
+    def test_wrong_signer_constraints(self):
+        """Test that the signer constraints validator catches malformed
+        policies."""
+        keyid = "a" * 64
+
+        # Policy must be a dict
+        self.step.signer_constraints = ["not-a-dict"]
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            self.step._validate_signer_constraints()
+
+        # Policy keys must be keyids
+        self.step.signer_constraints = {"bad-keyid": {}}
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            self.step._validate_signer_constraints()
+
+        # Policy entries must be dicts
+        self.step.signer_constraints = {keyid: ["*.md"]}
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            self.step._validate_signer_constraints()
+
+        # Policy entries may only have 'materials'/'products' categories
+        self.step.signer_constraints = {keyid: {"binaries": ["*"]}}
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            self.step._validate_signer_constraints()
+
+        # Category values must be lists of pattern strings
+        self.step.signer_constraints = {keyid: {"materials": "*.md"}}
+        with self.assertRaises(securesystemslib.exceptions.FormatError):
+            self.step._validate_signer_constraints()
+
+        # A well formed policy validates
+        self.step.signer_constraints = {
+            keyid: {"materials": ["*.md"], "products": ["docs/*"]}
+        }
+        self.step._validate_signer_constraints()
+        self.step.validate()
+
+    def test_signer_constraints_default_and_roundtrip(self):
+        """Test that signer constraints default to no policy and survive a
+        dict roundtrip."""
+        step = Step(name="this-step")
+        self.assertEqual(step.signer_constraints, {})
+
+        keyid = "b" * 64
+        constraints = {keyid: {"products": ["*.md"]}}
+        step = Step(name="this-step", signer_constraints=constraints)
+        self.assertEqual(
+            Step.read(attr.asdict(step)).signer_constraints, constraints
+        )
 
 
 if __name__ == "__main__":

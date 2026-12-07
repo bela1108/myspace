@@ -22,6 +22,12 @@ class ThresholdVerificationError(Error):
     """Indicates that signature threshold verification failed."""
 
 
+class SignerConstraintError(Error):
+    """Indicates that a link records materials or products outside the
+    scope approved for its signer by the layout's optional signer
+    constraints policy."""
+
+
 class BadReturnValueError(Error):
     """Indicates that a ran command exited with non-int or non-zero return
     value."""

@@ -41,6 +41,7 @@ from in_toto.exceptions import (
     BadReturnValueError,
     LayoutExpiredError,
     RuleVerificationError,
+    SignerConstraintError,
     SignatureVerificationError,
     ThresholdVerificationError,
 )
@@ -70,6 +71,7 @@ from in_toto.verifylib import (
     verify_match_rule,
     verify_modify_rule,
     verify_require_rule,
+    verify_signer_constraints,
     verify_sublayouts,
     verify_threshold_constraints,
 )
@@ -1162,6 +1164,245 @@ class TestInTotoVerify(unittest.TestCase, TmpDirMixin):
         layout_key_dict = {SignerStore.rsa_pub["keyid"]: SignerStore.rsa_pub}
         with self.assertRaises(SignatureVerificationError):
             in_toto_verify(layout_metablock, layout_key_dict)
+
+
+class TestVerifySignerConstraints(unittest.TestCase, TmpDirMixin):
+    """Tests the optional per-step signer constraints policy.
+
+    Scenario: a supplier (the 'editor') is only qualified to edit documents,
+    but is reused as signer across multiple steps and for a delegated
+    sublayout. The layout scopes the editor's responsibility to document
+    artifacts per step. A second functionary (the 'builder') is not
+    constrained by the policy. The regular pubkey-based authorization of the
+    library is unaffected and remains in place.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Create and change into temporary directory, generate test keys and
+        signatures, and dump a layout with a signer constraints policy."""
+        cls.set_up_test_dir()
+
+        # Test keys: the layout owner and two functionaries
+        cls.owner = SignerStore.rsa
+        cls.owner_pub = SignerStore.rsa_pub
+        cls.editor = SignerStore.ed25519
+        cls.editor_pub = SignerStore.ed25519_pub
+        cls.editor_keyid = cls.editor_pub["keyid"]
+        cls.builder = SignerStore.ecdsa
+        cls.builder_pub = SignerStore.ecdsa_pub
+        cls.builder_keyid = cls.builder_pub["keyid"]
+
+        # Recorded artifact hashes
+        cls.doc_v1 = {"sha256": "a" * 64}
+        cls.doc_v2 = {"sha256": "b" * 64}
+        cls.manual = {"sha256": "c" * 64}
+        cls.exe = {"sha256": "d" * 64}
+
+        # The editor is only approved for document artifacts
+        cls.doc_constraint = {
+            cls.editor_keyid: {
+                "materials": ["*.md", "docs/*"],
+                "products": ["*.md", "docs/*"],
+            }
+        }
+
+        # Sublayout delegated to the editor, with its own policy
+        sublayout = Layout(
+            keys={cls.editor_keyid: cls.editor_pub},
+            steps=[
+                Step(
+                    name="sub-write-docs",
+                    pubkeys=[cls.editor_keyid],
+                    signer_constraints=cls.doc_constraint,
+                    expected_products=[["CREATE", "docs/manual.md"]],
+                )
+            ],
+        )
+        sublayout_metadata = Metablock(signed=sublayout)
+        sublayout_metadata.create_signature(cls.editor)
+        sublayout_metadata.dump(
+            FILENAME_FORMAT.format(
+                step_name="delegate-docs", keyid=cls.editor_keyid
+            )
+        )
+
+        # Root layout: the same signer is reused across steps, each step
+        # scopes the signer's responsibility by artifact category
+        layout = Layout(
+            keys={
+                cls.editor_keyid: cls.editor_pub,
+                cls.builder_keyid: cls.builder_pub,
+            },
+            steps=[
+                Step(
+                    name="write-docs",
+                    pubkeys=[cls.editor_keyid],
+                    signer_constraints=cls.doc_constraint,
+                    expected_products=[["CREATE", "README.md"]],
+                ),
+                Step(
+                    name="review-docs",
+                    pubkeys=[cls.editor_keyid],
+                    signer_constraints=cls.doc_constraint,
+                    expected_materials=[
+                        ["MATCH", "README.md", "WITH", "PRODUCTS", "FROM",
+                         "write-docs"]
+                    ],
+                    expected_products=[["MODIFY", "README.md"]],
+                ),
+                Step(
+                    name="delegate-docs",
+                    pubkeys=[cls.editor_keyid],
+                    signer_constraints=cls.doc_constraint,
+                ),
+                Step(
+                    name="build",
+                    pubkeys=[cls.builder_keyid],
+                    expected_products=[["CREATE", "bin/app"]],
+                ),
+            ],
+        )
+        layout_metadata = Metablock(signed=layout)
+        layout_metadata.create_signature(cls.owner)
+        layout_metadata.dump("root.layout")
+
+        cls.layout_key_dict = {cls.owner_pub["keyid"]: cls.owner_pub}
+        cls.sublayout_link_dir = SUBLAYOUT_LINK_DIR_FORMAT.format(
+            name="delegate-docs", keyid=cls.editor_keyid
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tear_down_test_dir()
+
+    @classmethod
+    def _dump_link(cls, step_name, materials, products, signer=None,
+                   keyid=None, link_dir="."):
+        """Generate a test signature on a link and dump it to link_dir."""
+        metadata = Metablock(
+            signed=Link(
+                name=step_name, materials=materials, products=products
+            )
+        )
+        metadata.create_signature(signer or cls.editor)
+        metadata.dump(
+            os.path.join(
+                link_dir,
+                FILENAME_FORMAT.format(
+                    step_name=step_name, keyid=keyid or cls.editor_keyid
+                ),
+            )
+        )
+
+    def _write_passing_links(self):
+        """Dump the link set where the editor only records documents."""
+        self._dump_link("write-docs", {}, {"README.md": self.doc_v1})
+        # Legitimate document replacement: README.md is consumed and
+        # re-recorded with a new hash by the same signer in the next step
+        self._dump_link(
+            "review-docs",
+            {"README.md": self.doc_v1},
+            {"README.md": self.doc_v2},
+        )
+        self._dump_link(
+            "build", {}, {"bin/app": self.exe},
+            signer=self.builder, keyid=self.builder_keyid,
+        )
+        os.makedirs(self.sublayout_link_dir, exist_ok=True)
+        self._dump_link(
+            "sub-write-docs",
+            {},
+            {"docs/manual.md": self.manual},
+            link_dir=self.sublayout_link_dir,
+        )
+
+    def _verify(self):
+        layout = Metablock.load("root.layout")
+        return in_toto_verify(layout, self.layout_key_dict)
+
+    def test_document_change_passes(self):
+        """Document-only changes by the qualified editor pass verification."""
+        self._write_passing_links()
+        self._verify()
+
+    def test_executable_product_beyond_approval(self):
+        """An executable product recorded by the document-qualified editor is
+        flagged as beyond approval."""
+        self._write_passing_links()
+        # The same identity now also records an executable artifact
+        self._dump_link(
+            "review-docs",
+            {"README.md": self.doc_v1},
+            {"README.md": self.doc_v2, "bin/app": self.exe},
+        )
+        with self.assertRaises(SignerConstraintError) as ctx:
+            self._verify()
+        self.assertIn("bin/app", str(ctx.exception))
+
+    def test_executable_material_beyond_approval(self):
+        """An executable material recorded by the document-qualified editor is
+        flagged as beyond approval."""
+        self._write_passing_links()
+        self._dump_link(
+            "write-docs", {"bin/app": self.exe}, {"README.md": self.doc_v1}
+        )
+        with self.assertRaises(SignerConstraintError) as ctx:
+            self._verify()
+        self.assertIn("bin/app", str(ctx.exception))
+
+    def test_sublayout_signer_constraints(self):
+        """The sublayout's own policy is enforced during recursion."""
+        self._write_passing_links()
+        self._dump_link(
+            "sub-write-docs",
+            {},
+            {"docs/manual.md": self.manual, "bin/app": self.exe},
+            link_dir=self.sublayout_link_dir,
+        )
+        with self.assertRaises(SignerConstraintError) as ctx:
+            self._verify()
+        self.assertIn("sub-write-docs", str(ctx.exception))
+
+    def test_missing_category_denies_artifacts(self):
+        """A constraint without a category list approves no artifacts of that
+        category."""
+        step = Step(
+            name="write-docs",
+            pubkeys=[self.editor_keyid],
+            signer_constraints={
+                self.editor_keyid: {"products": ["*.md"]}
+            },
+        )
+        layout = Layout(
+            keys={self.editor_keyid: self.editor_pub}, steps=[step]
+        )
+        link = Link(
+            name="write-docs",
+            materials={"src/app.c": self.exe},
+            products={"README.md": self.doc_v1},
+        )
+        chain_link_dict = {"write-docs": {self.editor_keyid: link}}
+        with self.assertRaises(SignerConstraintError):
+            verify_signer_constraints(layout, chain_link_dict)
+
+    def test_unconstrained_signer_not_restricted(self):
+        """Signers without a policy entry are not restricted."""
+        step = Step(
+            name="build",
+            pubkeys=[self.editor_keyid, self.builder_keyid],
+            signer_constraints=self.doc_constraint,
+        )
+        layout = Layout(
+            keys={
+                self.editor_keyid: self.editor_pub,
+                self.builder_keyid: self.builder_pub,
+            },
+            steps=[step],
+        )
+        link = Link(name="build", products={"bin/app": self.exe})
+        chain_link_dict = {"build": {self.builder_keyid: link}}
+        verify_signer_constraints(layout, chain_link_dict)
 
 
 class TestInTotoVerifyThresholds(unittest.TestCase):

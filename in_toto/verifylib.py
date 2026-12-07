@@ -46,6 +46,7 @@ from in_toto.exceptions import (
     BadReturnValueError,
     LayoutExpiredError,
     RuleVerificationError,
+    SignerConstraintError,
     SignatureVerificationError,
     ThresholdVerificationError,
 )
@@ -1323,6 +1324,73 @@ def reduce_chain_links(chain_link_dict):
     return reduced_chain_link_dict
 
 
+def verify_signer_constraints(layout, chain_link_dict):
+    """
+    <Purpose>
+      Verify the optional per-step signer constraints policy of the layout.
+      For each step that defines signer constraints, every link recorded by
+      a constrained signer must only contain materials and products that match
+      the path patterns approved for that signer in that step. This allows the
+      supply chain owner to scope a functionary's responsibility by artifact
+      category (e.g. documents only) and by step, on top of the regular
+      pubkey-based authorization, which remains unaffected.
+
+      NOTE: Constraints are looked up by the exact keyid that signed the link.
+      Signers without an entry in a step's policy are not restricted. Steps
+      without a policy are not restricted either.
+
+    <Arguments>
+      layout:
+              A Layout object whose steps may carry signer constraints.
+
+      chain_link_dict:
+              A dictionary containing Link objects per functionary per step,
+              e.g.:
+              {
+                <link name> : {
+                  <functionary key id> : <Link object>,
+                  ...
+                }, ...
+              }
+
+    <Exceptions>
+      SignerConstraintError
+              If a link records a material or product that is not covered by
+              the patterns approved for its signer in the corresponding step.
+
+    <Returns>
+      None.
+
+    """
+    for step in layout.steps:
+        constraints = step.signer_constraints
+        if not constraints:
+            continue
+
+        for link_keyid, link in chain_link_dict.get(step.name, {}).items():
+            constraint = constraints.get(link_keyid)
+            if constraint is None:
+                continue
+
+            for category, artifacts in (
+                ("materials", link.materials),
+                ("products", link.products),
+            ):
+                approved_patterns = constraint.get(category, [])
+                for artifact_path in artifacts:
+                    if not any(
+                        fnmatch.fnmatch(artifact_path, pattern)
+                        for pattern in approved_patterns
+                    ):
+                        raise SignerConstraintError(
+                            f"Link for step '{step.name}' signed by"
+                            f" '{link_keyid}' records {category} artifact"
+                            f" '{artifact_path}', which is beyond the scope"
+                            " approved for this signer in the layout's signer"
+                            f" constraints (approved: {approved_patterns})."
+                        )
+
+
 def verify_sublayouts(
     layout, steps_metadata, superlayout_link_dir_path, inspect_timeout
 ):
@@ -1501,14 +1569,17 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     4.  Load link metadata
     5.  Verify link signatures with keys in layout
     6.  Recurse into sublayout verification
-    7.  Soft-verify alignment of reported and expected commands. Note:
+    7.  Verify optional per-step signer constraints, i.e. that each link
+        only records materials and products covered by the patterns approved
+        for its signer in the layout's policy
+    8.  Soft-verify alignment of reported and expected commands. Note:
         verification does not fail if commands don't match, instead a warning is
         logged as per the in-toto specification --
         https://github.com/in-toto/docs/blob/master/in-toto-spec.md#431-steps
-    8.  Verify threshold artifact constraints
-    9.  Process step product and material rules
-    10. Execute inspection commands and generate inspection links
-    11. Process inspection product and material rules
+    9.  Verify threshold artifact constraints
+    10. Process step product and material rules
+    11. Execute inspection commands and generate inspection links
+    12. Process inspection product and material rules
 
     Note: in-toto's verification workflow directly uses the key for verifying
     signatures. It does not communicate with external sources of information for
@@ -1564,6 +1635,10 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
           invalid signatures or signatures by unauthorized functionaries are
           ignored.)
 
+      SignerConstraintError: A link records materials or products outside the
+          scope approved for its signer by a step's optional signer
+          constraints policy.
+
       RuleVerificationError: A DISALLOW rule matches disallowed artifacts, or
           a REQUIRE rule does not find a required artifact.
 
@@ -1607,6 +1682,9 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     chain_link_dict = verify_sublayouts(
         layout, steps_metadata, link_dir_path, inspect_timeout
     )
+
+    LOG.info("Verifying signer constraints...")
+    verify_signer_constraints(layout, chain_link_dict)
 
     LOG.info("Verifying alignment of reported commands...")
     verify_all_steps_command_alignment(layout, chain_link_dict)
