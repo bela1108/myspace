@@ -18,6 +18,33 @@ if not hasattr(xml.parsers.expat, "ParserCreate"):
 class DefusedXmlException(ValueError):
     """Base exception"""
 
+    def __init__(self, *args, policy=None, category=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The parser that raises the error attaches the applicable material
+        # policy so the rejection reason can locate the active policy and
+        # material category.  Without a bound context the historical message
+        # format is preserved exactly.
+        if policy is not None and not isinstance(policy, str):
+            self.policy = policy
+            self.policy_name = getattr(policy, "name", None)
+            if category is None:
+                category = getattr(policy, "material_category", None)
+        else:
+            self.policy = policy
+            self.policy_name = policy if isinstance(policy, str) else None
+        self.material_category = category
+        self.category = category
+
+    def _policy_suffix(self):
+        parts = []
+        if self.policy_name:
+            parts.append("policy={!r}".format(self.policy_name))
+        if self.material_category:
+            parts.append("material_category={!r}".format(self.material_category))
+        if not parts:
+            return ""
+        return " [{}]".format(", ".join(parts))
+
     def __repr__(self):
         return str(self)
 
@@ -25,22 +52,32 @@ class DefusedXmlException(ValueError):
 class DTDForbidden(DefusedXmlException):
     """Document type definition is forbidden"""
 
-    def __init__(self, name, sysid, pubid):
-        super().__init__()
+    def __init__(self, name, sysid, pubid, policy=None, category=None):
+        super().__init__(policy=policy, category=category)
         self.name = name
         self.sysid = sysid
         self.pubid = pubid
 
     def __str__(self):
         tpl = "DTDForbidden(name='{}', system_id={!r}, public_id={!r})"
-        return tpl.format(self.name, self.sysid, self.pubid)
+        return tpl.format(self.name, self.sysid, self.pubid) + self._policy_suffix()
 
 
 class EntitiesForbidden(DefusedXmlException):
     """Entity definition is forbidden"""
 
-    def __init__(self, name, value, base, sysid, pubid, notation_name):
-        super().__init__()
+    def __init__(
+        self,
+        name,
+        value,
+        base,
+        sysid,
+        pubid,
+        notation_name,
+        policy=None,
+        category=None,
+    ):
+        super().__init__(policy=policy, category=category)
         self.name = name
         self.value = value
         self.base = base
@@ -50,14 +87,14 @@ class EntitiesForbidden(DefusedXmlException):
 
     def __str__(self):
         tpl = "EntitiesForbidden(name='{}', system_id={!r}, public_id={!r})"
-        return tpl.format(self.name, self.sysid, self.pubid)
+        return tpl.format(self.name, self.sysid, self.pubid) + self._policy_suffix()
 
 
 class ExternalReferenceForbidden(DefusedXmlException):
     """Resolving an external reference is forbidden"""
 
-    def __init__(self, context, base, sysid, pubid):
-        super().__init__()
+    def __init__(self, context, base, sysid, pubid, policy=None, category=None):
+        super().__init__(policy=policy, category=category)
         self.context = context
         self.base = base
         self.sysid = sysid
@@ -65,7 +102,7 @@ class ExternalReferenceForbidden(DefusedXmlException):
 
     def __str__(self):
         tpl = "ExternalReferenceForbidden(system_id='{}', public_id={})"
-        return tpl.format(self.sysid, self.pubid)
+        return tpl.format(self.sysid, self.pubid) + self._policy_suffix()
 
 
 class NotSupportedError(DefusedXmlException):
@@ -83,3 +120,17 @@ def _apply_defusing(defused_mod):
             continue
         setattr(stdlib_mod, name, obj)
     return stdlib_mod
+
+
+# Material-category policy context, re-exported here so callers can import
+# the policy API from the common module alongside the exception types.
+from .policy import (  # noqa: E402
+    COMPAT_POLICY,
+    STRICT_POLICY,
+    MaterialCategory,
+    MaterialPolicy,
+    PolicyContext,
+    current_policy,
+    material_policy,
+    policy_context,
+)

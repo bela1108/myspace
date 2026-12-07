@@ -20,6 +20,15 @@ from .ElementTree import (
     tostring,
     DefusedXMLParser,
     ParseError,
+    MaterialPolicy,
+    PolicyContext,
+    policy_context,
+    current_policy,
+    coerce_policy,
+    resolve_policy,
+    register_material_policy,
+    STRICT_POLICY,
+    COMPAT_POLICY,
 )
 
 __origin__ = "xml.etree.cElementTree"
@@ -44,4 +53,13 @@ __all__ = [
     "tostring",
     # backwards compatibility
     "DefusedXMLParser",
+    "MaterialPolicy",
+    "PolicyContext",
+    "policy_context",
+    "current_policy",
+    "coerce_policy",
+    "resolve_policy",
+    "register_material_policy",
+    "STRICT_POLICY",
+    "COMPAT_POLICY",
 ]

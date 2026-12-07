@@ -329,6 +329,48 @@ create_parser(), DefusedExpatParser
 
 parse(), parseString(), make_parser()
 
+### Material-category policy contexts
+
+Archive import workflows sometimes accept both ordinary forms and legacy
+offline templates from trusted departments. Ordinary forms keep the strict
+defusedxml defaults; an old template may require a legacy parser
+compatibility setting, for example allowing internal DTD entity expansion.
+
+`defusedxml.policy` provides an explicit, context-variable backed policy
+scope that binds a caller-validated material category to a
+`MaterialPolicy`. The trust decision is made by the caller after validating
+its metadata; the library never infers trust from a category name.
+ElementTree and SAX parsers created inside the scope resolve the same policy,
+including `iterparse()`:
+
+    from io import BytesIO
+    from defusedxml import ElementTree as ET
+    from defusedxml import sax as DSax
+    from defusedxml.policy import policy_context, COMPAT_POLICY, STRICT_POLICY
+
+    template = BytesIO(template_bytes)
+    form = BytesIO(form_bytes)
+
+    with ET.policy_context(COMPAT_POLICY.with_category("trusted-department-template")):
+        root = ET.parse(template).getroot()  # legacy compat read succeeds
+
+    with DSax.policy_context(STRICT_POLICY.with_category("regular-form")):
+        try:
+            DSax.parse(form, content_handler)
+        except EntitiesForbidden as exc:
+            # The reason locates the applicable policy, e.g.
+            # EntitiesForbidden(...) [policy='strict', material_category='regular-form']
+            raise
+
+The scope uses a context-variable reset token, so nested contexts restore the
+outer policy, exceptions tear the scope down correctly, and consecutive reads
+on the same worker thread cannot leak policy state. The context is available
+as `defusedxml.policy.policy_context` and re-exported from `defusedxml`,
+`defusedxml.ElementTree`, `defusedxml.sax` and `defusedxml.common`.
+Every parse entry point also accepts `policy=`, `material_category=` and
+`category=` keyword arguments for a single call. When no scope is active the
+historical defaults and exception messages are unchanged.
+
 ### defusedxml.expatbuilder
 
 parse(), parseString(), DefusedExpatBuilder, DefusedExpatBuilderNS
