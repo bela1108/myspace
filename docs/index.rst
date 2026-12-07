@@ -21,6 +21,7 @@ Contents:
    configuration
    migration-guide
    decorators
+   source-scopes
    nonce
    trusted_types
    reports
