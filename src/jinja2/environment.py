@@ -16,6 +16,9 @@ from types import CodeType
 from markupsafe import Markup
 
 from . import nodes
+from .capabilities import block_capability_fingerprint
+from .capabilities import normalize_block_capabilities
+from .capabilities import normalize_capabilities
 from .compiler import CodeGenerator
 from .compiler import generate
 from .defaults import BLOCK_END_STRING
@@ -82,7 +85,10 @@ def get_spontaneous_environment(cls: type[_env_bound], *args: t.Any) -> _env_bou
 
 def create_cache(
     size: int,
-) -> t.MutableMapping[tuple["weakref.ref[BaseLoader]", str], "Template"] | None:
+) -> t.MutableMapping[
+    tuple["weakref.ref[BaseLoader]", str] | tuple["weakref.ref[BaseLoader]", str, str],
+    "Template",
+] | None:
     """Return the cache class for the given size."""
     if size == 0:
         return None
@@ -94,8 +100,16 @@ def create_cache(
 
 
 def copy_cache(
-    cache: t.MutableMapping[tuple["weakref.ref[BaseLoader]", str], "Template"] | None,
-) -> t.MutableMapping[tuple["weakref.ref[BaseLoader]", str], "Template"] | None:
+    cache: t.MutableMapping[
+        tuple["weakref.ref[BaseLoader]", str]
+        | tuple["weakref.ref[BaseLoader]", str, str],
+        "Template",
+    ]
+    | None,
+) -> t.MutableMapping[
+    tuple["weakref.ref[BaseLoader]", str] | tuple["weakref.ref[BaseLoader]", str, str],
+    "Template",
+] | None:
     """Create an empty copy of the given cache."""
     if cache is None:
         return None
@@ -262,6 +276,12 @@ class Environment:
         `enable_async`
             If set to true this enables async template execution which
             allows using async functions and generators.
+
+        `capabilities`
+            Capabilities granted to each render from this environment. Blocks
+            declared with a ``requires`` modifier can only render when all
+            required capabilities are present. Overlays inherit this set,
+            while an explicit overlay value replaces it.
     """
 
     #: if this environment is sandboxed.  Modifying this variable won't make
@@ -279,6 +299,9 @@ class Environment:
     #: shared environments have this set to `True`.  A shared environment
     #: must not be modified
     shared = False
+
+    #: capabilities granted to renders from this environment
+    capabilities: frozenset[str]
 
     #: the class that is used for code generation.  See
     #: :class:`~jinja2.compiler.CodeGenerator` for more information.
@@ -316,6 +339,7 @@ class Environment:
         auto_reload: bool = True,
         bytecode_cache: t.Optional["BytecodeCache"] = None,
         enable_async: bool = False,
+        capabilities: t.Iterable[str] = (),
     ):
         # !!Important notice!!
         #   The constructor accepts quite a few arguments that should be
@@ -366,6 +390,7 @@ class Environment:
         self.extensions = load_extensions(self, extensions)
 
         self.is_async = enable_async
+        self.capabilities = normalize_capabilities(capabilities)
         _environment_config_check(self)
 
     def add_extension(self, extension: str | type["Extension"]) -> None:
@@ -408,6 +433,7 @@ class Environment:
         auto_reload: bool = missing,
         bytecode_cache: t.Optional["BytecodeCache"] = missing,
         enable_async: bool = missing,
+        capabilities: t.Iterable[str] = missing,
     ) -> "te.Self":
         """Create a new overlay environment that shares all the data with the
         current environment except for cache and the overridden attributes.
@@ -452,6 +478,8 @@ class Environment:
 
         if enable_async is not missing:
             rv.is_async = enable_async
+
+        rv.capabilities = normalize_capabilities(rv.capabilities)
 
         return _environment_config_check(rv)
 
@@ -684,6 +712,7 @@ class Environment:
         name: str | None,
         filename: str | None,
         defer_init: bool = False,
+        block_capabilities: t.Mapping[str, t.Any] | None = None,
     ) -> str:
         """Internal hook that can be overridden to hook a different generate
         method in.
@@ -697,6 +726,7 @@ class Environment:
             filename,
             defer_init=defer_init,
             optimized=self.optimized,
+            block_capabilities=block_capabilities,
         )
 
     def _compile(self, source: str, filename: str) -> CodeType:
@@ -715,6 +745,7 @@ class Environment:
         filename: str | None = None,
         raw: "te.Literal[False]" = False,
         defer_init: bool = False,
+        block_capabilities: t.Mapping[str, t.Any] | None = None,
     ) -> CodeType: ...
 
     @typing.overload
@@ -725,6 +756,7 @@ class Environment:
         filename: str | None = None,
         raw: "te.Literal[True]" = ...,
         defer_init: bool = False,
+        block_capabilities: t.Mapping[str, t.Any] | None = None,
     ) -> str: ...
 
     @internalcode
@@ -735,6 +767,7 @@ class Environment:
         filename: str | None = None,
         raw: bool = False,
         defer_init: bool = False,
+        block_capabilities: t.Mapping[str, t.Any] | None = None,
     ) -> str | CodeType:
         """Compile a node or template source code.  The `name` parameter is
         the load name of the template after it was joined using
@@ -760,7 +793,13 @@ class Environment:
             if isinstance(source, str):
                 source_hint = source
                 source = self._parse(source, name, filename)
-            source = self._generate(source, name, filename, defer_init=defer_init)
+            source = self._generate(
+                source,
+                name,
+                filename,
+                defer_init=defer_init,
+                block_capabilities=block_capabilities,
+            )
             if raw:
                 return source
             if filename is None:
@@ -878,7 +917,16 @@ class Environment:
             for name in self.list_templates(extensions, filter_func):
                 source, filename, _ = self.loader.get_source(self, name)
                 try:
-                    code = self.compile(source, name, filename, True, True)
+                    code = self.compile(
+                        source,
+                        name,
+                        filename,
+                        True,
+                        True,
+                        block_capabilities=self.loader.get_block_capabilities(
+                            self, name
+                        ),
+                    )
                 except TemplateSyntaxError as e:
                     if not ignore_errors:
                         raise
@@ -958,7 +1006,15 @@ class Environment:
     ) -> "Template":
         if self.loader is None:
             raise TypeError("no loader for this environment specified")
-        cache_key = (weakref.ref(self.loader), name)
+        block_capabilities = normalize_block_capabilities(
+            self.loader.get_block_capabilities(self, name)
+        )
+        base_cache_key = (weakref.ref(self.loader), name)
+        cache_key = (
+            base_cache_key
+            if not block_capabilities
+            else (*base_cache_key, block_capability_fingerprint(block_capabilities))
+        )
         if self.cache is not None:
             template = self.cache.get(cache_key)
             if template is not None and (
@@ -1160,6 +1216,7 @@ class Template:
     _module: t.Optional["TemplateModule"]
     _debug_info: str
     _uptodate: t.Callable[[], bool] | None
+    block_capabilities: dict[str, frozenset[str]] = {}
 
     def __new__(
         cls,
@@ -1182,6 +1239,7 @@ class Template:
         finalize: t.Callable[..., t.Any] | None = None,
         autoescape: bool | t.Callable[[str | None], bool] = False,
         enable_async: bool = False,
+        capabilities: t.Iterable[str] = (),
     ) -> t.Any:  # it returns a `Template`, but this breaks the sphinx build...
         env = get_spontaneous_environment(
             cls.environment_class,  # type: ignore
@@ -1207,6 +1265,7 @@ class Template:
             False,
             None,
             enable_async,
+            capabilities,
         )
         return env.from_string(source, template_class=cls)
 
@@ -1254,6 +1313,9 @@ class Template:
         t.name = namespace["name"]
         t.filename = namespace["__file__"]
         t.blocks = namespace["blocks"]
+        t.block_capabilities = normalize_block_capabilities(
+            namespace.get("block_capabilities", {})
+        )
 
         # render function and module
         t.root_render_func = namespace["root"]
@@ -1371,6 +1433,7 @@ class Template:
         vars: dict[str, t.Any] | None = None,
         shared: bool = False,
         locals: t.Mapping[str, t.Any] | None = None,
+        capabilities: t.Iterable[str] | None = None,
     ) -> Context:
         """Create a new :class:`Context` for this template.  The vars
         provided will be passed to the template.  Per default the globals
@@ -1380,7 +1443,14 @@ class Template:
         `locals` can be a dict of local variables for internal usage.
         """
         return new_context(
-            self.environment, self.name, self.blocks, vars, shared, self.globals, locals
+            self.environment,
+            self.name,
+            self.blocks,
+            vars,
+            shared,
+            self.globals,
+            locals,
+            self.environment.capabilities if capabilities is None else capabilities,
         )
 
     def make_module(
@@ -1388,6 +1458,7 @@ class Template:
         vars: dict[str, t.Any] | None = None,
         shared: bool = False,
         locals: t.Mapping[str, t.Any] | None = None,
+        capabilities: t.Iterable[str] | None = None,
     ) -> "TemplateModule":
         """This method works like the :attr:`module` attribute when called
         without arguments but it will evaluate the template on every call
@@ -1395,7 +1466,7 @@ class Template:
         a dict which is then used as context.  The arguments are the same
         as for the :meth:`new_context` method.
         """
-        ctx = self.new_context(vars, shared, locals)
+        ctx = self.new_context(vars, shared, locals, capabilities)
         return TemplateModule(self, ctx)
 
     async def make_module_async(
@@ -1403,13 +1474,14 @@ class Template:
         vars: dict[str, t.Any] | None = None,
         shared: bool = False,
         locals: t.Mapping[str, t.Any] | None = None,
+        capabilities: t.Iterable[str] | None = None,
     ) -> "TemplateModule":
         """As template module creation can invoke template code for
         asynchronous executions this method must be used instead of the
         normal :meth:`make_module` one.  Likewise the module attribute
         becomes unavailable in async mode.
         """
-        ctx = self.new_context(vars, shared, locals)
+        ctx = self.new_context(vars, shared, locals, capabilities)
         return TemplateModule(
             self,
             ctx,
@@ -1434,9 +1506,12 @@ class Template:
 
         if ctx is not None:
             keys = ctx.globals_keys - self.globals.keys()
+            capabilities = ctx.capabilities
 
-            if keys:
-                return self.make_module({k: ctx.parent[k] for k in keys})
+            if keys or capabilities != self.environment.capabilities:
+                return self.make_module(
+                    {k: ctx.parent[k] for k in keys}, capabilities=capabilities
+                )
 
         if self._module is None:
             self._module = self.make_module()
@@ -1448,9 +1523,12 @@ class Template:
     ) -> "TemplateModule":
         if ctx is not None:
             keys = ctx.globals_keys - self.globals.keys()
+            capabilities = ctx.capabilities
 
-            if keys:
-                return await self.make_module_async({k: ctx.parent[k] for k in keys})
+            if keys or capabilities != self.environment.capabilities:
+                return await self.make_module_async(
+                    {k: ctx.parent[k] for k in keys}, capabilities=capabilities
+                )
 
         if self._module is None:
             self._module = await self.make_module_async()

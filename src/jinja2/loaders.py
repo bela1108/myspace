@@ -14,6 +14,7 @@ from hashlib import sha1
 from importlib import import_module
 from types import ModuleType
 
+from .capabilities import normalize_block_capabilities
 from .exceptions import TemplateNotFound
 from .utils import internalcode
 
@@ -98,6 +99,17 @@ class BaseLoader:
             )
         raise TemplateNotFound(template)
 
+    def get_block_capabilities(
+        self, environment: "Environment", template: str
+    ) -> dict[str, frozenset[str]]:
+        """Return capabilities required by named blocks in a template.
+
+        Loaders can override this to attach requirements independently from
+        template source. Requirements are compiled into block functions and
+        are not stored on the shared ``Template`` object as grants.
+        """
+        return {}
+
     def list_templates(self) -> list[str]:
         """Iterates over all templates.  If the loader does not support that
         it should raise a :exc:`TypeError` which is the default behavior.
@@ -124,18 +136,28 @@ class BaseLoader:
         # first we try to get the source for this template together
         # with the filename and the uptodate function.
         source, filename, uptodate = self.get_source(environment, name)
+        block_capabilities = normalize_block_capabilities(
+            self.get_block_capabilities(environment, name)
+        )
 
         # try to load the code from the bytecode cache if there is a
         # bytecode cache configured.
         bcc = environment.bytecode_cache
         if bcc is not None:
-            bucket = bcc.get_bucket(environment, name, filename, source)
+            bucket = bcc.get_bucket(
+                environment, name, filename, source, block_capabilities
+            )
             code = bucket.code
 
         # if we don't have code so far (not cached, no longer up to
         # date) etc. we compile the template
         if code is None:
-            code = environment.compile(source, name, filename)
+            code = environment.compile(
+                source,
+                name,
+                filename,
+                block_capabilities=block_capabilities,
+            )
 
         # if the bytecode cache is available and the bucket doesn't
         # have a code so far, we give the bucket the new code and put
@@ -438,16 +460,39 @@ class DictLoader(BaseLoader):
     Because auto reloading is rarely useful this is disabled by default.
     """
 
-    def __init__(self, mapping: t.Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        mapping: t.Mapping[str, str],
+        *,
+        block_capabilities: t.Mapping[
+            str, t.Mapping[str, str | t.Iterable[str]]
+        ]
+        | None = None,
+    ) -> None:
         self.mapping = mapping
+        self.block_capabilities = {
+            name: normalize_block_capabilities(required)
+            for name, required in (block_capabilities or {}).items()
+        }
 
     def get_source(
         self, environment: "Environment", template: str
     ) -> tuple[str, None, t.Callable[[], bool]]:
         if template in self.mapping:
             source = self.mapping[template]
-            return source, None, lambda: source == self.mapping.get(template)
+            required = repr(self.block_capabilities.get(template, {}))
+            return (
+                source,
+                None,
+                lambda: source == self.mapping.get(template)
+                and required == repr(self.block_capabilities.get(template, {})),
+            )
         raise TemplateNotFound(template)
+
+    def get_block_capabilities(
+        self, environment: "Environment", template: str
+    ) -> dict[str, frozenset[str]]:
+        return self.block_capabilities.get(template, {})
 
     def list_templates(self) -> list[str]:
         return sorted(self.mapping)
@@ -534,6 +579,15 @@ class PrefixLoader(BaseLoader):
             # (the one that includes the prefix)
             raise TemplateNotFound(template) from e
 
+    def get_block_capabilities(
+        self, environment: "Environment", template: str
+    ) -> dict[str, frozenset[str]]:
+        try:
+            loader, name = self.get_loader(template)
+        except (ValueError, KeyError, TemplateNotFound):
+            return {}
+        return loader.get_block_capabilities(environment, name)
+
     @internalcode
     def load(
         self,
@@ -583,6 +637,25 @@ class ChoiceLoader(BaseLoader):
             except TemplateNotFound:
                 pass
         raise TemplateNotFound(template)
+
+    def get_block_capabilities(
+        self, environment: "Environment", template: str
+    ) -> dict[str, frozenset[str]]:
+        for loader in self.loaders:
+            try:
+                loader.get_source(environment, template)
+            except TemplateNotFound:
+                continue
+            except RuntimeError:
+                # Loaders such as ModuleLoader cannot expose source, but may
+                # still have compiled capabilities stored in the module.
+                try:
+                    loaded = loader.load(environment, template, {})
+                except TemplateNotFound:
+                    continue
+                return loaded.block_capabilities
+            return loader.get_block_capabilities(environment, template)
+        return {}
 
     @internalcode
     def load(

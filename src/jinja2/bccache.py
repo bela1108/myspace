@@ -19,6 +19,8 @@ from hashlib import sha1
 from io import BytesIO
 from types import CodeType
 
+from .capabilities import block_capability_fingerprint
+
 if t.TYPE_CHECKING:
     import typing_extensions as te
 
@@ -30,7 +32,7 @@ if t.TYPE_CHECKING:
         def set(self, key: str, value: bytes, timeout: int | None = None) -> None: ...
 
 
-bc_version = 5
+bc_version = 6
 # Magic bytes to identify Jinja bytecode cache files. Contains the
 # Python major and minor version to avoid loading incompatible bytecode
 # if a project upgrades its Python version.
@@ -166,12 +168,18 @@ class BytecodeCache:
         name: str,
         filename: str | None,
         source: str,
+        block_capabilities: t.Mapping[str, t.Any] | None = None,
     ) -> Bucket:
         """Return a cache bucket for the given template.  All arguments are
         mandatory but filename may be `None`.
         """
         key = self.get_cache_key(name, filename)
         checksum = self.get_source_checksum(source)
+
+        if block_capabilities:
+            capability_hash = block_capability_fingerprint(block_capabilities)
+            checksum = sha1(f"{checksum}:{capability_hash}".encode()).hexdigest()
+
         bucket = Bucket(environment, key, checksum)
         self.load_bytecode(bucket)
         return bucket

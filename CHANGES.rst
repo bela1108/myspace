@@ -13,6 +13,9 @@ Unreleased
 -   Use modern packaging metadata with ``pyproject.toml`` instead of ``setup.cfg``.
     :pr:`1793`
 -   Use ``flit_core`` instead of ``setuptools`` as build backend.
+-   Add capability-restricted blocks. Blocks can declare ``requires``
+    capabilities, loaders and compilation preserve the requirements, and
+    renders enforce them through ``BlockAccessDenied``.
 
 
 Version 3.1.6

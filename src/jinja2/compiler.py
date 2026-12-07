@@ -11,6 +11,8 @@ from markupsafe import escape
 from markupsafe import Markup
 
 from . import nodes
+from .capabilities import normalize_block_capabilities
+from .capabilities import normalize_capabilities
 from .exceptions import TemplateAssertionError
 from .idtracking import Symbols
 from .idtracking import VAR_LOAD_ALIAS
@@ -106,13 +108,20 @@ def generate(
     stream: t.TextIO | None = None,
     defer_init: bool = False,
     optimized: bool = True,
+    block_capabilities: t.Mapping[str, t.Any] | None = None,
 ) -> str | None:
     """Generate the python source for a node tree."""
     if not isinstance(node, nodes.Template):
         raise TypeError("Can't compile non template nodes")
 
     generator = environment.code_generator_class(
-        environment, name, filename, stream, defer_init, optimized
+        environment,
+        name,
+        filename,
+        stream,
+        defer_init,
+        optimized,
+        block_capabilities,
     )
     generator.visit(node)
 
@@ -304,6 +313,7 @@ class CodeGenerator(NodeVisitor):
         stream: t.TextIO | None = None,
         defer_init: bool = False,
         optimized: bool = True,
+        block_capabilities: t.Mapping[str, t.Any] | None = None,
     ) -> None:
         if stream is None:
             stream = StringIO()
@@ -324,6 +334,8 @@ class CodeGenerator(NodeVisitor):
         # a registry for all blocks.  Because blocks are moved out
         # into the global python scope they are registered here
         self.blocks: dict[str, nodes.Block] = {}
+        self.block_capabilities = normalize_block_capabilities(block_capabilities)
+        self.required_block_capabilities: dict[str, frozenset[str]] = {}
 
         # the number of extends statements so far
         self.extends_so_far = 0
@@ -849,6 +861,9 @@ class CodeGenerator(NodeVisitor):
             if block.name in self.blocks:
                 self.fail(f"block {block.name!r} defined twice", block.lineno)
             self.blocks[block.name] = block
+            required = normalize_capabilities(block.required_capabilities)
+            required |= self.block_capabilities.get(block.name, frozenset())
+            self.required_block_capabilities[block.name] = required
 
         # find all imports and import them
         for import_ in node.find_all(nodes.ImportedName):
@@ -916,6 +931,14 @@ class CodeGenerator(NodeVisitor):
             )
             self.indent()
             self.write_commons()
+            required_capabilities = self.required_block_capabilities[name]
+
+            if required_capabilities:
+                required_repr = tuple(sorted(required_capabilities))
+                self.writeline(
+                    f"context.check_block_capabilities({name!r}, {required_repr!r})",
+                    block,
+                )
             # It's important that we do not make this frame a child of the
             # toplevel template.  This would cause a variety of
             # interesting issues with identifier tracking.
@@ -939,6 +962,12 @@ class CodeGenerator(NodeVisitor):
 
         blocks_kv_str = ", ".join(f"{x!r}: block_{x}" for x in self.blocks)
         self.writeline(f"blocks = {{{blocks_kv_str}}}", extra=1)
+        block_caps_kv_str = ", ".join(
+            f"{name!r}: frozenset({tuple(sorted(required))!r})"
+            for name, required in self.required_block_capabilities.items()
+            if required
+        )
+        self.writeline(f"block_capabilities = {{{block_caps_kv_str}}}", extra=1)
         debug_kv_str = "&".join(f"{k}={v}" for k, v in self.debug_info)
         self.writeline(f"debug_info = {debug_kv_str!r}")
 
@@ -1069,7 +1098,8 @@ class CodeGenerator(NodeVisitor):
             self.writeline(
                 f"gen = template.root_render_func("
                 "template.new_context(context.get_all(), True,"
-                f" {self.dump_local_context(frame)}))"
+                f" {self.dump_local_context(frame)}, "
+                "capabilities=context.capabilities))"
             )
             self.writeline("try:")
             self.indent()
@@ -1081,12 +1111,14 @@ class CodeGenerator(NodeVisitor):
             )
         elif self.environment.is_async:
             self.writeline(
-                "for event in (await template._get_default_module_async())"
+                "for event in (await template._get_default_module_async(context))"
                 "._body_stream:"
             )
             loop_body()
         else:
-            self.writeline("yield from template._get_default_module()._body_stream")
+            self.writeline(
+                "yield from template._get_default_module(context)._body_stream"
+            )
 
         if node.ignore_missing:
             self.outdent()
@@ -1101,7 +1133,8 @@ class CodeGenerator(NodeVisitor):
         if node.with_context:
             f_name = f"make_module{self.choose_async('_async')}"
             self.write(
-                f"{f_name}(context.get_all(), True, {self.dump_local_context(frame)})"
+                f"{f_name}(context.get_all(), True, {self.dump_local_context(frame)}, "
+                "capabilities=context.capabilities)"
             )
         else:
             self.write(f"_get_default_module{self.choose_async('_async')}(context)")

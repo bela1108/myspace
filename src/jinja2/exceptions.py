@@ -160,6 +160,29 @@ class SecurityError(TemplateRuntimeError):
     """
 
 
+class BlockAccessDenied(SecurityError):
+    """Raised if a block requires capabilities the current render lacks.
+
+    The check happens in the compiled block function, so it also applies to
+    indirect calls through ``self``, ``super``, includes, and cached code.
+    """
+
+    def __init__(
+        self,
+        block_name: str,
+        missing: t.Iterable[str],
+        granted: t.Iterable[str] = (),
+    ) -> None:
+        self.block_name = block_name
+        self.missing = frozenset(missing)
+        self.granted = frozenset(granted)
+        missing_str = ", ".join(repr(name) for name in sorted(self.missing))
+        super().__init__(
+            f"Block {block_name!r} requires capability {missing_str} which is "
+            "not available in this render."
+        )
+
+
 class FilterArgumentError(TemplateRuntimeError):
     """This error is raised if a filter was called with inappropriate
     arguments

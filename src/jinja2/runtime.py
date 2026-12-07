@@ -12,6 +12,8 @@ from markupsafe import soft_str
 
 from .async_utils import auto_aiter
 from .async_utils import auto_await  # noqa: F401
+from .capabilities import normalize_capabilities
+from .exceptions import BlockAccessDenied
 from .exceptions import TemplateNotFound  # noqa: F401
 from .exceptions import TemplateRuntimeError  # noqa: F401
 from .exceptions import UndefinedError
@@ -98,6 +100,7 @@ def new_context(
     shared: bool = False,
     globals: t.MutableMapping[str, t.Any] | None = None,
     locals: t.Mapping[str, t.Any] | None = None,
+    capabilities: t.Iterable[str] | None = None,
 ) -> "Context":
     """Internal helper for context creation."""
     if vars is None:
@@ -114,9 +117,11 @@ def new_context(
         for key, value in locals.items():
             if value is not missing:
                 parent[key] = value
-    return environment.context_class(
+    context = environment.context_class(
         environment, parent, template_name, blocks, globals=globals
     )
+    context.capabilities = normalize_capabilities(capabilities)
+    return context
 
 
 class TemplateReference:
@@ -162,6 +167,8 @@ class Context:
     :class:`Undefined` object for missing variables.
     """
 
+    capabilities: frozenset[str]
+
     def __init__(
         self,
         environment: "Environment",
@@ -169,6 +176,7 @@ class Context:
         name: str | None,
         blocks: dict[str, t.Callable[["Context"], t.Iterator[str]]],
         globals: t.MutableMapping[str, t.Any] | None = None,
+        capabilities: t.Iterable[str] | None = None,
     ):
         self.parent = parent
         self.vars: dict[str, t.Any] = {}
@@ -177,6 +185,7 @@ class Context:
         self.exported_vars: set[str] = set()
         self.name = name
         self.globals_keys = set() if globals is None else set(globals)
+        self.capabilities = normalize_capabilities(capabilities)
 
         # create the initial mapping of blocks.  Whenever template inheritance
         # takes place the runtime will update this mapping with the new blocks
@@ -196,6 +205,20 @@ class Context:
                 f"there is no parent block called {name!r}.", name="super"
             )
         return BlockReference(name, self, blocks, index)
+
+    def has_capabilities(self, required: t.Iterable[str]) -> bool:
+        """Return whether this render has every required capability."""
+        return normalize_capabilities(required) <= self.capabilities
+
+    def check_block_capabilities(
+        self, block_name: str, required: t.Iterable[str]
+    ) -> None:
+        """Raise if the current render cannot execute a restricted block."""
+        required = normalize_capabilities(required)
+        missing = required - self.capabilities
+
+        if missing:
+            raise BlockAccessDenied(block_name, missing, self.capabilities)
 
     def get(self, key: str, default: t.Any = None) -> t.Any:
         """Look up a variable by name, or return a default if the key is
@@ -313,7 +336,14 @@ class Context:
         template that is independent.
         """
         context = new_context(
-            self.environment, self.name, {}, self.get_all(), True, None, locals
+            self.environment,
+            self.name,
+            {},
+            self.get_all(),
+            True,
+            None,
+            locals,
+            self.capabilities,
         )
         context.eval_ctx = self.eval_ctx
         context.blocks.update((k, list(v)) for k, v in self.blocks.items())

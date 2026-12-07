@@ -295,6 +295,11 @@ class Parser:
         node.scoped = self.stream.skip_if("name:scoped")
         node.required = self.stream.skip_if("name:required")
 
+        if self.stream.current.test_any(
+            "name:requires", "name:capability", "name:capabilities"
+        ):
+            node.required_capabilities = self.parse_block_capabilities()
+
         # common problem people encounter when switching from django
         # to jinja.  we do not support hyphens in block names, so let's
         # raise a nicer error message in that case.
@@ -320,6 +325,33 @@ class Parser:
 
         self.stream.skip_if("name:" + node.name)
         return node
+
+    def parse_block_capabilities(self) -> frozenset[str]:
+        """Parse capability names after a block's ``requires`` modifier."""
+        capabilities = set()
+        next(self.stream)
+
+        while not self.stream.current.test("block_end"):
+            token = self.stream.current
+
+            if token.type not in {"name", "string"} or not token.value:
+                self.fail(
+                    "Expected a block capability name or string literal",
+                    token.lineno,
+                )
+
+            capabilities.add(str(token.value))
+            next(self.stream)
+
+            if self.stream.current.test("comma"):
+                next(self.stream)
+            elif not self.stream.current.test("block_end"):
+                self.fail("Expected a comma between block capabilities")
+
+        if not capabilities:
+            self.fail("Expected at least one block capability")
+
+        return frozenset(capabilities)
 
     def parse_extends(self) -> nodes.Extends:
         node = nodes.Extends(lineno=next(self.stream).lineno)

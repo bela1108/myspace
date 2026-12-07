@@ -590,6 +590,67 @@ When combined with ``scoped``, the ``required`` modifier must be placed
     {% block body scoped required %}{% endblock %}
 
 
+Capability-restricted Blocks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A block can require capabilities before its body may execute. Add the
+``requires`` modifier to the block declaration. Multiple capabilities may
+be listed, and all of them are required.
+
+.. code-block:: jinja
+    :caption: ``base.html``
+
+    REPORT
+    {% block executive_summary requires "internal" %}
+        INTERNAL EXECUTIVE SUMMARY
+    {% endblock %}
+    {% block customer_content %}BASE CONTENT{% endblock %}
+
+Capabilities are declared in three places:
+
+-   A loader may implement
+    :meth:`~jinja2.loaders.BaseLoader.get_block_capabilities` to return a
+    mapping of block names to requirements.
+    :class:`~jinja2.loaders.DictLoader` accepts a ``block_capabilities``
+    argument for the same data. Requirements from the loader and the template
+    source are combined.
+-   :meth:`Environment.compile <jinja2.Environment.compile>` accepts
+    ``block_capabilities`` so precompilation and bytecode caching preserve the
+    same requirements.
+-   At runtime, the environment's ``capabilities`` are copied to each render
+    context. A restricted block checks them when
+    its generated function starts and raises
+    :class:`~jinja2.exceptions.BlockAccessDenied` if any are missing.
+
+.. code-block:: python
+
+    public = Environment(loader=loader)
+    internal = public.overlay(capabilities={"internal"})
+
+    public.get_template("internal/report.html").render()  # denied
+    internal.get_template("internal/report.html").render()  # allowed
+
+An outer template may define a public block with the same name as a
+restricted parent block. The override renders normally because the check
+belongs to the block function being executed. Calling ``super()``, calling
+the block through ``self``, or inheriting the restricted block without an
+override executes the restricted parent function and is denied when the
+capability is absent.
+
+``extends`` keeps the same render context, so the capability set is
+unchanged for every block in the inheritance stack. ``include`` and
+``import`` create a new context but explicitly copy the current context's
+capabilities, including for ``without context`` includes and imported
+macros. ``super`` keeps the same context and lets each parent block function
+check its own requirement.
+
+Capability requirements are part of both the in-memory template cache key and
+the bytecode cache checksum. A cached template stores the checks in its code,
+but never stores a customer's grants. Environment overlays can replace the
+grant set, but they cannot remove the checks from cached code, so every render
+is evaluated against its current context.
+
+
 Template Objects
 ~~~~~~~~~~~~~~~~
 

@@ -402,6 +402,7 @@ class Block(Stmt):
     body: list[Node]
     scoped: bool
     required: bool
+    required_capabilities: frozenset[str] = frozenset()
 
 
 class Include(Stmt):
