@@ -38,6 +38,7 @@ from datetime import datetime
 import attr
 import securesystemslib._gpg.functions
 import securesystemslib.exceptions
+import securesystemslib.formats
 from dateutil.parser import parse
 from dateutil.relativedelta import relativedelta
 
@@ -55,6 +56,7 @@ from in_toto.formats import (
 )
 from in_toto.models._signer import load_public_key_from_file
 from in_toto.models.common import Signable, ValidationMixin
+from in_toto.path_coverage import validate_path_coverage_policy
 
 # Link metadata for sublayouts are expected to be found in a subdirectory
 # with the following name, relative to the verification directory
@@ -85,6 +87,10 @@ class Layout(Signable):
 
       readme: A human readable description of the software supply chain.
 
+      path_coverage: Optional opt-in policy for route-level provenance review.
+          It is not part of the core in-toto artifact rule engine and is only
+          interpreted by ``in_toto.path_coverage``.
+
     """
 
     # pylint: disable=too-many-instance-attributes
@@ -94,6 +100,7 @@ class Layout(Signable):
     keys = attr.ib()
     expires = attr.ib()
     readme = attr.ib()
+    path_coverage = attr.ib(default=None)
 
     def __init__(self, **kwargs):
         super().__init__()
@@ -111,9 +118,19 @@ class Layout(Signable):
         if not self.expires:
             self.set_relative_expiration(months=1)
 
+        self.path_coverage = kwargs.get("path_coverage")
+
         # TODO: Should we validate in the constructor or allow the user to create
         # an invalid layout and call validate explicitly?
         self.validate()
+
+    @property
+    def signable_bytes(self):
+        """Canonical bytes, omitting an unset optional path coverage field."""
+        data = attr.asdict(self)
+        if not data.get("path_coverage"):
+            data.pop("path_coverage", None)
+        return securesystemslib.formats.encode_canonical(data).encode("UTF-8")
 
     @property
     def type_(self):
@@ -423,6 +440,13 @@ class Layout(Signable):
             raise securesystemslib.exceptions.FormatError(
                 f"Invalid readme '{self.readme}', value must be a string."
             )
+
+    def _validate_path_coverage(self):
+        """Validate the optional path coverage policy, when present."""
+        if self.path_coverage is None:
+            return
+
+        validate_path_coverage_policy(self.path_coverage, self)
 
     def _validate_keys(self):
         """Private method to ensure that the keys contained are right."""

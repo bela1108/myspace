@@ -25,6 +25,7 @@
 """
 
 import argparse
+import json
 import logging
 import sys
 
@@ -42,6 +43,7 @@ from in_toto.common_args import (
     sort_action_groups,
     title_case_action_groups,
 )
+from in_toto.exceptions import PathCoverageError
 from in_toto.models._signer import load_public_key_from_file
 from in_toto.models.metadata import Metadata
 from in_toto.settings import LINK_CMD_EXEC_TIMEOUT
@@ -173,6 +175,19 @@ for which the public part can be found in the GPG keyring at '~/.gnupg'.
         ),
     )
 
+    parser.add_argument(
+        "--path-coverage-report",
+        dest="path_coverage_report",
+        type=str,
+        metavar="<path>",
+        default=None,
+        help=(
+            "optional path to write the JSON route coverage review when the"
+            " layout defines a 'path_coverage' policy. Blocked or pending"
+            " reviews are also written when verification stops."
+        ),
+    )
+
     parser.add_argument(*GPG_HOME_ARGS, **GPG_HOME_KWARGS)
     parser.add_argument(
         "--inspection-timeout",
@@ -233,15 +248,40 @@ def main():
                 key = load_public_key_from_file(path)
                 layout_key_dict[key["keyid"]] = key
 
-        verifylib.in_toto_verify(
+        summary_link = verifylib.in_toto_verify(
             layout,
             layout_key_dict,
             args.link_dir,
             inspect_timeout=args.inspect_timeout,
         )
 
+        if args.path_coverage_report:
+            report = (getattr(summary_link, "path_coverage", None) or {}).get(
+                "path_review"
+            )
+            write_path_coverage_report(args.path_coverage_report, report)
+
+    except PathCoverageError as exc:
+        if args.path_coverage_report and exc.report is not None:
+            write_path_coverage_report(
+                args.path_coverage_report, exc.report.to_dict()
+            )
+        LOG.error("(in-toto-verify) Path coverage review failed: %s", exc)
+        sys.exit(1)
     except Exception as e:  # noqa: BLE001
         LOG.error("(in-toto-verify) %s: %s", type(e).__name__, e)
         sys.exit(1)
 
     sys.exit(0)
+
+
+def write_path_coverage_report(path, report):
+    """Write a path coverage report as indented JSON."""
+    with open(path, "w", encoding="utf-8") as report_file:
+        json.dump(
+            report if report is not None else {"status": "not_configured"},
+            report_file,
+            indent=2,
+            sort_keys=True,
+        )
+        report_file.write("\n")

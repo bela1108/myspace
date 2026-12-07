@@ -79,6 +79,9 @@ class Link(Signable):
                 "workdir": "<CWD when executing link command>"
               }
 
+      path_coverage: Optional signed annotation used by the opt-in path
+          coverage review, e.g. selected route, branch or acceptance decision.
+
     """
 
     _type = attr.ib()
@@ -88,6 +91,7 @@ class Link(Signable):
     byproducts = attr.ib()
     command = attr.ib()
     environment = attr.ib()
+    path_coverage = attr.ib(default=None)
 
     def __init__(self, **kwargs):
         super().__init__()
@@ -100,7 +104,17 @@ class Link(Signable):
         self.command = kwargs.get("command", [])
         self.environment = kwargs.get("environment", {})
 
+        self.path_coverage = kwargs.get("path_coverage")
+
         self.validate()
+
+    @property
+    def signable_bytes(self):
+        """Canonical bytes, omitting an unset optional path coverage field."""
+        data = attr.asdict(self)
+        if not data.get("path_coverage"):
+            data.pop("path_coverage", None)
+        return securesystemslib.formats.encode_canonical(data).encode("UTF-8")
 
     @property
     def type_(self):
@@ -173,4 +187,26 @@ class Link(Signable):
         if not isinstance(self.environment, dict):
             raise securesystemslib.exceptions.FormatError(
                 f"Invalid Link: field `environment` must be of type dict, got: {type(self.environment)}"
+            )
+
+    def _validate_path_coverage(self):
+        """Private method to check optional path coverage annotation."""
+        if self.path_coverage is None:
+            return
+
+        if not isinstance(self.path_coverage, dict):
+            raise securesystemslib.exceptions.FormatError(
+                "Invalid Link: field `path_coverage` must be of type dict,"
+                f" got: {type(self.path_coverage)}"
+            )
+
+        decision = self.path_coverage.get("decision")
+        if decision is not None and decision not in {
+            "approved",
+            "rejected",
+            "pending",
+        }:
+            raise securesystemslib.exceptions.FormatError(
+                "Invalid Link path_coverage decision must be one of"
+                " 'approved', 'rejected' or 'pending'."
             )

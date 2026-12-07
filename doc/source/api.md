@@ -41,3 +41,19 @@ documented [in-toto#663](https://github.com/in-toto/in-toto/issues/663).
 ```{eval-rst}
 .. autofunction:: in_toto.verifylib.in_toto_verify
 ```
+
+## Path Coverage Review
+
+```{eval-rst}
+.. autofunction:: in_toto.path_coverage.review_path_coverage
+```
+
+```{eval-rst}
+.. autoclass:: in_toto.path_coverage.PathCoverageReport
+  :members:
+```
+
+```{eval-rst}
+.. autoclass:: in_toto.exceptions.PathCoverageError
+  :members:
+```

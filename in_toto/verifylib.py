@@ -51,6 +51,10 @@ from in_toto.exceptions import (
 )
 from in_toto.formats import _check_parameter_dict, _check_public_keys
 from in_toto.models.metadata import Metadata
+from in_toto.path_coverage import (
+    raise_if_path_coverage_blocked,
+    review_path_coverage,
+)
 
 # Inherits from in_toto base logger (c.f. in_toto.log)
 LOG = logging.getLogger(__name__)
@@ -1509,6 +1513,8 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     9.  Process step product and material rules
     10. Execute inspection commands and generate inspection links
     11. Process inspection product and material rules
+    12. If the layout opts in with ``path_coverage``, review route coverage
+        and raise if an artifact is blocked or still pending
 
     Note: in-toto's verification workflow directly uses the key for verifying
     signatures. It does not communicate with external sources of information for
@@ -1566,6 +1572,9 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
 
       RuleVerificationError: A DISALLOW rule matches disallowed artifacts, or
           a REQUIRE rule does not find a required artifact.
+
+      PathCoverageError: The optional path coverage review reports a blocked
+          or pending route for a configured target.
 
       BadReturnValueError: An inspection command returns a non-zero value.
 
@@ -1633,10 +1642,25 @@ def in_toto_verify(  # noqa: PLR0913, PLR0917, RUF100
     combined_links.update(inspection_link_dict)
     verify_all_item_rules(layout.inspect, combined_links)
 
+    path_coverage_report = None
+    if getattr(layout, "path_coverage", None):
+        LOG.info("Verifying optional path coverage...")
+        path_evidence_links = dict(reduced_chain_link_dict)
+        path_evidence_links.update(inspection_link_dict)
+        path_coverage_report = review_path_coverage(layout, path_evidence_links)
+        raise_if_path_coverage_blocked(path_coverage_report)
+
     # We made it this far without exception that means, verification passed
     LOG.info("The software product passed all verification.")
 
     # Return a link file which summarizes the entire software supply chain
     # This is mostly relevant if the currently verified supply chain is embedded
     # in another supply chain
-    return get_summary_link(layout, reduced_chain_link_dict, step_name)
+    summary_link = get_summary_link(layout, reduced_chain_link_dict, step_name)
+
+    if path_coverage_report is not None:
+        summary_link.path_coverage = {
+            "path_review": path_coverage_report.to_dict()
+        }
+
+    return summary_link

@@ -53,6 +53,7 @@ in-toto-record = "in_toto.in_toto_record:main"
 in-toto-run = "in_toto.in_toto_run:main"
 in-toto-sign = "in_toto.in_toto_sign:main"
 in-toto-verify = "in_toto.in_toto_verify:main"
+in-toto-path-review = "in_toto.in_toto_path_review:main"
 in-toto-match-products = "in_toto.in_toto_match_products:main"
 
 [project.urls]
@@ -140,6 +141,7 @@ ignore = [
 "__init__.py" = ["F401"]
 "tests/**" = ["S101", "N", "SLF001", "PLR0914"]
 "doc/**" = ["A", "PLR0914", "RUF012"]
+"examples/**" = ["E402", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.flake8-comprehensions]
 allow-dict-calls-with-keyword-arguments = true

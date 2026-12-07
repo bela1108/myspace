@@ -41,3 +41,11 @@ class PrefixError(Error):
 
 class InvalidMetadata(Error):  # noqa: N818
     """Indicates that the metadata is not valid."""
+
+
+class PathCoverageError(Error):
+    """Indicates that optional path coverage review did not admit an artifact."""
+
+    def __init__(self, message, report=None):
+        super().__init__(message)
+        self.report = report
