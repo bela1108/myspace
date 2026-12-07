@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import AbstractBaseUser, AbstractUser
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils import timezone
 
@@ -164,3 +165,96 @@ class TextPKModel(models.Model):
     """
 
     text_pk = models.TextField(primary_key=True)
+
+
+class DocDirectory(models.Model):
+    """A browsable document directory.
+
+    Object permissions assigned on a directory are inherited by the files
+    it contains through the composed policy in ``guardian.policy``.
+    """
+
+    name = models.CharField(max_length=128, unique=True)
+
+    class Meta:
+        permissions = [
+            ("browse_directory", "Can browse the directory and its documents"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class DocFile(models.Model):
+    """A document stored in a :class:`DocDirectory`.
+
+    The ``classification`` selects an extra permission required on the file
+    itself; the ``public`` level adds no gate so the directory grant alone
+    authorizes access, while ``internal``/``secret`` require the matching
+    higher-level permission.
+    """
+
+    LEVEL_PUBLIC = "public"
+    LEVEL_INTERNAL = "internal"
+    LEVEL_SECRET = "secret"
+    LEVEL_CHOICES = [
+        (LEVEL_PUBLIC, "Public"),
+        (LEVEL_INTERNAL, "Internal"),
+        (LEVEL_SECRET, "Secret"),
+    ]
+
+    name = models.CharField(max_length=128)
+    directory = models.ForeignKey(
+        DocDirectory,
+        on_delete=models.CASCADE,
+        related_name="files",
+    )
+    classification = models.CharField(
+        max_length=16,
+        choices=LEVEL_CHOICES,
+        default=LEVEL_PUBLIC,
+    )
+
+    class Meta:
+        permissions = [
+            ("view_internal", "Can view internal-classified documents"),
+            ("view_secret", "Can view secret-classified documents"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class DocAccessDeny(models.Model):
+    """Explicit deny rule consumed by ``guardian.policy.ObjectDenySource``.
+
+    The generic target may point at either a :class:`DocDirectory` (denying
+    every file inside it) or a :class:`DocFile` (denying that single file).
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="doc_access_denies",
+    )
+    group = models.ForeignKey(
+        "auth.Group",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="doc_access_denies",
+    )
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_pk = models.CharField(max_length=64)
+    reason = models.CharField(max_length=200, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["content_type", "object_pk"], name="docdeny_target_idx"),
+        ]
+
+    def __str__(self):
+        return f"Deny({self.content_type.app_label}.{self.content_type.model}:{self.object_pk})"

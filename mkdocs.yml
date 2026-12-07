@@ -66,6 +66,7 @@ nav:
     - Admin: api/admin.md
     - Backends: api/backends.md
     - Core: api/core.md
+    - Policy Composition: api/policy.md
     - Decorators: api/decorators.md
     - Forms: api/forms.md
     - Management Commands: api/management.md
