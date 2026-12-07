@@ -21,6 +21,10 @@ class FreeClusterError(Error):
     pass
 
 
+class MissingSectorError(Error):
+    pass
+
+
 class EmptyDirectoryError(Error):
     pass
 

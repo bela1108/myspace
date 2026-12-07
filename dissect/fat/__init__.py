@@ -10,10 +10,12 @@ from dissect.fat.exceptions import (
     InvalidDirectoryError,
     InvalidHeaderMagic,
     LastEmptyDirectoryError,
+    MissingSectorError,
     NotADirectoryError,
 )
 from dissect.fat.exfat import ExFAT
 from dissect.fat.fat import FATFS
+from dissect.fat.snapshot import Snapshot, SnapshotStream, VisibilityComparison
 
 __all__ = [
     "FATFS",
@@ -27,5 +29,9 @@ __all__ = [
     "InvalidDirectoryError",
     "InvalidHeaderMagic",
     "LastEmptyDirectoryError",
+    "MissingSectorError",
     "NotADirectoryError",
+    "Snapshot",
+    "SnapshotStream",
+    "VisibilityComparison",
 ]
