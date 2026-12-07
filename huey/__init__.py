@@ -18,5 +18,8 @@ from huey.api import crontab
 from huey.api import group
 from huey.exceptions import CancelExecution
 from huey.exceptions import RetryTask
+from huey.legal_hold import LegalHoldGate
+from huey.legal_hold import PENDING_REVIEW
+from huey.legal_hold import ProtectedCleanup
 from huey.utils import Error
 from huey.utils import SKIPPED
