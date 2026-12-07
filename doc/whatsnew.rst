@@ -8,6 +8,14 @@ What's New in dnspython
 
 * Add `dnssec_tool.py` example tool for DNSSEC operations.
 
+* Add the ``dns.change_signoff`` workflow module and
+  ``examples/change_signoff.py`` example.  It binds sign-off records to a
+  canonical offline ``dns.update.UpdateMessage`` fingerprint and scope, uses
+  zone transactions to preview or commit the change, resolves scheduling
+  aliases through an explicit identity registry, enforces independent
+  technical and field approvers, and reports roles that must re-sign after a
+  revision or merge changes the approved scope.
+
 * ``dns.grange.from_text()`` now raises ``dns.exception.SyntaxError`` for every
   malformed ``$GENERATE`` range.  A range with a second step, e.g.
   ``1-5/2/3``, was read as ``1-2/3``, so a zone file using it silently
