@@ -11,12 +11,13 @@
    markings
    parsing
    pattern_visitor
-   patterns
-   properties
-   serialization
-   utils
-   v20
-   v21
+  patterns
+  properties
+  serialization
+  sharing
+  utils
+  v20
+  v21
    versioning
    workbench
 
