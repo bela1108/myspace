@@ -1,0 +1,94 @@
+{
+  "events": [
+    {
+      "event_id": "EXT-E01",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "credential-validation",
+      "event_code": 4624,
+      "source": "process-material-01/original-event-ledger.json",
+      "occurred_at": "2026-01-12T08:01:10+08:00",
+      "attributes": {"message": "账户登录成功", "record_origin": "independent-event-ledger"}
+    },
+    {
+      "event_id": "EXT-E02",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "credential-validation",
+      "event_code": 4625,
+      "source": "process-material-01/original-event-ledger.json",
+      "occurred_at": "2026-01-12T08:04:32+08:00",
+      "attributes": {"message": "账户登录失败", "record_origin": "independent-event-ledger"}
+    },
+    {
+      "event_id": "EXT-E03",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "credential-validation",
+      "event_code": 4648,
+      "source": "process-material-01/original-event-ledger.json",
+      "occurred_at": "2026-01-12T09:12:05+08:00",
+      "attributes": {"message": "使用显式凭据尝试登录", "record_origin": "independent-event-ledger"}
+    },
+    {
+      "event_id": "EXT-E04",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-lifecycle",
+      "event_code": 4720,
+      "source": "process-material-01/review-event-export.json",
+      "occurred_at": "2026-02-15T11:02:41+08:00",
+      "attributes": {"message": "创建用户账户", "record_origin": "review-export"}
+    },
+    {
+      "event_id": "EXT-E05",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-lifecycle",
+      "event_code": 4726,
+      "source": "process-material-01/review-event-export.json",
+      "occurred_at": "2026-02-15T11:18:20+08:00",
+      "attributes": {"message": "删除用户账户", "record_origin": "review-export"}
+    },
+    {
+      "event_id": "EXT-E06",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-lifecycle",
+      "event_code": 4738,
+      "source": "process-material-01/review-event-export.json",
+      "occurred_at": "2026-02-15T13:40:09+08:00",
+      "attributes": {"message": "更改用户账户属性", "record_origin": "review-export"}
+    },
+    {
+      "event_id": "EXT-E07",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "policy-change",
+      "event_code": 4719,
+      "source": "process-material-01/review-event-export.json",
+      "occurred_at": "2026-02-15T15:05:55+08:00",
+      "attributes": {"message": "系统审计策略已更改", "record_origin": "review-export"}
+    },
+    {
+      "event_id": "EXT-E08",
+      "provider": "Microsoft-Windows-PowerShell",
+      "channel": "Windows PowerShell",
+      "category": "script-block",
+      "event_code": 4104,
+      "source": "process-material-01/review-event-export.json",
+      "occurred_at": "2026-02-15T16:22:17+08:00",
+      "attributes": {"message": "脚本块日志", "record_origin": "review-export"}
+    },
+    {
+      "event_id": "EXT-E09",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": null,
+      "event_code": 4624,
+      "source": "process-material-01/partial-parse-result.json",
+      "occurred_at": "2026-02-16T07:50:00+08:00",
+      "attributes": {"category_raw_missing": true, "parse_note": "现有解析结果缺少 Task/EventCategory，不能补猜类别"}
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "seals": [
+    {
+      "seal_id": "SEAL-NAR-V1",
+      "selector_revision_id": "SEL-NAR-V1",
+      "sealed_at": "2026-03-02T18:00:00+08:00",
+      "collector": "collector-gamma",
+      "event_ids": ["NAR-E01", "NAR-E02", "NAR-E03", "NAR-E04", "NAR-E05"],
+      "notes": "原宽范围选择器下的封存集合，包含后来被 V2 移除的两类事件。"
+    },
+    {
+      "seal_id": "SEAL-NAR-V2",
+      "selector_revision_id": "SEL-NAR-V2",
+      "sealed_at": "2026-03-16T18:00:00+08:00",
+      "collector": "collector-gamma",
+      "event_ids": ["NAR-E01", "NAR-E02"],
+      "notes": "明确缩小后的封存集合只保留登录类别。"
+    }
+  ]
+}

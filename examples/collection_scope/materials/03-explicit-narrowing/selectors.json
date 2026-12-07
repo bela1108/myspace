@@ -1,0 +1,31 @@
+{
+  "selectors": [
+    {
+      "selector_id": "SEL-NAR",
+      "revision_id": "SEL-NAR-V1",
+      "revision": 1,
+      "change_kind": "initial",
+      "issued_at": "2026-03-01T09:00:00+08:00",
+      "axes": {
+        "provider": {"values": ["Microsoft-Windows-Security-Auditing"]},
+        "channel": {"values": ["Security"]},
+        "category": {"values": ["logon", "account-change", "policy-change"]}
+      },
+      "notes": "原授权明确包含三个类别；这是历史范围复算的唯一授权锚点。"
+    },
+    {
+      "selector_id": "SEL-NAR",
+      "revision_id": "SEL-NAR-V2",
+      "revision": 2,
+      "change_kind": "narrowing",
+      "issued_at": "2026-03-15T09:00:00+08:00",
+      "based_on": "SEL-NAR-V1",
+      "axes": {
+        "provider": {"values": ["Microsoft-Windows-Security-Auditing"]},
+        "channel": {"values": ["Security"]},
+        "category": {"values": ["logon"]}
+      },
+      "notes": "复查明确移除 account-change 与 policy-change；缩小只约束修订后的采集和使用，不删除原封存事实。"
+    }
+  ]
+}

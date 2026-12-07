@@ -1,0 +1,20 @@
+{
+  "seals": [
+    {
+      "seal_id": "SEAL-EXT-V1",
+      "selector_revision_id": "SEL-EXT-V1",
+      "sealed_at": "2026-01-12T18:00:00+08:00",
+      "collector": "collector-alpha",
+      "event_ids": ["EXT-E01", "EXT-E02", "EXT-E03"],
+      "notes": "初次采集完成后的封存集合。"
+    },
+    {
+      "seal_id": "SEAL-EXT-V2",
+      "selector_revision_id": "SEL-EXT-V2",
+      "sealed_at": "2026-02-16T18:00:00+08:00",
+      "collector": "collector-alpha",
+      "event_ids": ["EXT-E01", "EXT-E02", "EXT-E03", "EXT-E04", "EXT-E05", "EXT-E06"],
+      "notes": "范围扩展后重新封存的集合；新增三条账户生命周期事件只由 V2 收录。"
+    }
+  ]
+}

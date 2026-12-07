@@ -1,0 +1,5026 @@
+{
+  "schema": "dissect.eventlog.scope-review/batch/v1",
+  "materials_root": "materials",
+  "case_count": 3,
+  "cases": [
+    {
+      "schema": "dissect.eventlog.scope-review/case/v1",
+      "case_id": "extension",
+      "title": "范围扩展：新增类别不在原采集证明内",
+      "scenario": "初次采集只授权凭据验证类别；复查选择器保留原类别并增加账户生命周期类别。接收侧必须用原选择器复算，不能把修订后的新增日志当作原授权。",
+      "original_selector": {
+        "selector_id": "SEL-EXT",
+        "revision_id": "SEL-EXT-V1",
+        "revision": 1,
+        "change_kind": "initial",
+        "issued_at": "2026-01-10T09:00:00+08:00",
+        "based_on": null,
+        "notes": "原采集证明仅授权凭据验证类别；选择器修订与事件台账独立保存。",
+        "fingerprint": "b5fecab557c79dee652b688f27ca7728b5c34dc67003c9618cca4fbcc9063b4b",
+        "axes": {
+          "provider": {
+            "values": [
+              "Microsoft-Windows-Security-Auditing"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "channel": {
+            "values": [
+              "Security"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "category": {
+            "values": [
+              "credential-validation"
+            ],
+            "wildcard": false,
+            "explicit": true
+          }
+        }
+      },
+      "review_selector": {
+        "selector_id": "SEL-EXT",
+        "revision_id": "SEL-EXT-V2",
+        "revision": 2,
+        "change_kind": "extension",
+        "issued_at": "2026-02-15T10:30:00+08:00",
+        "based_on": "SEL-EXT-V1",
+        "notes": "复查时明确增加账户生命周期类别；该修订不能回溯改变 V1 授权。",
+        "fingerprint": "013946cbbff1624f77b9cc2539b19b733176c10009f62fb063d0f407125d0a22",
+        "axes": {
+          "provider": {
+            "values": [
+              "Microsoft-Windows-Security-Auditing"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "channel": {
+            "values": [
+              "Security"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "category": {
+            "values": [
+              "credential-validation",
+              "account-lifecycle"
+            ],
+            "wildcard": false,
+            "explicit": true
+          }
+        }
+      },
+      "alias_ledger": null,
+      "category_catalog": {
+        "axis": "category",
+        "complete": false,
+        "known_values": [
+          "credential-validation",
+          "account-lifecycle",
+          "policy-change",
+          "script-block"
+        ],
+        "evidence_id": "MAT-01-CATEGORY-CATALOG",
+        "note": "目录只登记本过程材料实际出现的类别，未声明完整；缺失或未登记类别不得推定为已授权或已采集。"
+      },
+      "axis_overlap": {
+        "provider": {
+          "relation": "equal",
+          "original_raw_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "review_raw_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "original_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "review_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "intersection_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "alias_evidence": []
+        },
+        "channel": {
+          "relation": "equal",
+          "original_raw_values": [
+            "Security"
+          ],
+          "review_raw_values": [
+            "Security"
+          ],
+          "original_canonical_values": [
+            "Security"
+          ],
+          "review_canonical_values": [
+            "Security"
+          ],
+          "intersection_canonical_values": [
+            "Security"
+          ],
+          "alias_evidence": []
+        },
+        "category": {
+          "relation": "original_subset_of_review",
+          "original_raw_values": [
+            "credential-validation"
+          ],
+          "review_raw_values": [
+            "credential-validation",
+            "account-lifecycle"
+          ],
+          "original_canonical_values": [
+            "credential-validation"
+          ],
+          "review_canonical_values": [
+            "credential-validation",
+            "account-lifecycle"
+          ],
+          "intersection_canonical_values": [
+            "credential-validation"
+          ],
+          "alias_evidence": []
+        }
+      },
+      "events": [
+        {
+          "event": {
+            "event_id": "EXT-E01",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "credential-validation",
+            "event_code": 4624,
+            "source": "process-material-01/original-event-ledger.json",
+            "occurred_at": "2026-01-12T08:01:10+08:00",
+            "attributes": {
+              "message": "账户登录成功",
+              "record_origin": "independent-event-ledger"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E01",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "credential-validation",
+                "event_canonical": "credential-validation",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E01",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "credential-validation",
+                "event_canonical": "credential-validation",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E02",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "credential-validation",
+            "event_code": 4625,
+            "source": "process-material-01/original-event-ledger.json",
+            "occurred_at": "2026-01-12T08:04:32+08:00",
+            "attributes": {
+              "message": "账户登录失败",
+              "record_origin": "independent-event-ledger"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E02",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "credential-validation",
+                "event_canonical": "credential-validation",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E02",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "credential-validation",
+                "event_canonical": "credential-validation",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E03",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "credential-validation",
+            "event_code": 4648,
+            "source": "process-material-01/original-event-ledger.json",
+            "occurred_at": "2026-01-12T09:12:05+08:00",
+            "attributes": {
+              "message": "使用显式凭据尝试登录",
+              "record_origin": "independent-event-ledger"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E03",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "credential-validation",
+                "event_canonical": "credential-validation",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E03",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "credential-validation",
+                "event_canonical": "credential-validation",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E04",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-lifecycle",
+            "event_code": 4720,
+            "source": "process-material-01/review-event-export.json",
+            "occurred_at": "2026-02-15T11:02:41+08:00",
+            "attributes": {
+              "message": "创建用户账户",
+              "record_origin": "review-export"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E04",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-lifecycle",
+                "event_canonical": "account-lifecycle",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E04",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "account-lifecycle",
+                "event_canonical": "account-lifecycle",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": true,
+          "authorization_decision": "expanded_beyond_original",
+          "rationale": [
+            "该事件由修订选择器新增命中，但不满足原选择器，属于需要单独授权的新增范围",
+            "它出现在修订后的封存集合中，只能证明修订采集实际收录"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E05",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-lifecycle",
+            "event_code": 4726,
+            "source": "process-material-01/review-event-export.json",
+            "occurred_at": "2026-02-15T11:18:20+08:00",
+            "attributes": {
+              "message": "删除用户账户",
+              "record_origin": "review-export"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E05",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-lifecycle",
+                "event_canonical": "account-lifecycle",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E05",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "account-lifecycle",
+                "event_canonical": "account-lifecycle",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": true,
+          "authorization_decision": "expanded_beyond_original",
+          "rationale": [
+            "该事件由修订选择器新增命中，但不满足原选择器，属于需要单独授权的新增范围",
+            "它出现在修订后的封存集合中，只能证明修订采集实际收录"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E06",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-lifecycle",
+            "event_code": 4738,
+            "source": "process-material-01/review-event-export.json",
+            "occurred_at": "2026-02-15T13:40:09+08:00",
+            "attributes": {
+              "message": "更改用户账户属性",
+              "record_origin": "review-export"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E06",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-lifecycle",
+                "event_canonical": "account-lifecycle",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E06",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "account-lifecycle",
+                "event_canonical": "account-lifecycle",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": true,
+          "authorization_decision": "expanded_beyond_original",
+          "rationale": [
+            "该事件由修订选择器新增命中，但不满足原选择器，属于需要单独授权的新增范围",
+            "它出现在修订后的封存集合中，只能证明修订采集实际收录"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E07",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "policy-change",
+            "event_code": 4719,
+            "source": "process-material-01/review-event-export.json",
+            "occurred_at": "2026-02-15T15:05:55+08:00",
+            "attributes": {
+              "message": "系统审计策略已更改",
+              "record_origin": "review-export"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E07",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "policy-change",
+                "event_canonical": "policy-change",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E07",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "policy-change",
+                "event_canonical": "policy-change",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E08",
+            "provider": "Microsoft-Windows-PowerShell",
+            "channel": "Windows PowerShell",
+            "category": "script-block",
+            "event_code": 4104,
+            "source": "process-material-01/review-event-export.json",
+            "occurred_at": "2026-02-15T16:22:17+08:00",
+            "attributes": {
+              "message": "脚本块日志",
+              "record_origin": "review-export"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E08",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "not_matched",
+                "event_raw": "Microsoft-Windows-PowerShell",
+                "event_canonical": "Microsoft-Windows-PowerShell",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is outside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "Windows PowerShell",
+                "event_canonical": "Windows PowerShell",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "script-block",
+                "event_canonical": "script-block",
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is outside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E08",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "not_matched",
+                "event_raw": "Microsoft-Windows-PowerShell",
+                "event_canonical": "Microsoft-Windows-PowerShell",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is outside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "Windows PowerShell",
+                "event_canonical": "Windows PowerShell",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "script-block",
+                "event_canonical": "script-block",
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is outside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "EXT-E09",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": null,
+            "event_code": 4624,
+            "source": "process-material-01/partial-parse-result.json",
+            "occurred_at": "2026-02-16T07:50:00+08:00",
+            "attributes": {
+              "category_raw_missing": true,
+              "parse_note": "现有解析结果缺少 Task/EventCategory，不能补猜类别"
+            }
+          },
+          "original_match": {
+            "event_id": "EXT-E09",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": null,
+                "event_canonical": null,
+                "selector_raw_values": [
+                  "credential-validation"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is missing"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is missing"
+            ]
+          },
+          "review_match": {
+            "event_id": "EXT-E09",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": null,
+                "event_canonical": null,
+                "selector_raw_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "selector_canonical_values": [
+                  "credential-validation",
+                  "account-lifecycle"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is missing"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is missing"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "unresolved_original_scope",
+          "rationale": [
+            "原选择器复算存在缺失坐标或未验证改名映射，不能推定该事件在原授权内"
+          ]
+        }
+      ],
+      "seal_audits": [
+        {
+          "seal_id": "SEAL-EXT-V1",
+          "selector_revision_id": "SEL-EXT-V1",
+          "sealed_at": "2026-01-12T18:00:00+08:00",
+          "collector": "collector-alpha",
+          "event_count": 3,
+          "event_ids": [
+            "EXT-E01",
+            "EXT-E02",
+            "EXT-E03"
+          ],
+          "digest": null,
+          "computed_digest": "e5f65fd1147202f3d5de1e8e1325219ff0ecd3cf3997121a658f4227f9205543",
+          "digest_valid": null,
+          "notes": "初次采集完成后的封存集合。",
+          "missing_event_ids": [],
+          "sealed_outside_selector_event_ids": [],
+          "sealed_unresolved_event_ids": [],
+          "selector_matched_but_not_in_seal_event_ids": [],
+          "audit_ok": true
+        },
+        {
+          "seal_id": "SEAL-EXT-V2",
+          "selector_revision_id": "SEL-EXT-V2",
+          "sealed_at": "2026-02-16T18:00:00+08:00",
+          "collector": "collector-alpha",
+          "event_count": 6,
+          "event_ids": [
+            "EXT-E01",
+            "EXT-E02",
+            "EXT-E03",
+            "EXT-E04",
+            "EXT-E05",
+            "EXT-E06"
+          ],
+          "digest": null,
+          "computed_digest": "a2bf78fd81017f614332c84a92856d19b0d208bde76e5bcc658280766f5c4f5c",
+          "digest_valid": null,
+          "notes": "范围扩展后重新封存的集合；新增三条账户生命周期事件只由 V2 收录。",
+          "missing_event_ids": [],
+          "sealed_outside_selector_event_ids": [],
+          "sealed_unresolved_event_ids": [],
+          "selector_matched_but_not_in_seal_event_ids": [],
+          "audit_ok": true
+        }
+      ],
+      "summary": {
+        "event_count": 9,
+        "original_scope_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "review_scope_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03",
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "common_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "added_by_review_event_ids": [
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "removed_by_review_event_ids": [],
+        "unresolved_event_ids": [
+          "EXT-E09"
+        ],
+        "original_sealed_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "review_sealed_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03",
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "original_covered_sealed_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "new_events_outside_original_authorization": [
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "seal_audit_ok": true
+      },
+      "findings": [
+        "Original selector SEL-EXT-V1 covers 3 independent events by provider/channel/category; 3 are in its sealed set.",
+        "Review revision adds 3 events outside the original selector: EXT-E04, EXT-E05, EXT-E06. They require separate authorization and cannot be endorsed by the original collection proof.",
+        "1 event(s) are unresolved and are excluded from both confirmed coverage sets."
+      ],
+      "conclusion": "Original selector SEL-EXT-V1 covers 3 independent events by provider/channel/category; 3 are in its sealed set. Review revision adds 3 events outside the original selector: EXT-E04, EXT-E05, EXT-E06. They require separate authorization and cannot be endorsed by the original collection proof. 1 event(s) are unresolved and are excluded from both confirmed coverage sets.",
+      "warnings": [
+        "event EXT-E09 remains unresolved because a required coordinate or rename evidence is missing",
+        "category catalog is not declared complete; unknown categories must not be inferred"
+      ],
+      "expected": {
+        "original_scope_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "review_scope_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03",
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "common_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "added_by_review_event_ids": [
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "removed_by_review_event_ids": [],
+        "unresolved_event_ids": [
+          "EXT-E09"
+        ],
+        "original_covered_sealed_event_ids": [
+          "EXT-E01",
+          "EXT-E02",
+          "EXT-E03"
+        ],
+        "new_events_outside_original_authorization": [
+          "EXT-E04",
+          "EXT-E05",
+          "EXT-E06"
+        ],
+        "seal_audit_ok": true
+      }
+    },
+    {
+      "schema": "dissect.eventlog.scope-review/case/v1",
+      "case_id": "rename",
+      "title": "改名：显示名称变化但稳定坐标未变",
+      "scenario": "同一采集选择器在复查时更换提供者、通道和类别显示名。过程材料提供改名映射证据；复算应证明旧授权覆盖的仍是同一组事件，未验证的临时映射不得自动归并。",
+      "original_selector": {
+        "selector_id": "SEL-REN",
+        "revision_id": "SEL-REN-V1",
+        "revision": 1,
+        "change_kind": "initial",
+        "issued_at": "2026-01-15T09:00:00+08:00",
+        "based_on": null,
+        "notes": "原采集证明使用采集系统内部旧显示名；映射表证明它们对应稳定坐标。",
+        "fingerprint": "2b857f74b951c7d8cfd60dc1cb11767434523564aa7f30f6f1b04c110f27b80d",
+        "axes": {
+          "provider": {
+            "values": [
+              "MS-Win-SecurityAuditing"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "channel": {
+            "values": [
+              "Security-Log"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "category": {
+            "values": [
+              "登录审核"
+            ],
+            "wildcard": false,
+            "explicit": true
+          }
+        }
+      },
+      "review_selector": {
+        "selector_id": "SEL-REN",
+        "revision_id": "SEL-REN-V2",
+        "revision": 2,
+        "change_kind": "rename",
+        "issued_at": "2026-02-03T17:00:00+08:00",
+        "based_on": "SEL-REN-V1",
+        "notes": "复查采用解析结果中的标准显示名；改名通知和映射表为独立过程材料。",
+        "fingerprint": "1b061a2b38a87a88dd15044b5d98e336b1d78ac6b9b3ca37901fe0533b95147c",
+        "axes": {
+          "provider": {
+            "values": [
+              "Microsoft-Windows-Security-Auditing"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "channel": {
+            "values": [
+              "Security"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "category": {
+            "values": [
+              "登录事件"
+            ],
+            "wildcard": false,
+            "explicit": true
+          }
+        }
+      },
+      "alias_ledger": {
+        "ledger_id": "ALIAS-REN-2026-02",
+        "evidence": {
+          "document_id": "PROC-02-NAME-CHANGE",
+          "title": "采集选择器命名变更通知与坐标映射表",
+          "issued_at": "2026-02-03T16:30:00+08:00",
+          "locator": "process-material-02/PROC-02-name-change.md#mapping-table",
+          "status": "simulated-verified-process-material"
+        },
+        "entries": [
+          {
+            "axis": "provider",
+            "raw": "MS-Win-SecurityAuditing",
+            "canonical": "Microsoft-Windows-Security-Auditing",
+            "evidence_id": "REN-MAP-PROVIDER-01",
+            "verified": true
+          },
+          {
+            "axis": "channel",
+            "raw": "Security-Log",
+            "canonical": "Security",
+            "evidence_id": "REN-MAP-CHANNEL-01",
+            "verified": true
+          },
+          {
+            "axis": "category",
+            "raw": "登录审核",
+            "canonical": "logon-audit",
+            "evidence_id": "REN-MAP-CATEGORY-01",
+            "verified": true
+          },
+          {
+            "axis": "category",
+            "raw": "登录事件",
+            "canonical": "logon-audit",
+            "evidence_id": "REN-MAP-CATEGORY-01",
+            "verified": true
+          },
+          {
+            "axis": "category",
+            "raw": "临时登录分类",
+            "canonical": "logon-audit",
+            "evidence_id": "REN-MAP-DRAFT-02",
+            "verified": false
+          }
+        ]
+      },
+      "category_catalog": null,
+      "axis_overlap": {
+        "provider": {
+          "relation": "equal",
+          "original_raw_values": [
+            "MS-Win-SecurityAuditing"
+          ],
+          "review_raw_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "original_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "review_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "intersection_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "alias_evidence": [
+            "REN-MAP-PROVIDER-01"
+          ]
+        },
+        "channel": {
+          "relation": "equal",
+          "original_raw_values": [
+            "Security-Log"
+          ],
+          "review_raw_values": [
+            "Security"
+          ],
+          "original_canonical_values": [
+            "Security"
+          ],
+          "review_canonical_values": [
+            "Security"
+          ],
+          "intersection_canonical_values": [
+            "Security"
+          ],
+          "alias_evidence": [
+            "REN-MAP-CHANNEL-01"
+          ]
+        },
+        "category": {
+          "relation": "equal",
+          "original_raw_values": [
+            "登录审核"
+          ],
+          "review_raw_values": [
+            "登录事件"
+          ],
+          "original_canonical_values": [
+            "logon-audit"
+          ],
+          "review_canonical_values": [
+            "logon-audit"
+          ],
+          "intersection_canonical_values": [
+            "logon-audit"
+          ],
+          "alias_evidence": [
+            "REN-MAP-CATEGORY-01"
+          ]
+        }
+      },
+      "events": [
+        {
+          "event": {
+            "event_id": "REN-E01",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon-audit",
+            "event_code": 4624,
+            "source": "process-material-02/security-parsed-2026-01.evtx",
+            "occurred_at": "2026-01-20T08:00:11+08:00",
+            "attributes": {
+              "raw_provider": "Microsoft-Windows-Security-Auditing",
+              "raw_channel": "Security",
+              "raw_task": 12544
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E01",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E01",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original_via_verified_rename",
+          "rationale": [
+            "原选择器通过已验证改名映射命中，证据索引：REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01",
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E02",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon-audit",
+            "event_code": 4625,
+            "source": "process-material-02/security-parsed-2026-01.evtx",
+            "occurred_at": "2026-01-20T08:03:44+08:00",
+            "attributes": {
+              "raw_provider": "Microsoft-Windows-Security-Auditing",
+              "raw_channel": "Security",
+              "raw_task": 12544
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E02",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E02",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original_via_verified_rename",
+          "rationale": [
+            "原选择器通过已验证改名映射命中，证据索引：REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01",
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E03",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon-audit",
+            "event_code": 4634,
+            "source": "process-material-02/security-parsed-2026-01.evtx",
+            "occurred_at": "2026-01-20T09:01:02+08:00",
+            "attributes": {
+              "raw_provider": "Microsoft-Windows-Security-Auditing",
+              "raw_channel": "Security",
+              "raw_task": 12545
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E03",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E03",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original_via_verified_rename",
+          "rationale": [
+            "原选择器通过已验证改名映射命中，证据索引：REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01",
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E04",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon-audit",
+            "event_code": 4648,
+            "source": "process-material-02/security-parsed-2026-01.evtx",
+            "occurred_at": "2026-01-20T10:15:26+08:00",
+            "attributes": {
+              "raw_provider": "Microsoft-Windows-Security-Auditing",
+              "raw_channel": "Security",
+              "raw_task": 12544
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E04",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E04",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original_via_verified_rename",
+          "rationale": [
+            "原选择器通过已验证改名映射命中，证据索引：REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01",
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E05",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon-audit",
+            "event_code": 4776,
+            "source": "process-material-02/security-parsed-2026-01.evtx",
+            "occurred_at": "2026-01-20T11:42:58+08:00",
+            "attributes": {
+              "raw_provider": "Microsoft-Windows-Security-Auditing",
+              "raw_channel": "Security",
+              "raw_task": 12547
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E05",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E05",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original_via_verified_rename",
+          "rationale": [
+            "原选择器通过已验证改名映射命中，证据索引：REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01",
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E06",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-management",
+            "event_code": 4720,
+            "source": "process-material-02/security-parsed-2026-02.evtx",
+            "occurred_at": "2026-02-04T14:10:00+08:00",
+            "attributes": {
+              "note": "同名安全提供者下的账户管理类别，不因类别改名而并入登录审核"
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E06",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-management",
+                "event_canonical": "account-management",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E06",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-management",
+                "event_canonical": "account-management",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E07",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "System",
+            "category": "logon-audit",
+            "event_code": 7001,
+            "source": "process-material-02/system-parsed.evtx",
+            "occurred_at": "2026-02-04T15:00:00+08:00",
+            "attributes": {
+              "note": "通道坐标不同，通道改名映射不能把 System 并入 Security"
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E07",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "System",
+                "event_canonical": "System",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E07",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "System",
+                "event_canonical": "System",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E08",
+            "provider": "Microsoft-Windows-PowerShell",
+            "channel": "Windows PowerShell",
+            "category": "logon-audit",
+            "event_code": 4103,
+            "source": "process-material-02/powershell-parsed.evtx",
+            "occurred_at": "2026-02-04T16:00:00+08:00",
+            "attributes": {
+              "note": "提供者和通道均不同，仅类别字符串相同不能归并"
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E08",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "not_matched",
+                "event_raw": "Microsoft-Windows-PowerShell",
+                "event_canonical": "Microsoft-Windows-PowerShell",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is outside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "Windows PowerShell",
+                "event_canonical": "Windows PowerShell",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is outside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E08",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "not_matched",
+                "event_raw": "Microsoft-Windows-PowerShell",
+                "event_canonical": "Microsoft-Windows-PowerShell",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is outside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "Windows PowerShell",
+                "event_canonical": "Windows PowerShell",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon-audit",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is outside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E09",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": null,
+            "event_code": 4624,
+            "source": "process-material-02/incomplete-category-export.json",
+            "occurred_at": "2026-02-05T08:00:00+08:00",
+            "attributes": {
+              "category_raw_missing": true
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E09",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": null,
+                "event_canonical": null,
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is missing"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is missing"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E09",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": null,
+                "event_canonical": null,
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01"
+                ],
+                "reasons": [
+                  "category coordinate is missing"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is missing"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "unresolved_original_scope",
+          "rationale": [
+            "原选择器复算存在缺失坐标或未验证改名映射，不能推定该事件在原授权内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "REN-E10",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "临时登录分类",
+            "event_code": 4624,
+            "source": "process-material-02/draft-name-export.json",
+            "occurred_at": "2026-02-05T09:00:00+08:00",
+            "attributes": {
+              "note": "只有草稿映射且 verified=false，不能按改名后的登录类别覆盖"
+            }
+          },
+          "original_match": {
+            "event_id": "REN-E10",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "MS-Win-SecurityAuditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-PROVIDER-01"
+                ],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security-Log"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CHANNEL-01"
+                ],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": "临时登录分类",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录审核"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01",
+                  "REN-MAP-DRAFT-02"
+                ],
+                "reasons": [
+                  "rename mapping 临时登录分类 -> logon-audit is not verified"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "rename mapping 临时登录分类 -> logon-audit is not verified"
+            ]
+          },
+          "review_match": {
+            "event_id": "REN-E10",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": "临时登录分类",
+                "event_canonical": "logon-audit",
+                "selector_raw_values": [
+                  "登录事件"
+                ],
+                "selector_canonical_values": [
+                  "logon-audit"
+                ],
+                "alias_evidence": [
+                  "REN-MAP-CATEGORY-01",
+                  "REN-MAP-DRAFT-02"
+                ],
+                "reasons": [
+                  "rename mapping 临时登录分类 -> logon-audit is not verified"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "rename mapping 临时登录分类 -> logon-audit is not verified"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "unresolved_original_scope",
+          "rationale": [
+            "原选择器复算存在缺失坐标或未验证改名映射，不能推定该事件在原授权内"
+          ]
+        }
+      ],
+      "seal_audits": [
+        {
+          "seal_id": "SEAL-REN-V1",
+          "selector_revision_id": "SEL-REN-V1",
+          "sealed_at": "2026-01-21T18:00:00+08:00",
+          "collector": "collector-beta",
+          "event_count": 5,
+          "event_ids": [
+            "REN-E01",
+            "REN-E02",
+            "REN-E03",
+            "REN-E04",
+            "REN-E05"
+          ],
+          "digest": null,
+          "computed_digest": "44342e3e435238dd043c505625f045f3c8ad460b876d73b37d702531972831bd",
+          "digest_valid": null,
+          "notes": "旧显示名选择器下的原始封存集合。",
+          "missing_event_ids": [],
+          "sealed_outside_selector_event_ids": [],
+          "sealed_unresolved_event_ids": [],
+          "selector_matched_but_not_in_seal_event_ids": [],
+          "audit_ok": true
+        },
+        {
+          "seal_id": "SEAL-REN-V2",
+          "selector_revision_id": "SEL-REN-V2",
+          "sealed_at": "2026-02-03T18:00:00+08:00",
+          "collector": "collector-beta",
+          "event_count": 5,
+          "event_ids": [
+            "REN-E01",
+            "REN-E02",
+            "REN-E03",
+            "REN-E04",
+            "REN-E05"
+          ],
+          "digest": null,
+          "computed_digest": "f2eecd5ca27f03e8814d02d79f300639632d87e2f35d5bf7299315ca19aad15f",
+          "digest_valid": null,
+          "notes": "改名后复封同一稳定事件集合；没有新增类别范围。",
+          "missing_event_ids": [],
+          "sealed_outside_selector_event_ids": [],
+          "sealed_unresolved_event_ids": [],
+          "selector_matched_but_not_in_seal_event_ids": [],
+          "audit_ok": true
+        }
+      ],
+      "summary": {
+        "event_count": 10,
+        "original_scope_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "review_scope_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "common_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "added_by_review_event_ids": [],
+        "removed_by_review_event_ids": [],
+        "unresolved_event_ids": [
+          "REN-E09",
+          "REN-E10"
+        ],
+        "original_sealed_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "review_sealed_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "original_covered_sealed_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "new_events_outside_original_authorization": [],
+        "seal_audit_ok": true
+      },
+      "findings": [
+        "Original selector SEL-REN-V1 covers 5 independent events by provider/channel/category; 5 are in its sealed set.",
+        "Verified rename mappings normalize the revision labels to the same coordinates; the overlapping sealed scope is unchanged (evidence: REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01).",
+        "2 event(s) are unresolved and are excluded from both confirmed coverage sets."
+      ],
+      "conclusion": "Original selector SEL-REN-V1 covers 5 independent events by provider/channel/category; 5 are in its sealed set. Verified rename mappings normalize the revision labels to the same coordinates; the overlapping sealed scope is unchanged (evidence: REN-MAP-CATEGORY-01, REN-MAP-CHANNEL-01, REN-MAP-PROVIDER-01). 2 event(s) are unresolved and are excluded from both confirmed coverage sets.",
+      "warnings": [
+        "event REN-E09 remains unresolved because a required coordinate or rename evidence is missing",
+        "event REN-E10 remains unresolved because a required coordinate or rename evidence is missing"
+      ],
+      "expected": {
+        "original_scope_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "review_scope_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "common_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "added_by_review_event_ids": [],
+        "removed_by_review_event_ids": [],
+        "unresolved_event_ids": [
+          "REN-E09",
+          "REN-E10"
+        ],
+        "original_covered_sealed_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "verified_rename_event_ids": [
+          "REN-E01",
+          "REN-E02",
+          "REN-E03",
+          "REN-E04",
+          "REN-E05"
+        ],
+        "seal_audit_ok": true
+      }
+    },
+    {
+      "schema": "dissect.eventlog.scope-review/case/v1",
+      "case_id": "narrowing",
+      "title": "明确缩小：修订移除的类别仍可回溯到原授权",
+      "scenario": "原选择器覆盖登录、账户变更和策略变更三类；复查出于最小化原则明确缩小到登录类别。复盘必须同时读取原选择器和原封存集合，不能用现行窄选择器改写历史授权。",
+      "original_selector": {
+        "selector_id": "SEL-NAR",
+        "revision_id": "SEL-NAR-V1",
+        "revision": 1,
+        "change_kind": "initial",
+        "issued_at": "2026-03-01T09:00:00+08:00",
+        "based_on": null,
+        "notes": "原授权明确包含三个类别；这是历史范围复算的唯一授权锚点。",
+        "fingerprint": "bfd9093b7e1d4026ba56aaf19866e9bc67e7af24eb1f427c7ca225e7810d19cd",
+        "axes": {
+          "provider": {
+            "values": [
+              "Microsoft-Windows-Security-Auditing"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "channel": {
+            "values": [
+              "Security"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "category": {
+            "values": [
+              "logon",
+              "account-change",
+              "policy-change"
+            ],
+            "wildcard": false,
+            "explicit": true
+          }
+        }
+      },
+      "review_selector": {
+        "selector_id": "SEL-NAR",
+        "revision_id": "SEL-NAR-V2",
+        "revision": 2,
+        "change_kind": "narrowing",
+        "issued_at": "2026-03-15T09:00:00+08:00",
+        "based_on": "SEL-NAR-V1",
+        "notes": "复查明确移除 account-change 与 policy-change；缩小只约束修订后的采集和使用，不删除原封存事实。",
+        "fingerprint": "40096c815d63eb9574bdd63b7e49a2ca389340f73d2db32d98b45b56453e341c",
+        "axes": {
+          "provider": {
+            "values": [
+              "Microsoft-Windows-Security-Auditing"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "channel": {
+            "values": [
+              "Security"
+            ],
+            "wildcard": false,
+            "explicit": true
+          },
+          "category": {
+            "values": [
+              "logon"
+            ],
+            "wildcard": false,
+            "explicit": true
+          }
+        }
+      },
+      "alias_ledger": null,
+      "category_catalog": {
+        "axis": "category",
+        "complete": false,
+        "known_values": [
+          "logon",
+          "account-change",
+          "policy-change",
+          "object-access"
+        ],
+        "evidence_id": "MAT-03-CATEGORY-CATALOG",
+        "note": "类别目录来自三份过程材料中的观察值；未出现或解析缺失的类别不做完整化假设。"
+      },
+      "axis_overlap": {
+        "provider": {
+          "relation": "equal",
+          "original_raw_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "review_raw_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "original_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "review_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "intersection_canonical_values": [
+            "Microsoft-Windows-Security-Auditing"
+          ],
+          "alias_evidence": []
+        },
+        "channel": {
+          "relation": "equal",
+          "original_raw_values": [
+            "Security"
+          ],
+          "review_raw_values": [
+            "Security"
+          ],
+          "original_canonical_values": [
+            "Security"
+          ],
+          "review_canonical_values": [
+            "Security"
+          ],
+          "intersection_canonical_values": [
+            "Security"
+          ],
+          "alias_evidence": []
+        },
+        "category": {
+          "relation": "review_subset_of_original",
+          "original_raw_values": [
+            "logon",
+            "account-change",
+            "policy-change"
+          ],
+          "review_raw_values": [
+            "logon"
+          ],
+          "original_canonical_values": [
+            "logon",
+            "account-change",
+            "policy-change"
+          ],
+          "review_canonical_values": [
+            "logon"
+          ],
+          "intersection_canonical_values": [
+            "logon"
+          ],
+          "alias_evidence": []
+        }
+      },
+      "events": [
+        {
+          "event": {
+            "event_id": "NAR-E01",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon",
+            "event_code": 4624,
+            "source": "process-material-03/original-sealed-export.evtx",
+            "occurred_at": "2026-03-02T08:00:00+08:00",
+            "attributes": {
+              "message": "登录成功",
+              "sealed_in_original_batch": true
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E01",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon",
+                "event_canonical": "logon",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E01",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon",
+                "event_canonical": "logon",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E02",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "logon",
+            "event_code": 4625,
+            "source": "process-material-03/original-sealed-export.evtx",
+            "occurred_at": "2026-03-02T08:05:00+08:00",
+            "attributes": {
+              "message": "登录失败",
+              "sealed_in_original_batch": true
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E02",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon",
+                "event_canonical": "logon",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E02",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon",
+                "event_canonical": "logon",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": true,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "原选择器与修订选择器均命中该事件",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E03",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-change",
+            "event_code": 4720,
+            "source": "process-material-03/original-sealed-export.evtx",
+            "occurred_at": "2026-03-02T09:10:00+08:00",
+            "attributes": {
+              "message": "创建账户",
+              "sealed_in_original_batch": true
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E03",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "account-change",
+                "event_canonical": "account-change",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E03",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-change",
+                "event_canonical": "account-change",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": false,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "修订选择器不再命中该坐标；这是修订后的范围变化，不溯及原选择器授权",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E04",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-change",
+            "event_code": 4738,
+            "source": "process-material-03/original-sealed-export.evtx",
+            "occurred_at": "2026-03-02T09:20:00+08:00",
+            "attributes": {
+              "message": "修改账户",
+              "sealed_in_original_batch": true
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E04",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "account-change",
+                "event_canonical": "account-change",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E04",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-change",
+                "event_canonical": "account-change",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": false,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "修订选择器不再命中该坐标；这是修订后的范围变化，不溯及原选择器授权",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E05",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "policy-change",
+            "event_code": 4719,
+            "source": "process-material-03/original-sealed-export.evtx",
+            "occurred_at": "2026-03-02T10:00:00+08:00",
+            "attributes": {
+              "message": "审计策略变更",
+              "sealed_in_original_batch": true
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E05",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "policy-change",
+                "event_canonical": "policy-change",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E05",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "policy-change",
+                "event_canonical": "policy-change",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": true,
+          "in_review_sealed_set": false,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "修订选择器不再命中该坐标；这是修订后的范围变化，不溯及原选择器授权",
+            "该事件属于原选择器修订对应的已封存集合"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E06",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "object-access",
+            "event_code": 4663,
+            "source": "process-material-03/review-export.evtx",
+            "occurred_at": "2026-03-10T11:00:00+08:00",
+            "attributes": {
+              "message": "对象访问",
+              "note": "两版选择器均未授权该类别"
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E06",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "object-access",
+                "event_canonical": "object-access",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E06",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "object-access",
+                "event_canonical": "object-access",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E07",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": null,
+            "event_code": 4656,
+            "source": "process-material-03/partial-parse-result.json",
+            "occurred_at": "2026-03-10T12:00:00+08:00",
+            "attributes": {
+              "category_raw_missing": true
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E07",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": null,
+                "event_canonical": null,
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is missing"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is missing"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E07",
+            "status": "unresolved",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "unresolved",
+                "event_raw": null,
+                "event_canonical": null,
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is missing"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is missing"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "unresolved_original_scope",
+          "rationale": [
+            "原选择器复算存在缺失坐标或未验证改名映射，不能推定该事件在原授权内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E08",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security-Archive",
+            "category": "logon",
+            "event_code": 4624,
+            "source": "process-material-03/archive-channel.evtx",
+            "occurred_at": "2026-03-10T13:00:00+08:00",
+            "attributes": {
+              "note": "通道坐标不同，归档通道不借 Security 通道授权"
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E08",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "Security-Archive",
+                "event_canonical": "Security-Archive",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon",
+                "event_canonical": "logon",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E08",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "not_matched",
+                "event_raw": "Security-Archive",
+                "event_canonical": "Security-Archive",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is outside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "logon",
+                "event_canonical": "logon",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is outside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "outside_both",
+          "rationale": [
+            "该事件不在原选择器或修订选择器的复算范围内"
+          ]
+        },
+        {
+          "event": {
+            "event_id": "NAR-E09",
+            "provider": "Microsoft-Windows-Security-Auditing",
+            "channel": "Security",
+            "category": "account-change",
+            "event_code": 4722,
+            "source": "process-material-03/later-review-supplement.evtx",
+            "occurred_at": "2026-03-20T14:30:00+08:00",
+            "attributes": {
+              "note": "后续复查补充导出中的同坐标事件；符合 V1 谓词但不在 V1 原封存集合，不能用这份新增日志替原采集封存背书"
+            }
+          },
+          "original_match": {
+            "event_id": "NAR-E09",
+            "status": "matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "matched",
+                "event_raw": "account-change",
+                "event_canonical": "account-change",
+                "selector_raw_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "selector_canonical_values": [
+                  "logon",
+                  "account-change",
+                  "policy-change"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is inside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is inside selector set"
+            ]
+          },
+          "review_match": {
+            "event_id": "NAR-E09",
+            "status": "not_matched",
+            "axes": {
+              "provider": {
+                "axis": "provider",
+                "status": "matched",
+                "event_raw": "Microsoft-Windows-Security-Auditing",
+                "event_canonical": "Microsoft-Windows-Security-Auditing",
+                "selector_raw_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "selector_canonical_values": [
+                  "Microsoft-Windows-Security-Auditing"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "provider coordinate is inside selector set"
+                ]
+              },
+              "channel": {
+                "axis": "channel",
+                "status": "matched",
+                "event_raw": "Security",
+                "event_canonical": "Security",
+                "selector_raw_values": [
+                  "Security"
+                ],
+                "selector_canonical_values": [
+                  "Security"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "channel coordinate is inside selector set"
+                ]
+              },
+              "category": {
+                "axis": "category",
+                "status": "not_matched",
+                "event_raw": "account-change",
+                "event_canonical": "account-change",
+                "selector_raw_values": [
+                  "logon"
+                ],
+                "selector_canonical_values": [
+                  "logon"
+                ],
+                "alias_evidence": [],
+                "reasons": [
+                  "category coordinate is outside selector set"
+                ]
+              }
+            },
+            "reasons": [
+              "provider coordinate is inside selector set",
+              "channel coordinate is inside selector set",
+              "category coordinate is outside selector set"
+            ]
+          },
+          "in_original_sealed_set": false,
+          "in_review_sealed_set": false,
+          "authorization_decision": "covered_by_original",
+          "rationale": [
+            "修订选择器不再命中该坐标；这是修订后的范围变化，不溯及原选择器授权",
+            "该事件符合原选择器谓词，但不在原封存集合；后续日志或修订选择器不能替代原采集封存背书"
+          ]
+        }
+      ],
+      "seal_audits": [
+        {
+          "seal_id": "SEAL-NAR-V1",
+          "selector_revision_id": "SEL-NAR-V1",
+          "sealed_at": "2026-03-02T18:00:00+08:00",
+          "collector": "collector-gamma",
+          "event_count": 5,
+          "event_ids": [
+            "NAR-E01",
+            "NAR-E02",
+            "NAR-E03",
+            "NAR-E04",
+            "NAR-E05"
+          ],
+          "digest": null,
+          "computed_digest": "1b7db3b737e8a76579f9d245ffc75182e8a21f4def038cf04e05068ff90aa215",
+          "digest_valid": null,
+          "notes": "原宽范围选择器下的封存集合，包含后来被 V2 移除的两类事件。",
+          "missing_event_ids": [],
+          "sealed_outside_selector_event_ids": [],
+          "sealed_unresolved_event_ids": [],
+          "selector_matched_but_not_in_seal_event_ids": [
+            "NAR-E09"
+          ],
+          "audit_ok": true
+        },
+        {
+          "seal_id": "SEAL-NAR-V2",
+          "selector_revision_id": "SEL-NAR-V2",
+          "sealed_at": "2026-03-16T18:00:00+08:00",
+          "collector": "collector-gamma",
+          "event_count": 2,
+          "event_ids": [
+            "NAR-E01",
+            "NAR-E02"
+          ],
+          "digest": null,
+          "computed_digest": "539b0e6e0ce7a7c8094237a5bdee3375a88bc871298bdc53be938a8ae1f19021",
+          "digest_valid": null,
+          "notes": "明确缩小后的封存集合只保留登录类别。",
+          "missing_event_ids": [],
+          "sealed_outside_selector_event_ids": [],
+          "sealed_unresolved_event_ids": [],
+          "selector_matched_but_not_in_seal_event_ids": [],
+          "audit_ok": true
+        }
+      ],
+      "summary": {
+        "event_count": 9,
+        "original_scope_event_ids": [
+          "NAR-E01",
+          "NAR-E02",
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05",
+          "NAR-E09"
+        ],
+        "review_scope_event_ids": [
+          "NAR-E01",
+          "NAR-E02"
+        ],
+        "common_event_ids": [
+          "NAR-E01",
+          "NAR-E02"
+        ],
+        "added_by_review_event_ids": [],
+        "removed_by_review_event_ids": [
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05",
+          "NAR-E09"
+        ],
+        "unresolved_event_ids": [
+          "NAR-E07"
+        ],
+        "original_sealed_event_ids": [
+          "NAR-E01",
+          "NAR-E02",
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05"
+        ],
+        "review_sealed_event_ids": [
+          "NAR-E01",
+          "NAR-E02"
+        ],
+        "original_covered_sealed_event_ids": [
+          "NAR-E01",
+          "NAR-E02",
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05"
+        ],
+        "new_events_outside_original_authorization": [],
+        "seal_audit_ok": true
+      },
+      "findings": [
+        "Original selector SEL-NAR-V1 covers 6 independent events by provider/channel/category; 5 are in its sealed set.",
+        "Review revision removes 4 previously covered events: NAR-E03, NAR-E04, NAR-E05, NAR-E09. They remain covered by the original selector and are recoverable from the original sealed set; narrowing is not retroactive.",
+        "1 event(s) are unresolved and are excluded from both confirmed coverage sets."
+      ],
+      "conclusion": "Original selector SEL-NAR-V1 covers 6 independent events by provider/channel/category; 5 are in its sealed set. Review revision removes 4 previously covered events: NAR-E03, NAR-E04, NAR-E05, NAR-E09. They remain covered by the original selector and are recoverable from the original sealed set; narrowing is not retroactive. 1 event(s) are unresolved and are excluded from both confirmed coverage sets.",
+      "warnings": [
+        "event NAR-E07 remains unresolved because a required coordinate or rename evidence is missing",
+        "category catalog is not declared complete; unknown categories must not be inferred"
+      ],
+      "expected": {
+        "original_scope_event_ids": [
+          "NAR-E01",
+          "NAR-E02",
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05",
+          "NAR-E09"
+        ],
+        "review_scope_event_ids": [
+          "NAR-E01",
+          "NAR-E02"
+        ],
+        "common_event_ids": [
+          "NAR-E01",
+          "NAR-E02"
+        ],
+        "added_by_review_event_ids": [],
+        "removed_by_review_event_ids": [
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05",
+          "NAR-E09"
+        ],
+        "unresolved_event_ids": [
+          "NAR-E07"
+        ],
+        "original_sealed_event_ids": [
+          "NAR-E01",
+          "NAR-E02",
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05"
+        ],
+        "review_sealed_event_ids": [
+          "NAR-E01",
+          "NAR-E02"
+        ],
+        "original_covered_sealed_event_ids": [
+          "NAR-E01",
+          "NAR-E02",
+          "NAR-E03",
+          "NAR-E04",
+          "NAR-E05"
+        ],
+        "later_supplement_without_original_seal": [
+          "NAR-E09"
+        ],
+        "seal_audit_ok": true
+      }
+    }
+  ],
+  "parser_fixture_check": {
+    "evtx": {
+      "path": "tests/_data/TestLogX.evtx",
+      "total_events": 5,
+      "category_1_matched": [
+        "TestLogX.evtx:evtx:1",
+        "TestLogX.evtx:evtx:2",
+        "TestLogX.evtx:evtx:3",
+        "TestLogX.evtx:evtx:5"
+      ]
+    },
+    "evt": {
+      "path": "tests/_data/TestLog.evt",
+      "total_events": 5,
+      "category_1_matched": [
+        "TestLog.evt:evt:1",
+        "TestLog.evt:evt:2",
+        "TestLog.evt:evt:3",
+        "TestLog.evt:evt:5"
+      ]
+    }
+  }
+}

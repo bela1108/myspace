@@ -1,0 +1,20 @@
+{
+  "case_id": "narrowing",
+  "title": "明确缩小：修订移除的类别仍可回溯到原授权",
+  "scenario": "原选择器覆盖登录、账户变更和策略变更三类；复查出于最小化原则明确缩小到登录类别。复盘必须同时读取原选择器和原封存集合，不能用现行窄选择器改写历史授权。",
+  "original_selector_revision_id": "SEL-NAR-V1",
+  "review_selector_revision_id": "SEL-NAR-V2",
+  "expected": {
+    "original_scope_event_ids": ["NAR-E01", "NAR-E02", "NAR-E03", "NAR-E04", "NAR-E05", "NAR-E09"],
+    "review_scope_event_ids": ["NAR-E01", "NAR-E02"],
+    "common_event_ids": ["NAR-E01", "NAR-E02"],
+    "added_by_review_event_ids": [],
+    "removed_by_review_event_ids": ["NAR-E03", "NAR-E04", "NAR-E05", "NAR-E09"],
+    "unresolved_event_ids": ["NAR-E07"],
+    "original_sealed_event_ids": ["NAR-E01", "NAR-E02", "NAR-E03", "NAR-E04", "NAR-E05"],
+    "review_sealed_event_ids": ["NAR-E01", "NAR-E02"],
+    "original_covered_sealed_event_ids": ["NAR-E01", "NAR-E02", "NAR-E03", "NAR-E04", "NAR-E05"],
+    "later_supplement_without_original_seal": ["NAR-E09"],
+    "seal_audit_ok": true
+  }
+}

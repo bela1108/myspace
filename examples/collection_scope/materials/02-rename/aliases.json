@@ -1,0 +1,47 @@
+{
+  "ledger_id": "ALIAS-REN-2026-02",
+  "evidence": {
+    "document_id": "PROC-02-NAME-CHANGE",
+    "title": "采集选择器命名变更通知与坐标映射表",
+    "issued_at": "2026-02-03T16:30:00+08:00",
+    "locator": "process-material-02/PROC-02-name-change.md#mapping-table",
+    "status": "simulated-verified-process-material"
+  },
+  "mappings": [
+    {
+      "axis": "provider",
+      "raw": "MS-Win-SecurityAuditing",
+      "canonical": "Microsoft-Windows-Security-Auditing",
+      "evidence_id": "REN-MAP-PROVIDER-01",
+      "verified": true
+    },
+    {
+      "axis": "channel",
+      "raw": "Security-Log",
+      "canonical": "Security",
+      "evidence_id": "REN-MAP-CHANNEL-01",
+      "verified": true
+    },
+    {
+      "axis": "category",
+      "raw": "登录审核",
+      "canonical": "logon-audit",
+      "evidence_id": "REN-MAP-CATEGORY-01",
+      "verified": true
+    },
+    {
+      "axis": "category",
+      "raw": "登录事件",
+      "canonical": "logon-audit",
+      "evidence_id": "REN-MAP-CATEGORY-01",
+      "verified": true
+    },
+    {
+      "axis": "category",
+      "raw": "临时登录分类",
+      "canonical": "logon-audit",
+      "evidence_id": "REN-MAP-DRAFT-02",
+      "verified": false
+    }
+  ]
+}

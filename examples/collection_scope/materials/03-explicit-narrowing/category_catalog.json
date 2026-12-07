@@ -1,0 +1,7 @@
+{
+  "axis": "category",
+  "complete": false,
+  "known_values": ["logon", "account-change", "policy-change", "object-access"],
+  "evidence_id": "MAT-03-CATEGORY-CATALOG",
+  "note": "类别目录来自三份过程材料中的观察值；未出现或解析缺失的类别不做完整化假设。"
+}

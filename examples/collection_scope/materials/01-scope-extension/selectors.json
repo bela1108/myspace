@@ -1,0 +1,31 @@
+{
+  "selectors": [
+    {
+      "selector_id": "SEL-EXT",
+      "revision_id": "SEL-EXT-V1",
+      "revision": 1,
+      "change_kind": "initial",
+      "issued_at": "2026-01-10T09:00:00+08:00",
+      "axes": {
+        "provider": {"values": ["Microsoft-Windows-Security-Auditing"]},
+        "channel": {"values": ["Security"]},
+        "category": {"values": ["credential-validation"]}
+      },
+      "notes": "原采集证明仅授权凭据验证类别；选择器修订与事件台账独立保存。"
+    },
+    {
+      "selector_id": "SEL-EXT",
+      "revision_id": "SEL-EXT-V2",
+      "revision": 2,
+      "change_kind": "extension",
+      "issued_at": "2026-02-15T10:30:00+08:00",
+      "based_on": "SEL-EXT-V1",
+      "axes": {
+        "provider": {"values": ["Microsoft-Windows-Security-Auditing"]},
+        "channel": {"values": ["Security"]},
+        "category": {"values": ["credential-validation", "account-lifecycle"]}
+      },
+      "notes": "复查时明确增加账户生命周期类别；该修订不能回溯改变 V1 授权。"
+    }
+  ]
+}

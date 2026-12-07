@@ -1,0 +1,104 @@
+{
+  "events": [
+    {
+      "event_id": "REN-E01",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon-audit",
+      "event_code": 4624,
+      "source": "process-material-02/security-parsed-2026-01.evtx",
+      "occurred_at": "2026-01-20T08:00:11+08:00",
+      "attributes": {"raw_provider": "Microsoft-Windows-Security-Auditing", "raw_channel": "Security", "raw_task": 12544}
+    },
+    {
+      "event_id": "REN-E02",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon-audit",
+      "event_code": 4625,
+      "source": "process-material-02/security-parsed-2026-01.evtx",
+      "occurred_at": "2026-01-20T08:03:44+08:00",
+      "attributes": {"raw_provider": "Microsoft-Windows-Security-Auditing", "raw_channel": "Security", "raw_task": 12544}
+    },
+    {
+      "event_id": "REN-E03",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon-audit",
+      "event_code": 4634,
+      "source": "process-material-02/security-parsed-2026-01.evtx",
+      "occurred_at": "2026-01-20T09:01:02+08:00",
+      "attributes": {"raw_provider": "Microsoft-Windows-Security-Auditing", "raw_channel": "Security", "raw_task": 12545}
+    },
+    {
+      "event_id": "REN-E04",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon-audit",
+      "event_code": 4648,
+      "source": "process-material-02/security-parsed-2026-01.evtx",
+      "occurred_at": "2026-01-20T10:15:26+08:00",
+      "attributes": {"raw_provider": "Microsoft-Windows-Security-Auditing", "raw_channel": "Security", "raw_task": 12544}
+    },
+    {
+      "event_id": "REN-E05",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon-audit",
+      "event_code": 4776,
+      "source": "process-material-02/security-parsed-2026-01.evtx",
+      "occurred_at": "2026-01-20T11:42:58+08:00",
+      "attributes": {"raw_provider": "Microsoft-Windows-Security-Auditing", "raw_channel": "Security", "raw_task": 12547}
+    },
+    {
+      "event_id": "REN-E06",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-management",
+      "event_code": 4720,
+      "source": "process-material-02/security-parsed-2026-02.evtx",
+      "occurred_at": "2026-02-04T14:10:00+08:00",
+      "attributes": {"note": "同名安全提供者下的账户管理类别，不因类别改名而并入登录审核"}
+    },
+    {
+      "event_id": "REN-E07",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "System",
+      "category": "logon-audit",
+      "event_code": 7001,
+      "source": "process-material-02/system-parsed.evtx",
+      "occurred_at": "2026-02-04T15:00:00+08:00",
+      "attributes": {"note": "通道坐标不同，通道改名映射不能把 System 并入 Security"}
+    },
+    {
+      "event_id": "REN-E08",
+      "provider": "Microsoft-Windows-PowerShell",
+      "channel": "Windows PowerShell",
+      "category": "logon-audit",
+      "event_code": 4103,
+      "source": "process-material-02/powershell-parsed.evtx",
+      "occurred_at": "2026-02-04T16:00:00+08:00",
+      "attributes": {"note": "提供者和通道均不同，仅类别字符串相同不能归并"}
+    },
+    {
+      "event_id": "REN-E09",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": null,
+      "event_code": 4624,
+      "source": "process-material-02/incomplete-category-export.json",
+      "occurred_at": "2026-02-05T08:00:00+08:00",
+      "attributes": {"category_raw_missing": true}
+    },
+    {
+      "event_id": "REN-E10",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "临时登录分类",
+      "event_code": 4624,
+      "source": "process-material-02/draft-name-export.json",
+      "occurred_at": "2026-02-05T09:00:00+08:00",
+      "attributes": {"note": "只有草稿映射且 verified=false，不能按改名后的登录类别覆盖"}
+    }
+  ]
+}

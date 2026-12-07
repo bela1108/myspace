@@ -1,0 +1,18 @@
+{
+  "case_id": "rename",
+  "title": "改名：显示名称变化但稳定坐标未变",
+  "scenario": "同一采集选择器在复查时更换提供者、通道和类别显示名。过程材料提供改名映射证据；复算应证明旧授权覆盖的仍是同一组事件，未验证的临时映射不得自动归并。",
+  "original_selector_revision_id": "SEL-REN-V1",
+  "review_selector_revision_id": "SEL-REN-V2",
+  "expected": {
+    "original_scope_event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+    "review_scope_event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+    "common_event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+    "added_by_review_event_ids": [],
+    "removed_by_review_event_ids": [],
+    "unresolved_event_ids": ["REN-E09", "REN-E10"],
+    "original_covered_sealed_event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+    "verified_rename_event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+    "seal_audit_ok": true
+  }
+}

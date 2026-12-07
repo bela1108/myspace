@@ -1,0 +1,18 @@
+{
+  "case_id": "extension",
+  "title": "范围扩展：新增类别不在原采集证明内",
+  "scenario": "初次采集只授权凭据验证类别；复查选择器保留原类别并增加账户生命周期类别。接收侧必须用原选择器复算，不能把修订后的新增日志当作原授权。",
+  "original_selector_revision_id": "SEL-EXT-V1",
+  "review_selector_revision_id": "SEL-EXT-V2",
+  "expected": {
+    "original_scope_event_ids": ["EXT-E01", "EXT-E02", "EXT-E03"],
+    "review_scope_event_ids": ["EXT-E01", "EXT-E02", "EXT-E03", "EXT-E04", "EXT-E05", "EXT-E06"],
+    "common_event_ids": ["EXT-E01", "EXT-E02", "EXT-E03"],
+    "added_by_review_event_ids": ["EXT-E04", "EXT-E05", "EXT-E06"],
+    "removed_by_review_event_ids": [],
+    "unresolved_event_ids": ["EXT-E09"],
+    "original_covered_sealed_event_ids": ["EXT-E01", "EXT-E02", "EXT-E03"],
+    "new_events_outside_original_authorization": ["EXT-E04", "EXT-E05", "EXT-E06"],
+    "seal_audit_ok": true
+  }
+}

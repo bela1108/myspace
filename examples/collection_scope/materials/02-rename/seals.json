@@ -1,0 +1,20 @@
+{
+  "seals": [
+    {
+      "seal_id": "SEAL-REN-V1",
+      "selector_revision_id": "SEL-REN-V1",
+      "sealed_at": "2026-01-21T18:00:00+08:00",
+      "collector": "collector-beta",
+      "event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+      "notes": "旧显示名选择器下的原始封存集合。"
+    },
+    {
+      "seal_id": "SEAL-REN-V2",
+      "selector_revision_id": "SEL-REN-V2",
+      "sealed_at": "2026-02-03T18:00:00+08:00",
+      "collector": "collector-beta",
+      "event_ids": ["REN-E01", "REN-E02", "REN-E03", "REN-E04", "REN-E05"],
+      "notes": "改名后复封同一稳定事件集合；没有新增类别范围。"
+    }
+  ]
+}

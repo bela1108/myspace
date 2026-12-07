@@ -1,0 +1,31 @@
+{
+  "selectors": [
+    {
+      "selector_id": "SEL-REN",
+      "revision_id": "SEL-REN-V1",
+      "revision": 1,
+      "change_kind": "initial",
+      "issued_at": "2026-01-15T09:00:00+08:00",
+      "axes": {
+        "provider": {"values": ["MS-Win-SecurityAuditing"]},
+        "channel": {"values": ["Security-Log"]},
+        "category": {"values": ["登录审核"]}
+      },
+      "notes": "原采集证明使用采集系统内部旧显示名；映射表证明它们对应稳定坐标。"
+    },
+    {
+      "selector_id": "SEL-REN",
+      "revision_id": "SEL-REN-V2",
+      "revision": 2,
+      "change_kind": "rename",
+      "issued_at": "2026-02-03T17:00:00+08:00",
+      "based_on": "SEL-REN-V1",
+      "axes": {
+        "provider": {"values": ["Microsoft-Windows-Security-Auditing"]},
+        "channel": {"values": ["Security"]},
+        "category": {"values": ["登录事件"]}
+      },
+      "notes": "复查采用解析结果中的标准显示名；改名通知和映射表为独立过程材料。"
+    }
+  ]
+}

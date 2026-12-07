@@ -1,0 +1,96 @@
+{
+  "events": [
+    {
+      "event_id": "NAR-E01",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon",
+      "event_code": 4624,
+      "source": "process-material-03/original-sealed-export.evtx",
+      "occurred_at": "2026-03-02T08:00:00+08:00",
+      "attributes": {"message": "登录成功", "sealed_in_original_batch": true}
+    },
+    {
+      "event_id": "NAR-E02",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "logon",
+      "event_code": 4625,
+      "source": "process-material-03/original-sealed-export.evtx",
+      "occurred_at": "2026-03-02T08:05:00+08:00",
+      "attributes": {"message": "登录失败", "sealed_in_original_batch": true}
+    },
+    {
+      "event_id": "NAR-E03",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-change",
+      "event_code": 4720,
+      "source": "process-material-03/original-sealed-export.evtx",
+      "occurred_at": "2026-03-02T09:10:00+08:00",
+      "attributes": {"message": "创建账户", "sealed_in_original_batch": true}
+    },
+    {
+      "event_id": "NAR-E04",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-change",
+      "event_code": 4738,
+      "source": "process-material-03/original-sealed-export.evtx",
+      "occurred_at": "2026-03-02T09:20:00+08:00",
+      "attributes": {"message": "修改账户", "sealed_in_original_batch": true}
+    },
+    {
+      "event_id": "NAR-E05",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "policy-change",
+      "event_code": 4719,
+      "source": "process-material-03/original-sealed-export.evtx",
+      "occurred_at": "2026-03-02T10:00:00+08:00",
+      "attributes": {"message": "审计策略变更", "sealed_in_original_batch": true}
+    },
+    {
+      "event_id": "NAR-E06",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "object-access",
+      "event_code": 4663,
+      "source": "process-material-03/review-export.evtx",
+      "occurred_at": "2026-03-10T11:00:00+08:00",
+      "attributes": {"message": "对象访问", "note": "两版选择器均未授权该类别"}
+    },
+    {
+      "event_id": "NAR-E07",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": null,
+      "event_code": 4656,
+      "source": "process-material-03/partial-parse-result.json",
+      "occurred_at": "2026-03-10T12:00:00+08:00",
+      "attributes": {"category_raw_missing": true}
+    },
+    {
+      "event_id": "NAR-E08",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security-Archive",
+      "category": "logon",
+      "event_code": 4624,
+      "source": "process-material-03/archive-channel.evtx",
+      "occurred_at": "2026-03-10T13:00:00+08:00",
+      "attributes": {"note": "通道坐标不同，归档通道不借 Security 通道授权"}
+    },
+    {
+      "event_id": "NAR-E09",
+      "provider": "Microsoft-Windows-Security-Auditing",
+      "channel": "Security",
+      "category": "account-change",
+      "event_code": 4722,
+      "source": "process-material-03/later-review-supplement.evtx",
+      "occurred_at": "2026-03-20T14:30:00+08:00",
+      "attributes": {
+        "note": "后续复查补充导出中的同坐标事件；符合 V1 谓词但不在 V1 原封存集合，不能用这份新增日志替原采集封存背书"
+      }
+    }
+  ]
+}
