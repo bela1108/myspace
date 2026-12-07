@@ -8,6 +8,18 @@ from bleach.sanitizer import (
     ALLOWED_TAGS,
     Cleaner,
 )
+from bleach.source import (
+    AnchorRegistry,
+    SourceAnchorFilter,
+    SourceBundle,
+    SourceBundleResult,
+    SourceFragment,
+    SourceReport,
+    clean_sources,
+    linkify_sources,
+    process_sources,
+    source_anchor_filter_factory,
+)
 
 
 # yyyymmdd
@@ -16,7 +28,20 @@ __releasedate__ = "20260605"
 __version__ = "6.4.0"
 
 
-__all__ = ["clean", "linkify"]
+__all__ = [
+    "clean",
+    "linkify",
+    "SourceFragment",
+    "SourceBundle",
+    "SourceBundleResult",
+    "SourceReport",
+    "AnchorRegistry",
+    "SourceAnchorFilter",
+    "source_anchor_filter_factory",
+    "clean_sources",
+    "linkify_sources",
+    "process_sources",
+]
 
 
 def clean(

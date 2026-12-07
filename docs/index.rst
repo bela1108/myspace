@@ -9,6 +9,7 @@ Contents
 
    clean
    linkify
+   source
    goals
    dev
    changes

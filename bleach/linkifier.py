@@ -110,6 +110,7 @@ class Linker:
         url_re=URL_RE,
         email_re=EMAIL_RE,
         recognized_tags=html5lib_shim.HTML_TAGS,
+        filters=None,
     ):
         """Creates a Linker instance
 
@@ -130,6 +131,10 @@ class Linker:
         :arg set recognized_tags: the set of tags that linkify knows about;
             everything else gets escaped
 
+        :arg list filters: list of html5lib Filter classes to pass the
+            linkified stream through after :class:`LinkifyFilter`; useful
+            for source-aware anchor namespace rewrites.
+
         :returns: linkified text as unicode
 
         """
@@ -138,6 +143,7 @@ class Linker:
         self.parse_email = parse_email
         self.url_re = url_re
         self.email_re = email_re
+        self.filters = filters or []
 
         # Create a parser/tokenizer that allows all HTML tags and escapes
         # anything not in that list.
@@ -185,6 +191,8 @@ class Linker:
             url_re=self.url_re,
             email_re=self.email_re,
         )
+        for filter_class in self.filters:
+            filtered = filter_class(source=filtered)
         return self.serializer.render(filtered)
 
 
