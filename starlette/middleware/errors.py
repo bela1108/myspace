@@ -7,6 +7,7 @@ import traceback
 
 from starlette._utils import is_async_callable
 from starlette.concurrency import run_in_threadpool
+from starlette.diagnostics import DiagnosticReport, DiagnosticResponse
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, ExceptionHandler, Message, Receive, Scope, Send
@@ -131,6 +132,9 @@ class ServerErrorMiddleware:
     If 'debug' is set, then traceback responses will be returned,
     otherwise the designated 'handler' will be called.
 
+    If 'diagnostics' is set, then the default 500 response renders a
+    diagnostic view capped by the clearance attached to the request scope.
+
     This middleware class should generally be used to wrap *everything*
     else up, so that unhandled exceptions anywhere in the stack
     always result in an appropriate 500 response.
@@ -141,10 +145,14 @@ class ServerErrorMiddleware:
         app: ASGIApp,
         handler: ExceptionHandler | None = None,
         debug: bool = False,
+        diagnostics: bool = False,
+        project_tag: str | None = None,
     ) -> None:
         self.app = app
         self.handler = handler
         self.debug = debug
+        self.diagnostics = diagnostics
+        self.project_tag = project_tag
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -256,4 +264,7 @@ class ServerErrorMiddleware:
         return PlainTextResponse(content, status_code=500)
 
     def error_response(self, request: Request, exc: Exception) -> Response:
+        if self.diagnostics:
+            report = DiagnosticReport.from_exception(exc, project_tag=self.project_tag)
+            return DiagnosticResponse(report, status_code=500)
         return PlainTextResponse("Internal Server Error", status_code=500)

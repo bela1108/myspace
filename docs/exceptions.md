@@ -113,6 +113,53 @@ In order to deal with this behaviour correctly, the middleware stack of a
 * Router
 * Endpoints
 
+## Diagnostic rendering
+
+`ServerErrorMiddleware` can render diagnostic 500 responses whose content is capped by an
+authorization level attached to the request scope, instead of a fixed "Internal Server Error"
+page. Enable it with the `diagnostics` flag, and optionally tag the owning project:
+
+```python
+app = ServerErrorMiddleware(app, diagnostics=True, project_tag="billing")
+```
+
+When enabled, the middleware builds a `DiagnosticReport` that merges the application error
+type, local information from exception group members, and an internal error correlation ID.
+The report itself is clearance-agnostic: the authorization cap is verified when the response
+is sent, at the response completion boundary, based on the `"diagnostic.clearance"` key in
+the request scope. Each `DiagnosticClearance` level exposes a different view:
+
+* `DiagnosticClearance.ON_DUTY` - Retry guidance and the correlation ID only. This is the
+  default when the scope carries no clearance, or an invalid one.
+* `DiagnosticClearance.SUPERVISOR` - Additionally exposes the owning project tag.
+* `DiagnosticClearance.INVESTIGATOR` - Full error details, including exception group
+  members and the traceback.
+
+An in-process identity layer can cap the clearance per request by setting the scope key:
+
+```python
+from starlette.diagnostics import DiagnosticClearance
+
+
+class IdentityMiddleware:
+    def __init__(self, app, clearance):
+        self.app = app
+        self.clearance = clearance
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            scope["diagnostic.clearance"] = self.clearance
+        await self.app(scope, receive, send)
+```
+
+Reused exception instances may carry stale state across requests, so an exception that was
+already rendered for a previous request is degraded to the on-duty view, regardless of the
+clearance attached to the current request.
+
+## HTTPException
+
+The `HTTPException` class provides a base class that you can use for any handled exceptions.
+The `ExceptionMiddleware` implementation defaults to returning plain-text HTTP responses for any `HTTPException`.
 ## HTTPException
 
 The `HTTPException` class provides a base class that you can use for any handled exceptions.
