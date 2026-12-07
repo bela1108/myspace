@@ -294,6 +294,29 @@ Some users may defer all culling to a cron-like process by setting the
 Each of these methods is designed to work concurrent to others. None of them
 block readers or writers in other threads or processes.
 
+Retracting values
+-----------------
+
+:meth:`Retract <diskcache.Cache.retract>` implements a durable two-phase
+protocol for values that must be withdrawn immediately. The first phase is the
+isolation point: a single SQLite transaction stores a tombstone for the key,
+bumps its retraction generation, and removes the Cache row. After that commit,
+new reads miss and racing writes discard their newly written value file. Other
+keys remain available, and the tombstone survives process crashes and cache
+reopens.
+
+Value files are not unlinked during retraction. Instead they are recorded in a
+persistent reclaim queue. :meth:`Reclaim <diskcache.Cache.reclaim>` is the file
+reclamation point: it removes files that are no longer pinned by an open read
+handle and leaves the rest queued for a later pass. :meth:`Pending reclaims
+<diskcache.Cache.pending_reclaims>` reports the queued files together with
+their generation and whether a reader still holds them.
+
+Readers returned by :meth:`get <diskcache.Cache.get>` with ``read=True`` or by
+:meth:`read <diskcache.Cache.read>` pin their value file until the handle is
+closed. The pin is observable across a cache reopen, so an old handle can
+finish reading while a later reclamation pass waits for its release.
+
 Caches may be iterated by either insertion order or sorted order. The default
 ordering uses insertion order. To iterate by sorted order, use :meth:`iterkeys
 <.Cache.iterkeys>`. The sort order is determined by the database which makes it

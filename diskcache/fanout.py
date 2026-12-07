@@ -385,6 +385,124 @@ class FanoutCache:
         shard = self._shards[index]
         del shard[key]
 
+    def retract(self, key, retry=False):
+        """Retract `key` from a single shard and isolate future reads.
+
+        The shard transaction that stores the tombstone and removes the Cache
+        row is the isolation point. Other keys, including keys in other
+        shards, continue to be served normally.
+
+        If database timeout occurs then fails unless `retry` is set to `True`.
+
+        :param key: key for item
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: True if the retraction was committed
+
+        """
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        try:
+            return shard.retract(key, retry)
+        except Timeout:
+            return False
+
+    def retraction_generation(self, key):
+        """Return the retraction generation for `key`, or zero.
+
+        :param key: key for item
+        :return: monotonic retraction generation
+
+        """
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        return shard.retraction_generation(key)
+
+    def is_retracted(self, key):
+        """Return True if `key` is isolated by a persistent tombstone.
+
+        :param key: key for item
+        :return: True if key is retracted
+
+        """
+        return self.retraction_generation(key) > 0
+
+    def retracted_keys(self):
+        """Return keys with persistent retraction tombstones.
+
+        :return: list of retracted keys
+
+        """
+        keys = []
+        for shard in self._shards:
+            keys.extend(shard.retracted_keys())
+        return keys
+
+    def pending_reclaims(self, key=ENOVAL):
+        """Return deferred value files across shards.
+
+        :param key: optional key whose files should be returned
+        :return: list of reclaim records
+
+        """
+        if key is not ENOVAL:
+            index = self._hash(key) % self._count
+            return self._shards[index].pending_reclaims(key)
+
+        records = []
+        for shard in self._shards:
+            records.extend(shard.pending_reclaims())
+        return records
+
+    def pending_reclaim_details(self, key=ENOVAL):
+        """Return deferred value files as plain dictionaries."""
+        return [record.as_dict() for record in self.pending_reclaims(key)]
+
+    pending = pending_reclaims
+    pending_files = pending_reclaims
+
+    def reclaim(self, retry=False, force=False):
+        """Reclaim value files whose old reader handles have been released.
+
+        Reclamation is the file reclamation point. Files still pinned by a
+        reader remain in the persistent queue and are skipped. Calling this
+        after a cache reopen continues to find the same queued files.
+
+        :param bool retry: retry if database timeout occurs (default False)
+        :param bool force: remove even when a reader still pins the file
+            (default False)
+        :return: count of files removed
+
+        """
+        total = 0
+
+        for shard in self._shards:
+            while True:
+                try:
+                    count = shard.reclaim(retry=retry, force=force)
+                    total += count
+                except Timeout as timeout:
+                    total += timeout.args[0] if timeout.args else 0
+                else:
+                    break
+
+        return total
+
+    collect = reclaim
+    collect_garbage = reclaim
+    gc = reclaim
+    reclaim_pending = reclaim
+    reclaim_files = reclaim
+    sweep = reclaim
+    revoke = retract
+    quarantine = retract
+    retire = retract
+    retracted = is_retracted
+    generation = retraction_generation
+    epoch = retraction_generation
+    retraction_epoch = retraction_generation
+    retract_generation = retraction_generation
+    pending_retractions = pending_reclaims
+
     def check(self, fix=False, retry=False):
         """Check database and file system consistency.
 

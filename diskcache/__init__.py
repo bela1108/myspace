@@ -14,6 +14,7 @@ from .core import (
     Disk,
     EmptyDirWarning,
     JSONDisk,
+    ReclaimRecord,
     Timeout,
     UnknownFileWarning,
 )
@@ -44,6 +45,7 @@ __all__ = [
     'JSONDisk',
     'Lock',
     'RLock',
+    'ReclaimRecord',
     'Timeout',
     'UNKNOWN',
     'UnknownFileWarning',

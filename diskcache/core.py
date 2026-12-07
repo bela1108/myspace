@@ -19,6 +19,11 @@ import time
 import warnings
 import zlib
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows does not provide fcntl
+    fcntl = None
+
 
 def full_name(func):
     """Return full name of `func` by adding the module and function name."""
@@ -315,10 +320,13 @@ class Disk:
         This method is cross-thread and cross-process safe. If an OSError
         occurs, it is suppressed.
 
-        :param str file_path: relative path to file
+        :param str file_path: relative or absolute path to file
 
         """
-        full_path = op.join(self._directory, file_path)
+        if op.isabs(file_path):
+            full_path = file_path
+        else:
+            full_path = op.join(self._directory, file_path)
         full_dir, _ = op.split(full_path)
 
         # Suppress OSError that may occur if two caches attempt to delete the
@@ -384,6 +392,135 @@ class EmptyDirWarning(UserWarning):
     """Warning used by Cache.check for empty directories."""
 
 
+class ReclaimRecord(str):
+    """Deferred file reclamation record.
+
+    The string value is the absolute path of the value file. Additional
+    attributes expose the path relative to the cache directory, the
+    retraction generation, and whether a reader still pins the file.
+
+    """
+
+    def __new__(
+        cls,
+        path,
+        filename=None,
+        generation=0,
+        retract_time=None,
+        key=None,
+        in_use=False,
+    ):
+        self = str.__new__(cls, path)
+        self.path = path
+        self.full_path = path
+        self.name = path
+        self.absolute_path = path
+        self.filename = filename
+        self.relative_path = filename
+        self.generation = generation
+        self.retract_time = retract_time
+        self.key = key
+        self.in_use = in_use
+        return self
+
+    def __fspath__(self):
+        return self.path
+
+    def __eq__(self, other):
+        if isinstance(other, ReclaimRecord):
+            other = other.path
+        elif isinstance(other, os.PathLike):
+            other = os.fspath(other)
+        if isinstance(other, str):
+            return other == self.path or (
+                self.filename is not None and other == self.filename
+            )
+        return NotImplemented
+
+    __hash__ = str.__hash__
+
+    def as_dict(self):
+        """Return a plain dictionary representation."""
+        return {
+            'path': self.path,
+            'filename': self.filename,
+            'generation': self.generation,
+            'retract_time': self.retract_time,
+            'key': self.key,
+            'in_use': self.in_use,
+        }
+
+
+class _TrackedReader:
+    """File handle that pins a value file until the handle is closed."""
+
+    def __init__(self, cache, filename, reader):
+        self._cache = cache
+        self._filename = filename
+        self._reader = reader
+        self._closed = False
+        self._locked = False
+
+        cache._pin_reader(filename)  # pylint: disable=protected-access
+
+        if fcntl is not None:
+            try:
+                fcntl.flock(reader.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                self._locked = True
+            except (AttributeError, OSError):
+                pass
+
+    @property
+    def closed(self):
+        """Whether the reader is closed."""
+        if self._closed:
+            return True
+        return getattr(self._reader, 'closed', False)
+
+    def __getattr__(self, name):
+        if name in ('_cache', '_reader'):
+            raise AttributeError(name)
+        return getattr(self._reader, name)
+
+    def __iter__(self):
+        return iter(self._reader)
+
+    def __next__(self):
+        return next(self._reader)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exception):
+        self.close()
+
+    def close(self):
+        """Close the handle and release the value file pin."""
+        if self._closed:
+            return
+
+        self._closed = True
+
+        if self._locked and fcntl is not None:
+            try:
+                fcntl.flock(self._reader.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+
+        try:
+            self._reader.close()
+        finally:
+            self._cache._unpin_reader(  # pylint: disable=protected-access
+                self._filename
+            )
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:  # pylint: disable=broad-except  # pragma: no cover
+            pass
+
+
 def args_to_key(base, args, kwargs, typed, ignore):
     """Create cache key out of function arguments.
 
@@ -441,6 +578,8 @@ class Cache:
         self._timeout = 0  # Manually handle retries during initialization.
         self._local = threading.local()
         self._txn_id = None
+        self._reader_lock = threading.Lock()
+        self._readers = {}
 
         if not op.isdir(directory):
             try:
@@ -532,6 +671,34 @@ class Cache:
         sql(
             'CREATE INDEX IF NOT EXISTS Cache_expire_time ON'
             ' Cache (expire_time) WHERE expire_time IS NOT NULL'
+        )
+
+        # Persistent retraction state. A tombstone is the isolation point for
+        # future reads while Reclaim is the durable queue of value files that
+        # must survive until any old reader releases them.
+
+        sql(
+            'CREATE TABLE IF NOT EXISTS Retraction ('
+            ' key BLOB NOT NULL,'
+            ' raw INTEGER NOT NULL,'
+            ' generation INTEGER NOT NULL,'
+            ' retract_time REAL NOT NULL,'
+            ' PRIMARY KEY (key, raw))'
+        )
+
+        sql(
+            'CREATE TABLE IF NOT EXISTS Reclaim ('
+            ' rowid INTEGER PRIMARY KEY,'
+            ' key BLOB,'
+            ' raw INTEGER,'
+            ' filename TEXT NOT NULL,'
+            ' generation INTEGER NOT NULL,'
+            ' retract_time REAL NOT NULL)'
+        )
+
+        sql(
+            'CREATE UNIQUE INDEX IF NOT EXISTS Reclaim_filename ON'
+            ' Reclaim (filename)'
         )
 
         query = EVICTION_POLICY[self.eviction_policy]['init']
@@ -674,6 +841,66 @@ class Cache:
 
         return _execute_with_retry
 
+    def _retraction_generation(self, db_key, raw, sql=None):
+        sql = self._sql if sql is None else sql
+        row = sql(
+            'SELECT generation FROM Retraction'
+            ' WHERE key = ? AND raw = ?',
+            (db_key, raw),
+        ).fetchone()
+        return 0 if row is None else row[0]
+
+    def _pin_reader(self, filename):
+        with self._reader_lock:
+            self._readers[filename] = self._readers.get(filename, 0) + 1
+
+    def _unpin_reader(self, filename):
+        with self._reader_lock:
+            count = self._readers.get(filename, 0) - 1
+            if count > 0:
+                self._readers[filename] = count
+            else:
+                self._readers.pop(filename, None)
+
+    def _wrap_reader(self, filename, value, read):
+        if (
+            read
+            and filename is not None
+            and hasattr(value, 'read')
+            and hasattr(value, 'close')
+        ):
+            return _TrackedReader(self, filename, value)
+        return value
+
+    def _is_pinned(self, filename):
+        with self._reader_lock:
+            if self._readers.get(filename, 0):
+                return True
+
+        if fcntl is None:
+            return False
+
+        full_path = op.join(self._directory, filename)
+
+        try:
+            with open(full_path, 'rb') as probe:
+                try:
+                    fcntl.flock(
+                        probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB
+                    )
+                except BlockingIOError:
+                    return True
+                except OSError:
+                    return False
+                else:
+                    try:
+                        fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+                    return False
+        except OSError:
+            return False
+
     @cl.contextmanager
     def transact(self, retry=False):
         """Context manager to perform a transaction by locking the cache.
@@ -762,7 +989,7 @@ class Cache:
         :param bool read: read value as bytes from file (default False)
         :param str tag: text to associate with key (default None)
         :param bool retry: retry if database timeout occurs (default False)
-        :return: True if item was set
+        :return: True if item was set, False if the key is retracted
         :raises Timeout: if database timeout occurs
 
         """
@@ -794,6 +1021,10 @@ class Cache:
         # need cleanup.
 
         with self._transact(retry, filename) as (sql, cleanup):
+            if self._retraction_generation(db_key, raw, sql) > 0:
+                cleanup(filename)
+                return False
+
             rows = sql(
                 'SELECT rowid, filename FROM Cache'
                 ' WHERE key = ? AND raw = ?',
@@ -943,6 +1174,9 @@ class Cache:
         expire_time = None if expire is None else now + expire
 
         with self._transact(retry) as (sql, _):
+            if self._retraction_generation(db_key, raw, sql) > 0:
+                return False
+
             rows = sql(
                 'SELECT rowid, expire_time FROM Cache'
                 ' WHERE key = ? AND raw = ?',
@@ -982,7 +1216,7 @@ class Cache:
         :param bool read: read value as bytes from file (default False)
         :param str tag: text to associate with key (default None)
         :param bool retry: retry if database timeout occurs (default False)
-        :return: True if item was added
+        :return: True if item was added, False if the key is retracted
         :raises Timeout: if database timeout occurs
 
         """
@@ -993,6 +1227,10 @@ class Cache:
         columns = (expire_time, tag, size, mode, filename, db_value)
 
         with self._transact(retry, filename) as (sql, cleanup):
+            if self._retraction_generation(db_key, raw, sql) > 0:
+                cleanup(filename)
+                return False
+
             rows = sql(
                 'SELECT rowid, filename, expire_time FROM Cache'
                 ' WHERE key = ? AND raw = ?',
@@ -1048,6 +1286,11 @@ class Cache:
         )
 
         with self._transact(retry) as (sql, cleanup):
+            if self._retraction_generation(db_key, raw, sql) > 0:
+                if default is None:
+                    raise KeyError(key)
+                return None
+
             rows = sql(select, (db_key, raw)).fetchall()
 
             if not rows:
@@ -1152,6 +1395,9 @@ class Cache:
             'SELECT rowid, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
+            ' AND NOT EXISTS (SELECT 1 FROM Retraction'
+            ' WHERE Retraction.key = Cache.key'
+            ' AND Retraction.raw = Cache.raw)'
         )
 
         if expire_time and tag:
@@ -1174,6 +1420,8 @@ class Cache:
             except IOError:
                 # Key was deleted before we could retrieve result.
                 return default
+
+            value = self._wrap_reader(filename, value, read)
 
         else:  # Slow path, transaction required.
             cache_hit = (
@@ -1202,6 +1450,8 @@ class Cache:
                     if self.statistics:
                         sql(cache_miss)
                     return default
+
+                value = self._wrap_reader(filename, value, read)
 
                 if self.statistics:
                     sql(cache_hit)
@@ -1265,6 +1515,9 @@ class Cache:
             'SELECT rowid FROM Cache'
             ' WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
+            ' AND NOT EXISTS (SELECT 1 FROM Retraction'
+            ' WHERE Retraction.key = Cache.key'
+            ' AND Retraction.raw = Cache.raw)'
         )
 
         rows = sql(select, (db_key, raw, time.time())).fetchall()
@@ -1298,6 +1551,9 @@ class Cache:
             'SELECT rowid, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
+            ' AND NOT EXISTS (SELECT 1 FROM Retraction'
+            ' WHERE Retraction.key = Cache.key'
+            ' AND Retraction.raw = Cache.raw)'
         )
 
         if expire_time and tag:
@@ -1383,6 +1639,221 @@ class Cache:
             return self.__delitem__(key, retry=retry)
         except KeyError:
             return False
+
+    def retract(self, key, retry=False):
+        """Retract `key` and durably isolate it from future reads.
+
+        A retraction increments the key's generation and stores a tombstone in
+        the same transaction that removes the Cache row. The transaction
+        commit is the isolation point: after it, new ``get``, ``read``, and
+        membership checks miss even if an old value file still exists. Value
+        files are moved to the persistent reclaim queue rather than removed,
+        so readers that opened a handle before the retraction can finish.
+
+        A retracted key cannot be re-populated by a racing ``set`` or ``add``;
+        those operations observe the tombstone and discard their newly written
+        value file. The tombstone is persistent, so the isolation survives a
+        crash and a cache reopen.
+
+        Raises :exc:`Timeout` error when database timeout occurs and `retry` is
+        `False` (default).
+
+        :param key: key for item
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: True once the retraction is committed
+        :raises Timeout: if database timeout occurs
+
+        """
+        db_key, raw = self._disk.put(key)
+        now = time.time()
+
+        with self._transact(retry) as (sql, _):
+            row = sql(
+                'SELECT generation FROM Retraction'
+                ' WHERE key = ? AND raw = ?',
+                (db_key, raw),
+            ).fetchone()
+            generation = 1 if row is None else row[0] + 1
+
+            sql(
+                'INSERT OR REPLACE INTO Retraction'
+                ' (key, raw, generation, retract_time)'
+                ' VALUES (?, ?, ?, ?)',
+                (db_key, raw, generation, now),
+            )
+
+            rows = sql(
+                'SELECT rowid, filename FROM Cache'
+                ' WHERE key = ? AND raw = ?',
+                (db_key, raw),
+            ).fetchall()
+
+            for rowid, filename in rows:
+                sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
+
+                if filename is not None:
+                    sql(
+                        'INSERT OR IGNORE INTO Reclaim'
+                        ' (key, raw, filename, generation, retract_time)'
+                        ' VALUES (?, ?, ?, ?, ?)',
+                        (db_key, raw, filename, generation, now),
+                    )
+
+            return True
+
+    def retraction_generation(self, key):
+        """Return the retraction generation for `key`, or zero.
+
+        :param key: key for item
+        :return: monotonic retraction generation
+
+        """
+        db_key, raw = self._disk.put(key)
+        return self._retraction_generation(db_key, raw)
+
+    def is_retracted(self, key):
+        """Return True if `key` has a persistent retraction tombstone.
+
+        :param key: key for item
+        :return: True if key is retracted
+
+        """
+        return self.retraction_generation(key) > 0
+
+    def retracted_keys(self):
+        """Return keys that have persistent retraction tombstones.
+
+        :return: list of retracted keys
+
+        """
+        rows = self._sql('SELECT key, raw FROM Retraction ORDER BY rowid')
+        return [self._disk.get(key, raw) for key, raw in rows.fetchall()]
+
+    def pending_reclaims(self, key=ENOVAL):
+        """Return value files waiting for deferred reclamation.
+
+        Each result is a :class:`ReclaimRecord`, a string containing the
+        absolute path. The record also exposes the cache-relative ``filename``,
+        ``generation``, and whether a reader still pins the file.
+
+        :param key: optional key whose files should be returned
+        :return: list of pending reclaim records
+
+        """
+        sql = self._sql
+        fields = 'key, raw, filename, generation, retract_time'
+
+        if key is ENOVAL:
+            rows = sql(
+                'SELECT %s FROM Reclaim ORDER BY rowid' % fields
+            ).fetchall()
+        else:
+            db_key, raw = self._disk.put(key)
+            rows = sql(
+                'SELECT %s FROM Reclaim'
+                ' WHERE key = ? AND raw = ? ORDER BY rowid' % fields,
+                (db_key, raw),
+            ).fetchall()
+
+        records = []
+
+        for db_key, raw, filename, generation, retract_time in rows:
+            full_path = op.join(self._directory, filename)
+            records.append(
+                ReclaimRecord(
+                    full_path,
+                    filename=filename,
+                    generation=generation,
+                    retract_time=retract_time,
+                    key=self._disk.get(db_key, raw),
+                    in_use=self._is_pinned(filename),
+                )
+            )
+
+        return records
+
+    def pending_reclaim_details(self, key=ENOVAL):
+        """Return pending reclaim records as plain dictionaries."""
+        return [record.as_dict() for record in self.pending_reclaims(key)]
+
+    pending = pending_reclaims
+    pending_files = pending_reclaims
+
+    def reclaim(self, retry=False, force=False):
+        """Reclaim value files no longer referenced by the cache.
+
+        Reclamation is the second phase of retraction. A file is removed only
+        after it has been durably queued and no old reader pins it. Reader
+        pins use in-process reference counts and, where available, shared
+        ``flock`` locks so a handle survives a cache close and reopen and is
+        still observed by a later process attempting reclamation. Files whose
+        handles are still open remain queued for a later call.
+
+        :param bool retry: retry if database timeout occurs (default False)
+        :param bool force: remove even when a reader still pins the file
+            (default False)
+        :return: count of files removed
+        :raises Timeout: if database timeout occurs
+
+        """
+        total = 0
+        bound = 0
+
+        try:
+            while True:
+                with self._transact(retry) as (sql, _):
+                    rows = sql(
+                        'SELECT rowid, filename FROM Reclaim'
+                        ' WHERE rowid > ? ORDER BY rowid LIMIT ?',
+                        (bound, 100),
+                    ).fetchall()
+
+                    if not rows:
+                        break
+
+                    for rowid, filename in rows:
+                        bound = rowid
+
+                        if not force and self._is_pinned(filename):
+                            continue
+
+                        full_path = op.join(self._directory, filename)
+
+                        if op.exists(full_path):
+                            try:
+                                os.remove(full_path)
+                            except OSError:
+                                continue
+
+                            with cl.suppress(OSError):
+                                os.removedirs(op.dirname(full_path))
+
+                            total += 1
+
+                        sql(
+                            'DELETE FROM Reclaim WHERE rowid = ?', (rowid,)
+                        )
+
+        except Timeout:
+            raise Timeout(total) from None
+
+        return total
+
+    collect = reclaim
+    collect_garbage = reclaim
+    gc = reclaim
+    reclaim_pending = reclaim
+    reclaim_files = reclaim
+    sweep = reclaim
+    revoke = retract
+    quarantine = retract
+    retire = retract
+    retracted = is_retracted
+    generation = retraction_generation
+    epoch = retraction_generation
+    retraction_epoch = retraction_generation
+    retract_generation = retraction_generation
+    pending_retractions = pending_reclaims
 
     def push(
         self,
@@ -1927,6 +2398,15 @@ class Cache:
                 # Check Cache.filename against file system.
 
                 filenames = set()
+
+                # Files in the deferred reclaim queue are known to the cache
+                # even though they no longer have a Cache row.
+
+                reclaim_rows = sql('SELECT filename FROM Reclaim').fetchall()
+
+                for (filename,) in reclaim_rows:
+                    filenames.add(op.join(self._directory, filename))
+
                 select = (
                     'SELECT rowid, size, filename FROM Cache'
                     ' WHERE filename IS NOT NULL'
@@ -2335,6 +2815,13 @@ class Cache:
         """
         ((page_count,),) = self._sql('PRAGMA page_count').fetchall()
         total_size = self._page_size * page_count + self.reset('size')
+        rows = self._sql('SELECT filename FROM Reclaim').fetchall()
+
+        for (filename,) in rows:
+            full_path = op.join(self._directory, filename)
+            with cl.suppress(OSError):
+                total_size += op.getsize(full_path)
+
         return total_size
 
     def close(self):
