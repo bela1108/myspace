@@ -1,0 +1,45 @@
+{
+  "stage": "region_publication_eligibility_gate",
+  "decisions": [
+    {
+      "candidate_key": "report--a1a1a1a1-0001-4000-8000-000000000001|2026-11-01T08:00:00Z",
+      "allowed": false,
+      "code": "DENIED_REGION_NOT_PUBLICATION_QUALIFIED",
+      "reason_zh": "地区 R-ALPHA（甲区（原条目发布地区））不具备当前公共源发布资格：甲区首发条目因携带本地机构身份被撤回；在身份脱敏与跨区发布资格复核完成前，甲区同链版本暂停进入公共源汇聚。",
+      "stage": "region_publication_eligibility_gate",
+      "region_code": "R-ALPHA",
+      "role": "pre_withdrawal",
+      "lineage": "inherited_description"
+    },
+    {
+      "candidate_key": "report--a1a1a1a1-0001-4000-8000-000000000001|2026-11-10T10:00:00Z",
+      "allowed": false,
+      "code": "DENIED_REVOKED_VERSION",
+      "reason_zh": "该候选是撤回版本（revoked=true）；撤回痕迹必须保留在审计中，不能重新进入公开摘要。",
+      "stage": "region_publication_eligibility_gate",
+      "region_code": "R-ALPHA",
+      "role": "withdrawal_version",
+      "lineage": "inherited_description"
+    },
+    {
+      "candidate_key": "report--a1a1a1a1-0001-4000-8000-000000000001|2026-12-01T09:00:00Z",
+      "allowed": false,
+      "code": "DENIED_REGION_NOT_PUBLICATION_QUALIFIED",
+      "reason_zh": "地区 R-ALPHA（甲区（原条目发布地区））不具备当前公共源发布资格：甲区首发条目因携带本地机构身份被撤回；在身份脱敏与跨区发布资格复核完成前，甲区同链版本暂停进入公共源汇聚。",
+      "stage": "region_publication_eligibility_gate",
+      "region_code": "R-ALPHA",
+      "role": "time_only_followup",
+      "lineage": "inherited_description"
+    },
+    {
+      "candidate_key": "report--b2b2b2b2-000c-4b00-9000-00000000000c|2026-11-20T12:00:00Z",
+      "allowed": true,
+      "code": "ALLOWED_REGION_QUALIFIED_INDEPENDENT",
+      "reason_zh": "地区 R-BRAVO（乙区（独立观察地区））具备公共源发布资格；候选为另一地区独立提供，含自有证据与独立出处，准许进入公开摘要。",
+      "stage": "region_publication_eligibility_gate",
+      "region_code": "R-BRAVO",
+      "role": "independent_provenance",
+      "lineage": "independent_evidence"
+    }
+  ]
+}

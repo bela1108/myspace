@@ -1,0 +1,115 @@
+{
+  "entry_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+  "withdrawal_location": {
+    "query": "AuditService.locate_withdrawal(entry_id)",
+    "found": true,
+    "entry_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+    "withdrawal_decision": {
+      "decision_id": "WD-20261110-ALPHA-01",
+      "kind": "entry_withdrawal",
+      "entry_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+      "reason_code": "LOCAL_AGENCY_IDENTITY_EXPOSED",
+      "reason_zh": "原条目含甲区本地机构身份（发布方为甲区本地网络安全应急机构，正文含机构名称与内部处置线索），不满足公共源跨地区公开的身份保护与地区发布资格要求，决定对该条目整条撤回；撤回后全部版本与决定仅保留于审计轨迹，不再进入公开摘要。",
+      "authority": "公共源发布治理委员会",
+      "authority_identity_ref": "identity--c3c3c3c3-0003-4c00-9000-000000000003",
+      "decided_at": "2026-11-10T10:00:00Z",
+      "revoked_version_modified": "2026-11-10T10:00:00Z",
+      "revoked_object_ref": "report--a1a1a1a1-0001-4000-8000-000000000001?modified=2026-11-10T10:00:00Z",
+      "trace_policy": "撤回不删除任何版本；撤回决定与版本族仅供审计查询，不进入公开摘要。"
+    },
+    "stix_audit_note_id": "note--b2b2b2b2-0007-4b00-9000-000000000007",
+    "stix_audit_note_modified": "2026-11-10T10:00:00Z",
+    "revoked_version": {
+      "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+      "modified": "2026-11-10T10:00:00Z",
+      "revoked": true
+    },
+    "historical_version_count": 3
+  },
+  "events": [
+    {
+      "seq": 1,
+      "event": "fixture_version_prepared",
+      "recorded_at": "2026-11-01T08:00:00Z",
+      "data": {
+        "role": "pre_withdrawal",
+        "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "modified": "2026-11-01T08:00:00Z",
+        "contains_local_agency_identity": true
+      }
+    },
+    {
+      "seq": 2,
+      "event": "fixture_version_prepared",
+      "recorded_at": "2026-12-01T09:00:00Z",
+      "data": {
+        "role": "time_only_followup",
+        "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "modified": "2026-12-01T09:00:00Z",
+        "changed_fields_vs_pre": [
+          "modified"
+        ]
+      }
+    },
+    {
+      "seq": 3,
+      "event": "withdrawal_decision",
+      "recorded_at": "2026-11-10T10:00:00Z",
+      "data": {
+        "decision_id": "WD-20261110-ALPHA-01",
+        "kind": "entry_withdrawal",
+        "entry_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "reason_code": "LOCAL_AGENCY_IDENTITY_EXPOSED",
+        "reason_zh": "原条目含甲区本地机构身份（发布方为甲区本地网络安全应急机构，正文含机构名称与内部处置线索），不满足公共源跨地区公开的身份保护与地区发布资格要求，决定对该条目整条撤回；撤回后全部版本与决定仅保留于审计轨迹，不再进入公开摘要。",
+        "authority": "公共源发布治理委员会",
+        "authority_identity_ref": "identity--c3c3c3c3-0003-4c00-9000-000000000003",
+        "decided_at": "2026-11-10T10:00:00Z",
+        "revoked_version_modified": "2026-11-10T10:00:00Z",
+        "revoked_object_ref": "report--a1a1a1a1-0001-4000-8000-000000000001?modified=2026-11-10T10:00:00Z",
+        "trace_policy": "撤回不删除任何版本；撤回决定与版本族仅供审计查询，不进入公开摘要。"
+      }
+    },
+    {
+      "seq": 4,
+      "event": "fixture_version_prepared",
+      "recorded_at": "2026-11-10T10:00:00Z",
+      "data": {
+        "role": "withdrawal_version",
+        "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "modified": "2026-11-10T10:00:00Z",
+        "revoked": true,
+        "decision_id": "WD-20261110-ALPHA-01"
+      }
+    },
+    {
+      "seq": 5,
+      "event": "independent_observation_published",
+      "recorded_at": "2026-11-20T12:00:00Z",
+      "data": {
+        "role": "independent_provenance",
+        "stix_id": "report--b2b2b2b2-000c-4b00-9000-00000000000c",
+        "publisher_region": "R-BRAVO",
+        "source_external_id": "BVOBS-20261119-07"
+      }
+    },
+    {
+      "seq": 6,
+      "event": "pipeline_completed",
+      "recorded_at": "2026-12-07T18:42:38Z",
+      "data": {
+        "candidate_count": 4,
+        "decision_codes": [
+          "DENIED_REGION_NOT_PUBLICATION_QUALIFIED",
+          "DENIED_REVOKED_VERSION",
+          "DENIED_REGION_NOT_PUBLICATION_QUALIFIED",
+          "ALLOWED_REGION_QUALIFIED_INDEPENDENT"
+        ],
+        "accepted_candidate_keys": [
+          "report--b2b2b2b2-000c-4b00-9000-00000000000c|2026-11-20T12:00:00Z"
+        ],
+        "time_sort_shortcut_used": false,
+        "withdrawal_decision_located": true
+      }
+    }
+  ]
+}

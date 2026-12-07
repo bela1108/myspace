@@ -1,0 +1,41 @@
+{
+  "summary_id": "public-summary--restored-cross-region-intel",
+  "title_zh": "跨区异常活动观察·公开恢复说明（仅依据乙区独立出处）",
+  "content_zh": "乙区独立观测站于2026年11月19日在本地区观测网格中独立捕获同一组跨域扫描与回连活动（回连地址 198.51.100.77、域名 beacon.example-bravo.test），观测方法、原始日志编号与出处均由乙区观测站自行留存，并附独立外部出处 BVOBS-20261119-07。本报告不复制甲区原条目描述，恢复说明的结论由乙区独立证据单独支持。",
+  "accepted_candidate_keys": [
+    "report--b2b2b2b2-000c-4b00-9000-00000000000c|2026-11-20T12:00:00Z"
+  ],
+  "accepted_stix_ids": [
+    "report--b2b2b2b2-000c-4b00-9000-00000000000c"
+  ],
+  "accepted_roles": [
+    "independent_provenance"
+  ],
+  "evidence_refs": [
+    "observed-data--b2b2b2b2-000b-4b00-9000-00000000000b",
+    "ipv4-addr--b2b2b2b2-0009-4b00-9000-000000000009",
+    "domain-name--b2b2b2b2-000a-4b00-9000-00000000000a"
+  ],
+  "independent_sources": [
+    {
+      "source_name": "乙区独立观测站·公开观测公报（2026年第47期）",
+      "description": "乙区独立观测原始日志的公开出处；独立于甲区原条目提供。",
+      "url": "https://observatory-bravo.example.invalid/bulletins/2026-W47-independent-c2",
+      "external_id": "BVOBS-20261119-07"
+    }
+  ],
+  "publisher_region": "R-BRAVO",
+  "selection_basis": "region_publication_eligibility_gate + provenance_class(independent_evidence)",
+  "time_sort_shortcut_used": false,
+  "withdrawal_trace": {
+    "decision_id": "WD-20261110-ALPHA-01",
+    "entry_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+    "reason_code": "LOCAL_AGENCY_IDENTITY_EXPOSED",
+    "reason_zh": "原条目含甲区本地机构身份（发布方为甲区本地网络安全应急机构，正文含机构名称与内部处置线索），不满足公共源跨地区公开的身份保护与地区发布资格要求，决定对该条目整条撤回；撤回后全部版本与决定仅保留于审计轨迹，不再进入公开摘要。",
+    "decided_at": "2026-11-10T10:00:00Z",
+    "revoked_version_modified": "2026-11-10T10:00:00Z",
+    "trace_location": "audit-trail.json#withdrawal_location",
+    "note_zh": "公开说明已按乙区独立观察恢复；原甲区条目撤回痕迹保留于审计，其撤回前/仅改时间版本均未被本摘要接纳。"
+  },
+  "generated_at": "2026-12-07T18:42:38Z"
+}

@@ -1,0 +1,128 @@
+{
+  "task": "ds20261207-myspace-py140-040",
+  "required_roles": [
+    "pre_withdrawal",
+    "time_only_followup",
+    "independent_provenance"
+  ],
+  "withdrawal_trace_role": "withdrawal_version",
+  "versions": [
+    {
+      "role": "pre_withdrawal",
+      "label_zh": "撤回前版本（含本地机构身份）",
+      "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+      "modified": "2026-11-01T08:00:00Z",
+      "changed_fields_vs_previous": [],
+      "stix_object": {
+        "type": "report",
+        "spec_version": "2.1",
+        "id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "created_by_ref": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+        "created": "2026-11-01T08:00:00.000Z",
+        "modified": "2026-11-01T08:00:00.000Z",
+        "name": "跨区域异常网络活动观测情报条目（甲区首发）",
+        "description": "2026年10月下旬以来，甲区本地网络安全应急机构在辖区边界监测到一组跨域扫描与回连活动。本条目由甲区本地网络安全应急机构直接发布，发布方 Identity 即该本地机构，正文保留机构名称与内部工单处置线索；观测指标包括回连地址 203.0.113.24 与域名 update-sync.example-alpha.test。",
+        "published": "2026-11-01T08:00:00Z",
+        "object_refs": [
+          "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+          "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+          "domain-name--a1a1a1a1-0006-4000-8000-000000000006"
+        ],
+        "x_entry_family": "cross-region-c2-observation",
+        "x_original_region": "R-ALPHA"
+      }
+    },
+    {
+      "role": "time_only_followup",
+      "label_zh": "仅改时间的后续版本",
+      "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+      "modified": "2026-12-01T09:00:00Z",
+      "changed_fields_vs_previous": [
+        "modified"
+      ],
+      "stix_object": {
+        "type": "report",
+        "spec_version": "2.1",
+        "id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "created_by_ref": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+        "created": "2026-11-01T08:00:00.000Z",
+        "modified": "2026-12-01T09:00:00.000Z",
+        "name": "跨区域异常网络活动观测情报条目（甲区首发）",
+        "description": "2026年10月下旬以来，甲区本地网络安全应急机构在辖区边界监测到一组跨域扫描与回连活动。本条目由甲区本地网络安全应急机构直接发布，发布方 Identity 即该本地机构，正文保留机构名称与内部工单处置线索；观测指标包括回连地址 203.0.113.24 与域名 update-sync.example-alpha.test。",
+        "published": "2026-11-01T08:00:00Z",
+        "object_refs": [
+          "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+          "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+          "domain-name--a1a1a1a1-0006-4000-8000-000000000006"
+        ],
+        "x_entry_family": "cross-region-c2-observation",
+        "x_original_region": "R-ALPHA"
+      }
+    },
+    {
+      "role": "withdrawal_version",
+      "label_zh": "撤回版本（撤回痕迹载体）",
+      "stix_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+      "modified": "2026-11-10T10:00:00Z",
+      "changed_fields_vs_previous": [
+        "revoked"
+      ],
+      "decision_id": "WD-20261110-ALPHA-01",
+      "stix_object": {
+        "type": "report",
+        "spec_version": "2.1",
+        "id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+        "created_by_ref": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+        "created": "2026-11-01T08:00:00.000Z",
+        "modified": "2026-11-10T10:00:00.000Z",
+        "name": "跨区域异常网络活动观测情报条目（甲区首发）",
+        "description": "2026年10月下旬以来，甲区本地网络安全应急机构在辖区边界监测到一组跨域扫描与回连活动。本条目由甲区本地网络安全应急机构直接发布，发布方 Identity 即该本地机构，正文保留机构名称与内部工单处置线索；观测指标包括回连地址 203.0.113.24 与域名 update-sync.example-alpha.test。",
+        "published": "2026-11-01T08:00:00Z",
+        "object_refs": [
+          "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+          "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+          "domain-name--a1a1a1a1-0006-4000-8000-000000000006"
+        ],
+        "revoked": true,
+        "x_entry_family": "cross-region-c2-observation",
+        "x_original_region": "R-ALPHA"
+      }
+    },
+    {
+      "role": "independent_provenance",
+      "label_zh": "具备独立出处的版本（乙区独立观察）",
+      "stix_id": "report--b2b2b2b2-000c-4b00-9000-00000000000c",
+      "modified": "2026-11-20T12:00:00Z",
+      "changed_fields_vs_previous": null,
+      "independent_source": "乙区独立观测站·公开观测公报（2026年第47期）",
+      "stix_object": {
+        "type": "report",
+        "spec_version": "2.1",
+        "id": "report--b2b2b2b2-000c-4b00-9000-00000000000c",
+        "created_by_ref": "identity--b2b2b2b2-0008-4b00-9000-000000000008",
+        "created": "2026-11-20T12:00:00.000Z",
+        "modified": "2026-11-20T12:00:00.000Z",
+        "name": "同一跨域异常活动的乙区独立观测报告",
+        "description": "乙区独立观测站于2026年11月19日在本地区观测网格中独立捕获同一组跨域扫描与回连活动（回连地址 198.51.100.77、域名 beacon.example-bravo.test），观测方法、原始日志编号与出处均由乙区观测站自行留存，并附独立外部出处 BVOBS-20261119-07。本报告不复制甲区原条目描述，恢复说明的结论由乙区独立证据单独支持。",
+        "published": "2026-11-20T12:00:00Z",
+        "object_refs": [
+          "observed-data--b2b2b2b2-000b-4b00-9000-00000000000b",
+          "ipv4-addr--b2b2b2b2-0009-4b00-9000-000000000009",
+          "domain-name--b2b2b2b2-000a-4b00-9000-00000000000a"
+        ],
+        "external_references": [
+          {
+            "source_name": "乙区独立观测站·公开观测公报（2026年第47期）",
+            "description": "乙区独立观测原始日志的公开出处；独立于甲区原条目提供。",
+            "url": "https://observatory-bravo.example.invalid/bulletins/2026-W47-independent-c2",
+            "external_id": "BVOBS-20261119-07"
+          }
+        ],
+        "x_independent_source_id": "BVOBS-20261119-07",
+        "x_provenance_class": "independent_evidence",
+        "x_publisher_region": "R-BRAVO",
+        "x_reobservation_of": "report--a1a1a1a1-0001-4000-8000-000000000001"
+      }
+    }
+  ]
+}

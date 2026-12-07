@@ -1,0 +1,19 @@
+地区发布资格闸门流水线报告
+================================================
+候选数: 4
+- [pre_withdrawal] report--a1a1a1a1-0001-4000-8000-000000000001@2026-11-01T08:00:00Z region=R-ALPHA lineage=inherited_description revoked=False -> DENIED_REGION_NOT_PUBLICATION_QUALIFIED allowed=False
+- [withdrawal_version] report--a1a1a1a1-0001-4000-8000-000000000001@2026-11-10T10:00:00Z region=R-ALPHA lineage=inherited_description revoked=True -> DENIED_REVOKED_VERSION allowed=False
+- [time_only_followup] report--a1a1a1a1-0001-4000-8000-000000000001@2026-12-01T09:00:00Z region=R-ALPHA lineage=inherited_description revoked=False -> DENIED_REGION_NOT_PUBLICATION_QUALIFIED allowed=False
+- [independent_provenance] report--b2b2b2b2-000c-4b00-9000-00000000000c@2026-11-20T12:00:00Z region=R-BRAVO lineage=independent_evidence revoked=False -> ALLOWED_REGION_QUALIFIED_INDEPENDENT allowed=True
+
+公开摘要接纳: ['report--b2b2b2b2-000c-4b00-9000-00000000000c|2026-11-20T12:00:00Z']
+摘要地区: R-BRAVO; 时间排序捷径: False
+撤回决定定位: found=True decision=WD-20261110-ALPHA-01
+审计保留版本数: 3
+
+产物:
+  stix-bundle.json
+  prepared-versions.json
+  eligibility-decisions.json
+  public-summary.json
+  audit-trail.json

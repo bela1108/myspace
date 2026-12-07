@@ -1,0 +1,217 @@
+{
+    "type": "bundle",
+    "id": "bundle--361d5f0b-a6e7-4ee2-84fe-0eee694643c5",
+    "objects": [
+        {
+            "type": "identity",
+            "spec_version": "2.1",
+            "id": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+            "created": "2026-12-07T18:42:38.697732Z",
+            "modified": "2026-12-07T18:42:38.697732Z",
+            "name": "甲区本地网络安全应急机构（甲区网信办直属）",
+            "identity_class": "organization",
+            "x_publisher_role": "local_agency",
+            "x_region_code": "R-ALPHA",
+            "x_region_name_zh": "甲区",
+            "x_restricted_public_identity": true
+        },
+        {
+            "type": "identity",
+            "spec_version": "2.1",
+            "id": "identity--c3c3c3c3-0003-4c00-9000-000000000003",
+            "created": "2026-12-07T18:42:38.69798Z",
+            "modified": "2026-12-07T18:42:38.69798Z",
+            "name": "公共源发布治理委员会",
+            "identity_class": "organization",
+            "x_publisher_role": "public_source_governance",
+            "x_region_code": "R-PUBLIC-GOV"
+        },
+        {
+            "type": "identity",
+            "spec_version": "2.1",
+            "id": "identity--b2b2b2b2-0008-4b00-9000-000000000008",
+            "created": "2026-12-07T18:42:38.698074Z",
+            "modified": "2026-12-07T18:42:38.698074Z",
+            "name": "乙区独立观测站（乙区跨域威胁观测协作网）",
+            "identity_class": "organization",
+            "x_publisher_role": "independent_observatory",
+            "x_region_code": "R-BRAVO",
+            "x_region_name_zh": "乙区",
+            "x_restricted_public_identity": false
+        },
+        {
+            "type": "ipv4-addr",
+            "spec_version": "2.1",
+            "id": "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+            "value": "203.0.113.24"
+        },
+        {
+            "type": "domain-name",
+            "spec_version": "2.1",
+            "id": "domain-name--a1a1a1a1-0006-4000-8000-000000000006",
+            "value": "update-sync.example-alpha.test"
+        },
+        {
+            "type": "indicator",
+            "spec_version": "2.1",
+            "id": "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+            "created": "2026-11-01T08:00:00.000Z",
+            "modified": "2026-11-01T08:00:00.000Z",
+            "name": "甲区原条目回连指标",
+            "pattern": "[ipv4-addr:value = '203.0.113.24']",
+            "pattern_type": "stix",
+            "pattern_version": "2.1",
+            "valid_from": "2026-11-01T08:00:00Z",
+            "x_evidence_owner_region": "R-ALPHA"
+        },
+        {
+            "type": "report",
+            "spec_version": "2.1",
+            "id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+            "created_by_ref": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+            "created": "2026-11-01T08:00:00.000Z",
+            "modified": "2026-11-01T08:00:00.000Z",
+            "name": "跨区域异常网络活动观测情报条目（甲区首发）",
+            "description": "2026年10月下旬以来，甲区本地网络安全应急机构在辖区边界监测到一组跨域扫描与回连活动。本条目由甲区本地网络安全应急机构直接发布，发布方 Identity 即该本地机构，正文保留机构名称与内部工单处置线索；观测指标包括回连地址 203.0.113.24 与域名 update-sync.example-alpha.test。",
+            "published": "2026-11-01T08:00:00Z",
+            "object_refs": [
+                "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+                "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+                "domain-name--a1a1a1a1-0006-4000-8000-000000000006"
+            ],
+            "x_entry_family": "cross-region-c2-observation",
+            "x_original_region": "R-ALPHA"
+        },
+        {
+            "type": "report",
+            "spec_version": "2.1",
+            "id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+            "created_by_ref": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+            "created": "2026-11-01T08:00:00.000Z",
+            "modified": "2026-12-01T09:00:00.000Z",
+            "name": "跨区域异常网络活动观测情报条目（甲区首发）",
+            "description": "2026年10月下旬以来，甲区本地网络安全应急机构在辖区边界监测到一组跨域扫描与回连活动。本条目由甲区本地网络安全应急机构直接发布，发布方 Identity 即该本地机构，正文保留机构名称与内部工单处置线索；观测指标包括回连地址 203.0.113.24 与域名 update-sync.example-alpha.test。",
+            "published": "2026-11-01T08:00:00Z",
+            "object_refs": [
+                "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+                "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+                "domain-name--a1a1a1a1-0006-4000-8000-000000000006"
+            ],
+            "x_entry_family": "cross-region-c2-observation",
+            "x_original_region": "R-ALPHA"
+        },
+        {
+            "type": "report",
+            "spec_version": "2.1",
+            "id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+            "created_by_ref": "identity--a1a1a1a1-0002-4000-8000-000000000002",
+            "created": "2026-11-01T08:00:00.000Z",
+            "modified": "2026-11-10T10:00:00.000Z",
+            "name": "跨区域异常网络活动观测情报条目（甲区首发）",
+            "description": "2026年10月下旬以来，甲区本地网络安全应急机构在辖区边界监测到一组跨域扫描与回连活动。本条目由甲区本地网络安全应急机构直接发布，发布方 Identity 即该本地机构，正文保留机构名称与内部工单处置线索；观测指标包括回连地址 203.0.113.24 与域名 update-sync.example-alpha.test。",
+            "published": "2026-11-01T08:00:00Z",
+            "object_refs": [
+                "indicator--a1a1a1a1-0004-4000-8000-000000000004",
+                "ipv4-addr--a1a1a1a1-0005-4000-8000-000000000005",
+                "domain-name--a1a1a1a1-0006-4000-8000-000000000006"
+            ],
+            "revoked": true,
+            "x_entry_family": "cross-region-c2-observation",
+            "x_original_region": "R-ALPHA"
+        },
+        {
+            "type": "note",
+            "spec_version": "2.1",
+            "id": "note--b2b2b2b2-0007-4b00-9000-000000000007",
+            "created_by_ref": "identity--c3c3c3c3-0003-4c00-9000-000000000003",
+            "created": "2026-11-10T10:00:00.000Z",
+            "modified": "2026-11-10T10:00:00.000Z",
+            "abstract": "情报条目撤回决定（审计记录）",
+            "content": "原条目含甲区本地机构身份（发布方为甲区本地网络安全应急机构，正文含机构名称与内部处置线索），不满足公共源跨地区公开的身份保护与地区发布资格要求，决定对该条目整条撤回；撤回后全部版本与决定仅保留于审计轨迹，不再进入公开摘要。决定编号：WD-20261110-ALPHA-01；目标条目：report--a1a1a1a1-0001-4000-8000-000000000001；撤回版本 modified：2026-11-10T10:00:00Z。",
+            "authors": [
+                "公共源发布治理委员会"
+            ],
+            "object_refs": [
+                "report--a1a1a1a1-0001-4000-8000-000000000001"
+            ],
+            "labels": [
+                "withdrawal-decision"
+            ],
+            "x_authority_region": "R-PUBLIC-GOV",
+            "x_decision_id": "WD-20261110-ALPHA-01",
+            "x_decision_kind": "withdrawal",
+            "x_reason_code": "LOCAL_AGENCY_IDENTITY_EXPOSED",
+            "x_revoked_modified": "2026-11-10T10:00:00Z",
+            "x_target_entry_id": "report--a1a1a1a1-0001-4000-8000-000000000001",
+            "x_trace_retention": "audit_only"
+        },
+        {
+            "type": "ipv4-addr",
+            "spec_version": "2.1",
+            "id": "ipv4-addr--b2b2b2b2-0009-4b00-9000-000000000009",
+            "value": "198.51.100.77"
+        },
+        {
+            "type": "domain-name",
+            "spec_version": "2.1",
+            "id": "domain-name--b2b2b2b2-000a-4b00-9000-00000000000a",
+            "value": "beacon.example-bravo.test"
+        },
+        {
+            "type": "observed-data",
+            "spec_version": "2.1",
+            "id": "observed-data--b2b2b2b2-000b-4b00-9000-00000000000b",
+            "created_by_ref": "identity--b2b2b2b2-0008-4b00-9000-000000000008",
+            "created": "2026-11-20T12:00:00.000Z",
+            "modified": "2026-11-20T12:00:00.000Z",
+            "first_observed": "2026-11-19T20:00:00Z",
+            "last_observed": "2026-11-20T12:00:00Z",
+            "number_observed": 7,
+            "object_refs": [
+                "ipv4-addr--b2b2b2b2-0009-4b00-9000-000000000009",
+                "domain-name--b2b2b2b2-000a-4b00-9000-00000000000a"
+            ],
+            "x_independent_observation_id": "BVOBS-20261119-07"
+        },
+        {
+            "type": "report",
+            "spec_version": "2.1",
+            "id": "report--b2b2b2b2-000c-4b00-9000-00000000000c",
+            "created_by_ref": "identity--b2b2b2b2-0008-4b00-9000-000000000008",
+            "created": "2026-11-20T12:00:00.000Z",
+            "modified": "2026-11-20T12:00:00.000Z",
+            "name": "同一跨域异常活动的乙区独立观测报告",
+            "description": "乙区独立观测站于2026年11月19日在本地区观测网格中独立捕获同一组跨域扫描与回连活动（回连地址 198.51.100.77、域名 beacon.example-bravo.test），观测方法、原始日志编号与出处均由乙区观测站自行留存，并附独立外部出处 BVOBS-20261119-07。本报告不复制甲区原条目描述，恢复说明的结论由乙区独立证据单独支持。",
+            "published": "2026-11-20T12:00:00Z",
+            "object_refs": [
+                "observed-data--b2b2b2b2-000b-4b00-9000-00000000000b",
+                "ipv4-addr--b2b2b2b2-0009-4b00-9000-000000000009",
+                "domain-name--b2b2b2b2-000a-4b00-9000-00000000000a"
+            ],
+            "external_references": [
+                {
+                    "source_name": "乙区独立观测站·公开观测公报（2026年第47期）",
+                    "description": "乙区独立观测原始日志的公开出处；独立于甲区原条目提供。",
+                    "url": "https://observatory-bravo.example.invalid/bulletins/2026-W47-independent-c2",
+                    "external_id": "BVOBS-20261119-07"
+                }
+            ],
+            "x_independent_source_id": "BVOBS-20261119-07",
+            "x_provenance_class": "independent_evidence",
+            "x_publisher_region": "R-BRAVO",
+            "x_reobservation_of": "report--a1a1a1a1-0001-4000-8000-000000000001"
+        },
+        {
+            "type": "relationship",
+            "spec_version": "2.1",
+            "id": "relationship--b2b2b2b2-000d-4b00-9000-00000000000d",
+            "created": "2026-11-20T12:00:00.000Z",
+            "modified": "2026-11-20T12:00:00.000Z",
+            "relationship_type": "related-to",
+            "source_ref": "report--b2b2b2b2-000c-4b00-9000-00000000000c",
+            "target_ref": "report--a1a1a1a1-0001-4000-8000-000000000001",
+            "x_provenance_separation": true,
+            "x_relationship_nature": "independent_reobservation"
+        }
+    ]
+}
