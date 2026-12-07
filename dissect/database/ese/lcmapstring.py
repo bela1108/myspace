@@ -84,15 +84,18 @@ class CASE(IntFlag):
     COMPR_6 = 0xC0  # compression exists for >= 6 chars
 
 
-def map_string(value: str, flags: MapFlags, locale: str) -> bytes:
+def map_string(value: str, flags: MapFlags, locale: str, weights: list[int] | tuple[int, ...] | None = None) -> bytes:
     """Very basic Python implementation of LCMapStringEx, only supporting sorting keys.
 
-    Currently only supports one hardcoded sorting table (the default) and the basic character types.
+    By default the single hardcoded sorting table is used, but a caller may supply the weight table of another
+    sorting rule version. This is required when the evidence was collected on a machine whose LCMapString rules
+    differ from the analysis machine.
 
     Args:
         value: The string to map to a sorting key.
         flags: The flags passed to LCMapStringEx
         locale: The locale to use for mapping.
+        weights: The code point to LCMapString weight mapping of the sorting rule to use.
 
     Returns:
         A sorting key of the given input that should be compatible with LCMapStringEx.
@@ -103,6 +106,8 @@ def map_string(value: str, flags: MapFlags, locale: str) -> bytes:
     key_primary = []
     key_diacritic = []
     key_case = []
+
+    weight_table = table if weights is None else weights
 
     if not flags & MapFlags.LCMAP_SORTKEY:
         raise NotImplementedError("Only LCMAP_SORTKEY is partially supported")
@@ -117,7 +122,7 @@ def map_string(value: str, flags: MapFlags, locale: str) -> bytes:
 
     view = xmemoryview(value.encode("utf-16-le"), "<H")
     for cp in view:
-        weight = table[cp]
+        weight = weight_table[cp] if cp < len(weight_table) else 0
 
         alphabetic_weight = weight >> 24
         script_member = (weight >> 16) & 0xFF

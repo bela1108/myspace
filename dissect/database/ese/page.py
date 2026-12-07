@@ -249,6 +249,11 @@ class Node:
         self.key_suffix = key_suffix
         self.data = buf[offset:]
 
+    @property
+    def location(self) -> tuple[int, int]:
+        """Return the rule-independent physical location ``(page number, node number)`` of this node."""
+        return self.tag.page.num, self.num
+
 
 class LeafNode(Node):
     """Special leaf node."""

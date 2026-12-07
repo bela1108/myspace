@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING
 from dissect.database.ese.c_ese import CODEPAGE, IDBFLAG, IDXFLAG, JET_coltyp
 from dissect.database.ese.cursor import Cursor
 from dissect.database.ese.lcmapstring import map_string
+from dissect.database.ese.sorting import SortRule, SortRuleSet
 
 if TYPE_CHECKING:
     from dissect.database.ese.page import Node, Page
     from dissect.database.ese.record import Record
+    from dissect.database.ese.sorting import SortResult
     from dissect.database.ese.table import Column, Table
     from dissect.database.ese.util import RecordValue
 
@@ -41,6 +43,18 @@ class Index:
         self.idx_flags = IDXFLAG(flags >> 16)
         self._key_most = record.get("KeyMost") or JET_cbKeyMost_OLD
         self._var_seg_mac = record.get("VarSegMac") or self._key_most
+
+        #: The sorting rules that may explain the on-disk ordering of this index.
+        self.sort_rules = SortRuleSet()
+
+        #: Optional hook recovering the indexed column values of a leaf node without re-parsing its record.
+        self.leaf_value_provider = None
+
+        #: Optional hook building an exact-match result from a resolved node.
+        self.record_factory = None
+
+        #: Optional hook returning the fully determined record number of a resolved node.
+        self.record_number_provider = None
 
     def __repr__(self) -> str:
         return f"<Index name={self.name!r}>"
@@ -72,7 +86,11 @@ class Index:
 
     def cursor(self) -> Cursor:
         """Create a new cursor for this index."""
-        return Cursor(self)
+        cursor = Cursor(self)
+        cursor.leaf_value_provider = self.leaf_value_provider
+        cursor.record_factory = self.record_factory
+        cursor.record_number_provider = self.record_number_provider
+        return cursor
 
     def search(self, *args, **kwargs) -> Record:
         """Search the index for the requested values.
@@ -106,13 +124,16 @@ class Index:
         values = {c.name: record[c.name] for c in self.columns}
         return self.make_key(values)
 
-    def make_key(self, values: list[RecordValue] | dict[str, RecordValue]) -> bytes:
+    def make_key(self, values: list[RecordValue] | dict[str, RecordValue], rule: SortRule | str | None = None) -> bytes:
         """Generate a key out of the given values.
 
         Args:
             values: A map of the column names and values to generate a key for, or a list of values in the order of the
                     index columns.
+            rule: The sorting rule (or its version) to encode text columns with. Defaults to the preferred rule of
+                  :attr:`sort_rules`.
         """
+        sort_rule = self._resolve_rule(rule)
         key_buf = []
         key_remaining = self._key_most
 
@@ -123,10 +144,10 @@ class Index:
                     break
                 tmp.append(values[column.name])
 
-            values = tmp
+        values = tmp
 
         for column, value in zip(self.columns, values, strict=False):
-            key_part = encode_key(self, column, value, self._var_seg_mac)
+            key_part = encode_key(self, column, value, self._var_seg_mac, sort_rule)
             key_buf.append(key_part)
             key_remaining -= len(key_part)
 
@@ -138,6 +159,31 @@ class Index:
             key = key[: self._key_most]
         return key
 
+    def _resolve_rule(self, rule: SortRule | str | None) -> SortRule:
+        if rule is None:
+            return self.sort_rules.default
+        if isinstance(rule, SortRule):
+            return rule
+        return self.sort_rules.get(rule)
+
+    def search_rules(self, *args: RecordValue, rules: SortRuleSet | None = None, **kwargs: RecordValue) -> SortResult:
+        """Search the index while accounting for different sorting rule versions.
+
+        When the on-disk ordering matches a single known rule the exact record is returned. When the version cannot
+        be determined, a candidate range with the original page locations and record identities is returned instead
+        of raising :class:`~dissect.database.ese.exception.KeyNotFoundError`.
+
+        Args:
+            *args: The values to search for.
+            rules: An explicit rule source set, overriding :attr:`sort_rules` for this search.
+            **kwargs: The columns and values to search for.
+
+        Returns:
+            A :class:`~dissect.database.ese.sorting.SortResult` describing the match and the record or candidates.
+        """
+        rule_set = rules or self.sort_rules
+        return self.cursor().search_rules(*args, rules=rule_set, **kwargs)
+
 
 bPrefixNull = 0x00
 bPrefixZeroLength = 0x40
@@ -146,13 +192,14 @@ bPrefixData = 0x7F
 bSentinel = 0xFF
 
 
-def encode_key(index: Index, column: Column, value: RecordValue, max_size: int) -> bytes:
+def encode_key(index: Index, column: Column, value: RecordValue, max_size: int, rule: SortRule | None = None) -> bytes:
     """Encode various values into their normalized index key form.
 
     Args:
         column: The column of the value to encode.
         value: The value that needs encoding.
         max_size: The maximum key segment size.
+        rule: The sorting rule to use for text columns.
     """
     if value is None:
         return bytes([bPrefixNull])
@@ -194,7 +241,7 @@ def encode_key(index: Index, column: Column, value: RecordValue, max_size: int) 
         key += _encode_binary(column, value, max_size)
 
     elif column.is_text:
-        key += _encode_text(index, column, value, max_size)
+        key += _encode_text(index, column, value, max_size, rule)
 
     elif column.type == JET_coltyp.UnsignedLong:
         # Unsigned variants are added as is
@@ -267,7 +314,7 @@ def _encode_binary(column: Column, value: bytes, max_size: int) -> bytes:
     return bytes(key)
 
 
-def _encode_text(index: Index, column: Column, value: str, max_size: int) -> bytes:
+def _encode_text(index: Index, column: Column, value: str, max_size: int, rule: SortRule | None = None) -> bytes:
     key = bytearray()
 
     if not len(value):
@@ -283,7 +330,8 @@ def _encode_text(index: Index, column: Column, value: str, max_size: int) -> byt
         # Unicode strings == LCMapStringW
         flags = index.record.get("LCMapFlags")
         locale = local_name.decode("utf-16-le") if (local_name := index.record.get("LocaleName")) is not None else ""
-        segment = map_string(value, flags, locale)
+        weights = rule.weights if rule is not None else None
+        segment = map_string(value, flags, locale, weights)
         key += segment[:max_size]
 
     return bytes(key)

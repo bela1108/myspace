@@ -4,6 +4,14 @@ from typing import TYPE_CHECKING
 
 from dissect.database.ese.exception import KeyNotFoundError
 from dissect.database.ese.record import Record
+from dissect.database.ese.sorting import (
+    PageLocation,
+    RecordIdentity,
+    RuleMatch,
+    SearchCandidate,
+    SortResult,
+    node_location,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -13,6 +21,7 @@ if TYPE_CHECKING:
     from dissect.database.ese.ese import ESE
     from dissect.database.ese.index import Index
     from dissect.database.ese.page import Node, Page
+    from dissect.database.ese.sorting import SortRuleSet
     from dissect.database.ese.util import RecordValue
 
 
@@ -30,6 +39,16 @@ class Cursor:
 
         self._primary = RawCursor(self.db, index.root)
         self._secondary = None if index.is_primary else RawCursor(self.db, self.table.root)
+
+        #: Hook used while identifying the sorting rule of an index. It returns the indexed column values of a leaf
+        #: node in stored order. Defaults to decoding the underlying record; tests may override it with synthetic data.
+        self.leaf_value_provider = None
+
+        #: Hook building the exact-match result from the resolved node. Defaults to a real Record.
+        self.record_factory = None
+
+        #: Optional hook returning the fully determined record number of a resolved node.
+        self.record_number_provider = None
 
     def __iter__(self) -> Iterator[Record]:
         if self._primary._page.is_branch:
@@ -133,6 +152,94 @@ class Cursor:
         """
         self._primary.search(key, exact=exact)
         return self.record()
+
+    def search_rules(self, *args: RecordValue, rules: SortRuleSet | None = None, **kwargs: RecordValue) -> SortResult:
+        """Search while accounting for the different sorting rules in ``rules``.
+
+        The same search value is encoded under every rule in the source set. The on-disk B+Tree then decides which
+        rule actually produced its ordering. A single rule consistently matching the stored keys yields the exact
+        record. An ambiguous ordering yields the candidate range with its original page locations and record
+        identities, so an unknown rule version is never reported as "no search result".
+
+        Args:
+            *args: The values to search for.
+            rules: The sorting rule source set to use. Defaults to the index' own source set.
+            **kwargs: The columns and values to search for.
+
+        Returns:
+            A :class:`~dissect.database.ese.sorting.SortResult` with the exact record or the ambiguous candidates.
+        """
+        rule_set = rules or self.index.sort_rules
+        values = args[0] if args and not kwargs else (kwargs or args)
+        stored_nodes = list(self._primary.walk())
+
+        # Pair every leaf with its rule-independent identity and its indexed value. Each rule then re-sorts the same
+        # identity set using its own weights. The rule whose predicted identity ordering equals the on-disk identity
+        # ordering is the only acceptable explanation; rules producing the same keys in reversed positions are
+        # naturally separated this way.
+        leaf_evidence = [
+            (self._node_identity(node), value)
+            for node, value in zip(stored_nodes, self._indexed_values(stored_nodes), strict=True)
+        ]
+        stored_identities = [identity for identity, _value in leaf_evidence]
+        wanted_keys = {rule.version: self.index.make_key(values, rule) for rule in rule_set}
+        probes = {}
+        for rule in rule_set:
+            ordered = sorted(leaf_evidence, key=lambda item: self.index.make_key(item[1], rule))
+            probes[rule.version] = [identity for identity, _value in ordered]
+
+        match, matched_version, _ = rule_set.identify(probes, stored_identities)
+        if match is RuleMatch.EXACT:
+            self._primary.search(wanted_keys[matched_version], exact=True)
+            resolved_node = self._resolve_node(self._primary.node())
+            if self.record_factory is not None:
+                record = self.record_factory(resolved_node)
+            else:
+                record = Record(self.table, resolved_node)
+            return SortResult(RuleMatch.EXACT, matched_version, record, ())
+
+        candidates = tuple(self._candidate(node) for node in stored_nodes)
+        return SortResult(RuleMatch.AMBIGUOUS, None, None, candidates)
+
+    def _indexed_values(self, nodes: list[Node]) -> list[dict[str, RecordValue]]:
+        """Recover the indexed column values of every leaf node in stored order."""
+        column_names = [column.name for column in self.index.columns]
+        leaf_values = []
+        for node in nodes:
+            if self.leaf_value_provider is not None:
+                leaf_values.append(self.leaf_value_provider(node, column_names))
+            else:
+                record = Record(self.table, self._resolve_node(node))
+                leaf_values.append({name: record.get(name) for name in column_names})
+        return leaf_values
+
+    def _node_identity(self, node: Node) -> RecordIdentity:
+        """Return the rule-independent identity of a leaf node."""
+        index_location = PageLocation(*node_location(node))
+        if self._secondary is not None:
+            data_node = self._resolve_node(node)
+            record_location = PageLocation(*node_location(data_node))
+        else:
+            data_node = node
+            record_location = None
+        record_number = self._record_number(data_node)
+        return RecordIdentity(record_number, index_location, record_location)
+
+    def _record_number(self, node: Node) -> int | None:
+        if self.record_number_provider is not None:
+            return self.record_number_provider(node)
+        return getattr(node, "record_number", None)
+
+    def _resolve_node(self, index_node: Node) -> Node:
+        """Resolve an index node to its underlying table node, following the secondary index when present."""
+        if self._secondary is None:
+            return index_node
+        return self._secondary.search(index_node.data.tobytes(), exact=True).node()
+
+    def _candidate(self, index_node: Node) -> SearchCandidate:
+        """Build a rule-independent candidate from an index B+Tree node."""
+        identity = self._node_identity(index_node)
+        return SearchCandidate(identity, identity.index_location, identity.record_number)
 
     def seek(self, *args: RecordValue, **kwargs: RecordValue) -> Self:
         """Seek to the record with the given values.
@@ -381,6 +488,28 @@ class RawCursor:
             raise KeyNotFoundError(f"Key not found: {key!r}")
 
         return self
+
+    def contains_key(self, key: bytes) -> bool:
+        """Return whether a leaf node with the exact given ``key`` exists.
+
+        The cursor state is restored after the lookup so callers can run several probes independently.
+
+        Args:
+            key: The key to check for.
+        """
+        saved_state = self.state
+        try:
+            self.reset()
+            while self._page.is_branch:
+                self._idx = find_node(self._page, key, exact=False)
+                self.push()
+
+            self._idx = find_node(self._page, key, exact=True)
+            if self._idx == -1 or self._idx >= self._page.node_count:
+                return False
+            return self.node().key == key
+        finally:
+            self.state = saved_state
 
 
 def find_node(page: Page, key: bytes, *, exact: bool) -> int:
