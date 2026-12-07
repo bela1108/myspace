@@ -7,6 +7,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Flag, unique
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tuf.ngclient.migration import MigrationCredential
 
 
 @unique
@@ -43,6 +47,8 @@ class UpdaterConfig:
             -based TUF Metadata.
         app_user_agent: Application user agent, e.g. "MyApp/1.0.0". This will be
             prefixed to ngclient user agent when the default fetcher is used.
+        migration_credentials: Trusted delegation migration credentials used
+            while delegated targets move from an old to a new role.
     """
 
     max_root_rotations: int = 256
@@ -54,3 +60,4 @@ class UpdaterConfig:
     prefix_targets_with_hash: bool = True
     envelope_type: EnvelopeType = EnvelopeType.METADATA
     app_user_agent: str | None = None
+    migration_credentials: tuple[MigrationCredential, ...] = ()

@@ -12,19 +12,26 @@ on GitHub and PyPI match the built release artifacts.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 from filecmp import cmp
 from tempfile import TemporaryDirectory
 
+from tuf.repository.review import (
+    LocalReleaseReview,
+    MigrationCredentialSet,
+)
+
 try:
     import build as _  # type: ignore[import-not-found] # noqa: F401
     from urllib3 import request
 except ImportError:
-    print("Error: verify_release requires modules 'urllib3' and 'build':")
-    print("    pip install urllib3 build")
-    sys.exit(1)
+    request = None  # type: ignore[assignment]
+    _HAS_RELEASE_DEPS = False
+else:
+    _HAS_RELEASE_DEPS = True
 
 # Project variables
 # Note that only these project artifacts are supported:
@@ -184,7 +191,7 @@ def progress(s: str) -> None:
     print(f"  {s}...", end="\r", flush=True)
 
 
-def main() -> int:  # noqa: D103
+def main() -> int:  # noqa: D103, C901, PLR0912, PLR0915
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--skip-pypi",
@@ -202,7 +209,47 @@ def main() -> int:  # noqa: D103
         " the default signing key is used. Resulting '*.asc' files are written"
         " to CWD.",
     )
+    parser.add_argument(
+        "--review-metadata",
+        metavar="<dir>",
+        dest="review_metadata",
+        help="Review local TUF targets metadata instead of building a "
+        "release. Requires --migration-credentials.",
+    )
+    parser.add_argument(
+        "--migration-credentials",
+        metavar="<file>",
+        dest="migration_credentials",
+        help="Delegation migration credential JSON file used by "
+        "--review-metadata.",
+    )
+    parser.add_argument(
+        "--trusted-set",
+        metavar="<file>",
+        dest="trusted_set",
+        help="Trusted download set to read and atomically update during "
+        "--review-metadata. A failed review leaves it unchanged.",
+    )
     args = parser.parse_args()
+
+    if args.review_metadata is not None:
+        if args.migration_credentials is None:
+            parser.error(
+                "--migration-credentials is required with --review-metadata"
+            )
+
+        report = LocalReleaseReview(
+            args.review_metadata,
+            MigrationCredentialSet.from_file(args.migration_credentials),
+            args.trusted_set,
+        ).review_and_commit()
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+        return 0 if report.success else 1
+
+    if not _HAS_RELEASE_DEPS:
+        print("Error: verify_release requires modules 'urllib3' and 'build':")
+        print("    pip install urllib3 build")
+        return 1
 
     success = True
     with TemporaryDirectory() as build_dir:

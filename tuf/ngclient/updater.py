@@ -59,6 +59,7 @@ import logging
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib import parse
@@ -67,12 +68,51 @@ from tuf.api import exceptions
 from tuf.api.metadata import Root, Snapshot, TargetFile, Targets, Timestamp
 from tuf.ngclient._internal.trusted_metadata_set import TrustedMetadataSet
 from tuf.ngclient.config import EnvelopeType, UpdaterConfig
+from tuf.ngclient.migration import (
+    MigrationAudit,
+    MigrationCredential,
+    MigrationCredentialSet,
+    MigrationStatus,
+    load_credentials,
+)
 from tuf.ngclient.urllib3_fetcher import Urllib3Fetcher
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from datetime import datetime
+
     from tuf.ngclient.fetcher import FetcherInterface
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TargetInfo:
+    """Target metadata together with its verified publication path.
+
+    Attributes:
+        target: Target metadata, usable with ``download_target()``.
+        source_role: Targets role that published the accepted target.
+        depth: Delegation depth of ``source_role`` (top-level targets is 0).
+        migration: Migration audit when a credential was involved.
+    """
+
+    target: TargetFile
+    source_role: str
+    depth: int
+    migration: MigrationAudit | None = None
+
+    @property
+    def migrated(self) -> bool:
+        """Return whether the accepted target came from the new role."""
+        return (
+            self.migration is not None
+            and self.migration.status is MigrationStatus.MIGRATED
+        )
+
+
+# Descriptive alias for callers that prefer the longer name.
+TargetInfoDetails = TargetInfo
 
 
 class Updater:
@@ -97,13 +137,15 @@ class Updater:
             Pass ``None`` only if you explicitly want to use the cached
             root.json as the trust anchor (not recommended for most
             deployments).
+        migration_credentials: ``Optional``; trusted delegation migration
+            credentials. If omitted, ``config.migration_credentials`` is used.
 
     Raises:
         OSError: Local root.json cannot be read
         RepositoryError: Local root.json is invalid
     """
 
-    def __init__(  # noqa: PLR0917
+    def __init__(
         self,
         metadata_dir: str,
         metadata_base_url: str,
@@ -113,6 +155,9 @@ class Updater:
         config: UpdaterConfig | None = None,
         *,
         bootstrap: bytes | None,
+        migration_credentials: MigrationCredentialSet
+        | Iterable[MigrationCredential]
+        | None = None,
     ):
         self._dir = metadata_dir
         self._metadata_base_url = _ensure_trailing_slash(metadata_base_url)
@@ -123,6 +168,12 @@ class Updater:
             self._target_base_url = _ensure_trailing_slash(target_base_url)
 
         self.config = config or UpdaterConfig()
+        if migration_credentials is None:
+            migration_credentials = self.config.migration_credentials
+        self.migration_credentials = load_credentials(migration_credentials)
+        # Audit trail of every credential evaluation done by this instance.
+        self.migration_audit: list[MigrationAudit] = []
+        self._migration_reference_time: datetime | None = None
         if fetcher is not None:
             self._fetcher = fetcher
         else:
@@ -210,6 +261,25 @@ class Updater:
             ``TargetFile`` instance or ``None``.
         """
 
+        details = self.get_targetinfo_details(target_path)
+        if details is None:
+            return None
+        return details.target
+
+    def get_targetinfo_details(self, target_path: str) -> TargetInfo | None:
+        """Return target metadata together with its accepted source role.
+
+        This behaves like ``get_targetinfo()`` but also exposes the delegated
+        role that published the accepted target and, when a migration
+        credential was involved, the complete migration audit.  A migration
+        is only accepted when both publication sides agree.
+
+        Args:
+            target_path: Target path to look up.
+
+        Returns:
+            ``TargetInfo`` or ``None`` if the target is not available.
+        """
         if Targets.type not in self._trusted_set:
             self.refresh()
         return self._preorder_depth_first_walk(target_path)
@@ -506,17 +576,19 @@ class Updater:
 
     def _preorder_depth_first_walk(
         self, target_filepath: str
-    ) -> TargetFile | None:
+    ) -> TargetInfo | None:
         """
         Interrogates the tree of target delegations in order of appearance
         (which implicitly order trustworthiness), and returns the matching
         target found in the most trusted role.
         """
 
-        # List of delegations to be interrogated. A (role, parent role) pair
-        # is needed to load and verify the delegated targets metadata.
-        delegations_to_visit = [(Targets.type, Root.type)]
+        # List of delegations to be interrogated. A (role, parent role, depth)
+        # tuple is needed to load and verify the delegated targets metadata and
+        # to preserve the delegation-depth semantics during migration.
+        delegations_to_visit = [(Targets.type, Root.type, 0)]
         visited_role_names: set[str] = set()
+        role_depths = {Targets.type: 0}
 
         # Preorder depth-first traversal of the graph of target delegations.
         while (
@@ -524,7 +596,7 @@ class Updater:
             and len(delegations_to_visit) > 0
         ):
             # Pop the role name from the top of the stack.
-            role_name, parent_role = delegations_to_visit.pop(-1)
+            role_name, parent_role, depth = delegations_to_visit.pop(-1)
 
             # Skip any visited current role to prevent cycles.
             if role_name in visited_role_names:
@@ -539,7 +611,20 @@ class Updater:
 
             if target is not None:
                 logger.debug("Found target in current role %s", role_name)
-                return target
+                resolved = self._resolve_found_target(
+                    target_filepath,
+                    role_name,
+                    targets,
+                    depth,
+                    role_depths,
+                )
+                if resolved is not None:
+                    return resolved
+                logger.warning(
+                    "Migration credential blocked target %s from new role %s",
+                    target_filepath,
+                    role_name,
+                )
 
             # After preorder check, add current role to set of visited roles.
             visited_role_names.add(role_name)
@@ -553,7 +638,11 @@ class Updater:
                     terminating,
                 ) in targets.delegations.get_roles_for_target(target_filepath):
                     logger.debug("Adding child role %s", child_name)
-                    child_roles_to_visit.append((child_name, role_name))
+                    child_depth = depth + 1
+                    role_depths.setdefault(child_name, child_depth)
+                    child_roles_to_visit.append(
+                        (child_name, role_name, child_depth)
+                    )
                     if terminating:
                         logger.debug("Not backtracking to other roles")
                         delegations_to_visit = []
@@ -573,6 +662,108 @@ class Updater:
 
         # If this point is reached then target is not found, return None
         return None
+
+    def _resolve_found_target(  # noqa: C901
+        self,
+        target_filepath: str,
+        role_name: str,
+        targets: Targets,
+        depth: int,
+        role_depths: dict[str, int],
+    ) -> TargetInfo | None:
+        """Apply migration credentials to a target found in ``role_name``.
+
+        A target found through the new role is only accepted when a covering
+        credential proves that both publication sides agree.  A target found
+        through the old role is migrated to the new role only under the same
+        condition; otherwise it is retained at its original depth.  Returning
+        ``None`` means "do not accept this occurrence and keep searching".
+        """
+        target = targets.targets[target_filepath]
+        relevant = tuple(
+            credential
+            for credential in self.migration_credentials.for_target(
+                target_filepath
+            )
+            if role_name in (credential.old_role, credential.new_role)
+        )
+
+        if not relevant:
+            return TargetInfo(target, role_name, depth)
+
+        blocked: MigrationAudit | None = None
+        acts_as_new = False
+        for credential in relevant:
+            if credential.new_role == role_name:
+                acts_as_new = True
+
+            audit, role_metadata = self._evaluate_migration(
+                credential, {role_name: targets}
+            )
+            self.migration_audit.append(audit)
+
+            if audit.status is MigrationStatus.MIGRATED:
+                new_targets = role_metadata.get(credential.new_role)
+                if new_targets is None:
+                    continue
+                new_target = new_targets.targets.get(target_filepath)
+                if new_target is None:
+                    continue
+                logger.info(
+                    "Migrating %s from %s to %s",
+                    target_filepath,
+                    credential.old_role,
+                    credential.new_role,
+                )
+                source_depth = depth
+                if credential.new_role != role_name:
+                    parent_depth = role_depths.get(credential.new_delegator)
+                    if parent_depth is not None:
+                        source_depth = parent_depth + 1
+                return TargetInfo(
+                    new_target, credential.new_role, source_depth, audit
+                )
+
+            if blocked is None:
+                blocked = audit
+
+        if acts_as_new:
+            # Never serve the new path without an accepted migration.
+            return None
+
+        # The old path remains usable during (and after a failed) migration.
+        return TargetInfo(target, role_name, depth, blocked)
+
+    def _evaluate_migration(
+        self,
+        credential: MigrationCredential,
+        loaded: dict[str, Targets],
+    ) -> tuple[MigrationAudit, dict[str, Targets | None]]:
+        """Load the missing publication side and evaluate ``credential``."""
+        role_metadata: dict[str, Targets | None] = dict(loaded)
+        for role, delegator in (
+            (credential.old_role, credential.old_delegator),
+            (credential.new_role, credential.new_delegator),
+        ):
+            if role in role_metadata:
+                continue
+            try:
+                role_metadata[role] = self._load_targets(role, delegator)
+            except (
+                OSError,
+                ValueError,
+                exceptions.RepositoryError,
+                exceptions.DownloadError,
+            ) as e:
+                logger.debug("Migration side %s unavailable: %s", role, e)
+                role_metadata[role] = None
+
+        audit = credential.evaluate(
+            role_metadata.get(credential.old_role),
+            role_metadata.get(credential.new_role),
+            self._migration_reference_time,
+        )
+        return audit, role_metadata
 
 
 def _ensure_trailing_slash(url: str) -> str:
