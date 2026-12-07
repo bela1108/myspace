@@ -162,6 +162,8 @@ class TextFormatterTests(testtools.TestCase):
                 "Total issues (by confidence)",
                 "Files skipped (1)",
                 "abc.py (File is bad)",
+                "Lines of code lower bound: 1000",
+                "Lines of code upper bound: unknown",
             ]
             for item in expected_items:
                 self.assertIn(item, data)

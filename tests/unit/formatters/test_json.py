@@ -113,3 +113,11 @@ class JsonFormatterTests(testtools.TestCase):
             self.assertIn("candidates", data["results"][0])
             self.assertIn("more_info", data["results"][0])
             self.assertIsNotNone(data["results"][0]["more_info"])
+            self.assertEqual(
+                self.issue.stable_id, data["results"][0]["stable_id"]
+            )
+            self.assertIn("scan_coverage", data)
+            self.assertIn("suppressed_nosec", data)
+            self.assertEqual(
+                0, data["scan_coverage"]["parse_failed_files"]
+            )

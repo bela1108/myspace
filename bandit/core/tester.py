@@ -8,6 +8,7 @@ import warnings
 
 from bandit.core import constants
 from bandit.core import context as b_context
+from bandit.core import exemptions as b_exemptions
 from bandit.core import utils
 
 warnings.formatwarning = utils.warnings_formatter
@@ -15,13 +16,16 @@ LOG = logging.getLogger(__name__)
 
 
 class BanditTester:
-    def __init__(self, testset, debug, nosec_lines, metrics):
+    def __init__(
+        self, testset, debug, nosec_lines, metrics, nosec_callback=None
+    ):
         self.results = []
         self.testset = testset
         self.last_result = None
         self.debug = debug
         self.nosec_lines = nosec_lines
         self.metrics = metrics
+        self.nosec_callback = nosec_callback
 
     def run_tests(self, raw_context, checktype):
         """Runs all tests for a certain type of check, for example
@@ -72,6 +76,10 @@ class BanditTester:
                     result.end_col_offset = temp_context.get(
                         "end_col_offset", 0
                     )
+                    result.qualname = temp_context.get(
+                        "scope_qualname"
+                    ) or temp_context.get("qualname", "")
+                    result.stable_id = b_exemptions.stable_finding_id(result)
                     result.test = name
                     if result.test_id == "":
                         result.test_id = test._test_id
@@ -85,12 +93,20 @@ class BanditTester:
                         if not nosec_tests_to_skip:
                             LOG.debug("skipped, nosec without test number")
                             self.metrics.note_nosec()
+                            if self.nosec_callback:
+                                self.nosec_callback(
+                                    result, nosec_tests_to_skip
+                                )
                             continue
                         if result.test_id in nosec_tests_to_skip:
                             LOG.debug(
                                 f"skipped, nosec for test {result.test_id}"
                             )
                             self.metrics.note_skipped_test()
+                            if self.nosec_callback:
+                                self.nosec_callback(
+                                    result, nosec_tests_to_skip
+                                )
                             continue
 
                     self.results.append(result)

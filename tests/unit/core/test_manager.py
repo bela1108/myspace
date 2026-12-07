@@ -12,6 +12,7 @@ from bandit.core import config
 from bandit.core import constants
 from bandit.core import issue
 from bandit.core import manager
+from bandit.core import exemptions
 
 
 class ManagerTests(testtools.TestCase):
@@ -372,7 +373,7 @@ class ManagerTests(testtools.TestCase):
         self.assertEqual(
             {issue_a: [issue_a, issue_b]},
             manager._find_candidate_matches([issue_a], [issue_a, issue_b]),
-        )
+            )
 
         # issue a and c are different, only a should be returned
         self.assertEqual(
@@ -392,4 +393,176 @@ class ManagerTests(testtools.TestCase):
             manager._find_candidate_matches(
                 [issue_a, issue_b], [issue_a, issue_b, issue_c]
             ),
+        )
+
+    def test_baseline_ignores_line_number_movement(self):
+        baseline_issue = self._get_issue_instance()
+        current_issue = self._get_issue_instance()
+        current_issue.lineno = 4
+
+        matched, unmatched = exemptions.match_stable_findings(
+            [baseline_issue], [current_issue]
+        )
+
+        self.assertEqual([current_issue], matched)
+        self.assertEqual([], unmatched)
+
+    def test_exemption_policy_filters_and_reports_quota(self):
+        first = self._get_issue_instance()
+        second = self._get_issue_instance()
+        second.text = "Different issue"
+        second.test_id = "B506"
+        self.manager.results = [first, second]
+        self.manager.exemption_policy = exemptions.ExemptionPolicy(
+            {
+                "exemptions": [
+                    {
+                        "id": "QUOTA",
+                        "scope": "code.py",
+                        "quota": 1,
+                        "approval_source": "SEC-1",
+                        "expires_on": "2099-01-01",
+                    }
+                ]
+            }
+        )
+
+        visible = self.manager.get_issue_list()
+
+        self.assertEqual([second], visible)
+        self.assertEqual(1, self.manager.exemption_violation_count())
+        summary = self.manager.get_exemption_summary()
+        self.assertEqual(1, summary["exemptions"][0]["used"])
+        self.assertEqual(1, summary["exemptions"][0]["exceeded"])
+        self.assertEqual(
+            "SEC-1",
+            self.manager.exemption_decisions[0]["approval_source"],
+        )
+
+    def test_freeze_does_not_apply_old_exemption_to_new_finding(self):
+        finding = self._get_issue_instance()
+        self.manager.results = [finding]
+        self.manager.exemption_policy = exemptions.ExemptionPolicy(
+            {
+                "freeze": True,
+                "exemptions": [
+                    {
+                        "id": "FROZEN",
+                        "scope": "code.py",
+                        "quota": 1,
+                        "approval_source": "SEC-1",
+                        "expires_on": "2099-01-01",
+                    }
+                ],
+            }
+        )
+
+        visible = self.manager.get_issue_list()
+
+        self.assertEqual([finding], visible)
+        self.assertEqual(1, self.manager.exemption_violation_count())
+
+    def test_baseline_exemption_quota_is_not_reused_by_new_finding(self):
+        old_issue = self._get_issue_instance()
+        old_issue.lineno = 1
+        moved_issue = self._get_issue_instance()
+        moved_issue.lineno = 4
+        new_issue = self._get_issue_instance()
+        new_issue.qualname = "code.new_function"
+        new_issue.stable_id = exemptions.stable_finding_id(new_issue)
+
+        self.manager.baseline = [old_issue]
+        self.manager.results = [moved_issue, new_issue]
+        self.manager.exemption_policy = exemptions.ExemptionPolicy(
+            {
+                "exemptions": [
+                    {
+                        "id": "QUOTA",
+                        "scope": "code.py",
+                        "quota": 1,
+                        "approval_source": "SEC-1",
+                        "expires_on": "2099-01-01",
+                    }
+                ]
+            }
+        )
+
+        visible = self.manager.get_issue_list()
+
+        self.assertEqual([new_issue], list(visible))
+        self.assertEqual(1, self.manager.exemption_violation_count())
+
+    def test_scan_coverage_reports_parse_uncertainty(self):
+        self.manager.files_list = ["good.py"]
+        self.manager.skipped = [
+            ("broken.py", "syntax error while parsing AST from file")
+        ]
+
+        coverage = self.manager.get_scan_coverage()
+
+        self.assertEqual(1, coverage["scanned_files"])
+        self.assertEqual(1, coverage["parse_failed_files"])
+        self.assertEqual(0, coverage["loc_lower_bound"])
+        self.assertIsNone(coverage["loc_upper_bound"])
+        self.assertEqual(
+            "broken.py", coverage["uncertain_files"][0]["filename"]
+        )
+
+    def test_note_suppressed_nosec_records_stable_identity(self):
+        finding = self._get_issue_instance()
+
+        self.manager.note_suppressed_nosec(finding, set())
+
+        self.assertEqual(
+            finding.stable_id,
+            self.manager.suppressed_nosec[0]["stable_id"],
+        )
+
+    def test_stable_identity_from_real_ast_survives_line_movement(self):
+        temp_directory = self.useFixture(fixtures.TempDir()).path
+        filename = os.path.join(temp_directory, "app.py")
+        before = (
+            "import subprocess\n"
+            "def old_function():\n"
+            "    return subprocess.Popen('/bin/ls', shell=True)\n"
+        )
+        after = (
+            "import subprocess\n"
+            "\n\n\n"
+            "def old_function():\n"
+            "    return subprocess.Popen('/bin/ls', shell=True)\n"
+            "def another_function():\n"
+            "    return subprocess.Popen('/bin/pwd', shell=True)\n"
+        )
+
+        with open(filename, "w") as stream:
+            stream.write(before)
+        before_manager = manager.BanditManager(
+            self.config, "file", profile=self.profile
+        )
+        before_manager.files_list = [filename]
+        before_manager.run_tests()
+
+        with open(filename, "w") as stream:
+            stream.write(after)
+        after_manager = manager.BanditManager(
+            self.config, "file", profile=self.profile
+        )
+        after_manager.files_list = [filename]
+        after_manager.run_tests()
+
+        before_findings = {
+            item.qualname: item for item in before_manager.results
+        }
+        after_findings = {
+            item.qualname: item for item in after_manager.results
+        }
+
+        self.assertEqual(
+            before_findings["app.old_function"].stable_id,
+            after_findings["app.old_function"].stable_id,
+        )
+        self.assertNotEqual(
+            after_findings["app.old_function"].stable_id,
+            after_findings["app.another_function"].stable_id,
         )

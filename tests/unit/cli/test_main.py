@@ -278,6 +278,43 @@ class BanditCLIMainTests(testtools.TestCase):
         # assert a SystemExit with code 2
         self.assertRaisesRegex(SystemExit, "2", bandit.main)
 
+    @mock.patch("bandit.cli.main.b_manager.BanditManager")
+    def test_main_loads_exemption_policy(self, mock_manager):
+        temp_directory = self.useFixture(fixtures.TempDir()).path
+        os.chdir(temp_directory)
+        with open("bandit.yaml", "w") as stream:
+            stream.write(bandit_config_content)
+        with open("exemptions.json", "w") as stream:
+            stream.write(
+                """{
+                  "exemptions": [
+                    {
+                      "id": "LEGACY",
+                      "scope": ".",
+                      "quota": 1,
+                      "approval_source": "SEC-1",
+                      "expires_on": "2099-01-01"
+                    }
+                  ]
+                }"""
+            )
+        with open("target.py", "w") as stream:
+            stream.write("value = 1\n")
+
+        with mock.patch("sys.argv", [
+            "bandit",
+            "-c",
+            "bandit.yaml",
+            "--exemptions",
+            "exemptions.json",
+            "target.py",
+        ]):
+            self.assertRaisesRegex(SystemExit, "0", bandit.main)
+
+        self.assertIsNotNone(
+            mock_manager.call_args.kwargs["exemption_policy"]
+        )
+
     @mock.patch(
         "sys.argv", ["bandit", "-c", "bandit.yaml", "test", "-o", "output"]
     )

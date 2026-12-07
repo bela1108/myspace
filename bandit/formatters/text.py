@@ -107,6 +107,18 @@ def _output_issue_str(
         )
     )
 
+    if getattr(issue, "exemption", None):
+        bits.append(
+            "%s   Exemption: %s %s (%s, expires %s)"
+            % (
+                indent,
+                issue.exemption["id"],
+                issue.exemption["scope"],
+                issue.exemption["approval_source"],
+                issue.exemption["expires_on"],
+            )
+        )
+
     if show_code:
         bits.extend(
             [indent + line for line in issue.get_code(lines, True).split("\n")]
@@ -185,9 +197,21 @@ def report(manager, fileobj, sev_level, conf_level, lines=-1):
             "disabled (e.g., #nosec BXXX): %i"
             % (manager.metrics.data["_totals"]["skipped_tests"])
         )
+        for item in manager.suppressed_nosec:
+            bits.append(
+                "\tSuppressed nosec: %s %s:%s (%s)"
+                % (
+                    item["stable_id"],
+                    item["filename"],
+                    item["line_number"],
+                    item["test_id"],
+                )
+            )
 
         skipped = manager.get_skipped()
         bits.append(get_metrics(manager))
+        bits.extend(get_exemption_summary(manager))
+        bits.extend(get_scan_coverage(manager))
         bits.append(f"Files skipped ({len(skipped)}):")
         bits.extend(["\t%s (%s)" % skip for skip in skipped])
         result = "\n".join([bit for bit in bits]) + "\n"
@@ -198,3 +222,58 @@ def report(manager, fileobj, sev_level, conf_level, lines=-1):
 
     if fileobj.name != sys.stdout.name:
         LOG.info("Text output written to file: %s", fileobj.name)
+
+
+def get_exemption_summary(manager):
+    summary = manager.get_exemption_summary()
+    if summary is None:
+        return []
+
+    bits = ["\nProject exemptions:"]
+    for exemption in summary["exemptions"]:
+        bits.append(
+            "\t%s: %s/%s used, %s remaining, approval=%s, expires=%s"
+            % (
+                exemption["id"],
+                exemption["used"],
+                exemption["quota"],
+                exemption["remaining"],
+                exemption["approval_source"],
+                exemption["expires_on"],
+            )
+        )
+        for finding_id in exemption["finding_ids"]:
+            bits.append("\t\t%s" % finding_id)
+    for violation in summary["violations"]:
+        bits.append(
+            "\tViolation: %s exceeds quota by %s"
+            % (violation["exemption_id"], violation["exceeded"])
+        )
+    return bits
+
+
+def get_scan_coverage(manager):
+    coverage = manager.get_scan_coverage()
+    upper_bound = (
+        "unknown"
+        if coverage["loc_upper_bound"] is None
+        else str(coverage["loc_upper_bound"])
+    )
+    bits = [
+        "\nScan coverage:",
+        "\tScanned files: %s" % coverage["scanned_files"],
+        "\tParse failed files: %s" % coverage["parse_failed_files"],
+        "\tLines of code lower bound: %s"
+        % coverage["loc_lower_bound"],
+        "\tLines of code upper bound: %s" % upper_bound,
+    ]
+    for item in coverage["uncertain_files"]:
+        bits.append(
+            "\tUncertain: %s (%s, loc >= %s, upper bound unknown)"
+            % (
+                item["filename"],
+                item["reason"],
+                item["loc_lower_bound"],
+            )
+        )
+    return bits

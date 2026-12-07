@@ -85,3 +85,7 @@ class XmlFormatterTests(testtools.TestCase):
             self.assertIsNotNone(
                 data["testsuite"]["testcase"]["error"]["@more_info"]
             )
+            self.assertEqual(
+                self.issue.stable_id,
+                data["testsuite"]["testcase"]["error"]["@stable_id"],
+            )

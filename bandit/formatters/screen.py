@@ -39,6 +39,7 @@ import sys
 from bandit.core import constants
 from bandit.core import docs_utils
 from bandit.core import test_properties
+from bandit.formatters import text as b_text
 
 IS_WIN_PLATFORM = sys.platform.startswith("win32")
 COLORAMA = False
@@ -141,6 +142,18 @@ def _output_issue_str(
         )
     )
 
+    if getattr(issue, "exemption", None):
+        bits.append(
+            "%s   Exemption: %s %s (%s, expires %s)"
+            % (
+                indent,
+                issue.exemption["id"],
+                issue.exemption["scope"],
+                issue.exemption["approval_source"],
+                issue.exemption["expires_on"],
+            )
+        )
+
     if show_code:
         bits.extend(
             [indent + line for line in issue.get_code(lines, True).split("\n")]
@@ -226,8 +239,20 @@ def report(manager, fileobj, sev_level, conf_level, lines=-1):
             "\tTotal lines skipped (#nosec): %i"
             % (manager.metrics.data["_totals"]["nosec"])
         )
+        for item in manager.suppressed_nosec:
+            bits.append(
+                "\tSuppressed nosec: %s %s:%s (%s)"
+                % (
+                    item["stable_id"],
+                    item["filename"],
+                    item["line_number"],
+                    item["test_id"],
+                )
+            )
 
         bits.append(get_metrics(manager))
+        bits.extend(b_text.get_exemption_summary(manager))
+        bits.extend(b_text.get_scan_coverage(manager))
         skipped = manager.get_skipped()
         bits.append(header("Files skipped (%i):", len(skipped)))
         bits.extend(["\t%s (%s)" % skip for skip in skipped])

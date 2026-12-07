@@ -135,6 +135,23 @@ def report(manager, fileobj, sev_level, conf_level, lines=-1):
         )
 
     machine_output["metrics"] = manager.metrics.data
+    machine_output["scan_coverage"] = manager.get_scan_coverage()
+    machine_output["suppressed_nosec"] = manager.suppressed_nosec
+
+    exemption_summary = manager.get_exemption_summary()
+    if exemption_summary is not None:
+        machine_output["exemptions"] = exemption_summary
+        machine_output["exemption_decisions"] = manager.exemption_decisions
+        machine_output["exempted_results"] = [
+            item.as_dict(max_lines=lines) for item in manager.exempted_results
+        ]
+
+    if manager.baseline:
+        machine_output["baseline_summary"] = {
+            "baseline_findings": len(manager.baseline),
+            "matched_findings": len(manager.baseline_matched),
+            "unmatched_findings": len(manager.baseline_unmatched),
+        }
 
     # timezone agnostic format
     TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"

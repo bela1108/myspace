@@ -16,6 +16,7 @@ import traceback
 from rich import progress
 
 from bandit.core import constants as b_constants
+from bandit.core import exemptions as b_exemptions
 from bandit.core import extension_loader
 from bandit.core import issue
 from bandit.core import meta_ast as b_meta_ast
@@ -41,6 +42,7 @@ class BanditManager:
         quiet=False,
         profile=None,
         ignore_nosec=False,
+        exemption_policy=None,
     ):
         """Get logger, config, AST handler, and result store ready
 
@@ -67,6 +69,13 @@ class BanditManager:
         self.skipped = []
         self.results = []
         self.baseline = []
+        self.baseline_matched = []
+        self.baseline_unmatched = []
+        self.exemption_policy = exemption_policy
+        self.exemption_decisions = []
+        self.exempted_results = []
+        self.suppressed_nosec = []
+        self._issue_cache = None
         self.agg_type = agg_type
         self.metrics = metrics.Metrics()
         self.b_ts = b_test_set.BanditTestSet(config, profile)
@@ -85,7 +94,16 @@ class BanditManager:
     def get_issue_list(
         self, sev_level=b_constants.LOW, conf_level=b_constants.LOW
     ):
-        return self.filter_results(sev_level, conf_level)
+        cache_key = (sev_level, conf_level)
+        if self._issue_cache and self._issue_cache[0] == cache_key:
+            return self._issue_cache[1]
+        results = self.filter_results(sev_level, conf_level)
+        if isinstance(results, dict):
+            results = self._apply_exemption_policy_to_baseline(results)
+        else:
+            results = self._apply_exemption_policy(results)
+        self._issue_cache = (cache_key, results)
+        return results
 
     def populate_baseline(self, data):
         """Populate a baseline set of issues from a JSON report
@@ -101,6 +119,19 @@ class BanditManager:
         except Exception as e:
             LOG.warning("Failed to load baseline data: %s", e)
         self.baseline = items
+        self._issue_cache = None
+
+    def populate_exemption_policy(self, data, source=None, today=None):
+        try:
+            policy = b_exemptions.ExemptionPolicy(
+                json.loads(data), source=source, today=today
+            )
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise b_exemptions.ExemptionPolicyError(
+                "Exemption policy must contain valid JSON."
+            ) from exc
+        self.exemption_policy = policy
+        self._issue_cache = None
 
     def filter_results(self, sev_filter, conf_filter):
         """Returns a list of results filtered by the baseline
@@ -122,10 +153,110 @@ class BanditManager:
         if not self.baseline:
             return results
 
-        unmatched = _compare_baseline_results(self.baseline, results)
+        matched, unmatched = b_exemptions.match_stable_findings(
+            self.baseline, results
+        )
+        matched_ids = {
+            b_exemptions.stable_finding_id(item) for item in matched
+        }
+        for finding in results:
+            finding.stable_id = b_exemptions.stable_finding_id(finding)
+            finding.matched_baseline = finding.stable_id in matched_ids
+        self.baseline_matched = matched
+        self.baseline_unmatched = unmatched
         # if it's a baseline we'll return a dictionary of issues and a list of
         # candidate issues
         return _find_candidate_matches(unmatched, results)
+
+    def _apply_exemption_policy(self, results):
+        if self.exemption_policy is None:
+            return results
+
+        visible = []
+        for finding in results:
+            finding.stable_id = b_exemptions.stable_finding_id(finding)
+            is_new = not getattr(finding, "matched_baseline", False)
+            decision = self.exemption_policy.cover(finding, is_new=is_new)
+            if decision is None:
+                visible.append(finding)
+                continue
+
+            finding.exemption = decision.as_dict()
+            self.exemption_decisions.append(decision.as_dict())
+            if decision.covered:
+                self.exempted_results.append(finding)
+            else:
+                visible.append(finding)
+        return visible
+
+    def _apply_exemption_policy_to_baseline(self, candidates):
+        if self.exemption_policy is None:
+            return candidates
+
+        visible = collections.OrderedDict()
+        for finding, matches in candidates.items():
+            finding.stable_id = b_exemptions.stable_finding_id(finding)
+            is_new = not getattr(finding, "matched_baseline", False)
+            decision = self.exemption_policy.cover(finding, is_new=is_new)
+            if decision is None:
+                visible[finding] = matches
+                continue
+
+            finding.exemption = decision.as_dict()
+            self.exemption_decisions.append(decision.as_dict())
+            if decision.covered:
+                self.exempted_results.append(finding)
+            else:
+                visible[finding] = matches
+        return visible
+
+    def get_exemption_summary(self):
+        if self.exemption_policy is None:
+            return None
+        return self.exemption_policy.as_summary()
+
+    def exemption_violation_count(self):
+        if self.exemption_policy is None:
+            return 0
+        return sum(
+            item["exceeded"]
+            for item in self.exemption_policy.violations()
+        )
+
+    def get_scan_coverage(self):
+        skipped = self.get_skipped()
+        skipped_loc = []
+        known_loc = self.metrics.data["_totals"]["loc"]
+        for fname, reason in skipped:
+            skipped_loc.append(
+                {
+                    "filename": fname,
+                    "reason": reason,
+                    "loc_lower_bound": 0,
+                    "loc_upper_bound": None,
+                }
+            )
+        return {
+            "scanned_files": len(self.files_list),
+            "parse_failed_files": len(skipped),
+            "scanned_loc": known_loc,
+            "loc_lower_bound": known_loc,
+            "loc_upper_bound": None if skipped else known_loc,
+            "uncertain_files": skipped_loc,
+        }
+
+    def note_suppressed_nosec(self, finding, nosec_tests):
+        finding.stable_id = b_exemptions.stable_finding_id(finding)
+        self.suppressed_nosec.append(
+            {
+                "stable_id": finding.stable_id,
+                "filename": finding.fname,
+                "line_number": finding.lineno,
+                "test_id": finding.test_id,
+                "test_name": finding.test,
+                "nosec_tests": sorted(nosec_tests),
+            }
+        )
 
     def results_count(
         self, sev_filter=b_constants.LOW, conf_filter=b_constants.LOW
@@ -360,6 +491,7 @@ class BanditManager:
             self.debug,
             nosec_lines,
             self.metrics,
+            self.note_suppressed_nosec,
         )
 
         score = res.process(data)

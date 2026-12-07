@@ -15,7 +15,15 @@ LOG = logging.getLogger(__name__)
 
 class BanditNodeVisitor:
     def __init__(
-        self, fname, fdata, metaast, testset, debug, nosec_lines, metrics
+        self,
+        fname,
+        fdata,
+        metaast,
+        testset,
+        debug,
+        nosec_lines,
+        metrics,
+        nosec_callback=None,
     ):
         self.debug = debug
         self.nosec_lines = nosec_lines
@@ -31,7 +39,11 @@ class BanditNodeVisitor:
         self.imports = set()
         self.import_aliases = {}
         self.tester = b_tester.BanditTester(
-            self.testset, self.debug, nosec_lines, metrics
+            self.testset,
+            self.debug,
+            nosec_lines,
+            metrics,
+            nosec_callback,
         )
 
         # in some cases we can't determine a qualified name
@@ -207,6 +219,7 @@ class BanditNodeVisitor:
         self.context["linerange"] = b_utils.linerange(node)
         self.context["filename"] = self.fname
         self.context["file_data"] = self.fdata
+        self.context["scope_qualname"] = self.namespace
 
         LOG.debug(
             "entering: %s %s [%s]", hex(id(node)), type(node), self.depth

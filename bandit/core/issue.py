@@ -5,6 +5,7 @@
 import linecache
 
 from bandit.core import constants
+from bandit.core import exemptions
 
 
 class Cwe:
@@ -88,6 +89,7 @@ class Issue:
         test_id="",
         col_offset=-1,
         end_col_offset=0,
+        qualname="",
     ):
         self.severity = severity
         self.cwe = Cwe(cwe)
@@ -104,6 +106,9 @@ class Issue:
         self.col_offset = col_offset
         self.end_col_offset = end_col_offset
         self.linerange = []
+        self.qualname = qualname
+        self.stable_id = exemptions.stable_finding_id(self)
+        self.exemption = None
 
     def __str__(self):
         return (
@@ -201,6 +206,7 @@ class Issue:
     def as_dict(self, with_code=True, max_lines=3):
         """Convert the issue to a dict of values for outputting."""
         out = {
+            "stable_id": self.stable_id,
             "filename": self.fname,
             "test_name": self.test,
             "test_id": self.test_id,
@@ -212,10 +218,13 @@ class Issue:
             "line_range": self.linerange,
             "col_offset": self.col_offset,
             "end_col_offset": self.end_col_offset,
+            "qualname": self.qualname,
         }
 
         if with_code:
             out["code"] = self.get_code(max_lines=max_lines)
+        if self.exemption is not None:
+            out["exemption"] = self.exemption
         return out
 
     def from_dict(self, data, with_code=True):
@@ -231,6 +240,10 @@ class Issue:
         self.linerange = data["line_range"]
         self.col_offset = data.get("col_offset", 0)
         self.end_col_offset = data.get("end_col_offset", 0)
+        self.qualname = data.get("qualname", "")
+        self.stable_id = data.get("stable_id") or exemptions.stable_finding_id(
+            self
+        )
 
 
 def cwe_from_dict(data):

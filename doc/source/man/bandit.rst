@@ -10,6 +10,7 @@ bandit [-h] [-r] [-a {file,vuln}] [-n CONTEXT_LINES] [-c CONFIG_FILE]
             [-f {csv,custom,html,json,screen,txt,xml,yaml}]
             [--msg-template MSG_TEMPLATE] [-o [OUTPUT_FILE]] [-v] [-d] [-q]
             [--ignore-nosec] [-x EXCLUDED_PATHS] [-b BASELINE]
+            [--exemptions EXEMPTIONS]
             [--ini INI_PATH] [--exit-zero] [--version]
             [targets [targets ...]]
 
@@ -74,6 +75,8 @@ OPTIONS
   -b BASELINE, --baseline BASELINE
                         path of a baseline report to compare against (only
                         JSON-formatted files are accepted)
+  --exemptions EXEMPTIONS
+                        path of a JSON project exemption declaration
   --ini INI_PATH        path to a .bandit file that supplies command line arguments
   --exit-zero           exit with 0, even with results found
   --version             show program's version number and exit

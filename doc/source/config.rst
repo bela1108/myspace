@@ -119,6 +119,43 @@ as an issue.
 
   assert yaml.load("{}") == []  # nosec assert_used
 
+Project Exemption Declarations
+------------------------------
+
+Projects with a small set of reviewed legacy findings may provide an explicit
+JSON exemption declaration with ``--exemptions``. Each exemption has a limited
+finding quota, an approval source, and an expiration date:
+
+.. code-block:: json
+
+  {
+    "freeze": true,
+    "exemptions": [
+      {
+        "id": "LEGACY-1",
+        "scope": "src/legacy",
+        "quota": 3,
+        "approval_source": "SEC-2026-001",
+        "expires_on": "2026-12-31",
+        "test_ids": ["B602"]
+      }
+    ]
+  }
+
+A directory scope covers files beneath that directory. Quotas are counted with
+a stable finding identity that excludes line numbers, so moving a finding three
+lines does not consume a second quota. Independent findings in the same
+functionality or directory still have distinct identities and are counted
+separately. When ``freeze`` is true, findings absent from the supplied baseline
+cannot consume an existing exemption and the build fails if the quota is
+exceeded.
+
+JSON reports include the exemption source, approval, expiration date, quota
+usage, covered finding IDs, suppressed ``# nosec`` findings, and a scan
+coverage block. If a file cannot be parsed, scanned lines of code are reported
+as a lower bound and the upper bound is ``null`` to make the uncertainty
+explicit.
+
 -----------------
 Scanning Behavior
 -----------------

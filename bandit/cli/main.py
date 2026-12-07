@@ -13,6 +13,7 @@ import textwrap
 import bandit
 from bandit.core import config as b_config
 from bandit.core import constants
+from bandit.core import exemptions as b_exemptions
 from bandit.core import manager as b_manager
 from bandit.core import utils
 
@@ -358,6 +359,13 @@ def main():
         "(only JSON-formatted files are accepted)",
     )
     parser.add_argument(
+        "--exemptions",
+        dest="exemptions",
+        action="store",
+        default=None,
+        help="path of a JSON project exemption declaration",
+    )
+    parser.add_argument(
         "--ini",
         dest="ini_path",
         action="store",
@@ -383,6 +391,7 @@ def main():
     parser.set_defaults(verbose=False)
     parser.set_defaults(quiet=False)
     parser.set_defaults(ignore_nosec=False)
+    parser.set_defaults(exemptions=None)
 
     plugin_info = [
         f"{a[0]}\t{a[1].name}" for a in extension_mgr.plugins_by_id.items()
@@ -597,6 +606,13 @@ def main():
             "path of a baseline report",
         )
 
+        args.exemptions = _log_option_source(
+            parser.get_default("exemptions"),
+            args.exemptions,
+            ini_options.get("exemptions"),
+            "path of an exemption declaration",
+        )
+
     try:
         b_conf = b_config.BanditConfig(config_file=args.config_file)
     except utils.ConfigError as e:
@@ -627,6 +643,16 @@ def main():
         LOG.error(e)
         sys.exit(2)
 
+    exemption_policy = None
+    if args.exemptions is not None:
+        try:
+            exemption_policy = b_exemptions.ExemptionPolicy.from_file(
+                args.exemptions
+            )
+        except (OSError, b_exemptions.ExemptionPolicyError) as exc:
+            LOG.error("Could not load exemption policy: %s", exc)
+            sys.exit(2)
+
     b_mgr = b_manager.BanditManager(
         b_conf,
         args.agg_type,
@@ -635,6 +661,7 @@ def main():
         verbose=args.verbose,
         quiet=args.quiet,
         ignore_nosec=args.ignore_nosec,
+        exemption_policy=exemption_policy,
     )
 
     if args.baseline is not None:
@@ -688,10 +715,13 @@ def main():
         args.msg_template,
     )
 
-    if (
-        b_mgr.results_count(sev_filter=sev_level, conf_filter=conf_level) > 0
-        and not args.exit_zero
-    ):
+    result_count = b_mgr.results_count(
+        sev_filter=sev_level, conf_filter=conf_level
+    )
+    if b_mgr.exemption_violation_count() > 0:
+        LOG.error("Project exemption quota or freeze was violated.")
+        sys.exit(1)
+    elif result_count > 0 and not args.exit_zero:
         sys.exit(1)
     else:
         sys.exit(0)

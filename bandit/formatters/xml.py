@@ -77,6 +77,7 @@ def report(manager, fileobj, sev_level, conf_level, lines=-1):
         ET.SubElement(
             testcase,
             "error",
+            stable_id=issue.stable_id,
             more_info=docs_utils.get_url(issue.test_id),
             type=issue.severity,
             message=issue.text,
