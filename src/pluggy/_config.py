@@ -5,6 +5,7 @@ Configuration types for hook specifications and implementations.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import NotRequired
 from typing import TypedDict
 
 
@@ -13,6 +14,8 @@ class HookspecOpts(TypedDict):
 
     #: Whether the hook is :ref:`first result only <firstresult>`.
     firstresult: bool
+    #: Whether the hook requires sign-off from two independent departments.
+    dual_signoff: NotRequired[bool]
     #: Whether the hook is :ref:`historic <historic>`.
     historic: bool
     #: Whether the hook :ref:`warns when implemented <warn_on_impl>`.

@@ -12,6 +12,10 @@ __all__ = [
     "PluginManager",
     "PluginValidationError",
     "Result",
+    "Signoff",
+    "SignoffDecision",
+    "SignoffRejected",
+    "SignoffResult",
     "__version__",
 ]
 from ._hooks import HookCaller
@@ -25,6 +29,10 @@ from ._manager import PluginManager
 from ._manager import PluginValidationError
 from ._result import HookCallError
 from ._result import Result
+from ._signoff import Signoff
+from ._signoff import SignoffDecision
+from ._signoff import SignoffRejected
+from ._signoff import SignoffResult
 from ._warnings import PluggyTeardownRaisedWarning
 from ._warnings import PluggyWarning
 

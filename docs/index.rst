@@ -681,6 +681,45 @@ Note that all hook wrappers are still invoked with the first result.
 
 Also see the :ref:`pytest:firstresult` section in the ``pytest`` docs.
 
+.. _dual_signoff:
+
+Dual sign-off
+^^^^^^^^^^^^^
+A *hookspec* can require sign-off from two independent departments by setting
+``dual_signoff=True``. Unlike :ref:`firstresult <firstresult>`, a dual sign-off
+hook always invokes every registered non-wrapper *hookimpl*, even after it has
+received an approval or rejection.
+
+Implementations return ``None`` to abstain, or a :class:`~pluggy.Signoff`
+object identifying their department and decision. Multiple implementations may
+represent the same department; only the first result collected from each
+department is used. Returning or raising
+:class:`~pluggy.SignoffRejected` records a rejection without stopping the rest
+of the review.
+
+.. code-block:: python
+
+    @hookspec(dual_signoff=True)
+    def release_review():
+        pass
+
+
+    class SecurityPlugin:
+        @hookimpl
+        def release_review(self):
+            return Signoff.approve("security")
+
+
+    class LegalPlugin:
+        @hookimpl
+        def release_review(self):
+            return Signoff.approve("legal")
+
+The hook returns a :class:`~pluggy.SignoffResult`. Its ``approved`` attribute
+is ``True`` only when there is no rejection and at least two distinct
+departments have approved. One department approving twice and another
+department abstaining therefore does not authorize the release.
+
 .. _historic:
 
 Historic hooks

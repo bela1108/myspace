@@ -4,6 +4,7 @@ Hook call execution (multicall) machinery.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -16,12 +17,14 @@ import warnings
 from ._impl import HookImpl
 from ._result import HookCallError
 from ._result import Result
+from ._signoff import SignoffRejected
 from ._warnings import PluggyTeardownRaisedWarning
 
 
 # Need to distinguish between old- and new-style hook wrappers.
 # Wrapping with a tuple is the fastest type-safe way I found to do it.
 Teardown: TypeAlias = Generator[None, object, object]
+ResultAggregator: TypeAlias = Callable[[Sequence[object]], object]
 
 
 def run_old_style_hookwrapper(
@@ -91,6 +94,7 @@ def _multicall(
     hook_impls: Sequence[HookImpl],
     caller_kwargs: Mapping[str, object],
     firstresult: bool,
+    result_aggregator: ResultAggregator | None = None,
 ) -> object | list[object]:
     """Execute a call into multiple python functions/methods and return the
     result(s).
@@ -143,19 +147,25 @@ def _multicall(
                     _raise_wrapfail(function_gen, "did not yield")
                 teardowns.append(function_gen)
             else:
-                if kwargs is None:
-                    res = hook_impl.function(*args)
+                try:
+                    if kwargs is None:
+                        res = hook_impl.function(*args)
+                    else:
+                        res = hook_impl.function(*args, **kwargs)
+                except SignoffRejected as rejected:
+                    results.append(rejected.signoff)
                 else:
-                    res = hook_impl.function(*args, **kwargs)
-                if res is not None:
-                    results.append(res)
-                    if firstresult:  # halt further impl calls
-                        break
+                    if res is not None:
+                        results.append(res)
+                        if firstresult:  # halt further impl calls
+                            break
     except BaseException as exc:
         exception = exc
     finally:
         if firstresult:  # first result hooks return a single value
             result = results[0] if results else None
+        elif result_aggregator is not None:
+            result = result_aggregator(results)
         else:
             result = results
 

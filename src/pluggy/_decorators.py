@@ -45,6 +45,7 @@ class HookspecMarker:
         self,
         function: _F,
         firstresult: bool = False,
+        dual_signoff: bool = False,
         historic: bool = False,
         warn_on_impl: Warning | None = None,
         warn_on_impl_args: Mapping[str, Warning] | None = None,
@@ -55,6 +56,7 @@ class HookspecMarker:
         self,
         function: None = ...,
         firstresult: bool = ...,
+        dual_signoff: bool = ...,
         historic: bool = ...,
         warn_on_impl: Warning | None = ...,
         warn_on_impl_args: Mapping[str, Warning] | None = ...,
@@ -64,6 +66,7 @@ class HookspecMarker:
         self,
         function: _F | None = None,
         firstresult: bool = False,
+        dual_signoff: bool = False,
         historic: bool = False,
         warn_on_impl: Warning | None = None,
         warn_on_impl_args: Mapping[str, Warning] | None = None,
@@ -83,6 +86,11 @@ class HookspecMarker:
             If ``True``, every call to the hook will be memorized and replayed
             on plugins registered after the call was made. See :ref:`historic`.
 
+        :param dual_signoff:
+            If ``True``, all implementations are invoked and their
+            :class:`~pluggy.Signoff` results are aggregated until two
+            independent departments approve.
+
         :param warn_on_impl:
             If given, every implementation of this hook will trigger the given
             warning. See :ref:`warn_on_impl`.
@@ -98,8 +106,13 @@ class HookspecMarker:
         def setattr_hookspec_opts(func: _F) -> _F:
             if historic and firstresult:
                 raise ValueError("cannot have a historic firstresult hook")
+            if dual_signoff and firstresult:
+                raise ValueError("cannot have a firstresult dual-sign-off hook")
+            if dual_signoff and historic:
+                raise ValueError("cannot have a historic dual-sign-off hook")
             opts: HookspecOpts = {
                 "firstresult": firstresult,
+                "dual_signoff": dual_signoff,
                 "historic": historic,
                 "warn_on_impl": warn_on_impl,
                 "warn_on_impl_args": warn_on_impl_args,

@@ -37,6 +37,22 @@ API Reference
     :show-inheritance:
     :members:
 
+.. autoclass:: pluggy.Signoff()
+    :show-inheritance:
+    :members:
+
+.. autoclass:: pluggy.SignoffDecision()
+    :show-inheritance:
+    :members:
+
+.. autoclass:: pluggy.SignoffResult()
+    :show-inheritance:
+    :members:
+
+.. autoclass:: pluggy.SignoffRejected()
+    :show-inheritance:
+    :members:
+
 .. autoclass:: pluggy.HookImpl()
     :members:
 

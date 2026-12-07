@@ -21,10 +21,17 @@ from ._decorators import _Namespace
 from ._decorators import HookSpec
 from ._impl import _Plugin
 from ._impl import HookImpl
+from ._signoff import aggregate_signoffs
 
 
 _HookExec: TypeAlias = Callable[
-    [str, Sequence[HookImpl], Mapping[str, object], bool],
+    [
+        str,
+        Sequence[HookImpl],
+        Mapping[str, object],
+        bool,
+        Callable[[Sequence[object]], object] | None,
+    ],
     object | list[object],
 ]
 
@@ -193,9 +200,14 @@ class HookCaller:
         call_kwargs = self._apply_defaults(kwargs)
         self._verify_all_args_are_provided(call_kwargs)
         firstresult = self.spec.opts.get("firstresult", False) if self.spec else False
+        dual_signoff = self.spec.opts.get("dual_signoff", False) if self.spec else False
         # Copy because plugins may register other plugins during iteration (#438).
         return self._hookexec(
-            self.name, self._hookimpls.copy(), call_kwargs, firstresult
+            self.name,
+            self._hookimpls.copy(),
+            call_kwargs,
+            firstresult,
+            aggregate_signoffs if dual_signoff else None,
         )
 
     def call_historic(
@@ -259,7 +271,14 @@ class HookCaller:
                 i -= 1
             hookimpls.insert(i + 1, hookimpl)
         firstresult = self.spec.opts.get("firstresult", False) if self.spec else False
-        return self._hookexec(self.name, hookimpls, kwargs, firstresult)
+        dual_signoff = self.spec.opts.get("dual_signoff", False) if self.spec else False
+        return self._hookexec(
+            self.name,
+            hookimpls,
+            kwargs,
+            firstresult,
+            aggregate_signoffs if dual_signoff else None,
+        )
 
     def _maybe_apply_history(self, method: HookImpl) -> None:
         """Apply call history to a new hookimpl if it is marked as historic."""
