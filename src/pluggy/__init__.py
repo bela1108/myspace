@@ -1,4 +1,11 @@
 __all__ = [
+    "AuditDesk",
+    "AuditSummary",
+    "ComplianceArchive",
+    "DeletionApproval",
+    "DeletionTrace",
+    "DeletionVoucher",
+    "EventState",
     "HookCallError",
     "HookCaller",
     "HookImpl",
@@ -11,9 +18,11 @@ __all__ = [
     "PluggyWarning",
     "PluginManager",
     "PluginValidationError",
+    "ReplayableEvent",
     "Result",
     "__version__",
 ]
+
 from ._hooks import HookCaller
 from ._hooks import HookImpl
 from ._hooks import HookimplMarker
@@ -27,6 +36,14 @@ from ._result import HookCallError
 from ._result import Result
 from ._warnings import PluggyTeardownRaisedWarning
 from ._warnings import PluggyWarning
+from .compliance import AuditDesk
+from .compliance import AuditSummary
+from .compliance import ComplianceArchive
+from .compliance import DeletionApproval
+from .compliance import DeletionTrace
+from .compliance import DeletionVoucher
+from .compliance import EventState
+from .compliance import ReplayableEvent
 
 
 def __getattr__(name: str) -> str:

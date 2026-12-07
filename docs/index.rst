@@ -1007,6 +1007,55 @@ is registered.
     hooks since only the first registered plugin's hook(s) would
     ever be called.
 
+.. _compliance_vouchers:
+
+Deleting historic events with deletion vouchers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Compliance workflows often archive hook results by month. When a month is
+cleaned under an approved retention deletion, a historic event's body must
+not be restored by the replay that Pluggy performs for plugins registered
+later.
+
+:class:`~pluggy.ComplianceArchive` inserts a deletion-voucher layer between
+the historic event store and late-registration replay. Record events with
+:meth:`~pluggy.ComplianceArchive.record_call`, then withdraw the events that
+were approved for deletion with
+:meth:`~pluggy.ComplianceArchive.withdraw` and a
+:class:`~pluggy.DeletionApproval`. The archive issues an immutable
+:class:`~pluggy.DeletionVoucher`, purges the body from the stored history
+slot, retains a body-free :class:`~pluggy.AuditSummary` in the
+:class:`~pluggy.AuditDesk`, and installs a replay gate so that late plugins
+only receive events whose state is
+:attr:`~pluggy.EventState.REPLAYABLE`.
+
+.. code-block:: python
+
+    from pluggy import ComplianceArchive, DeletionApproval
+
+    archive = ComplianceArchive.bind(pm, "compliance_result", month="2026-05")
+    archive.record_call({"month": "2026-05", "body": "first"}, event_id="evt-1")
+    archive.record_call({"month": "2026-05", "body": "middle"}, event_id="evt-2")
+    archive.record_call({"month": "2026-05", "body": "third"}, event_id="evt-3")
+
+    archive.withdraw(
+        "evt-2",
+        DeletionApproval(approval_id="APV-1", approver="compliance-officer"),
+        finalize=lambda trace: audit_sink.write(trace.summary),
+    )
+
+    # Every plugin registered afterwards receives only evt-1 and evt-3.
+    pm.register(LatePlugin())
+
+    # The audit desk traces evt-2 to its approved deletion; the summary
+    # keeps identifiers, field names and a content digest, never the body.
+    archive.audit.trace("evt-2")
+
+Finalization callbacks run only after the deletion is committed, so an
+exception from the audit sink cannot roll the deletion back and restore the
+body. Withdrawing the same event again returns the original voucher trace
+without running finalization a second time.
+
 .. _call_extra:
 
 Calling with extras

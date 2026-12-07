@@ -5,6 +5,7 @@ Hook callers and relay.
 from __future__ import annotations
 
 from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
@@ -48,9 +49,9 @@ class HookRelay:
 _HookRelay = HookRelay
 
 
-_CallHistory: TypeAlias = list[
-    tuple[Mapping[str, object], Callable[[Any], None] | None]
-]
+_CallHistoryEntry: TypeAlias = tuple[Mapping[str, object], Callable[[Any], None] | None]
+_CallHistory: TypeAlias = list[_CallHistoryEntry]
+_HistoryGate: TypeAlias = Callable[[_CallHistory], Iterable[_CallHistoryEntry]]
 
 
 class HookCaller:
@@ -58,6 +59,7 @@ class HookCaller:
 
     __slots__ = (
         "_call_history",
+        "_history_gate",
         "_hookexec",
         "_hookimpls",
         "name",
@@ -75,6 +77,8 @@ class HookCaller:
         #: Name of the hook getting called.
         self.name: Final = name
         self._hookexec: Final = hook_execute
+        # Optional voucher gate consulted before replaying stored history.
+        self._history_gate: _HistoryGate | None = None
         # The hookimpls list. The caller iterates it *in reverse*. Format:
         # 1. trylast nonwrappers
         # 2. nonwrappers
@@ -112,6 +116,16 @@ class HookCaller:
     def is_historic(self) -> bool:
         """Whether this caller is :ref:`historic <historic>`."""
         return self._call_history is not None
+
+    def set_history_gate(self, gate: _HistoryGate | None) -> None:
+        """Install the gate that filters history before late replay.
+
+        The gate sits between the stored call history and
+        :meth:`_maybe_apply_history`. A compliance/retention layer uses it
+        to withhold entries whose bodies were purged under an approved
+        deletion voucher; ``None`` restores unfiltered replay.
+        """
+        self._history_gate = gate
 
     def _remove_plugin(self, plugin: _Plugin) -> None:
         """Remove all hook implementations registered by the given plugin."""
@@ -265,7 +279,10 @@ class HookCaller:
         """Apply call history to a new hookimpl if it is marked as historic."""
         if self.is_historic():
             assert self._call_history is not None
-            for kwargs, result_callback in self._call_history:
+            history: Iterable[_CallHistoryEntry] = self._call_history
+            if self._history_gate is not None:
+                history = self._history_gate(self._call_history)
+            for kwargs, result_callback in history:
                 res = self._hookexec(self.name, [method], kwargs, False)
                 if res and result_callback is not None:
                     # XXX: remember firstresult isn't compat with historic
@@ -317,6 +334,10 @@ class _SubsetHookCaller(HookCaller):
     @property
     def _call_history(self) -> _CallHistory | None:  # type: ignore[override]
         return self._orig._call_history
+
+    @property  # type: ignore[misc]
+    def _history_gate(self) -> _HistoryGate | None:  # type: ignore[override]
+        return self._orig._history_gate
 
     def __repr__(self) -> str:
         return f"<_SubsetHookCaller {self.name!r}>"

@@ -49,6 +49,34 @@ API Reference
     :members:
 
 
+Compliance archive and deletion vouchers
+----------------------------------------
+
+.. autoclass:: pluggy.ComplianceArchive
+    :members:
+
+.. autoclass:: pluggy.AuditDesk
+    :members:
+
+.. autoclass:: pluggy.DeletionApproval
+    :members:
+
+.. autoclass:: pluggy.DeletionVoucher
+    :members:
+
+.. autoclass:: pluggy.AuditSummary
+    :members:
+
+.. autoclass:: pluggy.DeletionTrace
+    :members:
+
+.. autoclass:: pluggy.ReplayableEvent
+    :members:
+
+.. autoclass:: pluggy.EventState
+    :members:
+
+
 Warnings
 --------
 

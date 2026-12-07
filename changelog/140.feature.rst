@@ -1,0 +1,5 @@
+Add ``pluggy.compliance.ComplianceArchive``, a deletion-voucher layer for
+historic hooks. Approved withdrawals issue vouchers, purge event bodies from
+the stored history, retain body-free audit summaries, and ensure plugins
+registered later only replay events that remain replayable; finalization
+errors do not undo a committed deletion.
