@@ -224,11 +224,9 @@ class GolangTime(interface.DateTimeValues):
         Returns:
           dict[str, object]: serializable dictionary.
         """
-        return {
-            "__class_name__": type(self).__name__,
-            "__type__": "DateTimeValues",
-            "golang_timestamp": self._golang_timestamp,
-        }
+        serializable_dict = self._CreateSerializableDict()
+        serializable_dict["golang_timestamp"] = self._golang_timestamp
+        return serializable_dict
 
 
 factory.Factory.RegisterDateTimeValues(GolangTime)

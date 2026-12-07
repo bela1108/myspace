@@ -7,6 +7,27 @@ import math
 from dfdatetime import definitions
 
 
+# Keys used to serialize the provenance of a date and time value. These keys are
+# only present when the value was imported from a raw byte representation.
+PROVENANCE_KEYS = frozenset(
+    [
+        "confidence",
+        "date_time_format",
+        "device_rules",
+        "explanation",
+        "format",
+        "matched_rule_id",
+        "parse_error",
+        "raw_bytes",
+        "raw_bytes_hex",
+        "raw_data",
+        "rule_set_name",
+        "rule_set_version",
+        "semantics",
+    ]
+)
+
+
 class DateTimeEpoch:
     """Date and time epoch interface.
 
@@ -106,9 +127,19 @@ class DateTimeValues:
         """
         super().__init__()
         self._cached_date_time_values = None
+        self._confidence = None
+        self._date_time_format = None
+        self._device_rules = None
+        self._explanation = None
         self._is_delta = is_delta
+        self._matched_rule_id = None
         self._normalized_timestamp = None
+        self._parse_error = None
         self._precision = precision
+        self._raw_bytes = None
+        self._rule_set_name = None
+        self._rule_set_version = None
+        self._semantics = None
         self._time_zone_offset = time_zone_offset
 
         self.is_local_time = False
@@ -118,6 +149,71 @@ class DateTimeValues:
     def is_delta(self):
         """Is delta (bool): True if the date and time is relative to another."""
         return self._is_delta
+
+    @property
+    def confidence(self):
+        """str: confidence of the date and time value interpretation or None."""
+        return self._confidence
+
+    @property
+    def date_time_format(self):
+        """str: name of the declared date and time format or None."""
+        return self._date_time_format
+
+    @property
+    def device_rules(self):
+        """list[object]: declared device rules or None."""
+        return self._device_rules
+
+    @property
+    def explanation(self):
+        """str: human readable explanation of the interpretation or None."""
+        return self._explanation
+
+    @property
+    def format(self):
+        """str: name of the declared date and time format or None."""
+        return self._date_time_format
+
+    @property
+    def is_unexplained(self):
+        """bool: True if the raw value could not be explained."""
+        return self._semantics in ("insufficient_evidence", "unexplained", "unknown")
+
+    @property
+    def matched_rule_id(self):
+        """str: identifier of the matching device rule or None."""
+        return self._matched_rule_id
+
+    @property
+    def parse_error(self):
+        """str: error message of a failed format import or None."""
+        return self._parse_error
+
+    @property
+    def raw_bytes(self):
+        """bytes: original raw bytes of the date and time value or None."""
+        return self._raw_bytes
+
+    @property
+    def raw_data(self):
+        """bytes: original raw bytes of the date and time value or None."""
+        return self._raw_bytes
+
+    @property
+    def rule_set_name(self):
+        """str: name of the device rule set or None."""
+        return self._rule_set_name
+
+    @property
+    def rule_set_version(self):
+        """int: version of the device rule set or None."""
+        return self._rule_set_version
+
+    @property
+    def semantics(self):
+        """str: original semantics of the date and time value or None."""
+        return self._semantics
 
     @property
     def precision(self):
@@ -537,7 +633,92 @@ class DateTimeValues:
         if self.time_zone_hint:
             serializable_dict["time_zone_hint"] = self.time_zone_hint
 
+        if self._raw_bytes is not None:
+            serializable_dict["raw_bytes"] = self._raw_bytes
+            serializable_dict["raw_bytes_hex"] = self._raw_bytes.hex()
+        if self._date_time_format:
+            serializable_dict["format"] = self._date_time_format
+        if self._device_rules is not None:
+            serializable_dict["device_rules"] = [
+                rule.CopyToSerializableDict()
+                if hasattr(rule, "CopyToSerializableDict")
+                else dict(rule)
+                for rule in self._device_rules
+            ]
+        if self._rule_set_name:
+            serializable_dict["rule_set_name"] = self._rule_set_name
+        if self._rule_set_version is not None:
+            serializable_dict["rule_set_version"] = self._rule_set_version
+        if self._matched_rule_id:
+            serializable_dict["matched_rule_id"] = self._matched_rule_id
+        if self._semantics:
+            serializable_dict["semantics"] = self._semantics
+        if self._confidence:
+            serializable_dict["confidence"] = self._confidence
+        if self._explanation:
+            serializable_dict["explanation"] = self._explanation
+        if self._parse_error:
+            serializable_dict["parse_error"] = self._parse_error
+
         return serializable_dict
+
+    def SetProvenance(
+        self,
+        raw_bytes=None,
+        date_time_format=None,
+        device_rules=None,
+        rule_set_name=None,
+        rule_set_version=None,
+        matched_rule_id=None,
+        semantics=None,
+        confidence=None,
+        explanation=None,
+        parse_error=None,
+        **kwargs,
+    ):
+        """Sets the provenance of the date and time value.
+
+        Args:
+          raw_bytes (Optional[bytes]): original raw bytes of the date and time
+              value.
+          date_time_format (Optional[str]): name of the declared date and time
+              format, such as "filetime".
+          device_rules (Optional[list[object]]): declared device rules.
+          rule_set_name (Optional[str]): name of the device rule set.
+          rule_set_version (Optional[int]): version of the device rule set.
+          matched_rule_id (Optional[str]): identifier of the matching device rule.
+          semantics (Optional[str]): original semantics of the date and time value,
+              such as "never_written" or "vendor_placeholder".
+          confidence (Optional[str]): confidence of the interpretation, such as
+              "conclusive" or "insufficient".
+          explanation (Optional[str]): human readable explanation of the
+              interpretation.
+          parse_error (Optional[str]): error message of a failed format import.
+        """
+        if raw_bytes is None:
+            raw_bytes = kwargs.get("raw_data")
+        if raw_bytes is None:
+            raw_bytes_hex = kwargs.get("raw_bytes_hex")
+            if isinstance(raw_bytes_hex, str):
+                raw_bytes = bytes.fromhex(raw_bytes_hex)
+        if raw_bytes is not None:
+            raw_bytes = bytes(raw_bytes)
+
+        if date_time_format is None:
+            date_time_format = kwargs.get("format") or kwargs.get(
+                "date_time_format"
+            )
+
+        self._raw_bytes = raw_bytes
+        self._date_time_format = date_time_format
+        self._device_rules = device_rules
+        self._rule_set_name = rule_set_name
+        self._rule_set_version = rule_set_version
+        self._matched_rule_id = matched_rule_id
+        self._semantics = semantics
+        self._confidence = confidence
+        self._explanation = explanation
+        self._parse_error = parse_error
 
     def _GetDateValues(
         self, number_of_days, epoch_year, epoch_month, epoch_day_of_month
@@ -943,6 +1124,36 @@ class DateTimeValues:
             remainder = int((normalized_timestamp % 1) * -remainder_multiplier)
 
         return int(normalized_timestamp), remainder
+
+    def Reclassify(self, device_rule_set):
+        """Reclassifies the date and time value using a device rule set.
+
+        This method uses the preserved raw bytes, so historical values can be
+        reclassified offline when device rules are appended or corrected.
+
+        Args:
+          device_rule_set (DeviceRuleSet): device rule set.
+
+        Returns:
+          DateTimeValues: reclassified date and time value.
+
+        Raises:
+          ValueError: if the date and time value has no preserved raw bytes or
+              date and time format.
+        """
+        if self._raw_bytes is None or not self._date_time_format:
+            raise ValueError(
+                "Unable to reclassify date and time value without raw bytes and "
+                "a date and time format."
+            )
+
+        # Import here to avoid a circular dependency between the interface and
+        # the format import modules.
+        from dfdatetime import format_import  # pylint: disable=import-outside-toplevel
+
+        return format_import.ImportDateTimeValues(
+            self._raw_bytes, self._date_time_format, device_rule_set
+        )
 
     @abc.abstractmethod
     def CopyToDateTimeString(self):

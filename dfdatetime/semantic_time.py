@@ -188,11 +188,9 @@ class SemanticTime(interface.DateTimeValues):
         Returns:
           dict[str, object]: serializable dictionary.
         """
-        return {
-            "__class_name__": type(self).__name__,
-            "__type__": "DateTimeValues",
-            "string": self._string,
-        }
+        serializable_dict = self._CreateSerializableDict()
+        serializable_dict["string"] = self._string
+        return serializable_dict
 
     def GetPlasoTimestamp(self):
         """Retrieves a timestamp that is compatible with plaso.

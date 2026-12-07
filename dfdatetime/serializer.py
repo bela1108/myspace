@@ -135,6 +135,11 @@ class Serializer:
         if time_zone_hint is not None:
             del json_dict["time_zone_hint"]
 
+        provenance = {}
+        for key in interface.PROVENANCE_KEYS:
+            if key in json_dict:
+                provenance[key] = json_dict.pop(key)
+
         if class_name in ("InvalidTime", "Never", "NotSet"):
             string = json_dict.get("string")
             if string is not None:
@@ -150,5 +155,22 @@ class Serializer:
             date_time.is_local_time = is_local_time
         if time_zone_hint:
             date_time.time_zone_hint = time_zone_hint
+
+        if provenance:
+            date_time.SetProvenance(
+                raw_bytes=provenance.get("raw_bytes"),
+                date_time_format=provenance.get("format")
+                or provenance.get("date_time_format"),
+                device_rules=provenance.get("device_rules"),
+                rule_set_name=provenance.get("rule_set_name"),
+                rule_set_version=provenance.get("rule_set_version"),
+                matched_rule_id=provenance.get("matched_rule_id"),
+                semantics=provenance.get("semantics"),
+                confidence=provenance.get("confidence"),
+                explanation=provenance.get("explanation"),
+                parse_error=provenance.get("parse_error"),
+                raw_data=provenance.get("raw_data"),
+                raw_bytes_hex=provenance.get("raw_bytes_hex"),
+            )
 
         return date_time

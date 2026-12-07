@@ -268,22 +268,20 @@ class RFC2579DateTime(interface.DateTimeValues):
         else:
             time_zone_sign = "+"
 
-        return {
-            "__class_name__": type(self).__name__,
-            "__type__": "DateTimeValues",
-            "rfc2579_date_time_tuple": (
-                self._year,
-                self._month,
-                self._day_of_month,
-                self._hours,
-                self._minutes,
-                self._seconds,
-                self._deciseconds,
-                time_zone_sign,
-                time_zone_hours,
-                time_zone_minutes,
-            ),
-        }
+        serializable_dict = self._CreateSerializableDict()
+        serializable_dict["rfc2579_date_time_tuple"] = (
+            self._year,
+            self._month,
+            self._day_of_month,
+            self._hours,
+            self._minutes,
+            self._seconds,
+            self._deciseconds,
+            time_zone_sign,
+            time_zone_hours,
+            time_zone_minutes,
+        )
+        return serializable_dict
 
 
 factory.Factory.RegisterDateTimeValues(RFC2579DateTime)
