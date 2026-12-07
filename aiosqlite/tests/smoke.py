@@ -381,6 +381,160 @@ class SmokeTest(IsolatedAsyncioTestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 await db.execute("CREATE TABLE test_exception (id INTEGER)")
 
+    async def test_restricted_permission_waits_for_old_cursor(self):
+        calls = 0
+
+        def count_call():
+            nonlocal calls
+            calls += 1
+            return calls
+
+        def allow_counter(action_code, arg1, arg2, db_name, trigger_name):
+            return sqlite3.SQLITE_OK
+
+        def deny_counter(
+            action_code, arg1, arg2, db_name, trigger_name
+        ):
+            if (
+                action_code == sqlite3.SQLITE_FUNCTION
+                and arg2 == "side_effect"
+            ):
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(":memory:") as db:
+            await db.create_function("side_effect", 0, count_call)
+            await db.restricted_enter(1, allow_counter)
+
+            cursor = await db.restricted_execute("SELECT side_effect()")
+            self.assertEqual(await cursor.fetchone(), (1,))
+
+            close_cursor = asyncio.ensure_future(cursor.close())
+            upgrade = asyncio.ensure_future(
+                db.restricted_enter(2, deny_counter)
+            )
+            await asyncio.sleep(0)
+            self.assertFalse(close_cursor.done())
+            self.assertFalse(upgrade.done())
+
+            await close_cursor
+            await upgrade
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.restricted_execute("SELECT side_effect()")
+            self.assertEqual(calls, 1)
+
+    async def test_restricted_reuses_statement_until_function_replaced(self):
+        calls = 0
+
+        def first_count():
+            nonlocal calls
+            calls += 1
+            return calls
+
+        def second_count():
+            nonlocal calls
+            calls += 1
+            return calls + 10
+
+        authorizations = []
+
+        def authorize(
+            action_code, arg1, arg2, db_name, trigger_name
+        ):
+            if action_code == sqlite3.SQLITE_FUNCTION:
+                authorizations.append(arg2)
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(":memory:") as db:
+            await db.restricted_enter(1, authorize)
+            await db.create_function("side_effect", 0, first_count)
+
+            async with db.restricted_execute("SELECT side_effect()") as cursor:
+                self.assertEqual(await cursor.fetchone(), (1,))
+
+            async with db.restricted_execute("SELECT side_effect()") as cursor:
+                self.assertEqual(await cursor.fetchone(), (2,))
+            self.assertEqual(authorizations, ["side_effect"])
+
+            await db.create_function("side_effect", 0, second_count)
+            async with db.restricted_execute("SELECT side_effect()") as cursor:
+                self.assertEqual(await cursor.fetchone(), (13,))
+            self.assertEqual(authorizations, ["side_effect", "side_effect"])
+
+    async def test_restricted_executescript_waits_before_permission_change(self):
+        calls = 0
+
+        def count_call():
+            nonlocal calls
+            calls += 1
+            return 1
+
+        def allow_counter(
+            action_code, arg1, arg2, db_name, trigger_name
+        ):
+            return sqlite3.SQLITE_OK
+
+        def deny_counter(
+            action_code, arg1, arg2, db_name, trigger_name
+        ):
+            if action_code == sqlite3.SQLITE_FUNCTION:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(":memory:") as db:
+            await db.restricted_enter(1, allow_counter)
+            await db.create_function("side_effect", 0, count_call)
+            await db.restricted_executescript(
+                "CREATE TABLE script_values (value INTEGER);"
+                "INSERT INTO script_values VALUES (side_effect());"
+            )
+            upgrade = asyncio.ensure_future(
+                db.restricted_enter(2, deny_counter)
+            )
+            await upgrade
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                await db.restricted_execute("SELECT side_effect()")
+            self.assertEqual(calls, 1)
+
+    async def test_restricted_function_rename_and_aggregate_stay_correct(self):
+        calls = 0
+
+        def count_call(value):
+            nonlocal calls
+            calls += 1
+            return value
+
+        def authorize(
+            action_code, arg1, arg2, db_name, trigger_name
+        ):
+            if action_code == sqlite3.SQLITE_FUNCTION and arg2 == "blocked":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        async with aiosqlite.connect(":memory:") as db:
+            await db.restricted_enter(1, authorize)
+            await db.execute("CREATE TABLE values_table (value INTEGER)")
+            await db.executemany(
+                "INSERT INTO values_table VALUES (?)", [(1,), (2,), (3,)]
+            )
+            await db.create_function("blocked", 1, count_call)
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                async with db.restricted_execute(
+                    "SELECT SUM(blocked(value)) FROM values_table"
+                ):
+                    pass
+            self.assertEqual(calls, 0)
+
+            await db.create_function("allowed", 1, count_call)
+            async with db.restricted_execute(
+                "SELECT SUM(allowed(value)) FROM values_table"
+            ) as cursor:
+                self.assertEqual(await cursor.fetchone(), (6,))
+            self.assertEqual(calls, 3)
+
     async def test_connect_error(self):
         bad_db = Path("/something/that/shouldnt/exist.db")
         with self.assertRaisesRegex(OperationalError, "unable to open database"):

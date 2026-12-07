@@ -11,17 +11,17 @@ import sqlite3
 from collections.abc import AsyncIterator, Generator, Iterable
 from functools import partial
 from pathlib import Path
-from queue import Empty, Queue, SimpleQueue
+from queue import Empty, Queue
+from threading import Condition
 from threading import Thread
 from typing import Any, Callable, Literal, Optional, Union
 from warnings import warn
 
 from .context import contextmanager
 from .cursor import Cursor
+from .restricted import AuthorizerCallback, RestrictedCursor, _RestrictedRuntime
 
-__all__ = ["connect", "Connection", "Cursor"]
-
-AuthorizerCallback = Callable[[int, str, str, str, str], int]
+__all__ = ["connect", "Connection", "Cursor", "RestrictedCursor"]
 
 LOG = logging.getLogger("aiosqlite")
 
@@ -42,10 +42,46 @@ def set_exception(fut: asyncio.Future, e: BaseException) -> None:
 
 
 _STOP_RUNNING_SENTINEL = object()
-_TxQueue = SimpleQueue[tuple[Optional[asyncio.Future], Callable[[], Any]]]
 
 
-def _connection_worker_thread(tx: _TxQueue):
+class _PriorityWorkQueue:
+    def __init__(self) -> None:
+        self._condition = Condition()
+        self._normal: list[
+            tuple[Optional[asyncio.Future], Callable[[], Any]]
+        ] = []
+        self._priority: list[
+            tuple[Optional[asyncio.Future], Callable[[], Any]]
+        ] = []
+
+    def put_nowait(
+        self,
+        priority: int,
+        future: Optional[asyncio.Future],
+        function: Callable[[], Any],
+    ) -> None:
+        with self._condition:
+            item = (future, function)
+            if priority:
+                self._normal.append(item)
+            else:
+                self._priority.append(item)
+            self._condition.notify()
+
+    def get(self) -> tuple[Optional[asyncio.Future], Callable[[], Any]]:
+        with self._condition:
+            while not self._priority and not self._normal:
+                self._condition.wait()
+            if self._priority:
+                return self._priority.pop(0)
+            return self._normal.pop(0)
+
+    def empty(self) -> bool:
+        with self._condition:
+            return not self._priority and not self._normal
+
+
+def _connection_worker_thread(tx: _PriorityWorkQueue):
     """
     Execute function calls on a separate thread.
 
@@ -85,9 +121,12 @@ class Connection:
         self._running = True
         self._connection: Optional[sqlite3.Connection] = None
         self._connector = connector
-        self._tx: _TxQueue = SimpleQueue()
+        self._tx = _PriorityWorkQueue()
         self._iter_chunk_size = iter_chunk_size
-        self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._thread = Thread(
+            target=_connection_worker_thread, args=(self._tx,)
+        )
+        self._restricted = _RestrictedRuntime(self)
 
         if loop is not None:
             warn(
@@ -128,7 +167,7 @@ class Connection:
         except Exception:
             future = None
 
-        self._tx.put_nowait((future, close_and_stop))
+        self._tx.put_nowait(1, future, close_and_stop)
         return future
 
     @property
@@ -149,13 +188,24 @@ class Connection:
 
     async def _execute(self, fn, *args, **kwargs):
         """Queue a function with the given arguments for execution."""
+        return await self._enqueue(1, fn, *args, **kwargs)
+
+    def _enqueue_priority_nowait(self, fn, *args, **kwargs) -> asyncio.Future:
+        if not self._running or not self._connection:
+            raise ValueError("Connection closed")
+        function = partial(fn, *args, **kwargs)
+        future = asyncio.get_event_loop().create_future()
+        self._tx.put_nowait(0, future, function)
+        return future
+
+    async def _enqueue(self, priority: int, fn, *args, **kwargs):
         if not self._running or not self._connection:
             raise ValueError("Connection closed")
 
         function = partial(fn, *args, **kwargs)
         future = asyncio.get_event_loop().create_future()
 
-        self._tx.put_nowait((future, function))
+        self._tx.put_nowait(priority, future, function)
 
         return await future
 
@@ -164,8 +214,9 @@ class Connection:
         if self._connection is None:
             try:
                 future = asyncio.get_event_loop().create_future()
-                self._tx.put_nowait((future, self._connector))
+                self._tx.put_nowait(1, future, self._connector)
                 self._connection = await future
+                await self._execute(self._restricted.initialize)
             except BaseException:
                 self.stop()
                 self._connection = None
@@ -203,6 +254,7 @@ class Connection:
             return
 
         try:
+            await self._execute(self._restricted.close)
             await self._execute(self._conn.close)
         except Exception:
             LOG.info("exception occurred while closing connection")
@@ -255,6 +307,69 @@ class Connection:
         cursor = await self._execute(self._conn.executescript, sql_script)
         return Cursor(self, cursor)
 
+    async def restricted_enter(
+        self,
+        permission_level: int,
+        authorizer_callback: AuthorizerCallback,
+    ) -> None:
+        """Enter a restricted permission level for controlled SQL execution."""
+        await self._restricted_request_permission(
+            permission_level, authorizer_callback
+        )
+
+    async def _restricted_request_permission(
+        self,
+        permission_level: int,
+        authorizer_callback: AuthorizerCallback,
+    ) -> None:
+        pending = await self._execute(
+            self._restricted.update_permission,
+            permission_level,
+            authorizer_callback,
+            asyncio.Event(),
+            asyncio.get_running_loop(),
+        )
+        if pending is not None:
+            await pending.wait()
+
+    @contextmanager
+    async def restricted_execute(
+        self, sql: str, parameters: Optional[Iterable[Any]] = None
+    ) -> RestrictedCursor:
+        """Execute SQL through the connection's restricted statement cache."""
+        if parameters is None:
+            parameters = []
+        await self._wait_for_restricted_permission()
+        statement = await self._execute(self._restricted.execute, sql, parameters)
+        return RestrictedCursor(
+            self, statement.cursor, self._restricted, statement
+        )
+
+    @contextmanager
+    async def restricted_executemany(
+        self, sql: str, parameters: Iterable[Iterable[Any]]
+    ) -> RestrictedCursor:
+        """Execute parameter groups through the restricted statement cache."""
+        await self._wait_for_restricted_permission()
+        statement = await self._execute(
+            self._restricted.executemany, sql, parameters
+        )
+        return RestrictedCursor(
+            self, statement.cursor, self._restricted, statement
+        )
+
+    async def restricted_executescript(self, sql_script: str) -> None:
+        """Execute a batch script under the current restricted permission."""
+        await self._wait_for_restricted_permission()
+        await self._execute(self._restricted.executescript, sql_script)
+
+    async def _wait_for_restricted_permission(self) -> None:
+        pending = await self._execute(
+            self._restricted.oldest_pending_event
+        )
+        if pending is not None:
+            await pending.wait()
+
     async def interrupt(self) -> None:
         """Interrupt pending queries."""
         return self._conn.interrupt()
@@ -274,7 +389,7 @@ class Connection:
         older versions.
         """
         await self._execute(
-            self._conn.create_function,
+            self._restricted.create_function,
             name,
             num_params,
             func,
@@ -369,7 +484,9 @@ class Connection:
 
             Pass ``None`` to remove the authorizer.
         """
-        await self._execute(self._conn.set_authorizer, authorizer_callback)
+        await self._execute(
+            self._restricted.set_authorizer, authorizer_callback
+        )
 
     async def iterdump(self) -> AsyncIterator[str]:
         """
