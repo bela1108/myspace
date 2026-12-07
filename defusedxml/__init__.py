@@ -17,6 +17,22 @@ from .common import (
     NotSupportedError,
     _apply_defusing,
 )
+from .trusted import (
+    AcceptReceipt,
+    AcceptanceState,
+    AcceptanceStatus,
+    IncompleteStreamError,
+    RoutingLabel,
+    SourceIdentityError,
+    StageClosedError,
+    StagedTrustedIngest,
+    StagedTrustedIntake,
+    StagedTrustedReceiver,
+    TrustedRecord,
+    TrustedIntakeError,
+    ingest,
+    receive,
+)
 
 
 def defuse_stdlib():
@@ -65,4 +81,18 @@ __all__ = [
     "EntitiesForbidden",
     "ExternalReferenceForbidden",
     "NotSupportedError",
+    "AcceptReceipt",
+    "AcceptanceState",
+    "AcceptanceStatus",
+    "IncompleteStreamError",
+    "RoutingLabel",
+    "SourceIdentityError",
+    "StageClosedError",
+    "StagedTrustedIngest",
+    "StagedTrustedIntake",
+    "StagedTrustedReceiver",
+    "TrustedRecord",
+    "TrustedIntakeError",
+    "ingest",
+    "receive",
 ]

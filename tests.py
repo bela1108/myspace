@@ -13,7 +13,7 @@ from xml.sax.saxutils import XMLGenerator
 from xml.sax import SAXParseException
 from pyexpat import ExpatError
 
-from defusedxml import ElementTree, minidom, pulldom, sax, xmlrpc, expatreader
+from defusedxml import ElementTree, minidom, pulldom, sax, xmlrpc, expatreader, trusted
 from defusedxml import defuse_stdlib
 from defusedxml import (
     DTDForbidden,
@@ -579,6 +579,121 @@ class TestDefusedGzip(DefusedTestCase):
             self.decode_response(response, 4095, 8192)
 
 
+class DroppingEvidenceStream(object):
+    """A fake stream that serves a valid header, then loses the body."""
+
+    def __init__(self, header, identity="evidence-stream-1"):
+        self._header = header
+        self._offset = 0
+        self.identity = identity
+        self.reads = 0
+
+    def read(self, size=-1):
+        self.reads += 1
+        if self._offset >= len(self._header):
+            raise IOError("body lost after header")
+        if size is None or size < 0:
+            size = len(self._header) - self._offset
+        data = self._header[self._offset : self._offset + size]
+        self._offset += len(data)
+        return data
+
+
+class TestStagedTrustedIngest(DefusedTestCase):
+    header = b'<batch handler="forensic"><header id="H1"/>'
+    complete = (
+        b'<batch handler="forensic"><header id="H1"/>'
+        b'<evidence id="E1"><body>alpha</body></evidence>'
+        b'<evidence id="E2"><body>beta</body></evidence></batch>'
+    )
+
+    def test_header_only_remains_pending(self):
+        stream = DroppingEvidenceStream(self.header)
+        intake = trusted.StagedTrustedIngest(stream)
+        label = intake.read_header()
+
+        self.assertEqual(label, "forensic")
+        self.assertEqual(label.route, "forensic")
+        self.assertEqual(label.source_identity, "evidence-stream-1")
+        self.assertEqual(label.consumed_range, (0, len(self.header)))
+        self.assertEqual(intake.state, trusted.AcceptanceState.PENDING)
+        self.assertEqual(intake.records, ())
+
+        receipt = intake.commit()
+        self.assertEqual(receipt.state, trusted.AcceptanceState.PENDING)
+        self.assertFalse(receipt.accepted)
+        self.assertEqual(receipt.records, ())
+        self.assertEqual(receipt.consumed_range, (0, len(self.header)))
+        self.assertIsInstance(receipt.error, IOError)
+
+    def test_adjacent_complete_evidence_is_committed(self):
+        receipt = trusted.ingest(self.complete)
+
+        self.assertEqual(receipt.state, trusted.AcceptanceState.TRUSTED)
+        self.assertTrue(receipt.accepted)
+        self.assertEqual([record.id for record in receipt.records], ["E1", "E2"])
+        self.assertEqual(receipt.consumed_range, (0, len(self.complete)))
+        self.assertEqual(receipt.total_consumed_range, (0, len(self.complete)))
+        self.assertEqual(receipt.bytes_consumed, len(self.complete))
+
+    def test_generator_closed_during_body_stays_pending(self):
+        intake = trusted.StagedTrustedIngest(self.complete)
+        intake.read_header()
+        intake.close()
+        receipt = intake.commit()
+
+        self.assertEqual(receipt.state, trusted.AcceptanceState.PENDING)
+        self.assertEqual(receipt.records, ())
+        self.assertIsInstance(receipt.error, trusted.StageClosedError)
+
+    def test_event_generator_closed_externally_stays_pending(self):
+        intake = trusted.StagedTrustedIngest(self.complete)
+        intake.read_header()
+        intake.events.close()
+        receipt = intake.commit()
+
+        self.assertEqual(receipt.state, trusted.AcceptanceState.PENDING)
+        self.assertEqual(receipt.records, ())
+        self.assertIsInstance(receipt.error, trusted.StageClosedError)
+
+    def test_late_security_failure_is_rejected(self):
+        xml = (
+            b'<!DOCTYPE batch [<!ENTITY ext SYSTEM "file:///etc/passwd">]>'
+            b'<batch handler="forensic"><header id="H1"/>'
+            b'<evidence id="E1">&ext;</evidence></batch>'
+        )
+        intake = trusted.StagedTrustedIngest(
+            xml, forbid_entities=False, forbid_external=True
+        )
+        receipt = intake.commit()
+
+        self.assertEqual(receipt.state, trusted.AcceptanceState.REJECTED)
+        self.assertEqual(receipt.records, ())
+
+    def test_header_and_record_source_must_agree(self):
+        xml = (
+            b'<batch handler="forensic" source="S1">'
+            b'<header id="H1"/>'
+            b'<evidence id="E1" source="S2"/>'
+            b"</batch>"
+        )
+        receipt = trusted.ingest(xml)
+
+        self.assertEqual(receipt.state, trusted.AcceptanceState.REJECTED)
+        self.assertEqual(receipt.records, ())
+
+    def test_source_identity_change_is_rejected(self):
+        stream = io.BytesIO(self.complete)
+        stream.identity = "stream-A"
+        intake = trusted.StagedTrustedIngest(stream)
+        intake.read_header()
+        stream.identity = "stream-B"
+        receipt = intake.commit()
+
+        self.assertEqual(receipt.state, trusted.AcceptanceState.REJECTED)
+        self.assertEqual(receipt.records, ())
+
+
 def test_main():
     suite = unittest.TestSuite()
     cls = [
@@ -591,6 +706,7 @@ def test_main():
         TestDefusedLxml,
         TestXmlRpc,
         TestDefusedGzip,
+        TestStagedTrustedIngest,
     ]
     for c in cls:
         suite.addTest(unittest.defaultTestLoader.loadTestsFromTestCase(c))

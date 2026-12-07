@@ -353,6 +353,29 @@ defusedxml.ElementTree
 parse(), iterparse(), fromstring(), XMLParser
 
 
+defusedxml.trusted
+------------------
+
+Staged, all-or-nothing ingestion for batch evidence streams. ``read_header()``
+returns a *RoutingLabel* only. The same iterparse iterator and security settings
+must then reach EOF before ``commit()`` can publish *TrustedRecord* objects. A
+short read, closed generator, malformed tail, or source identity change leaves
+the receipt *PENDING* and publishes no records.
+
+StagedTrustedIngest, RoutingLabel, TrustedRecord, AcceptReceipt,
+AcceptanceState, ingest(), receive()
+
+Example::
+
+    from defusedxml.trusted import StagedTrustedIngest
+
+    intake = StagedTrustedIngest(source)
+    label = intake.read_header()
+    receipt = intake.commit()
+    if receipt.accepted:
+        publish(receipt.records, receipt.consumed_range)
+
+
 defusedxml.expatreader
 ----------------------
 

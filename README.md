@@ -321,6 +321,29 @@ parse(), iterparse(), fromstring(), XMLParser
 
 parse(), iterparse(), fromstring(), XMLParser
 
+### defusedxml.trusted
+
+Staged, all-or-nothing ingestion for batch evidence streams. `read_header()`
+returns a *RoutingLabel* only. The same iterparse iterator and security settings
+must then reach EOF before `commit()` can publish *TrustedRecord* objects. A
+short read, closed generator, malformed tail, or source identity change leaves
+the receipt *PENDING* and publishes no records.
+
+StagedTrustedIngest, RoutingLabel, TrustedRecord, AcceptReceipt,
+AcceptanceState, ingest(), receive()
+
+Example:
+
+``` python
+from defusedxml.trusted import StagedTrustedIngest
+
+intake = StagedTrustedIngest(source)
+label = intake.read_header()
+receipt = intake.commit()
+if receipt.accepted:
+    publish(receipt.records, receipt.consumed_range)
+```
+
 ### defusedxml.expatreader
 
 create_parser(), DefusedExpatParser
@@ -721,6 +744,7 @@ during working hours as part of semantics's open source initiative.
 
 -   Fix testing without lxml
 -   Test on 3.13-dev and PyPy 3.9
+-   Add staged trusted ingestion API in `defusedxml.trusted`.
 
 ## defusedxml 0.8.0rc2
 

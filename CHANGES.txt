@@ -8,6 +8,7 @@ defusedxml 0.8.0
 
 - Fix testing without lxml
 - Test on 3.13-dev and PyPy 3.9
+- Add staged trusted ingestion API in ``defusedxml.trusted``.
 
 
 defusedxml 0.8.0rc2
