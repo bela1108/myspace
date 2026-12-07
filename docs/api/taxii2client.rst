@@ -32,6 +32,14 @@ taxii2client.exceptions module
    :undoc-members:
    :show-inheritance:
 
+taxii2client.withdrawal module
+******************************
+
+.. automodule:: taxii2client.withdrawal
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 taxii2client.version module
 ***************************
 

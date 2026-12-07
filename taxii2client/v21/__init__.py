@@ -478,6 +478,28 @@ class Collection(_TAXIIEndpoint):
         query_params = _filter_kwargs_to_query_params(filter_kwargs)
         return self._conn.get(self.url + "manifest/", headers={"Accept": accept}, params=query_params)
 
+    def compare_withdrawal_intents(self, pending_messages, capabilities=None,
+                                   protected_paths=None):
+        """Build explicit annotation withdrawal intents and assess them."""
+        from ..withdrawal import compare_withdrawal_intents as _compare_withdrawal_intents
+
+        return _compare_withdrawal_intents(
+            self, pending_messages, capabilities=capabilities,
+            protected_paths=protected_paths,
+        )
+
+    plan_annotation_withdrawals = compare_withdrawal_intents
+
+    def withdraw_annotations(self, pending_messages, capabilities=None, verify=True,
+                             protected_paths=None):
+        """Safely withdraw only field-level annotations from this collection."""
+        from ..withdrawal import withdraw_annotations as _withdraw_annotations
+
+        return _withdraw_annotations(
+            self, pending_messages, capabilities=capabilities, verify=verify,
+            protected_paths=protected_paths,
+        )
+
 
 class ApiRoot(_TAXIIEndpoint):
     """Information about a TAXII API Root.
@@ -750,3 +772,15 @@ class Server(_TAXIIEndpoint):
         response = self.__raw = self._conn.get(self.url)
         self._populate_fields(**response)
         self._loaded = True
+
+
+from ..withdrawal import (  # noqa: E402,F401
+    APPLIED, DEFAULT_PROTECTED_PATHS, FAILED, MANUAL, NOT_NEEDED,
+    PRECISE_CAPABILITY, SUPPORTED, UNKNOWN, UNKNOWN_CAPABILITY,
+    WHOLE_OBJECT_CAPABILITY, WithdrawalCapability, WithdrawalStatus,
+    WithdrawalAssessment, WithdrawalComparison, WithdrawalIntent,
+    WithdrawalResult, WithdrawalRun, build_withdrawal_intents,
+    compare_withdrawal_intents, execute_withdrawal_comparison,
+    plan_annotation_withdrawals, withdraw_annotations,
+    withdraw_public_annotations,
+)

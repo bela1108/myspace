@@ -137,6 +137,44 @@ A ``Collection`` can also be instantiated directly:
     for manifest_resource in as_pages(collection.get_manifest, per_request=50):
         print(manifest_resource)
 
+Annotation withdrawal
+---------------------
+
+The standard TAXII ``Delete an Object`` operation removes an object version,
+not an individual annotation field.  For annotation withdrawal, use the
+withdrawal helpers instead.  They build explicit intents from pending messages
+(for example, ``status.pendings`` enriched with ``field_path``), check the
+exact object version named by each intent, and only call a precise service
+method when field-level withdrawal support is declared.
+
+.. code-block:: python
+
+    from taxii2client.v21 import Collection, compare_withdrawal_intents
+
+    collection = Collection('https://example.com/api1/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116')
+    pending = [{
+        'object_id': 'observed-data--252c7c11-daf2-42bd-843b-be65edca9f61',
+        'object_version': '2024-01-02T03:04:05.000Z',
+        'field_path': 'x_public_annotations.approved',
+        'expected_value': {'text': 'annotation approved for withdrawal'},
+    }]
+
+    comparison = compare_withdrawal_intents(collection, pending)
+    # Each assessment is 'supported', 'not_needed', 'unknown', or 'manual'.
+    for assessment in comparison:
+        print(assessment.status, assessment.reason)
+
+    # Execution is available when the collection implementation both advertises
+    # field-level support and exposes withdraw_annotation(), delete_annotation(),
+    # or remove_annotation().  The standard Collection class does neither, so it
+    # is intentionally limited to planning/assessment.
+    # run = withdraw_annotations(precise_service, pending)
+
+``manual`` means the service can only remove the whole object.  The helper
+does not use that as a fallback: the object body and every non-target
+annotation remain untouched for a human decision.  Field paths rooted in
+observed-data body fields are rejected as out of scope by default.
+
 In addition to the object-specific properties and methods, all classes have a
 ``refresh()`` method that reloads the URL corresponding to that resource, to
 ensure properties have the most up-to-date values.
