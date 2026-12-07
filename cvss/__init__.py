@@ -7,5 +7,6 @@ from .cvss3 import CVSS3
 from .cvss4 import CVSS4
 from .exceptions import CVSS2Error, CVSS3Error, CVSS4Error, CVSSError
 from .interactive import ask_interactively
+from .migration import migrate_cvss31_vector, migrate_cvss31_vectors_from_text
 
 __version__ = "3.6"
