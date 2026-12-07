@@ -389,6 +389,36 @@ customize recognized email TLDs:
 
 .. versionadded:: 2.0
 
+Comparing approved links
+========================
+
+Use :py:func:`bleach.compare_links` to compare an approved HTML fragment with a
+candidate fragment. The comparison parses both fragments, runs them through
+``LinkifyFilter`` and the configured callbacks, and compares the collapsed link
+text with each destination. Formatting tags and whitespace changes inside a
+link do not create review entries.
+
+The result is one of:
+
+* ``unchanged`` when every label still points to the same destination
+* ``modified`` when a label's destination changes or the set of links changes
+* ``pending`` when a callback raises an exception
+
+A pending result is never reported as unchanged. Each non-unchanged result
+includes approval entries containing both the old and new semantic link where
+applicable.
+
+.. autofunction:: bleach.compare_links
+
+.. autoclass:: bleach.LinkComparison
+   :members:
+
+.. autoclass:: bleach.LinkChange
+   :members:
+
+.. autoclass:: bleach.LinkSemantic
+   :members:
+
 .. _linkify-LinkifyFilter:
 
 Using ``bleach.linkifier.LinkifyFilter``

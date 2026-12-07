@@ -1,3 +1,15 @@
+from bleach.link_approval import (
+    ADDED,
+    MODIFIED,
+    PENDING,
+    REMOVED,
+    UNCHANGED,
+    LinkChange,
+    LinkComparison,
+    LinkSemantic,
+    compare_links,
+    extract_link_semantics,
+)
 from bleach.linkifier import (
     DEFAULT_CALLBACKS,
     Linker,
@@ -16,7 +28,20 @@ __releasedate__ = "20260605"
 __version__ = "6.4.0"
 
 
-__all__ = ["clean", "linkify"]
+__all__ = [
+    "ADDED",
+    "MODIFIED",
+    "PENDING",
+    "REMOVED",
+    "UNCHANGED",
+    "LinkChange",
+    "LinkComparison",
+    "LinkSemantic",
+    "clean",
+    "compare_links",
+    "extract_link_semantics",
+    "linkify",
+]
 
 
 def clean(

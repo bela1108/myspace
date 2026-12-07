@@ -187,6 +187,21 @@ class Linker:
         )
         return self.serializer.render(filtered)
 
+    def compare_links(self, approved_html, candidate_html):
+        """Compare two fragments using this linker's link configuration."""
+        from bleach.link_approval import compare_links
+
+        return compare_links(
+            approved_html,
+            candidate_html,
+            callbacks=self.callbacks,
+            skip_tags=self.skip_tags,
+            parse_email=self.parse_email,
+            url_re=self.url_re,
+            email_re=self.email_re,
+            recognized_tags=self.parser.tags,
+        )
+
 
 class LinkifyFilter(html5lib_shim.Filter):
     """html5lib filter that linkifies text
