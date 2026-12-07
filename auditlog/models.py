@@ -650,3 +650,9 @@ def _get_manager_from_settings(model: type[models.Model]) -> models.Manager:
         return model._meta.base_manager
     else:
         return model._meta.default_manager
+
+
+# Append-only label correction records and their batch workflow live in
+# auditlog.corrections. Imported here so the models are registered with the
+# auditlog app whenever Auditlog's models module is loaded.
+from auditlog.corrections import CorrectionBatch, LogCorrection  # noqa: E402,F401

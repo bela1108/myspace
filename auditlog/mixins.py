@@ -76,6 +76,13 @@ class LogEntryAdminMixin:
     def msg(self, obj):
         return render_logentry_changes_html(obj)
 
+    @admin.display(description=_("Label corrections"))
+    def corrections_summary(self, obj):
+        """Render the append-only correction records attached to this log version."""
+        from auditlog.corrections import render_corrections_html
+
+        return render_corrections_html(obj)
+
     @admin.display(description="Correlation ID")
     def cid_url(self, obj):
         cid = obj.cid

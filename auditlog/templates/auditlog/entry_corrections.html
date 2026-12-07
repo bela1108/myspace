@@ -1,0 +1,120 @@
+{% load i18n auditlog_tags %}
+
+{% audit_label_view entry as label_view %}
+
+{% if label_view.corrections %}
+<div class="audit-corrections" data-audit-corrections="{{ entry.pk }}">
+  <div class="audit-corrections-heading">
+    {% translate "Label corrections" %}
+    <span class="audit-corrections-summary">
+      {{ label_view.effective_corrections|length }} {% translate "effective" %}
+      &middot; {{ label_view.pending_corrections|length }} {% translate "pending" %}
+    </span>
+  </div>
+  <table class="audit-corrections-table">
+    <thead>
+      <tr>
+        <th>{% translate "Status" %}</th>
+        <th>{% translate "Original label" %}</th>
+        <th>{% translate "Corrected label" %}</th>
+        <th>{% translate "Reason" %}</th>
+        <th>{% translate "Reviewer" %}</th>
+        <th>{% translate "Created at" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for correction in label_view.corrections %}
+      <tr class="audit-correction-row audit-correction-{{ correction.status }}">
+        <td class="audit-correction-status">
+          <span class="audit-badge audit-badge-{{ correction.status }}">
+            {{ correction.get_status_display }}
+          </span>
+          {% if correction.last_error %}
+          <div class="audit-correction-error">{{ correction.last_error }}</div>
+          {% endif %}
+        </td>
+        <td class="audit-original-label">{{ correction.original_label|default:label_view.original_label }}</td>
+        <td class="audit-corrected-label">{{ correction.corrected_label }}</td>
+        <td class="audit-correction-reason">{{ correction.reason }}</td>
+        <td class="audit-correction-reviewer">
+          {% if correction.reviewer %}{{ correction.reviewer }}{% else %}{% translate "system" %}{% endif %}
+        </td>
+        <td class="audit-correction-time">{{ correction.created_at|date:"DATETIME_FORMAT" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if label_view.pending_corrections %}
+  <p class="audit-corrections-pending">
+    {% translate "Pending completion: this correction has not taken effect; the original operation evidence and label remain unchanged." %}
+  </p>
+  {% endif %}
+</div>
+<style type="text/css">
+  .audit-corrections {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--hairline-color, #e1e1e1);
+  }
+  .audit-corrections-heading {
+    font-weight: 600;
+    font-size: 0.9em;
+    margin-bottom: 6px;
+  }
+  .audit-corrections-summary {
+    font-weight: 400;
+    opacity: 0.7;
+    margin-left: 8px;
+    font-size: 0.9em;
+  }
+  .audit-corrections-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88em;
+  }
+  .audit-corrections-table th,
+  .audit-corrections-table td {
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+    border: 1px solid var(--hairline-color, #e1e1e1);
+  }
+  .audit-corrections-table th {
+    font-weight: 600;
+    background: var(--darkened-bg, #f8f8f8);
+  }
+  .audit-corrected-label {
+    font-weight: 600;
+  }
+  .audit-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 0.85em;
+    font-weight: 500;
+    border: 1px solid var(--hairline-color, #ccc);
+    white-space: nowrap;
+  }
+  .audit-badge-approved {
+    background: #e6f4ea;
+    color: #1e7e34;
+    border-color: #b7dfc1;
+  }
+  .audit-badge-pending {
+    background: #fff4e5;
+    color: #9a6200;
+    border-color: #f0d3a3;
+  }
+  .audit-correction-error {
+    color: #b00020;
+    margin-top: 2px;
+    max-width: 240px;
+    word-wrap: break-word;
+  }
+  .audit-corrections-pending {
+    margin: 8px 0 0;
+    font-size: 0.88em;
+    color: #9a6200;
+  }
+</style>
+{% endif %}

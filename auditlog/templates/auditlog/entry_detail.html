@@ -14,5 +14,6 @@
     {% else %}
       {{ entry|render_logentry_changes_html|safe }}
     {% endif %}
+    {% include "auditlog/entry_corrections.html" with entry=entry %}
   </div>
 </div>

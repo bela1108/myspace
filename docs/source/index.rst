@@ -21,6 +21,7 @@ Contents
 
    installation
    usage
+   corrections
    upgrade
    internals
 
