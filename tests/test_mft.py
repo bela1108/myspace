@@ -5,7 +5,7 @@ from typing import BinaryIO
 
 import pytest
 
-from dissect.ntfs.c_ntfs import FILE_NUMBER_MFT
+from dissect.ntfs.c_ntfs import ATTRIBUTE_TYPE_CODE, FILE_NUMBER_MFT
 from dissect.ntfs.exceptions import MftNotAvailableError, VolumeNotAvailableError
 from dissect.ntfs.mft import Mft, MftRecord
 from dissect.ntfs.ntfs import NTFS
@@ -29,6 +29,33 @@ def test_mft_record_get_no_mft(mft_bin: BinaryIO) -> None:
 
     with pytest.raises(MftNotAvailableError):
         root.get("$MFT")
+
+
+def test_mft_record_identity_report_uses_security_id() -> None:
+    record = MftRecord()
+    standard_information = type("StandardInformation", (), {"security_id": 256})()
+    descriptor = type(
+        "SecurityDescriptor",
+        (),
+        {
+            "identity_report": lambda self, registry: ("security-descriptor-report", registry),
+        },
+    )()
+    secure = type("Secure", (), {"lookup": lambda self, security_id: descriptor if security_id == 256 else None})()
+    record.ntfs = type("NTFS", (), {"secure": secure})()
+    record.attributes = {ATTRIBUTE_TYPE_CODE.STANDARD_INFORMATION: [standard_information]}
+    registry = object()
+
+    assert record.security_descriptor() is descriptor
+    assert record.identity_report(registry) == ("security-descriptor-report", registry)
+
+
+def test_mft_record_security_descriptor_without_secure() -> None:
+    record = MftRecord()
+    record.ntfs = type("NTFS", (), {"secure": None})()
+
+    with pytest.raises(MftNotAvailableError):
+        record.security_descriptor()
 
 
 def test_mft_record() -> None:

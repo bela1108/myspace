@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass
+from enum import Enum
 from functools import lru_cache
 from typing import TYPE_CHECKING, BinaryIO
 from uuid import UUID
@@ -11,8 +13,174 @@ from dissect.ntfs.c_ntfs import ACE_OBJECT_FLAGS, ACE_TYPE, c_ntfs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from datetime import datetime
 
     from dissect.ntfs.mft import MftRecord
+
+
+class SecurityPrincipalRole(Enum):
+    """Identify where a SID occurs in a security descriptor."""
+
+    OWNER = "owner"
+    GROUP = "group"
+    SACL_ACE = "sacl_ace"
+    SACL_COMPOUND_SERVER = "sacl_compound_server"
+    DACL_ACE = "dacl_ace"
+    DACL_COMPOUND_SERVER = "dacl_compound_server"
+
+
+class IdentityResolutionStatus(Enum):
+    """Describe whether an external account list can uniquely name a SID."""
+
+    RESOLVED = "resolved"
+    UNMAPPED = "unmapped"
+    CONFLICTING = "conflicting"
+
+
+@dataclass(frozen=True, slots=True)
+class SecurityPrincipalReference:
+    """A SID as it appears at a specific location in a security descriptor."""
+
+    sid: str
+    role: SecurityPrincipalRole
+    acl_index: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AccountNameRecord:
+    """A name registration for a SID in an external account list."""
+
+    sid: str
+    name: str
+    registered_at: datetime
+    source: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.sid:
+            raise ValueError("Account name record requires a SID")
+        if not self.name:
+            raise ValueError("Account name record requires a name")
+        if self.registered_at.tzinfo is None:
+            raise ValueError("Account name registration time must be timezone-aware")
+
+
+@dataclass(frozen=True, slots=True)
+class PrincipalIdentity:
+    """The evidence-side SID reference and any external name registration."""
+
+    reference: SecurityPrincipalReference
+    status: IdentityResolutionStatus
+    account_records: tuple[AccountNameRecord, ...]
+
+    @property
+    def sid(self) -> str:
+        """Return the original SID from the security descriptor."""
+        return self.reference.sid
+
+    @property
+    def role(self) -> SecurityPrincipalRole:
+        """Return the role of the SID in the security descriptor."""
+        return self.reference.role
+
+    @property
+    def is_name_conflict(self) -> bool:
+        """Return whether external account records contain conflicting names for this SID."""
+        return self.status == IdentityResolutionStatus.CONFLICTING
+
+    @property
+    def account_name(self) -> str | None:
+        """Return the registered name only when the external mapping is unique."""
+        if self.status is not IdentityResolutionStatus.RESOLVED:
+            return None
+        return self.account_records[0].name
+
+    @property
+    def registered_at(self) -> datetime | None:
+        """Return the external registration time only when the mapping is unique."""
+        if self.status is not IdentityResolutionStatus.RESOLVED:
+            return None
+        return self.account_records[0].registered_at
+
+    @property
+    def conclusion(self) -> str:
+        """Return a safe report conclusion for this security principal."""
+        role = self.role.value
+        if self.status is IdentityResolutionStatus.RESOLVED:
+            return f"{role}: {self.account_name} ({self.sid})"
+        if self.status is IdentityResolutionStatus.CONFLICTING:
+            return f"{role}: {self.sid} (conflicting external account names)"
+        return f"{role}: {self.sid} (no external account name mapping)"
+
+
+class AccountRegistry:
+    """Store external SID-to-name registrations without changing descriptor evidence."""
+
+    def __init__(self, records: list[AccountNameRecord] | tuple[AccountNameRecord, ...] | None = None):
+        self._records: dict[str, list[AccountNameRecord]] = {}
+        for record in records or ():
+            self.add(record)
+
+    def add(self, record: AccountNameRecord) -> None:
+        """Add an external account name record.
+
+        Args:
+            record: The external SID name registration to add.
+        """
+        self._records.setdefault(record.sid.casefold(), []).append(record)
+
+    def records_for(self, sid: str) -> tuple[AccountNameRecord, ...]:
+        """Return all external registrations for a SID, including conflicting names."""
+        return tuple(self._records.get(sid.casefold(), ()))
+
+
+def resolve_principal(
+    reference: SecurityPrincipalReference, registry: AccountRegistry | None = None
+) -> PrincipalIdentity:
+    """Resolve a descriptor SID against an external account registry.
+
+    Args:
+        reference: The SID and its role in the parsed security descriptor.
+        registry: Optional external SID-to-name registrations.
+
+    Returns:
+        A principal identity that preserves the original SID and does not name conflicting or unmapped SIDs.
+    """
+    records = registry.records_for(reference.sid) if registry else ()
+    unique_names = {record.name for record in records}
+    if not records:
+        status = IdentityResolutionStatus.UNMAPPED
+    elif len(unique_names) == 1:
+        status = IdentityResolutionStatus.RESOLVED
+    else:
+        status = IdentityResolutionStatus.CONFLICTING
+
+    return PrincipalIdentity(reference=reference, status=status, account_records=records)
+
+
+@dataclass(frozen=True, slots=True)
+class SecurityIdentityReport:
+    """Report-ready security principals separated from external account evidence."""
+
+    principals: tuple[PrincipalIdentity, ...]
+
+    @property
+    def conclusions(self) -> tuple[str, ...]:
+        """Return safe report conclusions for every SID reference."""
+        return tuple(principal.conclusion for principal in self.principals)
+
+    @property
+    def sid_references(self) -> tuple[SecurityPrincipalReference, ...]:
+        """Return the original SID references from the security descriptor."""
+        return tuple(principal.reference for principal in self.principals)
+
+
+def build_security_identity_report(
+    descriptor: SecurityDescriptor, registry: AccountRegistry | None = None
+) -> SecurityIdentityReport:
+    """Build a report from parsed descriptor SIDs and optional external account records."""
+    return SecurityIdentityReport(
+        principals=tuple(resolve_principal(reference, registry) for reference in descriptor.principal_references())
+    )
 
 
 class Secure:
@@ -135,6 +303,26 @@ class SecurityDescriptor:
             fh.seek(offset + self.header.Dacl)
             self.dacl = ACL(fh)
 
+    def principal_references(self) -> tuple[SecurityPrincipalReference, ...]:
+        """Return every SID reference and the descriptor field that contains it."""
+        references: list[SecurityPrincipalReference] = []
+
+        if self.owner:
+            references.append(SecurityPrincipalReference(self.owner, SecurityPrincipalRole.OWNER))
+        if self.group:
+            references.append(SecurityPrincipalReference(self.group, SecurityPrincipalRole.GROUP))
+
+        for index, ace in enumerate(self.sacl.ace if self.sacl else ()):
+            references.extend(ace.principal_references(SecurityPrincipalRole.SACL_ACE, index))
+        for index, ace in enumerate(self.dacl.ace if self.dacl else ()):
+            references.extend(ace.principal_references(SecurityPrincipalRole.DACL_ACE, index))
+
+        return tuple(references)
+
+    def identity_report(self, registry: AccountRegistry | None = None) -> SecurityIdentityReport:
+        """Build a report that separates descriptor SIDs from external account names."""
+        return build_security_identity_report(self, registry)
+
 
 class ACL:
     """Parse an ACL from a file-like object.
@@ -230,7 +418,7 @@ class ACE:
     @property
     def is_compound_ace(self) -> bool:
         """Return whether this ACE is a compound ACE."""
-        return self.header.AceType in (ACE_TYPE.ACCESS_ALLOWED_COMPOUND,)
+        return self.header.AceType == ACE_TYPE.ACCESS_ALLOWED_COMPOUND
 
     @property
     def is_object_ace(self) -> bool:
@@ -245,3 +433,19 @@ class ACE:
             ACE_TYPE.SYSTEM_AUDIT_CALLBACK_OBJECT,
             ACE_TYPE.SYSTEM_ALARM_CALLBACK_OBJECT,
         )
+
+    def principal_references(
+        self, role: SecurityPrincipalRole, acl_index: int
+    ) -> tuple[SecurityPrincipalReference, ...]:
+        """Return the SID references contained by this ACE and their descriptor roles."""
+        references = []
+        if self.server_sid:
+            server_role = (
+                SecurityPrincipalRole.SACL_COMPOUND_SERVER
+                if role == SecurityPrincipalRole.SACL_ACE
+                else SecurityPrincipalRole.DACL_COMPOUND_SERVER
+            )
+            references.append(SecurityPrincipalReference(self.server_sid, server_role, acl_index))
+        if self.sid:
+            references.append(SecurityPrincipalReference(self.sid, role, acl_index))
+        return tuple(references)

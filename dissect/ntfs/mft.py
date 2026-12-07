@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from dissect.ntfs.index import IndexEntry
     from dissect.ntfs.ntfs import NTFS
+    from dissect.ntfs.secure import AccountRegistry, SecurityDescriptor, SecurityIdentityReport
     from dissect.ntfs.util import AttributeCollection
 
 
@@ -506,6 +507,22 @@ class MftRecord:
             name: The index name to open. For example, ``"$I30"``.
         """
         return Index(self, name)
+
+    def security_descriptor(self) -> SecurityDescriptor:
+        """Return the security descriptor referenced by this record.
+
+        Raises:
+            MftNotAvailableError: If this record is not attached to an NTFS volume.
+            FileNotFoundError: If the volume has no ``$Secure`` stream.
+        """
+        if not self.ntfs or not self.ntfs.secure:
+            raise MftNotAvailableError
+        standard_information = self.attributes[ATTRIBUTE_TYPE_CODE.STANDARD_INFORMATION][0]
+        return self.ntfs.secure.lookup(standard_information.security_id)
+
+    def identity_report(self, registry: AccountRegistry | None = None) -> SecurityIdentityReport:
+        """Build a security identity report for this record's security descriptor."""
+        return self.security_descriptor().identity_report(registry)
 
     def iterdir(self, dereference: bool = False, ignore_dos: bool = False) -> Iterator[IndexEntry | MftRecord]:
         """Yield directory entries of this record.
