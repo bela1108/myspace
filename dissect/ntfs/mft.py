@@ -180,6 +180,54 @@ class Mft:
                 break
 
 
+class PathWitness:
+    """A path that is corroborated by both an MFT attribute and a directory index entry.
+
+    A witness describes one hard link of a file. The :attr:`record` identifies the file content, while the
+    :attr:`parent`, :attr:`attribute` and :attr:`index_entry` identify the directory entry that grants access
+    to that content under :attr:`path`.
+    """
+
+    __slots__ = ("attribute", "index_entry", "parent", "path", "record")
+
+    def __init__(
+        self,
+        path: str,
+        record: MftRecord,
+        parent: MftRecord,
+        attribute: Attribute,
+        index_entry: IndexEntry,
+    ):
+        self.path = path
+        self.record = record
+        self.parent = parent
+        self.attribute = attribute
+        self.index_entry = index_entry
+
+    def __repr__(self) -> str:
+        return f"<PathWitness {self.path!r} -> {self.record!r}>"
+
+    @property
+    def name(self) -> str:
+        """Return the file name of this link."""
+        return self.attribute.file_name
+
+    @property
+    def entry(self) -> IndexEntry:
+        """Return the directory index entry that corroborates this link."""
+        return self.index_entry
+
+    @property
+    def content_identity(self) -> tuple[int, int] | None:
+        """Return the stable identity of the file content this link points to."""
+        return self.record.content_identity
+
+    @property
+    def link_identity(self) -> tuple[tuple[int, int] | None, str]:
+        """Return the identity of this link: its parent directory and case-folded name."""
+        return self.parent.content_identity, self.attribute.file_name.casefold()
+
+
 class MftRecord:
     """MFT record parsing and interaction.
 
@@ -202,6 +250,17 @@ class MftRecord:
         return False
 
     __hash__ = object.__hash__
+
+    @property
+    def content_identity(self) -> tuple[int, int] | None:
+        """Return the stable identity of the file content described by this record.
+
+        The MFT segment number and sequence number uniquely identify the file content. Paths and hard links are
+        attributes of that content and may be added or removed without changing this identity.
+        """
+        if self.segment is None or self.header is None:
+            return None
+        return self.segment, self.header.SequenceNumber
 
     @classmethod
     def from_fh(cls, fh: BinaryIO, offset: int, ntfs: NTFS | None = None) -> MftRecord:
@@ -323,7 +382,7 @@ class MftRecord:
         return [item[1] for item in sorted(result, key=itemgetter(0))]
 
     def full_path(self, ignore_dos: bool = False) -> str | None:
-        """Return the first full path, or ``None`` if this record has no file names.
+        """Return the first fully corroborated full path, or ``None`` if there is none.
 
         Args:
             ignore_dos: Ignore DOS file name entries.
@@ -332,19 +391,184 @@ class MftRecord:
         return paths[0] if paths else None
 
     def full_paths(self, ignore_dos: bool = False) -> list[str]:
-        """Return all full paths of this record.
+        """Return all fully corroborated full paths of this record.
+
+        Each path must be present both as a ``$FILE_NAME`` attribute in this record and as a matching entry in
+        the parent directory's ``$I30`` index. The sequence number of every parent in the path is also checked, so
+        stale references are not reported as existing links.
 
         Args:
             ignore_dos: Ignore DOS file name entries.
         """
-        result = []
+        return [witness.path for witness in self.path_witnesses(ignore_dos)]
 
-        for attr in self.attributes[ATTRIBUTE_TYPE_CODE.FILE_NAME]:
+    def path_witnesses(self, ignore_dos: bool = False) -> list[PathWitness]:
+        """Return the hard links of this record that have complete path evidence.
+
+        A link is only returned when its ``$FILE_NAME`` attribute is corroborated by the parent directory's
+        ``$I30`` index entry and all parent references in the path have matching sequence numbers. Parent
+        directories with more than one hard link contribute a single, deterministic path for this link instead
+        of multiplying it into several aliases.
+
+        Args:
+            ignore_dos: Ignore DOS file name entries.
+        """
+        attrs = sorted(
+            (
+                attr
+                for attr in self.attributes[ATTRIBUTE_TYPE_CODE.FILE_NAME]
+                if not ignore_dos or attr.flags != FILE_NAME_DOS
+            ),
+            key=lambda attr: attr.flags,
+        )
+
+        index_cache: dict[tuple[int, int], dict[str, list[IndexEntry]] | None] = {}
+        witnesses = []
+        seen_paths = set()
+
+        for attr in attrs:
+            result = self._resolve_attribute_witness(self, attr, ignore_dos, index_cache, set())
+            if result is None:
+                continue
+
+            path, parent, index_entry = result
+            path_key = path.casefold()
+            if path_key in seen_paths:
+                continue
+            seen_paths.add(path_key)
+            witnesses.append(PathWitness(path, self, parent, attr, index_entry))
+
+        return witnesses
+
+    def paths(self, ignore_dos: bool = False) -> list[str]:
+        """Return all fully corroborated full paths of this record.
+
+        This is an alias for :meth:`full_paths`.
+
+        Args:
+            ignore_dos: Ignore DOS file name entries.
+        """
+        return self.full_paths(ignore_dos)
+
+    def link_paths(self, ignore_dos: bool = False) -> list[str]:
+        """Return the path of every fully corroborated hard link of this record.
+
+        Args:
+            ignore_dos: Ignore DOS file name entries.
+        """
+        return self.full_paths(ignore_dos)
+
+    def _resolve_attribute_witness(
+        self,
+        record: MftRecord,
+        attr: Attribute,
+        ignore_dos: bool,
+        index_cache: dict[tuple[int, int], dict[str, list[IndexEntry]] | None],
+        seen: set[tuple[int, int]],
+    ) -> tuple[str, MftRecord, IndexEntry] | None:
+        """Resolve one ``$FILE_NAME`` attribute to a fully corroborated path."""
+        link = self._get_verified_link(record, attr, index_cache)
+        if link is None:
+            return None
+
+        parent, index_entry = link
+        parent_path = self._resolve_record_path(parent, ignore_dos, index_cache, seen)
+        if parent_path is None:
+            return None
+
+        path = f"{parent_path}\\{attr.file_name}" if parent_path else attr.file_name
+        return path, parent, index_entry
+
+    def _resolve_record_path(
+        self,
+        record: MftRecord,
+        ignore_dos: bool,
+        index_cache: dict[tuple[int, int], dict[str, list[IndexEntry]] | None],
+        seen: set[tuple[int, int]],
+    ) -> str | None:
+        """Resolve the directory path for a record using only corroborated parent links."""
+        if record.segment == FILE_NUMBER_ROOT:
+            return ""
+
+        identity = record.content_identity
+        if identity is None or identity in seen:
+            return None
+
+        seen.add(identity)
+        candidates = []
+
+        for attr in record.attributes[ATTRIBUTE_TYPE_CODE.FILE_NAME]:
             if ignore_dos and attr.flags == FILE_NAME_DOS:
                 continue
-            result.append((attr.flags, attr.full_path()))
+            result = self._resolve_attribute_witness(record, attr, ignore_dos, index_cache, seen)
+            if result is not None:
+                candidates.append(result[0])
 
-        return [item[1] for item in sorted(result, key=itemgetter(0))]
+        seen.remove(identity)
+        return min(candidates, key=lambda path: (path.casefold(), path)) if candidates else None
+
+    def _get_verified_link(
+        self,
+        record: MftRecord,
+        attr: Attribute,
+        index_cache: dict[tuple[int, int], dict[str, list[IndexEntry]] | None],
+    ) -> tuple[MftRecord, IndexEntry] | None:
+        """Corroborate a ``$FILE_NAME`` attribute with its parent directory index."""
+        if not self.ntfs or not self.ntfs.mft:
+            return None
+
+        parent_ref = attr.attr.ParentDirectory
+        parent_segment = segment_reference(parent_ref)
+
+        try:
+            parent = self.ntfs.mft.get(parent_segment)
+        except (Error, EOFError):
+            return None
+
+        if not _reference_matches(parent, parent_ref):
+            return None
+
+        entries = self._get_index_entries(parent, index_cache)
+        if entries is None:
+            return None
+
+        name = attr.file_name.casefold()
+        for entry in entries.get(name, []):
+            if not _reference_matches(record, entry.header.FileReference):
+                continue
+
+            entry_attr = entry.attribute
+            if entry_attr is None or not _reference_matches(parent, entry_attr.ParentDirectory):
+                continue
+
+            return parent, entry
+
+        return None
+
+    def _get_index_entries(
+        self,
+        parent: MftRecord,
+        index_cache: dict[tuple[int, int], dict[str, list[IndexEntry]] | None],
+    ) -> dict[str, list[IndexEntry]] | None:
+        """Read and cache a directory's ``$I30`` entries by case-folded file name."""
+        identity = parent.content_identity
+        if identity is None:
+            return None
+        if identity in index_cache:
+            return index_cache[identity]
+
+        try:
+            entries = {}
+            for entry in parent.index("$I30").entries():
+                entry_attr = entry.attribute
+                if entry_attr is None:
+                    continue
+                entries.setdefault(entry_attr.file_name.casefold(), []).append(entry)
+        except Exception:
+            entries = None
+
+        index_cache[identity] = entries
+        return entries
 
     def is_dir(self) -> bool:
         """Return whether this record is a directory."""
@@ -542,3 +766,10 @@ class MftRecord:
                 result[filename] = entry
 
         return result
+
+
+def _reference_matches(record: MftRecord, reference: c_ntfs._MFT_SEGMENT_REFERENCE) -> bool:
+    """Return whether a record matches the segment and sequence of a reference."""
+    if record.segment is None or record.header is None:
+        return False
+    return record.segment == segment_reference(reference) and record.header.SequenceNumber == reference.SequenceNumber
