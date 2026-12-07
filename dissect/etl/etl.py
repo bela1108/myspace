@@ -214,6 +214,14 @@ class EventRecord:
     def aligned_size(self) -> int:
         return (self.size + 7) & 0xFFFFFFF8
 
+    def export(self) -> dict[str, Any]:
+        """Export the record header and parsed event values."""
+        return {
+            "provider_id": self.header.provider_id,
+            "timestamp": self.header.timestamp,
+            "event": self.event.event_values(),
+        }
+
     def __repr__(self) -> str:
         return "<EventRecord>"
 
