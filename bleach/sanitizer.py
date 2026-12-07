@@ -213,6 +213,10 @@ def attribute_filter_factory(attributes):
     function appropriate to the attributes value. One nice thing about this is
     that there's less if/then shenanigans in the ``allow_token`` method.
 
+    Callable filters take ``(tag, attr, value)`` and return ``True`` to keep
+    the attribute as-is, ``False`` to drop it, or a string to keep the
+    attribute with the returned value.
+
     """
     if callable(attributes):
         return attributes
@@ -548,8 +552,14 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
                 #
                 # NOTE(willkg): We pass in the attribute name--not a namespaced
                 # name.
-                if not self.attr_filter(token["name"], name, val):
+                filter_result = self.attr_filter(token["name"], name, val)
+                if not filter_result:
                     continue
+
+                # If the filter returns a string, keep the attribute but
+                # replace its value with the returned one
+                if isinstance(filter_result, str):
+                    val = filter_result
 
                 # Drop attributes with uri values that use a disallowed protocol
                 # Sanitize attributes with uri values

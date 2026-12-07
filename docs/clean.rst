@@ -202,6 +202,48 @@ attributes for specified tags:
    attribute value. Now it takes a tag, an attribute name and an attribute
    value.
 
+A callable can also return a string to keep the attribute with a rewritten
+value. This is useful for attributes that carry a list of values, like
+``srcset``.
+
+
+Validating srcset candidates
+----------------------------
+
+``bleach.srcset.SrcsetApprovalPolicy`` is an attribute policy that validates
+``srcset`` candidates against a local approval manifest. Only derived images
+with an approval record are delivered in the final ``srcset``.
+
+The manifest is an iterable of ``(url, descriptor)`` records. A record with
+a ``None`` descriptor approves the url as a plain ``src`` fallback.
+Candidates without an approval record are dropped. If the remaining approved
+candidates have conflicting (duplicate) descriptors, the whole ``srcset``
+attribute is dropped, while the fallback ``src`` is still judged on its own
+approval record.
+
+For example:
+
+.. doctest::
+
+   >>> import bleach
+   >>> from bleach.srcset import SrcsetApprovalPolicy
+
+   >>> policy = SrcsetApprovalPolicy([
+   ...     ('/attachments/cat-480.jpg', '480w'),
+   ...     ('/attachments/cat-960.jpg', '960w'),
+   ...     ('/attachments/cat-480.jpg', None),
+   ... ])
+
+   >>> bleach.clean(
+   ...    '<img src="/attachments/cat-480.jpg"'
+   ...    ' srcset="/attachments/cat-480.jpg 480w,'
+   ...    ' /attachments/cat-960.jpg 960w,'
+   ...    ' /attachments/cat-1440.jpg 1440w">',
+   ...    tags={'img'},
+   ...    attributes={'img': policy},
+   ... )
+   '<img src="/attachments/cat-480.jpg" srcset="/attachments/cat-480.jpg 480w, /attachments/cat-960.jpg 960w">'
+
 
 Allowed protocols (``protocols``)
 =================================
