@@ -17,7 +17,13 @@ from xml.etree.ElementTree import tostring
 import importlib
 
 
-from .common import DTDForbidden, EntitiesForbidden, ExternalReferenceForbidden
+from .common import (
+    DTDForbidden,
+    EntitiesForbidden,
+    ExternalReferenceForbidden,
+    guard_event_stream,
+    record_decisions,
+)
 
 __origin__ = "xml.etree.ElementTree"
 
@@ -119,7 +125,14 @@ class DefusedXMLParser(_XMLParser):
 XMLTreeBuilder = XMLParse = XMLParser = DefusedXMLParser
 
 
-def parse(source, parser=None, forbid_dtd=False, forbid_entities=True, forbid_external=True):
+def parse(
+    source,
+    parser=None,
+    forbid_dtd=False,
+    forbid_entities=True,
+    forbid_external=True,
+    decision_sink=None,
+):
     if parser is None:
         parser = DefusedXMLParser(
             target=_TreeBuilder(),
@@ -127,7 +140,7 @@ def parse(source, parser=None, forbid_dtd=False, forbid_entities=True, forbid_ex
             forbid_entities=forbid_entities,
             forbid_external=forbid_external,
         )
-    return _parse(source, parser)
+    return record_decisions("elementtree", decision_sink, lambda: _parse(source, parser))
 
 
 def iterparse(
@@ -137,6 +150,7 @@ def iterparse(
     forbid_dtd=False,
     forbid_entities=True,
     forbid_external=True,
+    decision_sink=None,
 ):
     if parser is None:
         parser = DefusedXMLParser(
@@ -145,33 +159,45 @@ def iterparse(
             forbid_entities=forbid_entities,
             forbid_external=forbid_external,
         )
-    return _iterparse(source, events, parser)
+    return guard_event_stream(
+        "elementtree", decision_sink, _iterparse(source, events, parser)
+    )
 
 
-def fromstring(text, forbid_dtd=False, forbid_entities=True, forbid_external=True):
+def fromstring(text, forbid_dtd=False, forbid_entities=True, forbid_external=True, decision_sink=None):
     parser = DefusedXMLParser(
         target=_TreeBuilder(),
         forbid_dtd=forbid_dtd,
         forbid_entities=forbid_entities,
         forbid_external=forbid_external,
     )
-    parser.feed(text)
-    return parser.close()
+
+    def _parse_text():
+        parser.feed(text)
+        return parser.close()
+
+    return record_decisions("elementtree", decision_sink, _parse_text)
 
 
 XML = fromstring
 
 
-def fromstringlist(sequence, forbid_dtd=False, forbid_entities=True, forbid_external=True):
+def fromstringlist(
+    sequence, forbid_dtd=False, forbid_entities=True, forbid_external=True, decision_sink=None
+):
     parser = DefusedXMLParser(
         target=_TreeBuilder(),
         forbid_dtd=forbid_dtd,
         forbid_entities=forbid_entities,
         forbid_external=forbid_external,
     )
-    for text in sequence:
-        parser.feed(text)
-    return parser.close()
+
+    def _parse_sequence():
+        for text in sequence:
+            parser.feed(text)
+        return parser.close()
+
+    return record_decisions("elementtree", decision_sink, _parse_sequence)
 
 
 __all__ = [

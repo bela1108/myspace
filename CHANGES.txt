@@ -1,6 +1,15 @@
 Changelog
 =========
 
+unreleased
+----------
+
+- Add optional decision events (decision_sink) to the SAX, DOM and
+  ElementTree parse functions.  The content-free DecisionEvent records
+  distinguish rule_triggered security rejections from handler_stopped
+  and input_incomplete outcomes, and are comparable across backends.
+
+
 defusedxml 0.8.0
 ----------------
 

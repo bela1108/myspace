@@ -10,7 +10,12 @@ from __future__ import print_function, absolute_import
 from xml.dom.expatbuilder import ExpatBuilder as _ExpatBuilder
 from xml.dom.expatbuilder import Namespaces as _Namespaces
 
-from .common import DTDForbidden, EntitiesForbidden, ExternalReferenceForbidden
+from .common import (
+    DTDForbidden,
+    EntitiesForbidden,
+    ExternalReferenceForbidden,
+    record_decisions,
+)
 
 __origin__ = "xml.dom.expatbuilder"
 
@@ -67,7 +72,14 @@ class DefusedExpatBuilderNS(_Namespaces, DefusedExpatBuilder):
         self._initNamespaces()
 
 
-def parse(file, namespaces=True, forbid_dtd=False, forbid_entities=True, forbid_external=True):
+def parse(
+    file,
+    namespaces=True,
+    forbid_dtd=False,
+    forbid_entities=True,
+    forbid_external=True,
+    decision_sink=None,
+):
     """Parse a document, returning the resulting Document node.
 
     'file' may be either a file name or an open file object.
@@ -83,16 +95,21 @@ def parse(file, namespaces=True, forbid_dtd=False, forbid_entities=True, forbid_
     if isinstance(file, str):
         fp = open(file, "rb")
         try:
-            result = builder.parseFile(fp)
+            result = record_decisions("dom", decision_sink, lambda: builder.parseFile(fp))
         finally:
             fp.close()
     else:
-        result = builder.parseFile(file)
+        result = record_decisions("dom", decision_sink, lambda: builder.parseFile(file))
     return result
 
 
 def parseString(
-    string, namespaces=True, forbid_dtd=False, forbid_entities=True, forbid_external=True
+    string,
+    namespaces=True,
+    forbid_dtd=False,
+    forbid_entities=True,
+    forbid_external=True,
+    decision_sink=None,
 ):
     """Parse a document from a string, returning the resulting
     Document node.
@@ -104,4 +121,4 @@ def parseString(
     builder = build_builder(
         forbid_dtd=forbid_dtd, forbid_entities=forbid_entities, forbid_external=forbid_external
     )
-    return builder.parseString(string)
+    return record_decisions("dom", decision_sink, lambda: builder.parseString(string))

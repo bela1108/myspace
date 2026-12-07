@@ -11,6 +11,7 @@ from xml.sax import InputSource as _InputSource
 from xml.sax import ErrorHandler as _ErrorHandler
 
 from . import expatreader
+from .common import record_decisions
 
 __origin__ = "xml.sax"
 
@@ -22,6 +23,7 @@ def parse(
     forbid_dtd=False,
     forbid_entities=True,
     forbid_external=True,
+    decision_sink=None,
 ):
     parser = make_parser()
     parser.setContentHandler(handler)
@@ -29,7 +31,7 @@ def parse(
     parser.forbid_dtd = forbid_dtd
     parser.forbid_entities = forbid_entities
     parser.forbid_external = forbid_external
-    parser.parse(source)
+    record_decisions("sax", decision_sink, lambda: parser.parse(source))
 
 
 def parseString(
@@ -39,6 +41,7 @@ def parseString(
     forbid_dtd=False,
     forbid_entities=True,
     forbid_external=True,
+    decision_sink=None,
 ):
     from io import BytesIO
 
@@ -53,7 +56,7 @@ def parseString(
 
     inpsrc = _InputSource()
     inpsrc.setByteStream(BytesIO(string))
-    parser.parse(inpsrc)
+    record_decisions("sax", decision_sink, lambda: parser.parse(inpsrc))
 
 
 def make_parser(parser_list=[]):

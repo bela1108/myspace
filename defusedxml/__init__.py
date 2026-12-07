@@ -10,12 +10,15 @@ from __future__ import print_function, absolute_import
 import warnings
 
 from .common import (
+    Decision,
+    DecisionEvent,
     DefusedXmlException,
     DTDForbidden,
     EntitiesForbidden,
     ExternalReferenceForbidden,
     NotSupportedError,
     _apply_defusing,
+    record_decisions,
 )
 
 
@@ -60,9 +63,12 @@ def defuse_stdlib():
 __version__ = "0.8.0rc2"
 
 __all__ = [
+    "Decision",
+    "DecisionEvent",
     "DefusedXmlException",
     "DTDForbidden",
     "EntitiesForbidden",
     "ExternalReferenceForbidden",
     "NotSupportedError",
+    "record_decisions",
 ]

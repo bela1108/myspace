@@ -9,6 +9,7 @@ from unittest import mock
 
 from xml.etree import ElementTree as orig_elementtree
 from xml.etree.ElementTree import Element as ElementBeforeImport
+from xml.sax import ContentHandler
 from xml.sax.saxutils import XMLGenerator
 from xml.sax import SAXParseException
 from pyexpat import ExpatError
@@ -16,6 +17,8 @@ from pyexpat import ExpatError
 from defusedxml import ElementTree, minidom, pulldom, sax, xmlrpc, expatreader
 from defusedxml import defuse_stdlib
 from defusedxml import (
+    Decision,
+    DecisionEvent,
     DTDForbidden,
     EntitiesForbidden,
     ExternalReferenceForbidden,
@@ -579,6 +582,259 @@ class TestDefusedGzip(DefusedTestCase):
             self.decode_response(response, 4095, 8192)
 
 
+class _CallerStopped(Exception):
+    """Simulates a caller or handler that aborts parsing on purpose."""
+
+
+class _StoppingSaxHandler(ContentHandler):
+    def startElement(self, name, attrs):
+        raise _CallerStopped(name)
+
+
+class _StoppingTarget:
+    def start(self, tag, attrs):
+        raise _CallerStopped(tag)
+
+    def end(self, tag):
+        pass
+
+    def data(self, data):
+        pass
+
+    def close(self):
+        return None
+
+
+class _FailingReader:
+    """File-like object whose owner stops feeding after one chunk."""
+
+    def __init__(self, data):
+        self._first = data[:16]
+        self._stopped = False
+
+    def read(self, size=-1):
+        if not self._stopped:
+            self._stopped = True
+            return self._first
+        raise _CallerStopped("caller stopped reading")
+
+
+class TestDecisionEvents(DefusedTestCase):
+    """Optional decision events for SAX, DOM and ElementTree intakes.
+
+    The same offline material is fed through three input paths per
+    backend: complete (hits a security rule), truncated (incomplete
+    input) and caller-stopped (handler aborts on purpose).
+    """
+
+    secret = "s3cr3t-restricted-value"
+    material = (
+        b'<?xml version="1.0"?>\n'
+        b"<!DOCTYPE exhibit [\n"
+        b'  <!ENTITY payload "' + secret.encode("ascii") + b'">\n'
+        b"]>\n"
+        b"<exhibit>&payload;</exhibit>\n"
+    )
+    truncated = material[:40]
+    benign = b"<exhibit><item>1</item></exhibit>"
+
+    backends = ("sax", "dom", "elementtree")
+
+    def _parse(self, backend, data, sink, **kwargs):
+        if backend == "sax":
+            handler = kwargs.get("handler") or ContentHandler()
+            sax.parseString(data, handler, decision_sink=sink)
+        elif backend == "dom":
+            source = kwargs.get("source")
+            if source is not None:
+                minidom.parse(source, decision_sink=sink)
+            else:
+                minidom.parseString(data, decision_sink=sink)
+        elif backend == "elementtree":
+            target = kwargs.get("target")
+            if target is not None:
+                parser = ElementTree.DefusedXMLParser(target=target)
+                ElementTree.parse(io.BytesIO(data), parser=parser, decision_sink=sink)
+            else:
+                ElementTree.fromstring(data, decision_sink=sink)
+        else:  # pragma: no cover
+            raise AssertionError(backend)
+
+    def _run_path(self, backend, path):
+        events = []
+        exc = None
+        try:
+            if path == "complete":
+                self._parse(backend, self.material, events)
+            elif path == "truncated":
+                self._parse(backend, self.truncated, events)
+            elif path == "caller_stopped":
+                if backend == "sax":
+                    self._parse(backend, self.benign, events, handler=_StoppingSaxHandler())
+                elif backend == "dom":
+                    self._parse(
+                        backend, None, events, source=_FailingReader(self.benign)
+                    )
+                else:
+                    self._parse(backend, self.benign, events, target=_StoppingTarget())
+            else:  # pragma: no cover
+                raise AssertionError(path)
+        except Exception as error:
+            exc = error
+        return events, exc
+
+    def test_complete_input_records_rule_triggered(self):
+        for backend in self.backends:
+            with self.subTest(backend=backend):
+                events, exc = self._run_path(backend, "complete")
+                self.assertIsInstance(exc, EntitiesForbidden)
+                self.assertEqual(
+                    events,
+                    [
+                        DecisionEvent(
+                            backend,
+                            Decision.RULE_TRIGGERED,
+                            "entities",
+                            "EntitiesForbidden",
+                        )
+                    ],
+                )
+
+    def test_truncated_input_records_input_incomplete(self):
+        expected_errors = {
+            "sax": SAXParseException,
+            "dom": ExpatError,
+            "elementtree": orig_elementtree.ParseError,
+        }
+        for backend in self.backends:
+            with self.subTest(backend=backend):
+                events, exc = self._run_path(backend, "truncated")
+                self.assertIsInstance(exc, expected_errors[backend])
+                self.assertEqual(
+                    events,
+                    [
+                        DecisionEvent(
+                            backend,
+                            Decision.INPUT_INCOMPLETE,
+                            None,
+                            type(exc).__name__,
+                        )
+                    ],
+                )
+
+    def test_caller_stopped_records_handler_stopped(self):
+        for backend in self.backends:
+            with self.subTest(backend=backend):
+                events, exc = self._run_path(backend, "caller_stopped")
+                self.assertIsInstance(exc, _CallerStopped)
+                self.assertEqual(
+                    events,
+                    [
+                        DecisionEvent(
+                            backend,
+                            Decision.HANDLER_STOPPED,
+                            None,
+                            "_CallerStopped",
+                        )
+                    ],
+                )
+
+    def test_decision_records_identify_security_rejections(self):
+        records = {}
+        for backend in self.backends:
+            for path in ("complete", "truncated", "caller_stopped"):
+                events, _ = self._run_path(backend, path)
+                self.assertEqual(len(events), 1)
+                records[(backend, path)] = events[0]
+
+        rejections = [
+            key for key, event in records.items() if event.decision == Decision.RULE_TRIGGERED
+        ]
+        self.assertEqual(
+            sorted(rejections), sorted((backend, "complete") for backend in self.backends)
+        )
+        for backend in self.backends:
+            self.assertEqual(
+                records[(backend, "truncated")].decision, Decision.INPUT_INCOMPLETE
+            )
+            self.assertEqual(
+                records[(backend, "caller_stopped")].decision, Decision.HANDLER_STOPPED
+            )
+
+    def test_events_carry_no_restricted_values(self):
+        for backend in self.backends:
+            for path in ("complete", "truncated", "caller_stopped"):
+                events, _ = self._run_path(backend, path)
+                for event in events:
+                    rendered = repr(event)
+                    self.assertNotIn(self.secret, rendered)
+                    self.assertNotIn("exhibit", rendered)
+                    self.assertNotIn("payload", rendered)
+
+    def test_completed_records_completed(self):
+        for backend in self.backends:
+            with self.subTest(backend=backend):
+                events = []
+                self._parse(backend, self.benign, events)
+                self.assertEqual(
+                    events, [DecisionEvent(backend, Decision.COMPLETED, None, None)]
+                )
+
+    def test_malformed_complete_input_records_parse_error(self):
+        for backend in self.backends:
+            with self.subTest(backend=backend):
+                events = []
+                with self.assertRaises(Exception):
+                    self._parse(backend, b"<a></b>", events)
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0].decision, Decision.PARSE_ERROR)
+
+    def test_exception_chain_compatible_with_caller_logic(self):
+        events = []
+        try:
+            self._parse("elementtree", self.material, events)
+        except EntitiesForbidden as exc:
+            # original exception object is re-raised unchanged
+            self.assertIsNone(exc.__cause__)
+            self.assertEqual(exc.value, self.secret)
+            self.assertEqual(exc.name, "payload")
+        else:
+            self.fail("EntitiesForbidden not raised")
+        # DefusedXmlException is a ValueError, existing callers keep working
+        with self.assertRaises(ValueError):
+            self._parse("sax", self.material, [])
+        # sink=None (default) preserves the legacy behaviour exactly
+        with self.assertRaises(EntitiesForbidden):
+            sax.parseString(self.material, ContentHandler())
+        with self.assertRaises(EntitiesForbidden):
+            minidom.parseString(self.material)
+        with self.assertRaises(EntitiesForbidden):
+            ElementTree.fromstring(self.material)
+
+    def test_sink_may_be_a_callable(self):
+        events = []
+        ElementTree.fromstring(self.benign, decision_sink=events.append)
+        collected = []
+        ElementTree.fromstring(self.benign, decision_sink=collected.append)
+        self.assertEqual(events, collected)
+        calls = []
+        ElementTree.fromstring(self.benign, decision_sink=lambda event: calls.append(event))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].decision, Decision.COMPLETED)
+
+    def test_iterparse_emits_decisions(self):
+        events = []
+        iterator = ElementTree.iterparse(io.BytesIO(self.material), decision_sink=events)
+        with self.assertRaises(EntitiesForbidden):
+            list(iterator)
+        self.assertEqual(events[0].decision, Decision.RULE_TRIGGERED)
+
+        events = []
+        iterator = ElementTree.iterparse(io.BytesIO(self.benign), decision_sink=events)
+        self.assertEqual(len(list(iterator)), 2)
+        self.assertEqual(events, [DecisionEvent("elementtree", Decision.COMPLETED)])
+
+
 def test_main():
     suite = unittest.TestSuite()
     cls = [
@@ -591,6 +847,7 @@ def test_main():
         TestDefusedLxml,
         TestXmlRpc,
         TestDefusedGzip,
+        TestDecisionEvents,
     ]
     for c in cls:
         suite.addTest(unittest.defaultTestLoader.loadTestsFromTestCase(c))

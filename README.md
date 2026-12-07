@@ -337,6 +337,30 @@ parse(), parseString(), DefusedExpatBuilder, DefusedExpatBuilderNS
 
 parse(), parseString()
 
+### Decision events (optional audit mode)
+
+The parse functions of defusedxml.sax, defusedxml.minidom /
+defusedxml.expatbuilder and defusedxml.ElementTree accept an optional
+decision_sink argument. When a sink (a list or a callable) is given,
+exactly one DecisionEvent is emitted per parse, so compliance tooling
+can tell why a document was rejected instead of logging a generic
+format error:
+
+- rule_triggered: a defusing rule fired (rule is dtd, entities or
+  external); this is a genuine security rejection.
+- input_incomplete: the input ended before the document was complete
+  (truncated upload).
+- handler_stopped: the caller's handler or target aborted the parse.
+- parse_error: any other well-formedness error.
+- completed: the document parsed successfully.
+
+Decision events are comparable across the SAX, DOM and ElementTree
+backends. They never contain source document content or restricted
+field values (such as entity replacement text); the error field holds
+only the exception class name. The original exception is re-raised
+unchanged, so existing try/except logic and exception chaining are
+unaffected. With decision_sink=None (the default) nothing is recorded.
+
 ### defusedxml.pulldom
 
 parse(), parseString()

@@ -10,12 +10,19 @@ from __future__ import print_function, absolute_import
 from xml.dom.minidom import _do_pulldom_parse
 from . import expatbuilder as _expatbuilder
 from . import pulldom as _pulldom
+from .common import record_decisions
 
 __origin__ = "xml.dom.minidom"
 
 
 def parse(
-    file, parser=None, bufsize=None, forbid_dtd=False, forbid_entities=True, forbid_external=True
+    file,
+    parser=None,
+    bufsize=None,
+    forbid_dtd=False,
+    forbid_entities=True,
+    forbid_external=True,
+    decision_sink=None,
 ):
     """Parse a file into a DOM by filename or file object."""
     if parser is None and not bufsize:
@@ -24,23 +31,33 @@ def parse(
             forbid_dtd=forbid_dtd,
             forbid_entities=forbid_entities,
             forbid_external=forbid_external,
+            decision_sink=decision_sink,
         )
     else:
-        return _do_pulldom_parse(
-            _pulldom.parse,
-            (file,),
-            {
-                "parser": parser,
-                "bufsize": bufsize,
-                "forbid_dtd": forbid_dtd,
-                "forbid_entities": forbid_entities,
-                "forbid_external": forbid_external,
-            },
+        return record_decisions(
+            "dom",
+            decision_sink,
+            lambda: _do_pulldom_parse(
+                _pulldom.parse,
+                (file,),
+                {
+                    "parser": parser,
+                    "bufsize": bufsize,
+                    "forbid_dtd": forbid_dtd,
+                    "forbid_entities": forbid_entities,
+                    "forbid_external": forbid_external,
+                },
+            ),
         )
 
 
 def parseString(
-    string, parser=None, forbid_dtd=False, forbid_entities=True, forbid_external=True
+    string,
+    parser=None,
+    forbid_dtd=False,
+    forbid_entities=True,
+    forbid_external=True,
+    decision_sink=None,
 ):
     """Parse a file into a DOM from a string."""
     if parser is None:
@@ -49,15 +66,20 @@ def parseString(
             forbid_dtd=forbid_dtd,
             forbid_entities=forbid_entities,
             forbid_external=forbid_external,
+            decision_sink=decision_sink,
         )
     else:
-        return _do_pulldom_parse(
-            _pulldom.parseString,
-            (string,),
-            {
-                "parser": parser,
-                "forbid_dtd": forbid_dtd,
-                "forbid_entities": forbid_entities,
-                "forbid_external": forbid_external,
-            },
+        return record_decisions(
+            "dom",
+            decision_sink,
+            lambda: _do_pulldom_parse(
+                _pulldom.parseString,
+                (string,),
+                {
+                    "parser": parser,
+                    "forbid_dtd": forbid_dtd,
+                    "forbid_entities": forbid_entities,
+                    "forbid_external": forbid_external,
+                },
+            ),
         )
