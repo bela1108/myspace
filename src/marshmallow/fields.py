@@ -29,6 +29,7 @@ else:
     MonkeyPatch.patch_fromisoformat()
 
 from marshmallow import class_registry, types, utils, validate
+from marshmallow import usage as ma_usage
 from marshmallow.constants import missing as missing_
 from marshmallow.exceptions import (
     StringNotCollectionError,
@@ -93,6 +94,11 @@ class _BaseFieldKwargs(typing.TypedDict, total=False):
     dump_default: typing.Any
     data_key: str | None
     attribute: str | None
+    usage: str | typing.Iterable[str] | None
+    source: str | None
+    sources: typing.Iterable[str] | None
+    aggregate: str | None
+    pending: bool
     validate: types.Validator | typing.Iterable[types.Validator] | None
     pre_load: types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None
     post_load: types.PostLoadCallable | typing.Iterable[types.PostLoadCallable] | None
@@ -160,6 +166,21 @@ class Field(typing.Generic[_InternalT]):
         HTTP API, this effectively marks the field as "read-only".
     :param error_messages: Overrides for `Field.default_error_messages`.
     :param metadata: Extra information to be stored as field metadata.
+    :param usage: Profiles this field may be published to, e.g. "internal"
+        or ("internal", "operations"). None means unclassified: the value
+        stays pending review and is not published to a narrower profile.
+        This is evaluated only when Schema.dump is called with a
+        usage/purpose/audience argument.
+    :param source: Internal attribute that provides this value. Defaults to
+        attribute or the field name. data_key is display-only and never
+        affects provenance.
+    :param sources: Explicit provenance for computed fields. A computed field
+        without a declared source remains pending.
+    :param aggregate: Name of a registered aggregation rule. Only registered
+        rules may lift a value derived from restricted sources into a
+        publishable profile.
+    :param pending: Force this entry to stay pending review regardless of
+        other metadata.
 
     .. versionchanged:: 3.0.0b8
         Add ``data_key`` parameter for specifying the key in the input and
@@ -196,6 +217,11 @@ class Field(typing.Generic[_InternalT]):
         dump_default: typing.Any = missing_,
         data_key: str | None = None,
         attribute: str | None = None,
+        usage: str | typing.Iterable[str] | None = None,
+        source: str | None = None,
+        sources: typing.Iterable[str] | None = None,
+        aggregate: str | None = None,
+        pending: bool = False,
         validate: types.Validator | typing.Iterable[types.Validator] | None = None,
         pre_load: (
             types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None
@@ -215,6 +241,13 @@ class Field(typing.Generic[_InternalT]):
 
         self.attribute = attribute
         self.data_key = data_key
+        self.usage = usage
+        self.usage_labels = ma_usage.normalize_usage(usage)
+        self.source = source
+        self._source_explicit = source is not None or attribute is not None
+        self.sources = tuple(sources) if sources is not None else ()
+        self.aggregate = aggregate
+        self.pending = bool(pending)
         self.validate = validate
         self.validators = self._normalize_processors(validate, param="validate")
         self.pre_load = self._normalize_processors(pre_load, param="pre_load")
@@ -230,6 +263,18 @@ class Field(typing.Generic[_InternalT]):
         self.required = required
 
         metadata = metadata or {}
+        if self.usage is None and metadata.get("usage") is not None:
+            self.usage = metadata["usage"]
+            self.usage_labels = ma_usage.normalize_usage(self.usage)
+        if self.source is None and metadata.get("source") is not None:
+            self.source = metadata["source"]
+            self._source_explicit = True
+        if not self.sources and metadata.get("sources") is not None:
+            self.sources = tuple(metadata["sources"])
+        if self.aggregate is None and metadata.get("aggregate") is not None:
+            self.aggregate = metadata["aggregate"]
+        if not self.pending and metadata.get("pending"):
+            self.pending = True
         self.metadata = metadata
         # Collect default error message from self and parent classes
         messages: types.ErrorMessages = {}
@@ -412,6 +457,21 @@ class Field(typing.Generic[_InternalT]):
         self.root = self.root or (
             self.parent.root if isinstance(self.parent, Field) else self.parent
         )
+        if self.source is None and self._CHECK_ATTRIBUTE:
+            # Provenance is the internal attribute, never the display key.  An
+            # attribute alias therefore keeps the permission of the source it
+            # reads even when data_key is a new display name.
+            self.source = self.attribute or field_name
+
+    @property
+    def declared_sources(self) -> tuple[str, ...]:
+        """The internal sources this field's value can be explained by."""
+
+        if self.sources:
+            return self.sources
+        if self.source:
+            return (self.source,)
+        return ()
 
     def _serialize(
         self, value: _InternalT | None, attr: str | None, obj: typing.Any, **kwargs
@@ -627,7 +687,13 @@ class Nested(Field):
         if nested_obj is None:
             return None
         many = schema.many or self.many
-        return schema.dump(nested_obj, many=many)
+        # A nested object keeps its own provenance.  Propagate the usage profile
+        # so restricted children are filtered independently of the display key
+        # chosen by the parent.
+        profile = kwargs.get("_usage_profile")
+        if profile is None:
+            return schema.dump(nested_obj, many=many)
+        return schema.dump(nested_obj, many=many, usage=profile)
 
     def _test_collection(self, value: typing.Any) -> None:
         many = self.schema.many or self.many

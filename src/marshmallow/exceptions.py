@@ -56,6 +56,32 @@ class ValidationError(MarshmallowError):
         return self.messages
 
 
+class UsageError(ValidationError):
+    """Raised when an output cannot be produced under a usage profile.
+
+    Usage profiles are opt-in.  An unclassified value is never published to a
+    narrower profile; it is left pending review instead.  The error deliberately
+    carries no source data so that restricted values cannot leak through an
+    exception context.
+    """
+
+    def __init__(
+        self,
+        message: str | list | dict,
+        field_name: str = SCHEMA,
+        **kwargs: typing.Any,
+    ):
+        kwargs.pop("data", None)
+        kwargs.pop("valid_data", None)
+        super().__init__(
+            message,
+            field_name=field_name,
+            data=None,
+            valid_data=None,
+            **kwargs,
+        )
+
+
 class RegistryError(NameError):
     """Raised when an invalid operation is performed on the serializer
     class registry.

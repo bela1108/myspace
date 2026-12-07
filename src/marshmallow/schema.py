@@ -20,6 +20,7 @@ from itertools import zip_longest
 
 from marshmallow import class_registry, types
 from marshmallow import fields as ma_fields
+from marshmallow import usage as ma_usage
 from marshmallow.constants import EXCLUDE, INCLUDE, RAISE, missing
 from marshmallow.decorators import (
     POST_DUMP,
@@ -30,7 +31,12 @@ from marshmallow.decorators import (
     VALIDATES_SCHEMA,
 )
 from marshmallow.error_store import ErrorStore
-from marshmallow.exceptions import SCHEMA, StringNotCollectionError, ValidationError
+from marshmallow.exceptions import (
+    SCHEMA,
+    StringNotCollectionError,
+    UsageError,
+    ValidationError,
+)
 from marshmallow.orderedset import OrderedSet
 from marshmallow.utils import (
     get_value,
@@ -220,6 +226,23 @@ class SchemaOpts:
         self.unknown = getattr(meta, "unknown", RAISE)
         self.register = getattr(meta, "register", True)
         self.many = getattr(meta, "many", False)
+        self.usage = getattr(meta, "usage", None)
+
+
+class _UsageState:
+    """Mutable state shared by all items in a usage-aware dump."""
+
+    __slots__ = ("profile", "report", "secrets")
+
+    def __init__(
+        self,
+        profile: str,
+        report: ma_usage.UsageReport,
+        secrets: ma_usage.SecretSet,
+    ) -> None:
+        self.profile = profile
+        self.report = report
+        self.secrets = secrets
 
 
 class Schema(metaclass=SchemaMeta):
@@ -527,15 +550,476 @@ class Schema(metaclass=SchemaMeta):
             return error.valid_data or missing
         return value
 
-    def _serialize(self, obj: typing.Any, *, many: bool = False):
+    def _usage_field_path(
+        self, name: str, field: Field, prefix: str = ""
+    ) -> str:
+        source = field.source or field.attribute or name
+        return f"{prefix}.{source}" if prefix else source
+
+    def _usage_child_schemas(
+        self, field: Field
+    ) -> list[Schema]:
+        children: list[Schema] = []
+        if isinstance(field, ma_fields.Nested):
+            try:
+                children.append(field.schema)
+            except Exception:  # noqa: BLE001 - schema resolution is best-effort
+                return children
+        if isinstance(field, ma_fields.List):
+            children.extend(self._usage_child_schemas(field.inner))
+        elif isinstance(field, ma_fields.Tuple):
+            for tuple_field in field.tuple_fields:
+                children.extend(self._usage_child_schemas(tuple_field))
+        elif isinstance(field, ma_fields.Mapping):
+            if field.key_field is not None:
+                children.extend(self._usage_child_schemas(field.key_field))
+            if field.value_field is not None:
+                children.extend(self._usage_child_schemas(field.value_field))
+        return children
+
+    def _iter_usage_fields(
+        self, *, prefix: str = "", visited: set[int] | None = None
+    ) -> typing.Iterator[tuple[str, str, Field]]:
+        if visited is None:
+            visited = set()
+        if id(self) in visited:
+            return
+        visited.add(id(self))
+        for name, field in self.dump_fields.items():
+            path = self._usage_field_path(name, field, prefix)
+            yield path, name, field
+            for child in self._usage_child_schemas(field):
+                yield from child._iter_usage_fields(prefix=path, visited=visited)
+
+    def _usage_known_sources(self) -> set[str]:
+        known: set[str] = set()
+        for path, name, field in self._iter_usage_fields():
+            if (
+                field._CHECK_ATTRIBUTE
+                and not field._source_explicit
+                and not field.sources
+            ):
+                known.add(path)
+                known.add(name)
+        return known
+
+    def _usage_restricted_paths(self) -> set[str]:
+        restricted: set[str] = set()
+        for path, _name, field in self._iter_usage_fields():
+            labels = field.usage_labels
+            if (
+                field.pending
+                or labels is None
+                or labels == frozenset({ma_usage.INTERNAL})
+            ):
+                declared = field.declared_sources
+                if declared:
+                    restricted.update(declared)
+                else:
+                    restricted.add(path)
+        return restricted
+
+    def _usage_entry(
+        self,
+        name: str,
+        field: Field,
+        *,
+        status: str,
+        included: bool,
+        reason: str | None = None,
+        rule: dict[str, typing.Any] | None = None,
+    ) -> ma_usage.FieldReport:
+        labels = field.usage_labels
+        entry = ma_usage.FieldReport(
+            field=name,
+            display=field.data_key if field.data_key is not None else name,
+            source=field.source,
+            sources=list(field.declared_sources),
+            usage=list(labels) if labels else [],
+            aggregate=field.aggregate,
+            status=status,
+            included=included,
+        )
+        if reason is not None:
+            entry["reason"] = reason
+        if rule is not None:
+            entry["rule"] = rule
+        return entry
+
+    def _usage_extra_entry(
+        self, key: str, *, included: bool
+    ) -> ma_usage.FieldReport:
+        return ma_usage.FieldReport(
+            field=None,
+            display=key,
+            source=None,
+            sources=[],
+            usage=[],
+            aggregate=None,
+            status=ma_usage.PENDING,
+            included=included,
+            reason="unexplained additional output",
+        )
+
+    def _usage_evaluate(
+        self,
+        name: str,
+        field: Field,
+        profile: str,
+        known_sources: set[str],
+        restricted_sources: set[str],
+    ) -> ma_usage.FieldReport:
+        labels = field.usage_labels
+
+        if field.aggregate:
+            rule = ma_usage.get_aggregate(field.aggregate)
+            if rule is None:
+                return self._usage_entry(
+                    name,
+                    field,
+                    status=ma_usage.PENDING,
+                    included=profile == ma_usage.INTERNAL,
+                    reason="unregistered aggregation rule",
+                )
+            declared = field.declared_sources
+            if declared and not rule.covers(declared):
+                return self._usage_entry(
+                    name,
+                    field,
+                    status=ma_usage.PENDING,
+                    included=profile == ma_usage.INTERNAL,
+                    reason="aggregation sources are not registered",
+                )
+            included = profile == ma_usage.INTERNAL or rule.permits(profile)
+            status = ma_usage.AGGREGATE if included else ma_usage.RESTRICTED
+            return self._usage_entry(
+                name,
+                field,
+                status=status,
+                included=included,
+                reason=None
+                if included
+                else "aggregation rule is not registered for this profile",
+                rule=rule.as_dict(),
+            )
+
+        if profile == ma_usage.INTERNAL:
+            if field.pending or labels is None:
+                status = ma_usage.PENDING
+                reason = "unclassified source"
+            elif labels == frozenset({ma_usage.INTERNAL}):
+                status = ma_usage.RESTRICTED
+                reason = "internal-only classification"
+            else:
+                status = ma_usage.ALLOWED
+                reason = None
+            return self._usage_entry(
+                name, field, status=status, included=True, reason=reason
+            )
+
+        if field.pending:
+            return self._usage_entry(
+                name,
+                field,
+                status=ma_usage.PENDING,
+                included=False,
+                reason="field is explicitly pending review",
+            )
+        if labels is None or not labels:
+            return self._usage_entry(
+                name,
+                field,
+                status=ma_usage.PENDING,
+                included=False,
+                reason="unclassified source",
+            )
+
+        if profile == ma_usage.OPERATIONS:
+            permitted = ma_usage.OPERATIONS in labels or ma_usage.PUBLIC in labels
+        elif profile == ma_usage.PUBLIC:
+            permitted = ma_usage.PUBLIC in labels
+        else:
+            permitted = profile in labels
+        if not permitted:
+            return self._usage_entry(
+                name,
+                field,
+                status=ma_usage.RESTRICTED,
+                included=False,
+                reason="field is not published to this profile",
+            )
+
+        if isinstance(field, ma_fields.Pluck):
+            inner = field.schema.fields.get(field.field_name)
+            if inner is not None:
+                base = field.source or field.attribute or name
+                relative = inner.source or inner.attribute or field.field_name
+                inner_path = f"{base}.{relative}" if base else relative
+                inner_labels = inner.usage_labels
+                if inner_path in restricted_sources or (
+                    inner_labels is not None
+                    and inner_labels == frozenset({ma_usage.INTERNAL})
+                ):
+                    return self._usage_entry(
+                        name,
+                        field,
+                        status=ma_usage.RESTRICTED,
+                        included=False,
+                        reason="plucked value reads a restricted source",
+                    )
+
+        if not field._CHECK_ATTRIBUTE:
+            declared = field.declared_sources
+            if not declared:
+                return self._usage_entry(
+                    name,
+                    field,
+                    status=ma_usage.PENDING,
+                    included=False,
+                    reason="computed value has no declared source",
+                )
+            unknown = [source for source in declared if source not in known_sources]
+            if unknown:
+                return self._usage_entry(
+                    name,
+                    field,
+                    status=ma_usage.PENDING,
+                    included=False,
+                    reason=f"unexplained computed sources: {unknown}",
+                )
+            if any(source in restricted_sources for source in declared):
+                return self._usage_entry(
+                    name,
+                    field,
+                    status=ma_usage.RESTRICTED,
+                    included=False,
+                    reason="computed value derives from a restricted source",
+                )
+            return self._usage_entry(
+                name, field, status=ma_usage.ALLOWED, included=True
+            )
+
+        source = field.source or field.attribute or name
+        if source not in known_sources and source != name:
+            return self._usage_entry(
+                name,
+                field,
+                status=ma_usage.PENDING,
+                included=False,
+                reason=f"unexplained source: {source}",
+            )
+        if source in restricted_sources:
+            return self._usage_entry(
+                name,
+                field,
+                status=ma_usage.RESTRICTED,
+                included=False,
+                reason="attribute alias reads a restricted source",
+            )
+        return self._usage_entry(name, field, status=ma_usage.ALLOWED, included=True)
+
+    def _usage_evaluations(
+        self, profile: str
+    ) -> dict[str, ma_usage.FieldReport]:
+        known_sources = self._usage_known_sources()
+        restricted_sources = self._usage_restricted_paths()
+        entries: dict[str, ma_usage.FieldReport] = {}
+        for name, field in self.dump_fields.items():
+            key = field.data_key if field.data_key is not None else name
+            entries[key] = self._usage_evaluate(
+                name, field, profile, known_sources, restricted_sources
+            )
+        return entries
+
+    def _usage_report_for(
+        self, obj: typing.Any, *, profile: str, many: bool
+    ) -> ma_usage.UsageReport:
+        del obj, many
+        return ma_usage.UsageReport(self._usage_evaluations(profile))
+
+    def _usage_collect_secrets(
+        self, obj: typing.Any, *, profile: str, many: bool
+    ) -> ma_usage.SecretSet:
+        empty = ma_usage.SecretSet(frozenset(), frozenset())
+        if profile == ma_usage.INTERNAL or obj is None:
+            return empty
+        restricted = self._usage_restricted_paths()
+        targets = obj if many else [obj]
+        values: set[typing.Any] = set()
+        strings: set[str] = set()
+        for target in targets:
+            if target is None:
+                continue
+            for path, _name, field in self._iter_usage_fields():
+                labels = field.usage_labels
+                if not (
+                    field.pending
+                    or labels is None
+                    or labels == frozenset({ma_usage.INTERNAL})
+                    or path in restricted
+                ):
+                    continue
+                if field._CHECK_ATTRIBUTE:
+                    raw = get_value(target, path, default=missing)
+                elif isinstance(field, ma_fields.Constant):
+                    raw = field.constant
+                else:
+                    continue
+                if raw is missing:
+                    continue
+                found = ma_usage.collect_secret_values(raw)
+                values.update(found.values)
+                strings.update(found.strings)
+        return ma_usage.SecretSet(frozenset(values), frozenset(strings))
+
+    def _new_usage_state(
+        self, obj: typing.Any, profile: str, *, many: bool
+    ) -> _UsageState:
+        return _UsageState(
+            profile,
+            ma_usage.UsageReport(),
+            self._usage_collect_secrets(obj, profile=profile, many=many),
+        )
+
+    def _usage_sanitized_error(
+        self,
+        failure: Exception,
+        secrets: ma_usage.SecretSet,
+        field_name: str = SCHEMA,
+    ) -> UsageError:
+        messages = getattr(failure, "messages", None)
+        if messages is None:
+            messages = str(failure) or failure.__class__.__name__
+        cleaned = ma_usage.sanitize_messages(messages, secrets)
+        error = UsageError(cleaned, field_name=field_name)
+        error.__context__ = None
+        error.__cause__ = None
+        return error
+
+    def _usage_serialize_field(
+        self, field: Field, name: str, obj: typing.Any, state: _UsageState
+    ) -> typing.Any:
+        failure: Exception | None = None
+        try:
+            return field.serialize(
+                name,
+                obj,
+                accessor=self.get_attribute,
+                _usage_profile=state.profile,
+            )
+        except Exception as exc:  # noqa: BLE001 - deliberately sanitized
+            if state.profile == ma_usage.INTERNAL:
+                raise
+            failure = exc
+        raise self._usage_sanitized_error(failure, state.secrets, field_name=name)
+
+    def _serialize_with_usage(
+        self, obj: typing.Any, state: _UsageState
+    ) -> typing.Any:
+        known_sources = self._usage_known_sources()
+        restricted_sources = self._usage_restricted_paths()
+        ret = self.dict_class()
+        for name, field in self.dump_fields.items():
+            key = field.data_key if field.data_key is not None else name
+            entry = state.report.get(key)
+            if entry is None:
+                entry = self._usage_evaluate(
+                    name, field, state.profile, known_sources, restricted_sources
+                )
+                state.report[key] = entry
+            if not entry.get("included"):
+                continue
+            value = self._usage_serialize_field(field, name, obj, state)
+            if value is missing:
+                continue
+            ret[key] = value
+        return ret
+
+    def _finalize_usage(
+        self, result: typing.Any, state: _UsageState, *, many: bool
+    ) -> typing.Any:
+        if many:
+            if isinstance(result, list):
+                return [
+                    self._finalize_usage_item(item, state) for item in result
+                ]
+            return result
+        return self._finalize_usage_item(result, state)
+
+    def _finalize_usage_item(
+        self, result: typing.Any, state: _UsageState
+    ) -> typing.Any:
+        if not isinstance(result, dict):
+            return result
+        if state.profile == ma_usage.INTERNAL:
+            for key in result:
+                if key not in state.report:
+                    state.report[key] = self._usage_extra_entry(
+                        key, included=True
+                    )
+            return result
+        cleaned = self.dict_class()
+        for key, value in result.items():
+            if isinstance(key, str) and state.secrets.leaks_scalar(key):
+                continue
+            entry = state.report.get(key)
+            if entry is None:
+                state.report[key] = self._usage_extra_entry(
+                    key, included=False
+                )
+                continue
+            if not entry.get("included"):
+                continue
+            if entry.get("status") == ma_usage.AGGREGATE:
+                cleaned[key] = value
+                continue
+            clean_value, leaked = ma_usage.scrub(value, state.secrets)
+            if leaked:
+                entry["status"] = ma_usage.REDACTED
+                entry["included"] = False
+                entry["reason"] = "restricted plaintext removed"
+                continue
+            if clean_value != value:
+                entry["redacted"] = True
+            cleaned[key] = clean_value
+        return cleaned
+
+    def _serialize(
+        self,
+        obj: typing.Any,
+        *,
+        many: bool = False,
+        usage: str | None = None,
+        _usage_state: _UsageState | None = None,
+    ):
         """Serialize ``obj``.
 
         :param obj: The object(s) to serialize.
         :param many: `True` if ``obj`` should be serialized as a collection.
         :return: A dictionary of the serialized data
         """
+        profile = ma_usage.normalize_profile(usage)
         if many and obj is not None:
-            return [self._serialize(d, many=False) for d in obj]
+            if profile is None:
+                return [self._serialize(d, many=False) for d in obj]
+            state = _usage_state or self._new_usage_state(
+                obj, profile, many=True
+            )
+            reports: list[ma_usage.UsageReport] = []
+            serialized = []
+            for item in obj:
+                item_state = _UsageState(
+                    profile, ma_usage.UsageReport(), state.secrets
+                )
+                serialized.append(self._serialize_with_usage(item, item_state))
+                reports.append(item_state.report)
+            if reports:
+                state.report.update(reports[0])
+                state.report.collection = reports
+            return serialized
+        if profile is not None:
+            state = _usage_state or self._new_usage_state(obj, profile, many=False)
+            return self._serialize_with_usage(obj, state)
         ret = self.dict_class()
         for attr_name, field_obj in self.dump_fields.items():
             value = field_obj.serialize(attr_name, obj, accessor=self.get_attribute)
@@ -545,7 +1029,16 @@ class Schema(metaclass=SchemaMeta):
             ret[key] = value
         return ret
 
-    def dump(self, obj: typing.Any, *, many: bool | None = None):
+    def dump(
+        self,
+        obj: typing.Any,
+        *,
+        many: bool | None = None,
+        usage: str | typing.Iterable[str] | None = None,
+        purpose: str | None = None,
+        audience: str | None = None,
+        include_report: bool = False,
+    ):
         """Serialize an object to native Python data types according to this
         Schema's fields.
 
@@ -562,23 +1055,128 @@ class Schema(metaclass=SchemaMeta):
             Validation no longer occurs upon serialization.
         """
         many = self.many if many is None else bool(many)
+        raw_profile = usage if usage is not None else purpose or audience
+        profile = ma_usage.normalize_profile(raw_profile)
+
+        if profile is None:
+            if self._hooks[PRE_DUMP]:
+                processed_obj = self._invoke_dump_processors(
+                    PRE_DUMP, obj, many=many, original_data=obj
+                )
+            else:
+                processed_obj = obj
+
+            result = self._serialize(processed_obj, many=many)
+
+            if self._hooks[POST_DUMP]:
+                result = self._invoke_dump_processors(
+                    POST_DUMP, result, many=many, original_data=obj
+                )
+            if include_report:
+                report = self._usage_report_for(
+                    obj, profile=ma_usage.INTERNAL, many=many
+                )
+                return result, report
+            return result
+
+        state = self._new_usage_state(obj, profile, many=many)
+
         if self._hooks[PRE_DUMP]:
-            processed_obj = self._invoke_dump_processors(
-                PRE_DUMP, obj, many=many, original_data=obj
-            )
+            failure = None
+            try:
+                processed_obj = self._invoke_dump_processors(
+                    PRE_DUMP, obj, many=many, original_data=obj
+                )
+            except Exception as exc:  # noqa: BLE001 - deliberately sanitized
+                if profile == ma_usage.INTERNAL:
+                    raise
+                failure = exc
+            if failure is not None:
+                raise self._usage_sanitized_error(failure, state.secrets)
         else:
             processed_obj = obj
 
-        result = self._serialize(processed_obj, many=many)
+        result = self._serialize(
+            processed_obj, many=many, usage=profile, _usage_state=state
+        )
 
         if self._hooks[POST_DUMP]:
-            result = self._invoke_dump_processors(
-                POST_DUMP, result, many=many, original_data=obj
-            )
+            failure = None
+            try:
+                result = self._invoke_dump_processors(
+                    POST_DUMP, result, many=many, original_data=obj
+                )
+            except Exception as exc:  # noqa: BLE001 - deliberately sanitized
+                if profile == ma_usage.INTERNAL:
+                    raise
+                failure = exc
+            if failure is not None:
+                raise self._usage_sanitized_error(failure, state.secrets)
 
+        result = self._finalize_usage(result, state, many=many)
+        if include_report:
+            return result, state.report
         return result
 
-    def dumps(self, obj: typing.Any, *args, many: bool | None = None, **kwargs):
+    def dump_with_report(
+        self,
+        obj: typing.Any,
+        *,
+        many: bool | None = None,
+        usage: str | typing.Iterable[str] | None = ma_usage.INTERNAL,
+        purpose: str | None = None,
+        audience: str | None = None,
+    ) -> tuple[typing.Any, ma_usage.UsageReport]:
+        """Serialize and return (data, provenance_report)."""
+
+        data, report = self.dump(
+            obj,
+            many=many,
+            usage=usage,
+            purpose=purpose,
+            audience=audience,
+            include_report=True,
+        )
+        return data, report
+
+    def usage_report(
+        self,
+        obj: typing.Any,
+        *,
+        many: bool | None = None,
+        usage: str | typing.Iterable[str] | None = ma_usage.INTERNAL,
+        purpose: str | None = None,
+        audience: str | None = None,
+    ) -> ma_usage.UsageReport:
+        """Return provenance/eligibility information without using the data."""
+
+        selected = usage if usage is not None else purpose or audience
+        profile = ma_usage.normalize_profile(selected) or ma_usage.INTERNAL
+        report_many = self.many if many is None else bool(many)
+        try:
+            _, report = self.dump_with_report(
+                obj,
+                many=report_many,
+                usage=profile,
+            )
+        except Exception:  # noqa: BLE001 - report remains diagnostic
+            # A report is diagnostic; it should still be available when a value
+            # cannot be serialized under the requested profile.
+            report = self._usage_report_for(
+                obj, profile=profile, many=report_many
+            )
+        return report
+
+    def dumps(
+        self,
+        obj: typing.Any,
+        *args,
+        many: bool | None = None,
+        usage: str | typing.Iterable[str] | None = None,
+        purpose: str | None = None,
+        audience: str | None = None,
+        **kwargs,
+    ):
         """Same as :meth:`dump`, except return a JSON-encoded string.
 
         :param obj: The object to serialize.
@@ -591,7 +1189,13 @@ class Schema(metaclass=SchemaMeta):
             A :exc:`ValidationError <marshmallow.exceptions.ValidationError>` is raised
             if ``obj`` is invalid.
         """
-        serialized = self.dump(obj, many=many)
+        serialized = self.dump(
+            obj,
+            many=many,
+            usage=usage,
+            purpose=purpose,
+            audience=audience,
+        )
         return self.opts.render_module.dumps(serialized, *args, **kwargs)
 
     def _deserialize(
@@ -1071,6 +1675,15 @@ class Schema(metaclass=SchemaMeta):
         if field_name in self.dump_only:
             field_obj.dump_only = True
         field_obj._bind_to_schema(field_name, self)
+        if (
+            field_obj.usage_labels is None
+            and not field_obj.pending
+            and self.opts.usage is not None
+        ):
+            # Schema-level default classification.  Nested schemas can use this
+            # to classify a whole object without repeating metadata on every
+            # child field.  Explicit field metadata always wins.
+            field_obj.usage_labels = ma_usage.normalize_usage(self.opts.usage)
         self.on_bind_field(field_name, field_obj)
 
     def _invoke_dump_processors(
