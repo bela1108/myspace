@@ -19,6 +19,13 @@ from .core import (
 )
 from .fanout import FanoutCache
 from .persistent import Deque, Index
+from .publication import (
+    PENDING,
+    PUBLISHED,
+    REJECTED,
+    GenerationError,
+    PublishedCache,
+)
 from .recipes import (
     Averager,
     BoundedSemaphore,
@@ -40,9 +47,14 @@ __all__ = [
     'EVICTION_POLICY',
     'EmptyDirWarning',
     'FanoutCache',
+    'GenerationError',
     'Index',
     'JSONDisk',
     'Lock',
+    'PENDING',
+    'PUBLISHED',
+    'PublishedCache',
+    'REJECTED',
     'RLock',
     'Timeout',
     'UNKNOWN',
