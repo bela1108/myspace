@@ -20,3 +20,19 @@ Exceptions
 
 .. autoexception:: BadPayload
     :members:
+
+
+Entitlement Rejections
+----------------------
+
+.. autoclass:: RejectionCategory
+    :members:
+
+.. autoexception:: EntitlementRejected
+    :members:
+
+.. autoexception:: EntitlementExpired
+    :members:
+
+.. autoexception:: EntitlementPolicyRejected
+    :members:

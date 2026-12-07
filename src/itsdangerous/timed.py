@@ -17,6 +17,7 @@ from .exc import SignatureExpired
 from .serializer import _TSerialized
 from .serializer import Serializer
 from .signer import Signer
+from .signer import SigningAlgorithm
 
 
 class TimestampSigner(Signer):
@@ -24,13 +25,45 @@ class TimestampSigner(Signer):
     of the signing and can be used to expire signatures. The
     :meth:`unsign` method can raise :exc:`.SignatureExpired` if the
     unsigning failed because the signature is expired.
+
+    :param clock: A callable returning seconds since the UNIX epoch. It
+        is used for both signing and age checks, so a local fake clock
+        can make timestamp behavior deterministic in tests.
+
+    .. versionchanged:: 2.3
+        Added the ``clock`` parameter.
     """
+
+    def __init__(
+        self,
+        secret_key: str | bytes | cabc.Iterable[str] | cabc.Iterable[bytes],
+        salt: str | bytes | None = b"itsdangerous.Signer",
+        sep: str | bytes = b".",
+        key_derivation: str | None = None,
+        digest_method: t.Any | None = None,
+        algorithm: SigningAlgorithm | None = None,
+        *,
+        clock: t.Callable[[], float] | None = None,
+    ):
+        super().__init__(
+            secret_key,
+            salt=salt,
+            sep=sep,
+            key_derivation=key_derivation,
+            digest_method=digest_method,
+            algorithm=algorithm,
+        )
+
+        #: The clock used to produce and compare timestamps. It must
+        #: return a number of seconds since the UNIX epoch. Passing a
+        #: callable makes every time source replaceable in tests.
+        self.clock: t.Callable[[], float] = clock if clock is not None else time.time
 
     def get_timestamp(self) -> int:
         """Returns the current timestamp. The function must return an
         integer.
         """
-        return int(time.time())
+        return int(self.clock())
 
     def timestamp_to_datetime(self, ts: int) -> datetime:
         """Convert the timestamp from :meth:`get_timestamp` into an

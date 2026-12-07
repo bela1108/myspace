@@ -5,6 +5,14 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   Add ``EntitlementSerializer``, a versioned timed serializer for
+    archive download entitlements. Tickets pin the validity window and
+    sunset policy used at issuance, apply current lower/upper bounds, and
+    distinguish natural expiration from a full sunset in audit state while
+    giving callers a single rejection category. Legacy plain timed tokens
+    are upgraded by ``loads``. Add an injectable ``clock`` to
+    ``TimestampSigner`` and a local ``ManualClock`` for deterministic
+    tests.
 
 
 Version 2.2.0

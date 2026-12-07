@@ -57,6 +57,7 @@ Table of Contents
     signer
     exceptions
     timed
+    entitlement
     url_safe
     encoding
     license
