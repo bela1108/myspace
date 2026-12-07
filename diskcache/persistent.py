@@ -695,7 +695,7 @@ class Index(MutableMapping):
 
     """
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, key_transform=None, **kwargs):
         """Initialize index in directory and update items.
 
         Optional first argument may be string specifying directory where items
@@ -719,7 +719,9 @@ class Index(MutableMapping):
             if args and args[0] is None:
                 args = args[1:]
             directory = None
-        self._cache = Cache(directory, eviction_policy='none')
+        self._cache = Cache(
+            directory, eviction_policy='none', key_transform=key_transform
+        )
         self._update(*args, **kwargs)
 
     _update = MutableMapping.update
@@ -892,7 +894,7 @@ class Index(MutableMapping):
         _cache = self._cache
         value = _cache.pop(key, default=default, retry=True)
         if value is ENOVAL:
-            raise KeyError(key)
+            raise KeyError(_cache.redact_key(key))
         return value
 
     def popitem(self, last=True):

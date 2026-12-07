@@ -250,7 +250,8 @@ class DjangoCache(BaseCache):
         try:
             return self._cache.incr(key, delta, default, retry)
         except KeyError:
-            raise ValueError("Key '%s' not found" % key) from None
+            redacted_key = self._cache.redact_key(key)
+            raise ValueError("Key '%s' not found" % redacted_key) from None
 
     def decr(self, key, delta=1, version=None, default=None, retry=True):
         """Decrement value by delta for item with key.

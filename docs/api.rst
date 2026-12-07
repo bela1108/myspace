@@ -13,6 +13,33 @@ Read the :ref:`Cache tutorial <tutorial-cache>` for example usage.
    :special-members:
    :exclude-members: __weakref__
 
+Key Blinding
+------------
+
+Pass a BlindKeyCodec as key_transform to Cache to store key and tag
+identifiers as versioned keyed tokens. The codec resolves the current
+generation first and then allowed legacy generations inside legacy_window.
+Use Cache.invalidate_keys, Cache.invalidate_tags, or Cache.invalidate for
+batch invalidation. Cache.diagnose_key returns generation and lookup status
+without returning the original identifier.
+
+.. autoclass:: diskcache.BlindKeyCodec
+   :members:
+
+.. autoclass:: diskcache.KeyTransform
+   :members:
+
+.. autoclass:: diskcache.CallableKeyTransform
+   :members:
+
+.. autoexception:: diskcache.BlindingError
+
+.. autoexception:: diskcache.UnknownGenerationError
+
+.. autoexception:: diskcache.KeyChecksumError
+
+.. autoexception:: diskcache.KeyCollisionError
+
 FanoutCache
 -----------
 

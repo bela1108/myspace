@@ -19,6 +19,8 @@ import time
 import warnings
 import zlib
 
+from .blinding import KEY_DOMAIN, TAG_DOMAIN
+
 
 def full_name(func):
     """Return full name of `func` by adding the module and function name."""
@@ -417,12 +419,22 @@ def args_to_key(base, args, kwargs, typed, ignore):
 class Cache:
     """Disk and file backed cache."""
 
-    def __init__(self, directory=None, timeout=60, disk=Disk, **settings):
+    def __init__(
+        self,
+        directory=None,
+        timeout=60,
+        disk=Disk,
+        key_transform=None,
+        **settings,
+    ):
         """Initialize cache instance.
 
         :param str directory: cache directory
         :param float timeout: SQLite connection timeout
         :param disk: Disk type or subclass for serialization
+        :param key_transform: optional object encoding keys and tags. It must
+            provide encode() and candidates(); BlindKeyCodec adds generation
+            rotation and a compatibility window.
         :param settings: any of DEFAULT_SETTINGS
 
         """
@@ -430,6 +442,15 @@ class Cache:
             assert issubclass(disk, Disk)
         except (TypeError, AssertionError):
             raise ValueError('disk must subclass diskcache.Disk') from None
+
+        if key_transform is not None and not all(
+            hasattr(key_transform, method_name)
+            for method_name in ('encode', 'candidates')
+        ):
+            raise TypeError(
+                'key_transform must implement encode() and candidates()'
+            )
+        self._key_transform = key_transform
 
         if directory is None:
             directory = tempfile.mkdtemp(prefix='diskcache-')
@@ -606,6 +627,116 @@ class Cache:
         return self._disk
 
     @property
+    def key_transform(self):
+        """Optional transformation applied to logical keys and tags."""
+        return self._key_transform
+
+    def redact_key(self, key):
+        """Return a diagnostic-safe value that never exposes a raw key."""
+        transform = self._key_transform
+        if transform is None:
+            return key
+        redact = getattr(transform, 'redact', None)
+        if callable(redact):
+            return redact(key)
+        return '<redacted-key>'
+
+    def _encode_current_key(self, key):
+        transform = self._key_transform
+        encoded = key if transform is None else transform.encode(key)
+        db_key, raw = self._disk.put(encoded)
+        return db_key, raw, encoded
+
+    def _encode_tag_value(self, tag):
+        if tag is None or self._key_transform is None:
+            return tag
+        encode_tag = getattr(self._key_transform, 'encode_tag', None)
+        if callable(encode_tag):
+            return encode_tag(tag)
+        return self._key_transform.encode(tag)
+
+    def _candidate_identifiers(self, key, domain):
+        transform = self._key_transform
+        if transform is None:
+            yield key
+            return
+
+        if domain == TAG_DOMAIN:
+            candidates = getattr(transform, 'tag_candidates', None)
+            if candidates is None:
+                candidates = transform.candidates
+        else:
+            candidates = transform.candidates
+
+        yield from candidates(key)
+
+    def _candidate_tokens(self, key, domain):
+        for candidate in self._candidate_identifiers(key, domain):
+            yield getattr(candidate, 'token', candidate)
+
+    def _candidate_db_keys(self, key):
+        for encoded in self._candidate_tokens(key, KEY_DOMAIN):
+            yield self._disk.put(encoded)
+
+    def _candidate_tag_values(self, tag):
+        if tag is None:
+            yield None
+            return
+        yield from self._candidate_tokens(tag, TAG_DOMAIN)
+
+    def _select_active_row(self, sql, key, select, now):
+        for db_key, raw in self._candidate_db_keys(key):
+            rows = sql(select, (db_key, raw, now)).fetchall()
+            if rows:
+                return rows[0]
+        return None
+
+    def diagnose_key(self, key, tag=False):
+        """Return generation and lookup status without returning raw key."""
+        domain = TAG_DOMAIN if tag else KEY_DOMAIN
+        if self._key_transform is None:
+            return {'enabled': False, 'key': key}
+
+        now = time.time()
+        sql = self._sql
+        candidates = []
+        for candidate in self._candidate_identifiers(key, domain):
+            token = getattr(candidate, 'token', candidate)
+            if tag:
+                row = sql(
+                    'SELECT rowid FROM Cache WHERE tag = ?'
+                    ' AND (expire_time IS NULL OR expire_time > ?)',
+                    (token, now),
+                ).fetchone()
+            else:
+                db_key, raw = self._disk.put(token)
+                row = sql(
+                    'SELECT rowid FROM Cache WHERE key = ? AND raw = ?'
+                    ' AND (expire_time IS NULL OR expire_time > ?)',
+                    (db_key, raw, now),
+                ).fetchone()
+            candidates.append(
+                {
+                    'generation': getattr(candidate, 'generation', None),
+                    'checksum': getattr(candidate, 'checksum', None),
+                    'found': row is not None,
+                }
+            )
+
+        return {
+            'enabled': True,
+            'redacted': self.redact_key(key),
+            'domain': domain,
+            'current_generation': getattr(
+                self._key_transform, 'current_generation', None
+            ),
+            'compatibility_window': getattr(
+                self._key_transform, 'legacy_window', None
+            ),
+            'candidates': candidates,
+        }
+
+    @property
     def _con(self):
         # Check process ID to support process forking. If the process
         # ID changes, close the connection and update the process ID.
@@ -767,9 +898,12 @@ class Cache:
 
         """
         now = time.time()
-        db_key, raw = self._disk.put(key)
+        db_key, raw, path_key = self._encode_current_key(key)
         expire_time = None if expire is None else now + expire
-        size, mode, filename, db_value = self._disk.store(value, read, key=key)
+        size, mode, filename, db_value = self._disk.store(
+            value, read, key=path_key
+        )
+        tag = self._encode_tag_value(tag)
         columns = (expire_time, tag, size, mode, filename, db_value)
 
         # The order of SELECT, UPDATE, and INSERT is important below.
@@ -939,7 +1073,7 @@ class Cache:
 
         """
         now = time.time()
-        db_key, raw = self._disk.put(key)
+        db_key, raw, _path_key = self._encode_current_key(key)
         expire_time = None if expire is None else now + expire
 
         with self._transact(retry) as (sql, _):
@@ -987,9 +1121,12 @@ class Cache:
 
         """
         now = time.time()
-        db_key, raw = self._disk.put(key)
+        db_key, raw, path_key = self._encode_current_key(key)
         expire_time = None if expire is None else now + expire
-        size, mode, filename, db_value = self._disk.store(value, read, key=key)
+        size, mode, filename, db_value = self._disk.store(
+            value, read, key=path_key
+        )
+        tag = self._encode_tag_value(tag)
         columns = (expire_time, tag, size, mode, filename, db_value)
 
         with self._transact(retry, filename) as (sql, cleanup):
@@ -1041,7 +1178,7 @@ class Cache:
 
         """
         now = time.time()
-        db_key, raw = self._disk.put(key)
+        db_key, raw, path_key = self._encode_current_key(key)
         select = (
             'SELECT rowid, expire_time, filename, value FROM Cache'
             ' WHERE key = ? AND raw = ?'
@@ -1052,11 +1189,11 @@ class Cache:
 
             if not rows:
                 if default is None:
-                    raise KeyError(key)
+                    raise KeyError(self.redact_key(key))
 
                 value = default + delta
                 columns = (None, None) + self._disk.store(
-                    value, False, key=key
+                    value, False, key=path_key
                 )
                 self._row_insert(db_key, raw, now, columns)
                 self._cull(now, sql, cleanup)
@@ -1066,11 +1203,11 @@ class Cache:
 
             if expire_time is not None and expire_time < now:
                 if default is None:
-                    raise KeyError(key)
+                    raise KeyError(self.redact_key(key))
 
                 value = default + delta
                 columns = (None, None) + self._disk.store(
-                    value, False, key=key
+                    value, False, key=path_key
                 )
                 self._row_update(rowid, now, columns)
                 self._cull(now, sql, cleanup)
@@ -1146,7 +1283,6 @@ class Cache:
         :raises Timeout: if database timeout occurs
 
         """
-        db_key, raw = self._disk.put(key)
         update_column = EVICTION_POLICY[self.eviction_policy]['get']
         select = (
             'SELECT rowid, expire_time, tag, mode, filename, value'
@@ -1162,12 +1298,21 @@ class Cache:
         if not self.statistics and update_column is None:
             # Fast path, no transaction necessary.
 
-            rows = self._sql(select, (db_key, raw, time.time())).fetchall()
+            row = self._select_active_row(
+                self._sql, key, select, time.time()
+            )
 
-            if not rows:
+            if row is None:
                 return default
 
-            ((rowid, db_expire_time, db_tag, mode, filename, db_value),) = rows
+            (
+                rowid,
+                db_expire_time,
+                db_tag,
+                mode,
+                filename,
+                db_value,
+            ) = row
 
             try:
                 value = self._disk.fetch(mode, filename, db_value, read)
@@ -1184,16 +1329,23 @@ class Cache:
             )
 
             with self._transact(retry) as (sql, _):
-                rows = sql(select, (db_key, raw, time.time())).fetchall()
+                row = self._select_active_row(
+                    sql, key, select, time.time()
+                )
 
-                if not rows:
+                if row is None:
                     if self.statistics:
                         sql(cache_miss)
                     return default
 
                 (
-                    (rowid, db_expire_time, db_tag, mode, filename, db_value),
-                ) = rows  # noqa: E127
+                    rowid,
+                    db_expire_time,
+                    db_tag,
+                    mode,
+                    filename,
+                    db_value,
+                ) = row
 
                 try:
                     value = self._disk.fetch(mode, filename, db_value, read)
@@ -1231,7 +1383,7 @@ class Cache:
         """
         value = self.get(key, default=ENOVAL, retry=True)
         if value is ENOVAL:
-            raise KeyError(key)
+            raise KeyError(self.redact_key(key))
         return value
 
     def read(self, key, retry=False):
@@ -1249,7 +1401,7 @@ class Cache:
         """
         handle = self.get(key, default=ENOVAL, read=True, retry=retry)
         if handle is ENOVAL:
-            raise KeyError(key)
+            raise KeyError(self.redact_key(key))
         return handle
 
     def __contains__(self, key):
@@ -1260,16 +1412,15 @@ class Cache:
 
         """
         sql = self._sql
-        db_key, raw = self._disk.put(key)
         select = (
             'SELECT rowid FROM Cache'
             ' WHERE key = ? AND raw = ?'
             ' AND (expire_time IS NULL OR expire_time > ?)'
         )
 
-        rows = sql(select, (db_key, raw, time.time())).fetchall()
-
-        return bool(rows)
+        return self._select_active_row(
+            sql, key, select, time.time()
+        ) is not None
 
     def pop(
         self, key, default=None, expire_time=False, tag=False, retry=False
@@ -1293,7 +1444,6 @@ class Cache:
         :raises Timeout: if database timeout occurs
 
         """
-        db_key, raw = self._disk.put(key)
         select = (
             'SELECT rowid, expire_time, tag, mode, filename, value'
             ' FROM Cache WHERE key = ? AND raw = ?'
@@ -1306,12 +1456,19 @@ class Cache:
             default = default, None
 
         with self._transact(retry) as (sql, _):
-            rows = sql(select, (db_key, raw, time.time())).fetchall()
+            row = self._select_active_row(sql, key, select, time.time())
 
-            if not rows:
+            if row is None:
                 return default
 
-            ((rowid, db_expire_time, db_tag, mode, filename, db_value),) = rows
+            (
+                rowid,
+                db_expire_time,
+                db_tag,
+                mode,
+                filename,
+                db_value,
+            ) = row
 
             sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
 
@@ -1333,36 +1490,31 @@ class Cache:
         else:
             return value
 
-    def __delitem__(self, key, retry=True):
-        """Delete corresponding item for `key` from cache.
-
-        Raises :exc:`Timeout` error when database timeout occurs and `retry` is
-        `False` (default `True`).
-
-        :param key: key matching item
-        :param bool retry: retry if database timeout occurs (default True)
-        :raises KeyError: if key is not found
-        :raises Timeout: if database timeout occurs
-
-        """
-        db_key, raw = self._disk.put(key)
-
+    def _delete_key_candidates(self, key, retry=False):
+        """Delete active rows for all allowed generations of key."""
+        select = (
+            'SELECT rowid, filename FROM Cache'
+            ' WHERE key = ? AND raw = ?'
+            ' AND (expire_time IS NULL OR expire_time > ?)'
+        )
+        now = time.time()
         with self._transact(retry) as (sql, cleanup):
-            rows = sql(
-                'SELECT rowid, filename FROM Cache'
-                ' WHERE key = ? AND raw = ?'
-                ' AND (expire_time IS NULL OR expire_time > ?)',
-                (db_key, raw, time.time()),
-            ).fetchall()
+            removed = 0
+            for db_key, raw in self._candidate_db_keys(key):
+                rows = sql(select, (db_key, raw, now)).fetchall()
 
-            if not rows:
-                raise KeyError(key)
+                for rowid, filename in rows:
+                    sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
+                    cleanup(filename)
+                    removed += 1
 
-            ((rowid, filename),) = rows
-            sql('DELETE FROM Cache WHERE rowid = ?', (rowid,))
-            cleanup(filename)
+        return removed
 
-            return True
+    def __delitem__(self, key, retry=True):
+        """Delete corresponding item for key from cache."""
+        if self._delete_key_candidates(key, retry=retry) == 0:
+            raise KeyError(self.redact_key(key))
+        return True
 
     def delete(self, key, retry=False):
         """Delete corresponding item for `key` from cache.
@@ -2068,8 +2220,55 @@ class Cache:
             ' WHERE tag = ? AND rowid > ?'
             ' ORDER BY rowid LIMIT ?'
         )
-        args = [tag, 0, 100]
-        return self._select_delete(select, args, arg_index=1, retry=retry)
+        total = 0
+        for encoded_tag in self._candidate_tag_values(tag):
+            args = [encoded_tag, 0, 100]
+            try:
+                removed = self._select_delete(
+                    select, args, arg_index=1, retry=retry
+                )
+            except Timeout as exc:
+                partial = exc.args[0] if exc.args else 0
+                raise Timeout(total + partial) from None
+            total += removed
+        return total
+
+    def invalidate_keys(self, keys, retry=False):
+        """Batch-delete logical keys across allowed key generations.
+
+        Return the number of Cache rows and referenced files removed.
+
+        :param iterable keys: logical keys to invalidate
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: number of rows removed
+        :raises Timeout: if database timeout occurs
+
+        """
+        return sum(
+            self._delete_key_candidates(key, retry=retry) for key in keys
+        )
+
+    def invalidate_tags(self, tags, retry=False):
+        """Batch-evict tags using the same generation resolution as evict."""
+        return sum(self.evict(tag, retry=retry) for tag in tags)
+
+    def invalidate(self, keys=(), tags=(), retry=False):
+        """Invalidate batches of logical keys and/or tags.
+
+        :param keys: iterable of logical keys, or one key string
+        :param tags: iterable of tags, or one tag string
+        :param bool retry: retry if database timeout occurs (default False)
+        :return: mapping with keys and tags row counts
+
+        """
+        if isinstance(keys, str):
+            keys = (keys,)
+        if isinstance(tags, str):
+            tags = (tags,)
+        return {
+            'keys': self.invalidate_keys(keys, retry=retry),
+            'tags': self.invalidate_tags(tags, retry=retry),
+        }
 
     def expire(self, now=None, retry=False):
         """Remove expired items from cache.

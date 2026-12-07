@@ -5,6 +5,16 @@ DiskCache API Reference
 The :doc:`tutorial` provides a helpful walkthrough of most methods.
 """
 
+from .blinding import (
+    BlindKeyCodec,
+    BlindingError,
+    CallableKeyTransform,
+    EncodedIdentifier,
+    KeyChecksumError,
+    KeyCollisionError,
+    KeyTransform,
+    UnknownGenerationError,
+)
 from .core import (
     DEFAULT_SETTINGS,
     ENOVAL,
@@ -31,7 +41,10 @@ from .recipes import (
 
 __all__ = [
     'Averager',
+    'BlindKeyCodec',
+    'BlindingError',
     'BoundedSemaphore',
+    'CallableKeyTransform',
     'Cache',
     'DEFAULT_SETTINGS',
     'Deque',
@@ -39,14 +52,19 @@ __all__ = [
     'ENOVAL',
     'EVICTION_POLICY',
     'EmptyDirWarning',
+    'EncodedIdentifier',
     'FanoutCache',
     'Index',
     'JSONDisk',
+    'KeyChecksumError',
+    'KeyCollisionError',
+    'KeyTransform',
     'Lock',
     'RLock',
     'Timeout',
     'UNKNOWN',
     'UnknownFileWarning',
+    'UnknownGenerationError',
     'barrier',
     'memoize_stampede',
     'throttle',

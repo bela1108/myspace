@@ -60,8 +60,13 @@ class FanoutCache:
         """Cache directory."""
         return self._directory
 
+    def redact_key(self, key):
+        """Return the diagnostic-safe key label from the routed shard."""
+        index = self._hash(key) % self._count
+        return self._shards[index].redact_key(key)
+
     def __getattr__(self, name):
-        safe_names = {'timeout', 'disk'}
+        safe_names = {'timeout', 'disk', 'key_transform'}
         valid_name = name in DEFAULT_SETTINGS or name in safe_names
         assert valid_name, 'cannot access {} in cache shard'.format(name)
         return getattr(self._shards[0], name)
@@ -308,10 +313,8 @@ class FanoutCache:
         :raises KeyError: if key is not found
 
         """
-        handle = self.get(key, default=ENOVAL, read=True, retry=True)
-        if handle is ENOVAL:
-            raise KeyError(key)
-        return handle
+        index = self._hash(key) % self._count
+        return self._shards[index].read(key, retry=True)
 
     def __contains__(self, key):
         """Return `True` if `key` matching item is found in cache.
