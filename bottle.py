@@ -2013,6 +2013,133 @@ class TemplatePlugin:
             return callback
 
 
+class CachePlugin:
+    """ Add browser cache metadata and conditional request handling.
+
+        The plugin only affects routes with a ``cache`` configuration. The
+        matched :class:`Route` supplies that configuration, so the same
+        callback can serve both public and private routes. It wraps the fully
+        prepared route callback and therefore sees changes made by route
+        plugins and authorization decorators before generating ETags.
+    """
+    name = 'cache'
+    api = 2
+
+    def __init__(self, max_age=0):
+        self.max_age = max_age
+
+    def setup(self, app):
+        app.config._define('cache.max_age', default=self.max_age,
+                           validate=int,
+                           help='Default max-age for cacheable routes.')
+
+    def apply(self, callback, route):
+        policy = self._policy(route)
+        if policy is None:
+            return callback
+
+        @functools.wraps(callback)
+        def wrapper(*args, **kwargs):
+            try:
+                result = callback(*args, **kwargs)
+            except HTTPResponse as response_object:
+                result = response_object
+            return self._apply_policy(result, route, policy)
+
+        return wrapper
+
+    def _policy(self, route):
+        policy = route.config.get('cache')
+        if policy is None:
+            policy = route.config.get('cache.visibility')
+        if policy is None:
+            policy = route.config.get('cache_control')
+        if policy is None:
+            return None
+        if isinstance(policy, dict):
+            policy = dict(policy)
+            visibility = policy.pop('visibility', None)
+            if visibility is None:
+                visibility = policy.pop('policy', None)
+            if visibility is None:
+                return policy
+            policy['cache_control'] = visibility
+            return policy
+        if isinstance(policy, str) and policy in ('public', 'private'):
+            max_age = route.config.get('cache.max_age', self.max_age)
+            return {'cache_control': policy, 'max_age': max_age}
+        return {'cache_control': str(policy)}
+
+    def _apply_policy(self, result, route, policy):
+        if isinstance(result, HTTPResponse):
+            cached = result
+        else:
+            cached = response.copy(cls=HTTPResponse)
+            cached.body = result
+
+        if request.method not in ('GET', 'HEAD') or cached.status_code >= 400:
+            self._disable_cache(cached)
+            return cached
+
+        cache_control = self._cache_control(policy)
+        if cache_control:
+            cached.set_header('Cache-Control', cache_control)
+
+        etag = cached.get_header('ETag')
+        if not etag and self._supports_etag(cached.body):
+            etag = self._make_etag(cached.body, route)
+            cached.set_header('ETag', etag)
+
+        if etag and self._matches_etag(etag, request.environ.get('HTTP_IF_NONE_MATCH')):
+            cached.body = ''
+            cached.status = 304
+        elif cached.status_code == 304:
+            self._disable_cache(cached)
+
+        return cached
+
+    def _cache_control(self, policy):
+        explicit = policy.get('cache_control')
+        if explicit and explicit not in ('public', 'private'):
+            return explicit
+
+        directives = [explicit or 'public']
+        max_age = policy.get('max_age', self.max_age)
+        if max_age is not None:
+            directives.append('max-age=%s' % max_age)
+        return ', '.join(directives)
+
+    def _disable_cache(self, response_object):
+        response_object.set_header('Cache-Control', 'no-store')
+        if 'ETag' in response_object:
+            del response_object['ETag']
+        if response_object.status_code == 304:
+            response_object.status = 200
+
+    def _supports_etag(self, body):
+        return body is None or isinstance(body, (bytes, str, tuple, list))
+
+    def _make_etag(self, body, route):
+        if body is None:
+            payload = b''
+        elif isinstance(body, bytes):
+            payload = body
+        elif isinstance(body, str):
+            payload = body.encode(response.charset)
+        else:
+            payload = b''.join(tob(part) for part in body)
+        scope = tob('%s:%s:' % (route.method, route.rule))
+        payload = scope + payload
+        return '"%s"' % hashlib.sha1(payload).hexdigest()
+
+    def _matches_etag(self, etag, header):
+        if not header:
+            return False
+        if header.strip() == '*':
+            return True
+        return etag in {part.strip() for part in header.split(',')}
+
+
 #: Not a plugin, but part of the plugin API. TODO: Find a better place.
 class _ImportRedirect:
     def __init__(self, name, impmask):
