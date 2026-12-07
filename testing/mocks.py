@@ -10,6 +10,7 @@ from typing import Dict
 from typing import Generator
 from typing import IO
 from typing import Iterator
+from typing import List
 from typing import Optional
 from unittest import mock
 
@@ -27,6 +28,42 @@ class PrinterShim:
 
     def clear(self) -> None:
         self.message = ''
+
+
+class ReviewerShim:
+    """Local test double for the reviewer identities used by audit.
+
+    ``confirmations`` is consumed in order, so a test can simulate the same
+    author signing twice and then a genuinely independent second reviewer.
+    """
+
+    def __init__(
+        self,
+        author: str,
+        confirmations: Optional[List[Optional[str]]] = None,
+    ) -> None:
+        self.author = author
+        self.confirmations = list(confirmations) if confirmations is not None else None
+
+    def get_reviewer(self) -> str:
+        return self.author
+
+    def get_confirmation_reviewer(self) -> Optional[str]:
+        if not self.confirmations:
+            return None
+        return self.confirmations.pop(0)
+
+
+@contextmanager
+def mock_reviewers(shim: ReviewerShim) -> Generator[ReviewerShim, None, None]:
+    from detect_secrets.audit import io as audit_io
+
+    with mock.patch.object(
+        audit_io, 'get_reviewer_identity', shim.get_reviewer,
+    ), mock.patch.object(
+        audit_io, 'get_confirmation_reviewer_identity', shim.get_confirmation_reviewer,
+    ):
+        yield shim
 
 
 @contextmanager

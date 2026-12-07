@@ -21,6 +21,36 @@ def add_audit_action(parent: argparse._SubParsersAction) -> argparse.ArgumentPar
         ),
     )
 
+    parser.add_argument(
+        '--reviewer',
+        metavar='IDENTITY',
+        default=None,
+        help='Identity to record on audit decisions (defaults to a local reviewer).',
+    )
+
+    parser.add_argument(
+        '--confirmer',
+        metavar='IDENTITY',
+        default=None,
+        help='Independent identity that confirms a sample during this audit.',
+    )
+
+    parser.add_argument(
+        '--require-dual-review',
+        action='store_true',
+        help=(
+            'Require two independent reviewer identities before a finding can be '
+            'treated as a sample.'
+        ),
+    )
+
+    parser.add_argument(
+        '--required-approvals',
+        type=int,
+        default=None,
+        help='Number of independent approvals required by the dual-review rule.',
+    )
+
     _add_mode_parser(parser)
     _add_report_module(parser)
     _add_statistics_module(parser)

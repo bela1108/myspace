@@ -13,6 +13,8 @@ from detect_secrets.main import main
 from detect_secrets.settings import transient_settings
 from testing.factories import potential_secret_factory
 from testing.mocks import mock_named_temporary_file
+from testing.mocks import mock_reviewers
+from testing.mocks import ReviewerShim
 
 
 def test_nothing_to_audit(printer):
@@ -157,6 +159,69 @@ def test_fails_if_no_line_numbers_found(printer):
         assert not m.called
 
     assert 'No line numbers found in baseline' in printer.message
+
+
+def test_dual_review_rejects_author_resign_but_accepts_independent_confirmer(printer):
+    config = {
+        'plugins_used': [
+            {'name': 'Base64HighEntropyString'},
+        ],
+        'review_policy': {
+            'enabled': True,
+            'required_approvals': 2,
+        },
+    }
+
+    with transient_settings(config):
+        secrets = SecretsCollection()
+        secrets.scan_file('test_data/each_secret.py')
+        assert len(list(secrets)) == 2
+
+        with mock_named_temporary_file() as f:
+            baseline.save_to_file(secrets, f.name)
+            f.seek(0)
+
+            # First audit: the code author explains both findings as samples.
+            _audit_with_reviewers(f.name, decisions='yy', confirmer=None)
+            after_author = baseline.load(baseline.load_from_file(f.name), f.name)
+            assert len(after_author.pending_secrets()) == 2
+            assert after_author.approved_secrets() == []
+
+            # Second audit: the author signs again on both findings.  Only the
+            # second finding also gets a genuinely independent confirmation.
+            _audit_with_reviewers(
+                f.name,
+                decisions='yy',
+                confirmer=['code-author', 'team-lead'],
+            )
+            audited = baseline.load(baseline.load_from_file(f.name), f.name)
+
+    approved = audited.approved_secrets()
+    pending = audited.pending_secrets()
+
+    assert len(approved) == 1
+    assert len(pending) == 1
+    assert approved[0].line_number == 9
+    assert approved[0].is_secret is False
+    assert [review.reviewer for review in approved[0].reviews] == [
+        'code-author', 'code-author', 'team-lead',
+    ]
+
+    # The re-signed finding still has a single distinct identity and remains blocked.
+    assert pending[0].line_number == 4
+    assert pending[0].is_secret is None
+    assert {review.reviewer for review in pending[0].reviews} == {'code-author'}
+    assert 'Any reviewer other than code-author can unblock it.' in pending[0].explain_review(
+        audited.review_policy,
+    )
+
+
+def _audit_with_reviewers(filename: str, decisions: str, confirmer) -> None:
+    shim = ReviewerShim(author='code-author', confirmations=confirmer)
+    with mock.patch('detect_secrets.audit.io.input') as user_input:
+        user_input.side_effect = list(decisions) + ['q']
+        with mock_reviewers(shim):
+            main(['audit', filename])
 
 
 def run_logic(

@@ -145,6 +145,27 @@ ratio.
 $ detect-secrets audit .secrets.baseline
 ```
 
+#### Optional Two-Person Review
+
+By default, audit keeps its historical single-reviewer behaviour. A repository can opt into a
+two-person rule so that a finding may be explained as a sample by the code author, but only enters
+the approved set after a second, independent reviewer confirms it:
+
+```bash
+$ detect-secrets audit --require-dual-review \
+    --reviewer code-author --confirmer team-lead .secrets.baseline
+```
+
+Independence is based on reviewer identity. Signing the same finding twice with the same identity
+is still one signature, and the pending finding remains blocked. Review evidence is written back
+into the baseline, so later scans can merge it without asking anyone to sign again. Findings that
+stay pending, conflict, or remain unconfirmed keep an explicit explanation of who can unblock them
+(for example, "any reviewer other than code-author").
+
+Baselines created before this rule are not silently trusted. When an older baseline is upgraded,
+its original labels are kept under `legacy_review_evidence`, and the findings are exposed as legacy
+entries for manual migration rather than being added to the approved set.
+
 ### Usage in Other Python Scripts
 
 **Basic Use:**
@@ -426,7 +447,9 @@ const secret = "hunter2";
 $ detect-secrets audit --help
 usage: detect-secrets audit [-h] [--diff] [--stats]
                       [--report] [--only-real | --only-false]
-                      [--json]
+                      [--json] [--reviewer IDENTITY]
+                      [--confirmer IDENTITY] [--require-dual-review]
+                      [--required-approvals REQUIRED_APPROVALS]
                       filename [filename ...]
 
 Auditing a baseline allows analysts to label results, and optimize plugins for
@@ -444,6 +467,17 @@ optional arguments:
   --stats       Displays the results of an interactive auditing session which
                 have been saved to a baseline file.
   --report      Displays a report with the secrets detected
+  --reviewer IDENTITY
+                Identity to record on audit decisions (defaults to a local
+                reviewer).
+  --confirmer IDENTITY
+                Independent identity that confirms a sample during this audit.
+  --require-dual-review
+                Require two independent reviewer identities before a finding
+                can be treated as a sample.
+  --required-approvals REQUIRED_APPROVALS
+                Number of independent approvals required by the dual-review
+                rule.
 
 reporting:
   Display a summary with all the findings and the made decisions. To be used with the report mode (--report).

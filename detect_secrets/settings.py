@@ -8,6 +8,7 @@ from typing import Generator
 from typing import List
 from urllib.parse import urlparse
 
+from .core.review import ReviewPolicy
 from .exceptions import InvalidFile
 from .util.importlib import import_file_as_module
 
@@ -51,6 +52,8 @@ def configure_settings_from_baseline(baseline: Dict[str, Any], filename: str = '
                 model_path=config.get('model'),
                 limit=config['limit'],
             )
+
+    settings.review_policy = ReviewPolicy.from_baseline(baseline)
 
     if filename:
         settings.filters['detect_secrets.filters.common.is_baseline_file'] = {
@@ -154,9 +157,14 @@ class Settings:
             }
         }
 
+        # Two-person review is opt-in, so the historical single-auditor
+        # behaviour remains the default.
+        self.review_policy: ReviewPolicy = ReviewPolicy()
+
     def set(self, other: 'Settings') -> None:
         self.plugins = other.plugins
         self.filters = other.filters
+        self.review_policy = other.review_policy
 
     def configure_plugins(self, config: List[Dict[str, Any]]) -> 'Settings':
         """
@@ -239,7 +247,7 @@ class Settings:
                 **serialized_plugin,
             })
 
-        return {
+        output: Dict[str, Any] = {
             'plugins_used': sorted(
                 plugins_used,
                 key=lambda x: str(x['name'].lower()),
@@ -256,6 +264,11 @@ class Settings:
                 key=lambda x: str(x['path'].lower()),
             ),
         }
+
+        if self.review_policy.enabled:
+            output['review_policy'] = self.review_policy.json()
+
+        return output
 
 
 @lru_cache(maxsize=1)

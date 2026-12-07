@@ -5,6 +5,7 @@ import os
 import platform
 import sys
 from enum import Enum
+from typing import Optional
 
 from ..types import SecretContext
 from ..util.color import AnsiColor
@@ -17,6 +18,20 @@ def print_message(message: str) -> None:
 
 def print_error(message: str) -> None:
     print(message, file=sys.stderr)
+
+
+def get_reviewer_identity() -> str:
+    """Return the identity performing the current audit.
+
+    This is intentionally a tiny local hook so that tests (and other harnesses)
+    can provide identities without touching command-line parsing.
+    """
+    return os.environ.get('DETECT_SECRETS_REVIEWER', 'local-reviewer')
+
+
+def get_confirmation_reviewer_identity() -> Optional[str]:
+    """Return an optional independent reviewer for a second sign-off."""
+    return os.environ.get('DETECT_SECRETS_CONFIRMATION_REVIEWER') or None
 
 
 def clear_screen() -> None:     # pragma: no cover

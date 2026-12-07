@@ -8,6 +8,7 @@ from . import audit
 from .core import baseline
 from .core import plugins
 from .core.log import log
+from .core.review import ReviewPolicy
 from .core.scan import get_files_to_scan
 from .core.scan import scan_for_allowlisted_secrets_in_file
 from .core.scan import scan_line
@@ -149,6 +150,21 @@ def handle_audit_action(args: argparse.Namespace) -> None:
                 audit.compare_baselines(args.filename[0], args.filename[1])
             else:
                 # Label secrets
-                audit.audit_baseline(args.filename[0])
+                policy = None
+                if (
+                    getattr(args, 'require_dual_review', False) or
+                    getattr(args, 'required_approvals', None)
+                ):
+                    policy = ReviewPolicy.dual(
+                        required_approvals=(
+                            getattr(args, 'required_approvals', None) or 2
+                        ),
+                    )
+                audit.audit_baseline(
+                    args.filename[0],
+                    policy=policy,
+                    reviewer=getattr(args, 'reviewer', None),
+                    confirming_reviewer=getattr(args, 'confirmer', None),
+                )
     except InvalidBaselineError:
         pass

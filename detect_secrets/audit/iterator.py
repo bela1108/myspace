@@ -3,6 +3,7 @@ from typing import Any
 from typing import Sequence
 
 from . import io
+from ..core.review import ReviewStatus
 from ..core.secrets_collection import SecretsCollection
 
 
@@ -10,10 +11,15 @@ def get_secret_iterator(baseline: SecretsCollection) -> 'BidirectionalIterator':
     """
     :returns: (index, filename, secret)
     """
+    policy = baseline.effective_review_policy
     unlabelled_secrets = [
         secret
         for _, secret in baseline
-        if secret.is_secret is None
+        if secret.is_secret is None or (
+            # Legacy labels predate reviewer signatures.  Surface them so they
+            # can be migrated manually instead of silently trusting them.
+            policy.enabled and secret.review_status(policy) == ReviewStatus.LEGACY
+        )
     ]
 
     if not unlabelled_secrets:

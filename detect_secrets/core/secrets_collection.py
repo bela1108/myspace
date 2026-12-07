@@ -12,6 +12,8 @@ from typing import Tuple
 from . import scan
 from ..util.path import convert_local_os_path
 from .potential_secret import PotentialSecret
+from .review import ReviewPolicy
+from .review import ReviewStatus
 from detect_secrets.settings import configure_settings_from_baseline
 from detect_secrets.settings import get_settings
 
@@ -34,6 +36,9 @@ class SecretsCollection:
         """
         self.data: Dict[str, Set[PotentialSecret]] = defaultdict(set)
         self.root = root
+        self.review_policy: Optional[ReviewPolicy] = None
+        self.legacy_review_evidence: Optional[Dict[str, Any]] = None
+        self.last_merge_summary: Optional[Dict[str, Any]] = None
 
     @classmethod
     def load_from_baseline(cls, baseline: Dict[str, Any]) -> 'SecretsCollection':
@@ -113,6 +118,11 @@ class SecretsCollection:
                 if old_secret not in mapping:
                     continue
 
+                # Review evidence belongs to the secret, not to a particular scan.
+                # Preserve it before (potentially) re-deriving the label below.
+                if old_secret.reviews:
+                    mapping[old_secret].reviews.extend(old_secret.reviews)
+
                 # Only override if there's no newer value.
                 if mapping[old_secret].is_secret is None:
                     mapping[old_secret].is_secret = old_secret.is_secret
@@ -120,6 +130,29 @@ class SecretsCollection:
                 # If the old value is false, it won't make a difference.
                 if not mapping[old_secret].is_verified:
                     mapping[old_secret].is_verified = old_secret.is_verified
+
+        # A merged baseline should inherit the policy of the collection being
+        # merged, otherwise evidence could be written back without the rule that
+        # produced it.
+        if self.review_policy is None and old_results.review_policy is not None:
+            self.review_policy = old_results.review_policy
+
+        policy = self.effective_review_policy
+        if policy.enabled:
+            for filename in old_results.files:
+                if filename not in self.files:
+                    continue
+
+                for secret in self.data[filename]:
+                    if secret.reviews:
+                        secret.apply_review_policy(policy)
+
+        # Make it possible to explain, after a merge, who can unblock anything
+        # that is still pending or in conflict.
+        self.last_merge_summary = self.review_summary(policy=policy)
+
+        if self.legacy_review_evidence is None and old_results.legacy_review_evidence:
+            self.legacy_review_evidence = old_results.legacy_review_evidence
 
     def trim(
         self,
@@ -208,6 +241,100 @@ class SecretsCollection:
             output[filename].append(secret.json())
 
         return dict(output)
+
+    @property
+    def effective_review_policy(self) -> ReviewPolicy:
+        if self.review_policy is not None:
+            return self.review_policy
+        return get_settings().review_policy
+
+    def review_status_of(
+        self,
+        secret: PotentialSecret,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> ReviewStatus:
+        return secret.review_status(policy or self.effective_review_policy)
+
+    def approved_secrets(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> List[PotentialSecret]:
+        """Findings that may be treated as independently confirmed samples."""
+        policy = policy or self.effective_review_policy
+        return [
+            secret
+            for _, secret in self
+            if secret.review_status(policy) == ReviewStatus.APPROVED
+        ]
+
+    def pending_secrets(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> List[PotentialSecret]:
+        policy = policy or self.effective_review_policy
+        return [
+            secret
+            for _, secret in self
+            if secret.review_status(policy) == ReviewStatus.PENDING
+        ]
+
+    def conflicting_secrets(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> List[PotentialSecret]:
+        policy = policy or self.effective_review_policy
+        return [
+            secret
+            for _, secret in self
+            if secret.review_status(policy) == ReviewStatus.CONFLICT
+        ]
+
+    def legacy_secrets(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> List[PotentialSecret]:
+        """Old labels kept for manual migration, without reviewer evidence."""
+        policy = policy or self.effective_review_policy
+        return [
+            secret
+            for _, secret in self
+            if secret.review_status(policy) == ReviewStatus.LEGACY
+        ]
+
+    def explain_unblock(
+        self,
+        secret: PotentialSecret,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> str:
+        return secret.explain_review(policy or self.effective_review_policy)
+
+    def review_summary(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> Dict[str, Any]:
+        """Machine-readable status counts plus a human explanation per blocked finding."""
+        policy = policy or self.effective_review_policy
+        counts = {status.value: 0 for status in ReviewStatus}
+        blocked = []
+
+        for filename, secret in self:
+            status = secret.review_status(policy)
+            counts[status.value] += 1
+            if status != ReviewStatus.APPROVED:
+                blocked.append({
+                    'filename': filename,
+                    'line_number': secret.line_number,
+                    'type': secret.type,
+                    'hashed_secret': secret.secret_hash,
+                    'status': status.value,
+                    'unblock': secret.explain_review(policy),
+                })
+
+        return {
+            'policy': policy.json(),
+            'counts': counts,
+            'blocked': blocked,
+        }
 
     def exactly_equals(self, other: Any) -> bool:
         return self.__eq__(other, strict=True)      # type: ignore

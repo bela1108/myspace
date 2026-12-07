@@ -1,3 +1,4 @@
+import copy
 import json
 import time
 from typing import Any
@@ -15,6 +16,7 @@ from ..settings import configure_settings_from_baseline
 from ..settings import get_settings
 from ..util.importlib import import_modules_from_package
 from ..util.semver import Version
+from .review import ReviewPolicy
 from .scan import get_files_to_scan
 from .secrets_collection import SecretsCollection
 
@@ -49,7 +51,13 @@ def load(baseline: Dict[str, Any], filename: str = '') -> SecretsCollection:
     baseline = upgrade(baseline)
 
     configure_settings_from_baseline(baseline, filename=filename)
-    return SecretsCollection.load_from_baseline(baseline)
+    secrets = SecretsCollection.load_from_baseline(baseline)
+
+    # Keep review metadata attached to the collection so that a re-write
+    # (e.g. an audit save) does not discard the evidence we just loaded.
+    secrets.review_policy = ReviewPolicy.from_baseline(baseline)
+    secrets.legacy_review_evidence = legacy_review_evidence(baseline)
+    return secrets
 
 
 def load_from_file(filename: str) -> Dict[str, Any]:
@@ -65,14 +73,26 @@ def load_from_file(filename: str) -> Dict[str, Any]:
 
 
 def format_for_output(secrets: SecretsCollection, is_slim_mode: bool = False) -> Dict[str, Any]:
+    settings_json = get_settings().json()
+    collection_policy = getattr(secrets, 'review_policy', None)
+    if collection_policy is not None:
+        if collection_policy.enabled:
+            settings_json['review_policy'] = collection_policy.json()
+        else:
+            settings_json.pop('review_policy', None)
+
     output = {
         'version': VERSION,
 
         # This will populate settings of filters and plugins,
-        **get_settings().json(),
+        **settings_json,
 
         'results': secrets.json(),
     }
+
+    evidence = getattr(secrets, 'legacy_review_evidence', None)
+    if evidence:
+        output['legacy_review_evidence'] = evidence
 
     if not is_slim_mode:
         output['generated_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
@@ -84,7 +104,7 @@ def format_for_output(secrets: SecretsCollection, is_slim_mode: bool = False) ->
             output['results'],
         ).items():
             for secret_dict in secret_list:
-                secret_dict.pop('line_number')
+                secret_dict.pop('line_number', None)
 
     return output
 
@@ -126,12 +146,35 @@ def upgrade(baseline: Dict[str, Any]) -> Dict[str, Any]:
         filter=lambda x: not _is_relevant_upgrade_module(baseline_version)(x),
     )
 
-    new_baseline = {**baseline}
+    # Keep the pre-upgrade document intact: older baselines have labels but no
+    # reviewer signatures, and that evidence must survive for manual migration.
+    original = copy.deepcopy(baseline)
+    new_baseline = copy.deepcopy(baseline)
     for module in modules:
         module.upgrade(new_baseline)
 
     new_baseline['version'] = VERSION
+
+    if 'legacy_review_evidence' not in new_baseline:
+        results = original.get('results')
+        if results is None:
+            results = {}
+        new_baseline['legacy_review_evidence'] = {
+            'source_version': original['version'],
+            'results': results,
+            'note': (
+                'This baseline predates two-person review. Original labels are '
+                'retained here for manual migration; they are not treated as '
+                'independently confirmed samples.'
+            ),
+        }
+
     return new_baseline
+
+
+def legacy_review_evidence(baseline: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Return the pre-upgrade evidence bag, if this baseline has one."""
+    return cast(Optional[Dict[str, Any]], baseline.get('legacy_review_evidence'))
 
 
 def _is_relevant_upgrade_module(current_version: Version) -> Callable:

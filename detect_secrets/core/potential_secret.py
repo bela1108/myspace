@@ -1,12 +1,17 @@
 import hashlib
 from typing import Any
 from typing import Dict
+from typing import List
 from typing import Optional
-from typing import Union
 
 from ..util.color import AnsiColor
 from ..util.color import colorize
 from ..util.path import convert_local_os_path
+from .review import assess
+from .review import explain
+from .review import Review
+from .review import ReviewPolicy
+from .review import ReviewStatus
 
 
 class PotentialSecret:
@@ -30,6 +35,7 @@ class PotentialSecret:
         line_number: int = 0,
         is_secret: Optional[bool] = None,
         is_verified: bool = False,
+        reviews: Optional[List[Review]] = None,
     ) -> None:
         """
         :param type: human-readable secret type, defined by the plugin
@@ -40,6 +46,7 @@ class PotentialSecret:
             Merely used as a reference for easy triage.
         :param is_secret: whether or not the secret is a true- or false- positive
         :param is_verified: whether the secret has been externally verified
+        :param reviews: sign-offs recorded during a (possibly two-person) audit
         """
         self.type = type
         self.filename = filename
@@ -47,6 +54,7 @@ class PotentialSecret:
         self.set_secret(secret)
         self.is_secret = is_secret
         self.is_verified = is_verified
+        self.reviews: List[Review] = list(reviews or [])
 
         # If two PotentialSecrets have the same values for these fields,
         # they are considered equal. Note that line numbers aren't included
@@ -72,7 +80,7 @@ class PotentialSecret:
         return hashlib.sha1(secret.encode('utf-8')).hexdigest()
 
     @classmethod
-    def load_secret_from_dict(cls, data: Dict[str, Union[str, int, bool]]) -> 'PotentialSecret':
+    def load_secret_from_dict(cls, data: Dict[str, Any]) -> 'PotentialSecret':
         """Custom JSON decoder"""
         kwargs: Dict[str, Any] = {
             'type': str(data['type']),
@@ -92,12 +100,16 @@ class PotentialSecret:
         output = cls(**kwargs)
         output.secret_value = None
         output.secret_hash = str(data['hashed_secret'])
+        output.reviews = [
+            Review.from_dict(review)
+            for review in (data.get('reviews') or [])
+        ]
 
         return output
 
-    def json(self) -> Dict[str, Union[str, int, bool]]:
+    def json(self) -> Dict[str, Any]:
         """Custom JSON encoder"""
-        attributes: Dict[str, Union[str, int, bool]] = {
+        attributes: Dict[str, Any] = {
             'type': self.type,
             'filename': self.filename,
             'hashed_secret': self.secret_hash,
@@ -110,7 +122,51 @@ class PotentialSecret:
         if hasattr(self, 'is_secret') and self.is_secret is not None:
             attributes['is_secret'] = self.is_secret
 
+        if self.reviews:
+            attributes['reviews'] = [review.json() for review in self.reviews]
+
         return attributes
+
+    def record_review(
+        self,
+        reviewer: str,
+        decision: str,
+        created_at: Optional[str] = None,
+    ) -> 'PotentialSecret':
+        """Append a sign-off. Re-signing with the same identity is retained as evidence."""
+        self.reviews.append(
+            Review(reviewer=reviewer, decision=decision, created_at=created_at),
+        )
+        return self
+
+    def review_status(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> ReviewStatus:
+        return assess(self.reviews, self.is_secret, policy or ReviewPolicy.dual())
+
+    def explain_review(
+        self,
+        policy: Optional[ReviewPolicy] = None,
+    ) -> str:
+        return explain(self.reviews, self.is_secret, policy or ReviewPolicy.dual())
+
+    def apply_review_policy(self, policy: ReviewPolicy) -> ReviewStatus:
+        """Recompute ``is_secret`` from the recorded evidence and policy.
+
+        Pending and conflicting findings are left unlabelled so that they remain
+        visible to the next audit, while still being treated as potential secrets
+        by the rest of the pipeline.
+        """
+        status = self.review_status(policy)
+        if status == ReviewStatus.APPROVED:
+            self.is_secret = False
+        elif status == ReviewStatus.BLOCKED:
+            self.is_secret = True
+        elif status in {ReviewStatus.PENDING, ReviewStatus.CONFLICT}:
+            self.is_secret = None
+
+        return status
 
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, PotentialSecret):
