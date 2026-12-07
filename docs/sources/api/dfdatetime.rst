@@ -52,6 +52,14 @@ dfdatetime.dotnet\_datetime module
    :show-inheritance:
    :undoc-members:
 
+dfdatetime.evidence module
+--------------------------
+
+.. automodule:: dfdatetime.evidence
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 dfdatetime.factory module
 -------------------------
 
@@ -176,6 +184,14 @@ dfdatetime.time\_elements module
 --------------------------------
 
 .. automodule:: dfdatetime.time_elements
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+dfdatetime.time\_interval module
+---------------------------------
+
+.. automodule:: dfdatetime.time_interval
    :members:
    :show-inheritance:
    :undoc-members:
