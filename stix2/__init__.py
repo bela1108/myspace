@@ -14,6 +14,7 @@
    patterns
    properties
    serialization
+   sourcing
    utils
    v20
    v21
