@@ -1,0 +1,65 @@
+{
+  "note": "输入一（唯一回绕解释）：旧终端两个镜像时间字段均为 16 位、1 秒/tick 的循环计数，在 200 秒采集窗内各经过一次回绕。两次可信采集锚的时间差为 200 秒，允许时间漂移 0.5 秒，可行区间只接受结构见证的 w=1 周期修正，因此联合候选唯一；该候选生成的排序时间线把两个来源的样本合并为同一段连续会话。",
+  "case": {
+    "case_id": "unique_wrap",
+    "title": "唯一回绕解释",
+    "description": "Two 16-bit per-second mirror counters each wrap once inside a 200 second acquisition window; tight trusted anchors select a single wrap correction.",
+    "drift_tolerance_seconds": 0.5,
+    "anchors": [
+      {
+        "anchor_id": "anchor-start",
+        "time_seconds": 1700000000.0,
+        "uncertainty_seconds": 0.0,
+        "readings": {
+          "mirror-a": 65500,
+          "mirror-b": 65480
+        }
+      },
+      {
+        "anchor_id": "anchor-end",
+        "time_seconds": 1700000200.0,
+        "uncertainty_seconds": 0.0,
+        "readings": {
+          "mirror-a": 164,
+          "mirror-b": 144
+        }
+      }
+    ],
+    "sources": [
+      {
+        "source_id": "mirror-a",
+        "bits": 16,
+        "tick_seconds": 1.0,
+        "samples": [
+          {"seq": 0, "counter": 65500},
+          {"seq": 1, "counter": 65520},
+          {"seq": 2, "counter": 65535},
+          {"seq": 3, "counter": 0},
+          {"seq": 4, "counter": 40},
+          {"seq": 5, "counter": 164}
+        ]
+      },
+      {
+        "source_id": "mirror-b",
+        "bits": 16,
+        "tick_seconds": 1.0,
+        "samples": [
+          {"seq": 0, "counter": 65480},
+          {"seq": 1, "counter": 65510},
+          {"seq": 2, "counter": 65535},
+          {"seq": 3, "counter": 0},
+          {"seq": 4, "counter": 60},
+          {"seq": 5, "counter": 144}
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "status": "unique",
+    "candidate_count": 1,
+    "timeline_event_count": 12,
+    "timeline_candidate_id": "C1",
+    "top_choices": {"mirror-a": 1, "mirror-b": 1},
+    "feasible_choices": {"mirror-a": [1], "mirror-b": [1]}
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "note": "输入三（彼此矛盾）：两次可信锚声称窗口跨度 50 秒（漂移预算 1 秒，可行区间 [49,51] 秒）。mirror-b 的 16 位计数轨迹回绕一次后展开 50 ticks，w=1 可行；mirror-a 的轨迹虽也见证一次回绕，但端点修正后只展开 16 ticks（w=1 隐含 16 秒，w=2 隐含 65552 秒），任何周期选择都落不进可行区间。因此不存在联合候选，报告输出矛盾与逐项拒绝证据，排序时间线为空。",
+  "case": {
+    "case_id": "contradictory_evidence",
+    "title": "彼此矛盾",
+    "description": "One mirror agrees with the trusted anchors while the other cannot match the anchor span under any period choice; no joint candidate exists.",
+    "drift_tolerance_seconds": 1.0,
+    "anchors": [
+      {
+        "anchor_id": "anchor-start",
+        "time_seconds": 1700000300.0,
+        "uncertainty_seconds": 0.0,
+        "readings": {
+          "mirror-a": 65530,
+          "mirror-b": 65500
+        }
+      },
+      {
+        "anchor_id": "anchor-end",
+        "time_seconds": 1700000350.0,
+        "uncertainty_seconds": 0.0,
+        "readings": {
+          "mirror-a": 10,
+          "mirror-b": 14
+        }
+      }
+    ],
+    "sources": [
+      {
+        "source_id": "mirror-a",
+        "bits": 16,
+        "tick_seconds": 1.0,
+        "samples": [
+          {"seq": 0, "counter": 65530},
+          {"seq": 1, "counter": 65535},
+          {"seq": 2, "counter": 0},
+          {"seq": 3, "counter": 10}
+        ]
+      },
+      {
+        "source_id": "mirror-b",
+        "bits": 16,
+        "tick_seconds": 1.0,
+        "samples": [
+          {"seq": 0, "counter": 65500},
+          {"seq": 1, "counter": 65520},
+          {"seq": 2, "counter": 65535},
+          {"seq": 3, "counter": 0},
+          {"seq": 4, "counter": 10},
+          {"seq": 5, "counter": 14}
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "status": "contradictory",
+    "candidate_count": 0,
+    "timeline_event_count": 0,
+    "timeline_candidate_id": null,
+    "feasible_choices": {"mirror-a": [], "mirror-b": [1]},
+    "infeasible_sources": ["mirror-a"],
+    "feasible_sources": ["mirror-b"]
+  }
+}

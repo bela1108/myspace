@@ -1,0 +1,67 @@
+{
+  "note": "输入二（多解释）：两个镜像字段位宽/采样率不同（mirror-a 为 8 位、0.01 秒/tick，周期 2.56 秒；mirror-b 为 16 位、0.001 秒/tick），真实窗口跨度 0.8 秒且各回绕一次。允许漂移 3.0 秒使 mirror-a 的相邻周期选择 w=1（残差 0）与 w=2（残差 2.56 秒）同时落在锚定可行区间内，而 mirror-b 只有 w=1 可行。报告保留两个可追溯候选并按残差排序，只有 C1 进入排序时间线。",
+  "case": {
+    "case_id": "multiple_explanations",
+    "title": "多解释",
+    "description": "Wide allowed drift leaves one source with two anchor-feasible period choices; all candidates are reported but only the best enters the timeline.",
+    "drift_tolerance_seconds": 3.0,
+    "anchors": [
+      {
+        "anchor_id": "anchor-start",
+        "time_seconds": 1700000100.0,
+        "uncertainty_seconds": 0.0,
+        "readings": {
+          "mirror-a": 240,
+          "mirror-b": 65000
+        }
+      },
+      {
+        "anchor_id": "anchor-end",
+        "time_seconds": 1700000100.8,
+        "uncertainty_seconds": 0.0,
+        "readings": {
+          "mirror-a": 64,
+          "mirror-b": 264
+        }
+      }
+    ],
+    "sources": [
+      {
+        "source_id": "mirror-a",
+        "bits": 8,
+        "tick_seconds": 0.01,
+        "samples": [
+          {"seq": 0, "counter": 240},
+          {"seq": 1, "counter": 248},
+          {"seq": 2, "counter": 255},
+          {"seq": 3, "counter": 0},
+          {"seq": 4, "counter": 20},
+          {"seq": 5, "counter": 64}
+        ]
+      },
+      {
+        "source_id": "mirror-b",
+        "bits": 16,
+        "tick_seconds": 0.001,
+        "samples": [
+          {"seq": 0, "counter": 65000},
+          {"seq": 1, "counter": 65200},
+          {"seq": 2, "counter": 65535},
+          {"seq": 3, "counter": 0},
+          {"seq": 4, "counter": 100},
+          {"seq": 5, "counter": 264}
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "status": "multiple",
+    "candidate_count": 2,
+    "timeline_event_count": 12,
+    "timeline_candidate_id": "C1",
+    "top_choices": {"mirror-a": 1, "mirror-b": 1},
+    "second_choices": {"mirror-a": 2, "mirror-b": 1},
+    "second_candidate_residual_seconds": 2.56,
+    "feasible_choices": {"mirror-a": [1, 2], "mirror-b": [1]}
+  }
+}
