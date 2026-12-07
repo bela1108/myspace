@@ -9,6 +9,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import AsyncIterator, Generator, Iterable
+from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
@@ -159,6 +160,17 @@ class Connection:
 
         return await future
 
+    async def fence(self) -> None:
+        """Block until all earlier queued worker operations have completed.
+
+        The worker thread drains ``_tx`` in FIFO order.  A no-op job queued
+        here therefore acts as a barrier: when it resolves, every operation
+        queued before it -- including reads whose awaiting coroutine was
+        cancelled -- has already reached its real terminal state on the
+        worker thread.
+        """
+        await self._execute(lambda: None)
+
     async def _connect(self) -> "Connection":
         """Connect to the actual sqlite database."""
         if self._connection is None:
@@ -212,6 +224,32 @@ class Connection:
             future = self.stop()
             if future:
                 await future
+
+    @asynccontextmanager
+    async def lease(
+        self,
+        restricted_database: Union[str, Path],
+        *,
+        mount: str = "review",
+        **lease_kwargs: Any,
+    ) -> AsyncIterator[Any]:
+        """Temporarily attach a restricted database as a named lease.
+
+        The restricted database is ``ATTACH``ed under ``mount`` on entry and
+        ``DETACH``ed on exit, including when the holding coroutine is
+        cancelled.  Every cursor created through the returned lease is
+        invalidated when the lease ends; if cleanup fails the connection is
+        reported unhealthy so a surrounding pool can quarantine it instead of
+        returning it to the available set.
+
+        Thin wrapper around :class:`aiosqlite.lease.RestrictedLease` for a
+        connection that is managed directly.
+        """
+        from .lease import RestrictedLease
+
+        lease = RestrictedLease(self, restricted_database, mount=mount, **lease_kwargs)
+        async with lease:
+            yield lease
 
     @contextmanager
     async def execute(
@@ -466,3 +504,23 @@ def connect(
         return sqlite3.connect(loc, **kwargs)
 
     return Connection(connector, iter_chunk_size)
+
+
+# Restricted-lease machinery is implemented in ``aiosqlite.lease`` and
+# re-exported here so it is reachable from the core module as well as the
+# package top level.
+from .lease import (  # noqa: E402,F401
+    Lease,
+    LeaseCleanupError,
+    LeaseClosedError,
+    LeaseError,
+    LeaseManager,
+    LeasePool,
+    LeasePoolError,
+    Pool,
+    RestrictedDatabaseLease,
+    RestrictedLease,
+    RestrictedLeasePool,
+    WorkerGate,
+    restricted_lease,
+)

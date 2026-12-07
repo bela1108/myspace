@@ -15,6 +15,16 @@ class Cursor:
         self._conn = conn
         self._cursor = cursor
 
+        self._invalid_error: Optional[BaseException] = None
+
+    def _mark_invalid(self, error: BaseException) -> None:
+        """Invalidate this proxy and every queued use of the raw cursor."""
+        self._invalid_error = error
+
+    def _ensure_active(self) -> None:
+        if self._invalid_error is not None:
+            raise self._invalid_error
+
     def __aiter__(self) -> AsyncIterator[sqlite3.Row]:
         """The cursor proxy is also an async iterator."""
         return self._fetch_chunked()
@@ -35,6 +45,7 @@ class Cursor:
         self, sql: str, parameters: Optional[Iterable[Any]] = None
     ) -> "Cursor":
         """Execute the given query."""
+        self._ensure_active()
         if parameters is None:
             parameters = []
         await self._execute(self._cursor.execute, sql, parameters)
@@ -44,20 +55,24 @@ class Cursor:
         self, sql: str, parameters: Iterable[Iterable[Any]]
     ) -> "Cursor":
         """Execute the given multiquery."""
+        self._ensure_active()
         await self._execute(self._cursor.executemany, sql, parameters)
         return self
 
     async def executescript(self, sql_script: str) -> "Cursor":
         """Execute a user script."""
+        self._ensure_active()
         await self._execute(self._cursor.executescript, sql_script)
         return self
 
     async def fetchone(self) -> Optional[sqlite3.Row]:
         """Fetch a single row."""
+        self._ensure_active()
         return await self._execute(self._cursor.fetchone)
 
     async def fetchmany(self, size: Optional[int] = None) -> Iterable[sqlite3.Row]:
         """Fetch up to `cursor.arraysize` number of rows."""
+        self._ensure_active()
         args: tuple[int, ...] = ()
         if size is not None:
             args = (size,)
@@ -65,10 +80,13 @@ class Cursor:
 
     async def fetchall(self) -> Iterable[sqlite3.Row]:
         """Fetch all remaining rows."""
+        self._ensure_active()
         return await self._execute(self._cursor.fetchall)
 
     async def close(self) -> None:
         """Close the cursor."""
+        if self._invalid_error is not None:
+            return
         await self._execute(self._cursor.close)
 
     @property
