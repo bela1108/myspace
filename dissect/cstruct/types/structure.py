@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
     from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.interpretation import UnionInterpretation
 
 
 class Field:
@@ -574,6 +575,29 @@ class StructureValuesProxy(MutableMapping):
 
 class UnionMetaType(StructureMetaType):
     """Base metaclass for cstruct union type classes."""
+
+    def interpret(
+        cls,
+        stream: BinaryIO | bytes | bytearray | memoryview,
+        *,
+        marker: Any | None = None,
+        marker_map: dict[Any, str] | None = None,
+        marker_source: str = "external marker",
+        marker_offset: int = 0,
+        endian: str | None = None,
+    ) -> UnionInterpretation:
+        """Interpret this union with marker evidence stored outside the union bytes."""
+        from dissect.cstruct.interpretation import interpret_union
+
+        return interpret_union(
+            cls,
+            stream,
+            marker=marker,
+            marker_map=marker_map,
+            marker_source=marker_source,
+            marker_offset=marker_offset,
+            endian=endian,
+        )
 
     def __call__(cls, *args, **kwargs) -> Self:  # type: ignore
         obj: Union = super().__call__(*args, **kwargs)

@@ -10,6 +10,14 @@ from dissect.cstruct.exception import (
     ResolveError,
 )
 from dissect.cstruct.expression import Expression
+from dissect.cstruct.interpretation import (
+    ByteRange,
+    InterpretationStatus,
+    MarkerEvidence,
+    UnionCandidate,
+    UnionInterpretation,
+    interpret_union,
+)
 from dissect.cstruct.types import (
     LEB128,
     Array,
@@ -53,6 +61,7 @@ from dissect.cstruct.util import (
 )
 
 __all__ = [
+    "ByteRange",
     "LEB128",
     "Array",
     "BaseType",
@@ -65,6 +74,8 @@ __all__ = [
     "Field",
     "Flag",
     "Int",
+    "InterpretationStatus",
+    "MarkerEvidence",
     "MetaType",
     "NullPointerDereference",
     "Packed",
@@ -73,6 +84,8 @@ __all__ = [
     "ResolveError",
     "Structure",
     "Union",
+    "UnionCandidate",
+    "UnionInterpretation",
     "Void",
     "Wchar",
     "WcharArray",
@@ -84,6 +97,7 @@ __all__ = [
     "f32",
     "f64",
     "hexdump",
+    "interpret_union",
     "p8",
     "p16",
     "p32",

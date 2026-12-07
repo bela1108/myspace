@@ -180,6 +180,18 @@ assert cs.char[None](b"hello world!\x00") == b"hello world!"  # A list index of 
 ### Unions and nested structures
 Unions and nested structures are supported, both anonymous and named.
 
+When the active union member is identified by a marker on another page, use `interpret()` to keep that external
+evidence attached. A decisive marker returns the regular union object; a missing or unknown marker returns a pending
+result with the byte range covered by each candidate instead of choosing a default layout.
+
+```python
+result = c.Record.interpret(record_bytes, marker=marker, marker_map={1: "a", 2: "b"})
+if result.is_pending:
+    candidates = [(candidate.name, candidate.byte_range) for candidate in result.candidates]
+else:
+    record = result.value
+```
+
 ```python
 from dissect.cstruct import cstruct
 
