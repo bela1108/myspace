@@ -1,0 +1,12 @@
+{
+  "receipt_id": "RCPT-20261207-SEC-A",
+  "channel": "Security",
+  "collector_identity": "svc-collector-admin",
+  "collection_time": "2026-12-07T09:15:00+08:00",
+  "window": {"start": "2026-12-06T00:00:00+08:00", "end": "2026-12-07T00:00:00+08:00"},
+  "window_coverage": "complete",
+  "channel_available": true,
+  "access": {"read_permission": true, "denied_errors": []},
+  "export_file": "exports/case-a-security.evtx",
+  "source_record_index": "collection-log/2026-12-07.jsonl#A0142"
+}
