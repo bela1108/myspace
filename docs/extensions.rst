@@ -202,6 +202,81 @@ The advantages of newstyle gettext are:
     escaped.
 
 
+Audience-aware Translation
+--------------------------
+
+Import name: jinja2.audience_i18n.AudienceTranslationExtension
+
+This extension is for customer-service templates that call one translation
+function while some entries, such as survey codes, are restricted to
+internal reviewers.  It reads the active locale and audience from the
+template context and keeps public fallback separate from the internal
+glossary.
+
+A catalog maps locales to message keys.  A plain string is a published
+public entry.  A mapping can declare audience or audiences, published, and
+optional metadata such as survey_code::
+
+    from jinja2 import DictLoader, Environment
+    from jinja2.audience_i18n import (
+        AudienceTranslationCatalog,
+        AudienceTranslationExtension,
+    )
+
+    catalog = AudienceTranslationCatalog(
+        {
+            "zh-CN": {
+                "greeting": "您好",
+                "survey_code": {
+                    "text": "调查代号 DC-20261208-063",
+                    "audience": "internal",
+                    "survey_code": "DC-20261208-063",
+                },
+            },
+            "en": {"greeting": "Hello"},
+        },
+        public_placeholder="[public translation missing: {key}]",
+    )
+
+    env = Environment(
+        loader=DictLoader({
+            "support.html": '{{ t("greeting") }} / {{ t("survey_code") }}'
+        }),
+        extensions=[AudienceTranslationExtension],
+    )
+    env.audience_translation_catalog = catalog
+
+    env.get_template("support.html").render(
+        locale="zh-CN", audience="public"
+    )
+    # 您好 / [public translation missing: survey_code]
+
+    env.get_template("support.html").render(
+        locale="zh-CN", audience="internal"
+    )
+    # 您好 / 调查代号 DC-20261208-063
+
+The extension registers both t and audience_t as context-aware globals and
+provides the audience_trans tag.  The context keys translation_locale (or
+locale, language, or lang) and translation_audience (or audience) select the
+request scope.
+
+The locale fallback chain contains the normalized requested locale, its
+language bases (for example zh-CN then zh), and any explicit fallback
+locales.  Resolution first scans that chain for published entries visible
+to the public audience.  If that misses and the active audience is internal,
+it scans the same chain for entries granted to internal reviewers.  A public
+render therefore never falls back to an internal-only term and always
+receives the configured public placeholder when no public translation exists.
+
+Catalog updates are keyed by both locale and message key, so changing one
+entry publication status does not change ordinary words in another
+language.  Translation is resolved while rendering; macros, set-block
+captures, inherited blocks, the in-memory template cache, and bytecode
+caches all use the current catalog and context rather than a compiled-in
+translation.
+
+
 Expression Statement
 --------------------
 
