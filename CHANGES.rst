@@ -5,6 +5,8 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   Add ``ScopedReceiptSerializer`` for binding receipts to a material digest,
+    version, business ID, and permitted action.
 
 
 Version 2.2.0
