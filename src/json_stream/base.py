@@ -3,6 +3,12 @@ from collections import OrderedDict, deque
 from itertools import chain
 from typing import Optional, Iterator, Any, Mapping, Sequence
 
+from json_stream.cursor import (
+    CheckpointError,
+    CursorScopeError,
+    ReplayableTokenStream,
+    RestoredTokenStream,
+)
 from json_stream.tokenizer import TokenType
 
 # module-level aliases avoid attribute lookups in the hot paths below
@@ -15,6 +21,9 @@ class TransientAccessException(Exception):
     pass
 
 
+REPLAYABLE_STREAMS = (ReplayableTokenStream, RestoredTokenStream)
+
+
 class StreamingJSONBase:
     INCOMPLETE_ERROR = "Unexpected end of file"
 
@@ -24,7 +33,10 @@ class StreamingJSONBase:
             klass = _FACTORY[bool(persistent), token]
         except KeyError:  # pragma: no cover
             raise ValueError(f"Unknown operator {token}") from None
-        return klass(token_stream)
+        node = klass(token_stream)
+        if isinstance(token_stream, REPLAYABLE_STREAMS):
+            node._start_position = token_stream.pin_position()
+        return node
 
     _persistent_children: bool
 
@@ -34,31 +46,147 @@ class StreamingJSONBase:
         self._child: Optional[StreamingJSONBase] = None
         # before the first item a comma is invalid; after it, items must be comma-separated
         self._first = True
+        self._parent = None
+        self._path: tuple = ()
+        self._active_iterator = None
+        self._consumed = 0
+        self._loading_confirmed = False
+        self._skipping_confirmed = False
+        self._released = False
+        self._resumable = False
+        self._start_position = None
+        self._end_position = None
 
     @property
     def tokenizer(self):
         return self._stream
 
+    @property
+    def path(self):
+        return self._path
+
+    @property
+    def confirmed(self):
+        return self._consumed
+
+    @property
+    def cursor(self):
+        from json_stream.cursor import Cursor
+
+        next_index = self._consumed if isinstance(self, StreamingJSONList) else None
+        return Cursor(
+            tuple(self._path), tuple(self._scope()), self._consumed, next_index, self.streaming
+        )
+
+    def _scope(self):
+        return self._path
+
+    def _attach_child(self, child, key):
+        child._parent = self
+        child._path = self._path + (key,)
+        self._child = child
+        return child
+
+    def checkpoint(self):
+        if not isinstance(self._stream, REPLAYABLE_STREAMS):
+            raise CheckpointError("Checkpoints require load(..., checkpoints=True)")
+        child = self._child
+        if child is not None and child.streaming:
+            raise CursorScopeError("Cannot checkpoint a parent while its child cursor is active")
+        if self._start_position is None:
+            raise CheckpointError("Cannot checkpoint an unpinned JSON container")
+        return self._stream.checkpoint(
+            self._start_position, self._consumed, self._scope(), self._path
+        )
+
+    def restore_checkpoint(self, checkpoint, persistent=None):
+        if checkpoint.scope != tuple(self._scope()):
+            raise CursorScopeError("Checkpoint is outside this cursor's scope")
+        if persistent is None:
+            persistent = self._persistent_children
+        restored = checkpoint.restore(persistent=persistent)
+        restored._path = checkpoint.path
+        restored._skip_confirmed(checkpoint.confirmed)
+        return restored
+
+    def _skip_confirmed(self, count):
+        self._loading_confirmed = True
+        self._skipping_confirmed = True
+        try:
+            for _ in range(count):
+                item = self._load_item()
+                if isinstance(item, StreamingJSONBase):
+                    item.read_all()
+                elif isinstance(item, tuple) and isinstance(item[1], StreamingJSONBase):
+                    item[1].read_all()
+        finally:
+            self._loading_confirmed = False
+            self._skipping_confirmed = False
+        self._consumed = count
+
     def _iter_items(self):
         load = self._load_item
-        while True:
-            if not self.streaming:
-                return
-            # finish reading the previous child (inlined read_all(): this runs once per item)
-            child = self._child
-            if child is not None:
-                deque(child._iter_items(), maxlen=0)
-                self._child = None
-            try:
-                item = load()
-            except StopIteration:
-                if self.streaming:
-                    raise ValueError(self.INCOMPLETE_ERROR)
-                return
-            yield item
+        previous_iterator = self._active_iterator
+        self._active_iterator = object()
+        try:
+            while True:
+                if not self.streaming:
+                    return
+                try:
+                    item = load()
+                except StopIteration:
+                    if self.streaming:
+                        raise ValueError(self.INCOMPLETE_ERROR)
+                    return
+                self._item_loaded()
+                yield item
+        finally:
+            self._active_iterator = previous_iterator
+
+    def _item_loaded(self):
+        if not self._loading_confirmed and not self._skipping_confirmed:
+            self._consumed += 1
 
     def read_all(self):
         deque(self._iter_items(), maxlen=0)
+
+    def release(self):
+        if isinstance(self._stream, REPLAYABLE_STREAMS):
+            if self._end_position is None:
+                self.read_all()
+            stream = self._stream
+            if hasattr(stream, "manager"):
+                stream.manager.resume_after(self._end_position)
+            else:
+                stream.resume_after(self._end_position)
+            if self._parent is not None:
+                self._parent._child = None
+                self._parent.streaming = True
+                self._parent._resumable = True
+                self._parent._started = False
+                self._parent._first = False
+        self._released = True
+        self.streaming = False
+        return self
+
+    def _guard_active_child(self):
+        child = self._child
+        if child is not None and not isinstance(self._stream, REPLAYABLE_STREAMS):
+            if child.streaming:
+                child.read_all()
+            self._child = None
+            return
+        if child is not None and child.streaming and child._active_iterator is not None:
+            raise CursorScopeError("Cannot advance a parent cursor while a child cursor is active")
+        if (
+            child is not None
+            and child.streaming
+            and not child._released
+            and isinstance(self._stream, REPLAYABLE_STREAMS)
+        ):
+            raise CursorScopeError(
+                "Close or exhaust the child cursor before reading an adjacent parent record"
+            )
 
     def _load_item(self):
         raise NotImplementedError()  # pragma: no cover
@@ -129,7 +257,7 @@ class TransientStreamingJSONBase(StreamingJSONBase):
         return self
 
     def _check_started(self):
-        if self._started:
+        if self._started and not self._resumable:
             raise TransientAccessException("Cannot restart iteration of transient JSON stream")
 
     def __repr__(self):  # pragma: no cover
@@ -140,12 +268,15 @@ class StreamingJSONList(StreamingJSONBase):
     INCOMPLETE_ERROR = "Unterminated list at end of file"
 
     def _load_item(self):
+        self._guard_active_child()
         stream = self._stream
         token_type, v = next(stream)
         if self._first:
             if token_type == OPERATOR:
                 if v == ']':
                     self.streaming = False
+                    if isinstance(stream, REPLAYABLE_STREAMS):
+                        self._end_position = stream.current_position()
                     raise StopIteration()
                 if v not in '{[':
                     raise ValueError(f"Expecting value or ], got {v}")
@@ -155,12 +286,17 @@ class StreamingJSONList(StreamingJSONBase):
                 raise ValueError(f"Expecting comma or ], got {v!r}")
             if v == ']':
                 self.streaming = False
+                if isinstance(stream, REPLAYABLE_STREAMS):
+                    self._end_position = stream.current_position()
                 raise StopIteration()
             token_type, v = next(stream)
             if token_type == OPERATOR and v not in '{[':
                 raise ValueError(f"Expecting value after comma, got {v}")
         if token_type == OPERATOR:
-            self._child = v = _FACTORY[self._persistent_children, v](stream)
+            v = self.factory(v, stream, self._persistent_children)
+            if isinstance(stream, REPLAYABLE_STREAMS):
+                v = self._attach_child(v, self._consumed)
+            self._child = v
         return v
 
     def _get__iter__(self):
@@ -217,11 +353,14 @@ class StreamingJSONObject(StreamingJSONBase):
     INCOMPLETE_ERROR = "Unterminated object at end of file"
 
     def _load_item(self):
+        self._guard_active_child()
         stream = self._stream
         token_type, k = next(stream)
         if self._first:
             if token_type == OPERATOR and k == '}':
                 self.streaming = False
+                if isinstance(stream, REPLAYABLE_STREAMS):
+                    self._end_position = stream.current_position()
                 raise StopIteration()
             if token_type != STRING:
                 raise ValueError(f"Expecting string key or }}, got {k!r}")
@@ -231,6 +370,8 @@ class StreamingJSONObject(StreamingJSONBase):
                 raise ValueError(f"Expecting comma or }}, got {k!r}")
             if k == '}':
                 self.streaming = False
+                if isinstance(stream, REPLAYABLE_STREAMS):
+                    self._end_position = stream.current_position()
                 raise StopIteration()
             token_type, k = next(stream)
             if token_type != STRING:
@@ -245,7 +386,10 @@ class StreamingJSONObject(StreamingJSONBase):
                 klass = _FACTORY[self._persistent_children, v]
             except KeyError:
                 raise ValueError(f"Unknown operator {v}") from None
-            self._child = v = klass(stream)
+            v = self.factory(v, stream, self._persistent_children)
+            if isinstance(stream, REPLAYABLE_STREAMS):
+                v = self._attach_child(v, k)
+            self._child = v
         return k, v
 
     def _get__iter__(self):

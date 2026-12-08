@@ -197,6 +197,35 @@ print(data["b"])  # prints 2
 print(x[0])  # will raise exception
 ```
 
+### Re-readable checkpoints
+
+Checkpoint mode keeps re-readable evidence for a container without retaining the
+whole JSON document in memory. Raw input is copied to a spool that stays in memory
+for small windows and rolls over to a temporary file after 1 MiB.
+
+```python
+import json_stream
+
+data = json_stream.load(f, checkpoints=True)
+results = data["results"]
+
+for item in results:
+    process(item)
+
+checkpoint = results.checkpoint()
+checkpoint.confirmed  # number of details consumed from this container
+checkpoint.scope      # path identifying the checked container
+
+# Replay the complete checked container independently.
+for item in checkpoint.replay():
+    verify(item)
+```
+
+While a child cursor is active, the parent cursor cannot skip ahead to an adjacent
+record. Exhaust or explicitly release the child first; this preserves each cursor's
+consumption promise. Restored checkpoints remain limited to their recorded scope and
+cannot scan sibling or parent records.
+
 ### <a id="visitor"></a>visitor pattern
 
 You can also parse using a visitor-style approach where a function you supply
