@@ -225,7 +225,7 @@ Parse XML input into a Python dictionary.
 - `attr_prefix='@'`: Prefix for XML attributes in the dict.
 - `cdata_key='#text'`: Key for text content in the dict.
 - `force_cdata=False`: When enabled, store a text-only element as a dictionary such as `{'#text': 'value'}`, using `cdata_key` for the key. Use `True` for all elements, a tuple of element names, or a callable that receives `(path, key, value)` and returns a boolean.
-- `cdata_separator=''`: Separator string to join multiple text nodes. This joins adjacent text nodes. For example, set to a space to avoid concatenation.
+- `cdata_separator=''`: Separator string to join multiple text nodes. This joins adjacent text nodes. For example, set to a space to avoid concatenation. With `strip_whitespace=True` (the default), whitespace-only text nodes are dropped and leave no separator behind; the separator only joins text nodes that carry content.
 - `postprocessor=None`: Function to modify parsed items.
 - `dict_constructor=dict`: Constructor for dictionaries (e.g., dict).
 - `strip_whitespace=True`: Remove leading/trailing whitespace in text nodes. Default is True; this trims whitespace in text nodes. Set to False to preserve whitespace exactly. When `process_comments=True`, this same flag also trims comment text; disable `strip_whitespace` if you need to preserve comment indentation or padding. If you preserve whitespace text nodes, avoid combining this with `unparse(..., pretty=True)`: the preserved text nodes and pretty-print indentation/newlines will both be emitted.

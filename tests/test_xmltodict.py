@@ -173,6 +173,66 @@ def test_nested_semi_structured():
     assert parse('<a>abc<b>123<c/>456</b>def</a>') == {'a': {'#text': 'abcdef', 'b': {'#text': '123456', 'c': None}}}
 
 
+@pytest.mark.parametrize('xml, expected', [
+    ('<a> <b/> </a>', {'b': None}),
+    ('<a>\t<b/>\n </a>', {'b': None}),
+    ('<a> <b/> <c/> </a>', {'b': None, 'c': None}),
+    ('<a> <b/>x</a>', {'b': None, '#text': 'x'}),
+    ('<a>x<b/> </a>', {'b': None, '#text': 'x'}),
+    ('<a> <b/>x<c/> </a>', {'b': None, 'c': None, '#text': 'x'}),
+    ('<a>x<b/>y</a>', {'b': None, '#text': 'x|y'}),
+    ('<a>x <b/> y</a>', {'b': None, '#text': 'x|y'}),
+    ('<a>x<b/> <c/>y</a>', {'b': None, 'c': None, '#text': 'x|y'}),
+    ('<a>head<b/><c/>tail</a>', {'b': None, 'c': None, '#text': 'head|tail'}),
+], ids=['blank-around-child', 'blank-around-child-tabs',
+        'blank-around-children', 'blank-then-text', 'text-then-blank',
+        'blank-text-blank', 'adjacent-text', 'spaced-text',
+        'blank-between-text', 'head-tail'])
+@pytest.mark.parametrize('input_mode', ['string', 'file', 'generator'])
+@pytest.mark.parametrize('item_depth', [0, 1])
+def test_cdata_separator_ignores_whitespace_only_fragments(
+        xml, expected, input_mode, item_depth):
+    # Whitespace-only text fragments are withdrawn by strip_whitespace and
+    # must not leave separator artifacts behind; separators only join
+    # fragments that actually carry content.
+    if input_mode == 'file':
+        xml_input = BytesIO(xml.encode('utf-8'))
+    elif input_mode == 'generator':
+        xml_input = (xml[i:i + 2] for i in range(0, len(xml), 2))
+    else:
+        xml_input = xml
+    items = []
+    result = parse(xml_input, cdata_separator='|', item_depth=item_depth,
+                   item_callback=lambda path, item: items.append(item) or True)
+    if item_depth:
+        assert result is None
+        assert items == [expected]
+    else:
+        assert result == {'a': expected}
+
+
+@pytest.mark.parametrize('input_mode', ['string', 'file', 'generator'])
+def test_cdata_separator_keeps_whitespace_when_not_stripping(input_mode):
+    xml = '<a> <b/> </a>'
+    if input_mode == 'file':
+        xml_input = BytesIO(xml.encode('utf-8'))
+    elif input_mode == 'generator':
+        xml_input = (xml[i:i + 2] for i in range(0, len(xml), 2))
+    else:
+        xml_input = xml
+    assert parse(xml_input, cdata_separator='|', strip_whitespace=False) == \
+        {'a': {'b': None, '#text': ' | '}}
+
+
+def test_cleared_items_keep_positions():
+    xml = '<r><i>1</i><i/><i> </i><i>3</i></r>'
+    assert parse(xml) == {'r': {'i': ['1', None, None, '3']}}
+    assert parse(xml, strip_whitespace=False) == \
+        {'r': {'i': ['1', None, ' ', '3']}}
+    assert _stream(xml, 2) == ['1', None, None, '3']
+    assert _stream(xml, 2, strip_whitespace=False) == ['1', None, ' ', '3']
+
+
 def test_skip_whitespace():
     xml = """
     <root>
@@ -760,6 +820,71 @@ def test_streaming_ignores_parent_data(strip_whitespace, input_mode):
         ([('a', {'id': 'root'}), ('b', {'id': 'second'})],
          {'@id': 'second', '#text': 'next'}),
     ]
+
+
+@pytest.mark.parametrize("strip_whitespace", [True, False])
+def test_streaming_many_adjacent_items_chunked_matches_whole(strip_whitespace):
+    # 100k adjacent simple elements plus a few records with whitespace
+    # preservation requirements: short chunks and whole input must reach the
+    # same conclusions, exposing only conclusions and necessary evidence,
+    # with constant memory (well under 3 MiB of extra peak).
+    try:
+        import tracemalloc
+    except ImportError:
+        pytest.skip("tracemalloc not available")
+
+    num_items = 100000
+    specials = ('<i> padded </i>', '<i/>', '<i> </i>')
+
+    def whole_xml():
+        parts = ['<r>']
+        append = parts.append
+        for i in range(num_items):
+            append('<i>v%d</i>' % (i % 10))
+        parts.extend(specials)
+        append('</r>')
+        return ''.join(parts)
+
+    def run(xml_input):
+        count = 0
+        checksum = 0
+        evidence = []
+
+        def cb(path, item):
+            nonlocal count, checksum
+            if count >= num_items:
+                evidence.append((count, item))
+            else:
+                checksum += len(item)
+            count += 1
+            return True
+
+        tracemalloc.start()
+        try:
+            parse(xml_input, item_depth=2, item_callback=cb,
+                  strip_whitespace=strip_whitespace)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        return count, checksum, evidence, peak
+
+    whole = whole_xml()
+    chunked = (whole[i:i + 7] for i in range(0, len(whole), 7))
+    count_w, checksum_w, evidence_w, peak_w = run(whole)
+    count_c, checksum_c, evidence_c, peak_c = run(chunked)
+
+    assert count_w == count_c == num_items + len(specials)
+    assert checksum_w == checksum_c
+    assert evidence_w == evidence_c
+    if strip_whitespace:
+        assert evidence_w == [(num_items, 'padded'),
+                              (num_items + 1, None),
+                              (num_items + 2, None)]
+    else:
+        assert evidence_w == [(num_items, ' padded '),
+                              (num_items + 1, None),
+                              (num_items + 2, ' ')]
+    assert max(peak_w, peak_c) < 3 * 1024 * 1024, (peak_w, peak_c)
 
 
 def test_streaming_postprocesses_discarded_comments():

@@ -13,6 +13,12 @@ _INVALID_XML_CHARS = re.compile(
     '[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]'
 )
 
+# Marks an element/comment boundary between two text fragments inside
+# _DictSAXHandler.data. The actual cdata_separator string is only materialized
+# when the fragments are joined, so whitespace-only fragments withdrawn by
+# strip_whitespace do not leave separator artifacts behind.
+_SEPARATOR_MARK = object()
+
 class ParsingInterrupted(Exception):
     pass
 
@@ -115,8 +121,7 @@ class _DictSAXHandler:
         # without attaching it back to its parent. This avoids accumulating all
         # streamed items in memory when using item_depth > 0.
         if len(self.path) == self.item_depth:
-            data = (None if not self.data
-                    else ''.join(self.data))
+            data = self._joined_data()
             item = self.item
             if self.strip_whitespace and data:
                 data = data.strip() or None
@@ -141,8 +146,7 @@ class _DictSAXHandler:
             self.path.pop()
             return
         if self.stack:
-            data = (None if not self.data
-                    else ''.join(self.data))
+            data = self._joined_data()
             item = self.item
             self.item, self.data = self.stack.pop()
             if self.strip_whitespace and data:
@@ -166,9 +170,46 @@ class _DictSAXHandler:
         # Expat can split one text node across input chunks or buffer flushes.
         # Separate only text interrupted by an element or a processed comment.
         if self.data and self._separator_pending and self.cdata_separator:
-            self.data.append(self.cdata_separator)
+            self.data.append(_SEPARATOR_MARK)
         self.data.append(data)
         self._separator_pending = False
+
+    def _joined_data(self):
+        if not self.data:
+            return None
+        if not self.cdata_separator:
+            # No separator marks are ever recorded without a separator.
+            return ''.join(self.data)
+        if not self.strip_whitespace:
+            return ''.join(
+                self.cdata_separator if part is _SEPARATOR_MARK else part
+                for part in self.data
+            )
+        # Text nodes interrupted by elements or comments are joined with the
+        # separator. Fragments split by expat chunk boundaries are not marked
+        # and must be concatenated raw first, so the result does not depend on
+        # how the input was chunked. Whitespace-only nodes are withdrawn
+        # together with the separators around them.
+        parts = []
+        segment = []
+
+        def flush_segment():
+            if not segment:
+                return
+            text = ''.join(segment).strip()
+            del segment[:]
+            if text:
+                parts.append(text)
+
+        for part in self.data:
+            if part is _SEPARATOR_MARK:
+                flush_segment()
+            else:
+                segment.append(part)
+        flush_segment()
+        if not parts:
+            return None
+        return self.cdata_separator.join(parts)
 
     def comments(self, data):
         self._separator_pending = True
