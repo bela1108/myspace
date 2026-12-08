@@ -64,7 +64,37 @@ use the corrected version of that method (example when the expected interval is
 
 .. code::
 
-     histogram.record_corrected_value(latency, 10)
+    histogram.record_corrected_value(latency, 10)
+
+Corrected recording aggregates repeated samples by histogram bucket, so a
+stall spanning many expected intervals does not require one Python loop
+iteration per missed interval.  A caller that knows only part of a stall was
+scheduled can bound the series explicitly:
+
+.. code::
+
+    histogram.record_corrected_series(latency, 10, sample_count=missed_slots)
+
+To distinguish normal observations, provably missed planned requests, and
+explicit idle gaps, use the schedule ledger.  An explicit gap is never counted
+as a planned miss and is never included in a rate-limit decision:
+
+.. code::
+
+    from hdrh.correction import CorrectionLedger
+
+    ledger = CorrectionLedger(expected_interval=10)
+    ledger.add_sample(0, 8)          # actual request, normal sample
+    ledger.add_missed(10, 30)        # planned slots blocked by a stall
+    ledger.add_gap(30, 50)           # agreed idle gap, no requests planned
+    summary = ledger.summary()
+    print(summary.normal_samples, summary.missed_planned_samples,
+          summary.explicit_gap_slots)
+    print(ledger.decision(max_missed_samples=2))
+
+Spans count scheduled ticks with arithmetic instead of per-slot storage, and
+splitting a span or batch at any tick keeps the compensation count and span
+boundaries additive.
 
 At any time, the histogram can be queried to return any property, such as getting
 the total number of values recorded or the value at a given percentile:
@@ -516,4 +546,3 @@ Links
 -----
 
 * Source: https://github.com/HdrHistogram/HdrHistogram_py.git
-

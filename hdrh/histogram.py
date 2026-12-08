@@ -191,21 +191,151 @@ class HdrHistogram():
         return True
 
     # pylint: disable=inconsistent-return-statements
-    def record_corrected_value(self, value, expected_interval, count=1):
+    def record_corrected_value(self, value, expected_interval, count=1,
+                               sample_count=None):
         '''Record a new value into the histogram and correct for
-        coordinated omission if needed
+        coordinated omission if needed.
+
+        The correction records the same value repeatedly, subtracting the
+        expected interval from each successive copy, until the value is no
+        longer larger than the interval.  Rather than visiting every copy (a
+        long stall can require millions of them), the copies are aggregated by
+        histogram bucket with arithmetic on the bucket boundaries.  The
+        resulting bucket contents and counters are identical to the original
+        one-at-a-time implementation.
 
         Args:
             value: the value to record (must be in the valid range)
             expected_interval: the expected interval between 2 value samples
-            count: incremental count (defaults to 1)
+            count: incremental count for every recorded copy (defaults to 1)
+            sample_count: optional number of copies to record, starting at
+                value.  If omitted, the full coordinated-omission series is
+                recorded.  A caller can use this to omit slots that were an
+                explicit, unscheduled gap.
         '''
-        while True:
+        return self._record_corrected_series(value,
+                                             expected_interval,
+                                             sample_count,
+                                             count)
+
+    def record_corrected_series(self, value, expected_interval, sample_count,
+                                count=1):
+        '''Record a bounded coordinated-omission series.
+
+        This is the bounded form of :meth:`record_corrected_value`.  It records
+        exactly ``sample_count`` copies, beginning with ``value`` and stepping
+        down by ``expected_interval``.  It is useful when a schedule declares
+        that only part of an observed stall represents missed planned samples.
+
+        Args:
+            value: the first value in the descending correction series
+            expected_interval: the expected interval between samples
+            sample_count: number of copies to record (must be non-negative)
+            count: incremental count for every recorded copy (defaults to 1)
+
+        Raises:
+            ValueError: if sample_count is negative or exceeds the natural
+                correction series for value and expected_interval
+        '''
+        if isinstance(sample_count, float):
+            if not sample_count.is_integer():
+                raise ValueError('sample_count must be an integer')
+            sample_count = int(sample_count)
+        if not isinstance(sample_count, int):
+            raise ValueError('sample_count must be an integer')
+        if sample_count < 0:
+            raise ValueError('sample_count must be non-negative')
+
+        natural = self._corrected_sample_count(value, expected_interval)
+        if sample_count > natural:
+            raise ValueError('sample_count exceeds the correction series')
+        return self._record_corrected_series(value,
+                                             expected_interval,
+                                             sample_count,
+                                             count)
+
+    def _corrected_sample_count(self, value, expected_interval):
+        '''Return the number of copies produced by the full correction series.'
+
+        The return value can be zero for an invalid (negative) first value.
+        '''
+        if value < 0:
+            return 0
+        if expected_interval <= 0 or value <= expected_interval:
+            return 1
+        if isinstance(value, int) and isinstance(expected_interval, int):
+            return (value + expected_interval - 1) // expected_interval
+        return int(math.ceil(value / expected_interval))
+
+    def _record_corrected_series(self, value, expected_interval,
+                                 sample_count, count):
+        '''Shared implementation for corrected recording.
+
+        Integer values bounded by the histogram's bucket grid are entered in
+        bulk.  Non-integer inputs retain the historical one-at-a-time behavior
+        so this optimization does not change the public contract for unusual
+        callers.
+        '''
+        if value < 0:
+            return False
+
+        natural = self._corrected_sample_count(value, expected_interval)
+        if sample_count is None:
+            sample_count = natural
+        if sample_count > natural:
+            sample_count = natural
+        if sample_count <= 0:
+            return True
+
+        integer_series = (isinstance(value, int) and
+                          isinstance(expected_interval, int) and
+                          isinstance(sample_count, int))
+        if not integer_series:
             if not self.record_value(value, count):
                 return False
-            if value <= expected_interval or expected_interval <= 0:
-                return True
-            value -= expected_interval
+            for _ in range(sample_count - 1):
+                value -= expected_interval
+                if not self.record_value(value, count):
+                    return False
+            return True
+
+        if not self._record_value_bounds(value):
+            return False
+        if sample_count == 1:
+            return self.record_value(value, count)
+
+        last_value = value - (sample_count - 1) * expected_interval
+        last_index = self._counts_index_for(last_value)
+        first_index = self._counts_index_for(value)
+
+        def samples_at_or_below(limit):
+            if limit < last_value:
+                return 0
+            return min(sample_count,
+                       (limit - last_value) // expected_interval + 1)
+
+        # Bucket ranges are monotonic and contiguous, so each copy belongs to
+        # exactly one range.  Count them per range and update each counter once.
+        for index in range(last_index, first_index + 1):
+            low = self.get_value_from_index(index)
+            if index + 1 < self.counts_len:
+                high_exclusive = self.get_value_from_index(index + 1)
+            else:
+                high_exclusive = value + 1
+            in_bucket = (samples_at_or_below(high_exclusive - 1) -
+                         samples_at_or_below(low - 1))
+            if in_bucket:
+                self.counts[index] += in_bucket * count
+
+        self.total_count += sample_count * count
+        self.min_value = min(self.min_value, last_value)
+        self.max_value = max(self.max_value, value)
+        return True
+
+    def _record_value_bounds(self, value):
+        '''Return True if value maps to an in-range histogram counter.'''
+        counts_index = self._counts_index_for(value)
+        return 0 <= counts_index < self.counts_len
 
     def get_count_at_index(self, index):
         if index >= self.counts_len:
