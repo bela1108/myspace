@@ -3,7 +3,17 @@ import numpy as _np
 
 from autograd.tracer import Box
 
-from . import fft, linalg, numpy_boxes, numpy_jvps, numpy_vjps, numpy_vspaces, numpy_wrapper, random
+from . import (
+    fft,
+    linalg,
+    numpy_boxes,
+    numpy_jvps,
+    numpy_vjps,
+    numpy_vspaces,
+    numpy_wrapper,
+    random,
+    spectral_audit,
+)
 from .numpy_wrapper import *
 from .numpy_wrapper import numpy_version as __version__
 

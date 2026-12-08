@@ -267,14 +267,21 @@ def test_rfftn():
     check_grads(fun)(mat)
 
 
-def test_rfftn_odd_not_implemented():
+@pytest.mark.parametrize("n", [1, 3, 5, 7, 9, 17])
+def test_rfft_odd_length_gradients(n):
+    def fun(x):
+        return np.fft.rfft(x)
+
+    mat = npr.randn(n) / 10.0
+    check_grads(fun)(mat)
+
+
+def test_rfftn_odd_last_axis_gradients():
     def fun(x):
         return np.fft.rfftn(x)
 
-    D = 5
-    mat = npr.randn(D, D, D) / 10.0
-    with pytest.raises(NotImplementedError):
-        check_grads(fun)(mat)
+    mat = npr.randn(5, 5, 5) / 10.0
+    check_grads(fun)(mat)
 
 
 def test_rfftn_subset():

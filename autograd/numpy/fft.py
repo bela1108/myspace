@@ -35,17 +35,24 @@ def rfft_grad(get_args, irfft_fun, ans, x, *args, **kwargs):
     check_no_repeated_axes(axes)
     if s is None:
         s = [vs.shape[i] for i in axes]
-    check_even_shape(s)
 
     # s is the full fft shape
     # gs is the compressed shape
     gs = list(s)
     gs[-1] = gs[-1] // 2 + 1
-    fac = make_rfft_factors(axes, gvs.shape, gs, s, norm)
+    edge_endpoint = s[-1] % 2 == 0
+    fac = make_rfft_factors(axes, gvs.shape, gs, s, norm, edge_endpoint)
 
     def vjp(g):
         g = anp.conj(g / fac)
-        r = match_complex(x, truncate_pad((irfft_fun(g, *args, **kwargs)), vs.shape))
+        inverse_kwargs = {"norm": norm}
+        if getattr(irfft_fun, "__name__", "irfft") == "irfft":
+            inverse_kwargs.update(n=s[0], axis=axes[0])
+            inverse = irfft_fun(g, **inverse_kwargs)
+        else:
+            inverse_kwargs.update(s=s, axes=axes)
+            inverse = irfft_fun(g, **inverse_kwargs)
+        r = match_complex(x, truncate_pad(inverse, vs.shape))
         return r
 
     return vjp
@@ -58,7 +65,6 @@ def irfft_grad(get_args, rfft_fun, ans, x, *args, **kwargs):
     check_no_repeated_axes(axes)
     if gs is None:
         gs = [gvs.shape[i] for i in axes]
-    check_even_shape(gs)
 
     # gs is the full fft shape
     # s is the compressed shape
@@ -67,7 +73,8 @@ def irfft_grad(get_args, rfft_fun, ans, x, *args, **kwargs):
 
     def vjp(g):
         r = match_complex(x, truncate_pad((rfft_fun(g, *args, **kwargs)), vs.shape))
-        fac = make_rfft_factors(axes, vs.shape, s, gs, norm)
+        edge_endpoint = gs[-1] % 2 == 0
+        fac = make_rfft_factors(axes, vs.shape, s, gs, norm, edge_endpoint)
         r = anp.conj(r) * fac
         return r
 
@@ -114,11 +121,6 @@ def check_no_repeated_axes(axes):
         raise NotImplementedError("FFT gradient for repeated axes not implemented.")
 
 
-def check_even_shape(shape):
-    if shape[-1] % 2 != 0:
-        raise NotImplementedError("Real FFT gradient for odd lengthed last axes is not implemented.")
-
-
 def get_fft_args(a, d=None, axis=-1, norm=None, *args, **kwargs):
     axes = [axis]
     if d is not None:
@@ -136,7 +138,7 @@ def get_fftn_args(a, s=None, axes=None, norm=None, *args, **kwargs):
     return axes, s, norm
 
 
-def make_rfft_factors(axes, resshape, facshape, normshape, norm):
+def make_rfft_factors(axes, resshape, facshape, normshape, norm, edge_endpoint=True):
     """make the compression factors and compute the normalization
     for irfft and rfft.
     """
@@ -151,11 +153,12 @@ def make_rfft_factors(axes, resshape, facshape, normshape, norm):
     fac = anp.zeros(resshape)
     fac[...] = 2
     index = [slice(None)] * len(resshape)
-    if facshape[-1] <= resshape[axes[-1]]:
-        index[axes[-1]] = (0, facshape[-1] - 1)
-    else:
-        index[axes[-1]] = (0,)
+    last_axis = axes[-1]
+    index[last_axis] = 0
     fac[tuple(index)] = 1
+    if edge_endpoint and facshape[-1] > 1 and facshape[-1] <= resshape[last_axis]:
+        index[last_axis] = facshape[-1] - 1
+        fac[tuple(index)] = 1
     if norm is None:
         fac /= N
     return fac
