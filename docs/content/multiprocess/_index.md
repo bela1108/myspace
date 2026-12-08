@@ -96,6 +96,12 @@ Gauges have several modes they can run in, which can be selected with the `multi
 Prepend 'live' to the beginning of the mode to return the same result but only considering living processes
 (e.g., 'liveall, 'livesum', 'livemax', 'livemin', 'livemostrecent').
 
+Aggregation is independent of the order in which per-process files are read. In
+particular, `sum`/`livesum` use exact incremental arithmetic so a small value is
+not lost between a large deduction and its reversal. Byte-identical copies of
+the same process snapshot are counted once; a file with new content is retained
+as a new observation.
+
 ```python
 from prometheus_client import Gauge
 

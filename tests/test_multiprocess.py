@@ -1,4 +1,5 @@
 import glob
+import itertools
 import math
 import os
 import shutil
@@ -13,7 +14,7 @@ from prometheus_client.core import (
     CollectorRegistry, Counter, Gauge, Histogram, Sample, Summary,
 )
 from prometheus_client.multiprocess import (
-    mark_process_dead, MultiProcessCollector,
+    _ExactSum, mark_process_dead, MultiProcessCollector,
 )
 from prometheus_client.openmetrics.exposition import \
     generate_latest as openmetrics_generate_latest
@@ -224,6 +225,77 @@ class TestMultiProcess(unittest.TestCase):
         values.close_all_multiprocess_files()
         mark_process_dead(123, os.environ['PROMETHEUS_MULTIPROC_DIR'])
         self.assertEqual(3, self.registry.get_sample_value('g'))
+
+    def _write_gauge(self, pid, value, timestamp=0.0, mode='sum'):
+        path = os.path.join(self.tempdir, f'gauge_{mode}_{pid}.db')
+        value_file = mmap_dict.MmapedDict(path)
+        value_file.write_value(
+            mmap_dict.mmap_key('g', 'g', [], [], 'help'), value, timestamp)
+        value_file.close()
+        return path
+
+    def test_gauge_sum_is_independent_of_file_order(self):
+        base = float(2 ** 60)
+        values = (-base, 1.0, base)
+        for index, order in enumerate(itertools.permutations(values), 1):
+            files = []
+            for pid, value in enumerate(order, 1):
+                path = os.path.join(self.tempdir, f'gauge_sum_{pid}_{index}.db')
+                value_file = mmap_dict.MmapedDict(path)
+                value_file.write_value(
+                    mmap_dict.mmap_key('g', 'g', [], [], 'help'), value, 0.0)
+                value_file.close()
+                files.append(path)
+            metrics = {m.name: m for m in self.collector.merge(files)}
+            self.assertEqual([1.0], [s.value for s in metrics['g'].samples])
+
+    def test_replayed_gauge_snapshot_is_counted_once(self):
+        replay = []
+        for batch in range(32):
+            path = os.path.join(self.tempdir, f'gauge_sum_1_replay_{batch}.db')
+            value_file = mmap_dict.MmapedDict(path)
+            value_file.write_value(
+                mmap_dict.mmap_key('g', 'g', [], [], 'help'), -float(2 ** 60), 0.0)
+            value_file.close()
+            replay.append(path)
+        files = [
+            self._write_gauge(2, 1.0),
+            self._write_gauge(3, float(2 ** 60)),
+        ]
+        metrics = {m.name: m for m in self.collector.merge(replay + files)}
+        self.assertEqual([1.0], [s.value for s in metrics['g'].samples])
+
+    def test_new_content_in_existing_snapshot_identity_is_counted(self):
+        files = []
+        for batch, value in enumerate((-float(2 ** 60), 1.0, float(2 ** 60))):
+            path = os.path.join(self.tempdir, f'gauge_sum_1_batch_{batch}.db')
+            value_file = mmap_dict.MmapedDict(path)
+            value_file.write_value(
+                mmap_dict.mmap_key('g', 'g', [], [], 'help'), value, 0.0)
+            value_file.close()
+            files.append(path)
+        metrics = {m.name: m for m in self.collector.merge(files)}
+        self.assertEqual([1.0], [s.value for s in metrics['g'].samples])
+
+    def test_mostrecent_ties_have_stable_verdict(self):
+        files = [
+            self._write_gauge(1, 0.0, timestamp=1.0, mode='mostrecent'),
+            self._write_gauge(2, 1.0, timestamp=1.0, mode='mostrecent'),
+        ]
+        for order in (files, list(reversed(files))):
+            metrics = {m.name: m for m in self.collector.merge(order)}
+            value = metrics['g'].samples[0].value
+            self.assertGreater(value, 0.5)
+
+    def test_exact_sum_state_is_bounded_by_floating_point_range(self):
+        total = _ExactSum()
+        base = float(2 ** 60)
+        for _ in range(100000):
+            total.add(base)
+            total.add(-base)
+            total.add(1.0)
+        self.assertEqual(100000.0, total.value())
+        self.assertLessEqual(len(total._partials), 4)
 
     def test_gauge_livesum(self):
         g1 = Gauge('g', 'help', registry=None, multiprocess_mode='livesum')
