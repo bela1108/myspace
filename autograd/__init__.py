@@ -22,3 +22,12 @@ from .differential_operators import (
     value_and_grad,
     vector_jacobian_product,
 )
+from .frequency_calibration import (
+    AT_RISK,
+    PASSED,
+    PENDING_REVIEW,
+    ComponentGradients,
+    FrequencyCalibrationResult,
+    calibrate_frequency_batch,
+    component_gradients,
+)
