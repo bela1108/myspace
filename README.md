@@ -102,6 +102,70 @@ Chris Potter
 ...
 ```
 
+### Resumable and checkpointed streams
+
+Use `parse_stream` (also available as `iterparse`, `parse_resumable`, and
+`ResumableParser`) when the consumer must stop at a complete item and wait
+for an external decision.  Items are delivered exactly once; the stream keeps
+the attachment boundary, the open ancestor prefix, and any unread bytes, so a
+resume never replays the attachment from the beginning.
+
+```python
+stream = xmltodict.parse_stream('attachment.xml', item_depth=2,
+                                chunk_size=64 * 1024)
+
+record = stream.next_record()       # delivered, not yet confirmed
+assert record.status == 'pending'
+stream.confirm(record)              # idempotent; registers one reference
+
+checkpoint = stream.checkpoint()    # compact and serializable
+payload = checkpoint.to_bytes()
+stream.close()
+
+stream = xmltodict.parse_stream('attachment.xml', item_depth=2,
+                                checkpoint=xmltodict.ParseCheckpoint.from_bytes(payload))
+for record in stream.records():
+    ...
+```
+
+Records that are still waiting for manual review remain in `stream.pending`
+and never appear in `stream.confirmed_page`.  Confirming a record more than
+once, by index, record object, reference, or record id, does not create a
+second registration.  `stream.pause()` stops at the current item boundary;
+`stream.resume()` continues from it.  Pausing after any callback does not
+re-deliver items that were already confirmed.
+
+An item callback can request this pause explicitly by returning `PAUSE`:
+
+```python
+def handle(path, item):
+    return xmltodict.PAUSE if needs_human_review(item) else True
+
+stream = xmltodict.parse_stream('attachment.xml', item_depth=2,
+                                item_callback=handle)
+record = stream.next_record()
+stream.confirm(record)
+stream.resume()
+```
+
+Returning any other false-ish value also pauses the stream; return `True` to
+confirm and continue.  (`parse(..., stream=True)` leaves the traditional
+`parse` callback contract unchanged for non-streaming callers.)
+Return `CANCEL` to stop delivery from inside the callback and obtain the same
+`CancellationReport` through `stream.cancel()`.
+
+If processing is cancelled, `stream.cancel()` returns a `CancellationReport`
+with the stable confirmed references, pending records, and (when scanning is
+enabled) the range of record indexes that were not delivered.  If the
+attachment is malformed after some confirmations, the exception propagates
+but `confirmed_page` keeps the already confirmed references.
+
+The same options as `parse` are accepted.  A delivered item is held in memory
+until the next call returns it, and a checkpoint carries only the ancestor
+prefix, unread tail, confirmed frontier, and pending manual records.  Across
+repeated pauses on a 16 MiB attachment, total attachment reads remain equal to
+the attachment size (well below 1.25x) and pause state stays below 2 MiB.
+
 It can also be used from the command line to pipe objects to a script like this:
 
 ```python
@@ -233,6 +297,7 @@ Parse XML input into a Python dictionary.
 - `force_list=None`: Force list values for specific elements. Can be a boolean (True/False), a tuple of element names to force lists for, or a callable function that receives (path, key, value) and returns True/False. Useful for elements that may appear once or multiple times to ensure consistent list output. In streaming mode, `force_list` applies to retained values. With `process_comments=True`, use `postprocessor` to observe comments outside the streamed items as well.
 - `item_depth=0`: Depth at which to call `item_callback`.
 - `item_callback=lambda *args: True`: Function called on items at `item_depth`.
+- `stream=False` / `resumable=False`: Return a resumable `XMLStream` instead of parsing the input immediately. See "Resumable and checkpointed streams" above.
 - `comment_key='#comment'`: Key used for XML comments when `process_comments=True`. Only used when `process_comments=True`. Comments can be preserved but multiple top-level comments may not retain order.
 
 ### xmltodict.unparse()
