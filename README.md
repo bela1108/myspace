@@ -53,6 +53,50 @@ sketch.merge(another_sketch)
 ```
 The quantiles of `values` concatenated with `other_values` are still accurate to within the relative error.
 
+## Coverage-aware offline batches
+
+`CoverageBatch` adds a compact range ledger for shard summaries that can arrive
+partially, be corrected by a complete revision, or overlap with another
+revision.  Each segment is reported independently, so a gap in one shard does
+not block an unrelated segment.
+
+```python
+from ddsketch import CoverageBatch, DDSketch
+
+batch = CoverageBatch(expected_ranges={"latency": (0, 1000)})
+partial_shard = DDSketch()
+for value in range(500):
+    partial_shard.add(float(value))
+batch.submit(
+    "latency",
+    "shard-1",
+    (0, 500),
+    partial_shard,
+    revision=1,
+    declared_range=(0, 1000),
+)
+report = batch.report("latency")
+print(report.status, report.gaps, report.publishable)
+
+complete_shard = DDSketch()
+for value in range(1000):
+    complete_shard.add(float(value))
+batch.replace_shard(
+    "latency",
+    "shard-1",
+    (0, 1000),
+    complete_shard,
+    revision=2,
+    declared_range=(0, 1000),
+)
+report = batch.report("latency")
+print(report.publishable, report.quantile(0.99))
+```
+
+A report is publishable only when its active contributions cover the expected
+range without unresolved overlaps.  Otherwise `gaps`, `overlaps`, and
+`credible_ranges` identify the evidence that can still be used.
+
 ## Development
 
 To work on ddsketch a Python interpreter must be installed. It is recommended to use the provided development

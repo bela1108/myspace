@@ -1,0 +1,8 @@
+---
+features:
+  - |
+    Added ``ddsketch.coverage.CoverageBatch`` and ``CoverageReport`` for
+    range-aware reconciliation of partial shard summaries and overlapping
+    revisions. The ledger reports coverage gaps, overlaps and credible intervals,
+    replaces superseded complete shard contributions, ignores duplicate IDs, and
+    keeps independent segment reports.
