@@ -257,6 +257,47 @@ This library provides a solution for the aggregation part of the problem:
 
 Refer to the unit test code (test/test_hdrhistogram.py) to see how these APIs can be used.
 
+Tenant-scoped release gating
+----------------------------
+
+A pooled percentile is useful for overall trend dashboards, but it cannot
+prove that every tenant with an independent latency commitment meets its own
+latency line. ``hdrh.tenant_gating.TenantGate`` keeps compact per-tenant
+observations, applies one fixed ``SLOReference`` (limit, percentile and
+minimum sample count), and makes each release decision from that tenant's own
+distribution. The pooled HDR histogram remains available only as a trend view.
+
+.. code:: python
+
+    from hdrh.tenant_gating import SLOReference, TenantGate
+
+    reference = SLOReference(limit=100, percentile=99.0, min_samples=32)
+    gate = TenantGate(reference)
+    gate.import_records([
+        ("large-tenant", 5),
+        ("small-tenant", 600),
+    ])
+    decision = gate.evaluate("small-tenant")
+    print(decision.status, decision.percentile_value)
+    print(gate.aggregate_trend(99.0))  # trend evidence only
+
+Decisions are independent of record order and of how observations are split
+into batches. Empty materials and tenants below the common minimum sample
+count return ``insufficient_samples`` and are never marked releasable.
+``TenantGate.add_histogram`` and ``TenantGate.add_histoblob`` accept existing
+``HdrHistogram`` batches and encoded V2 histoblobs with the same threshold.
+
+The deterministic 128-tenant, 100000-record high-skew replay can be run with:
+
+.. code:: bash
+
+    python -m hdrh.tenant_gating
+
+Its JSON report includes per-tenant status counts, the protected small-tenant
+decision, the pooled trend percentile, and the resident-state growth when the
+number of one-record low-frequency tenants doubles from 32 to 64. The focused
+regression tests are in ``test/test_tenant_gating.py``.
+
 Histogram wire encoding and size
 --------------------------------
 Histograms are encoded using the HdrHistogram V2 format which is based on an adapted ZigZag LEB128 encoding where:
@@ -516,4 +557,3 @@ Links
 -----
 
 * Source: https://github.com/HdrHistogram/HdrHistogram_py.git
-
