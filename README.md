@@ -43,6 +43,25 @@ Find the quantiles of `values` to within the relative error.
 ```
 quantiles = [sketch.get_quantile_value(q) for q in [0.5, 0.75, 0.9, 1]]
 ```
+
+When a point estimate is not enough - for example, when a 99th-percentile
+release gate must decide whether a latency is inside or outside a threshold -
+query the bucket evidence directly:
+```
+status = sketch.get_quantile_status(threshold, 0.99)
+# status is BELOW (confirmed inside), ABOVE (confirmed outside), or
+# INSUFFICIENT (the retained bucket spans the threshold).
+
+lower, upper = sketch.get_quantile_bounds(0.99)
+```
+
+Batch queries traverse the stored buckets once and are suitable for dashboards
+that evaluate many candidate thresholds:
+```
+statuses = sketch.get_quantile_relations(thresholds, 0.99)
+quantile_values = sketch.get_quantile_values(quantiles)
+```
+
 Merge another `DDSketch` into `sketch`.
 ```
 another_sketch = DDSketch()

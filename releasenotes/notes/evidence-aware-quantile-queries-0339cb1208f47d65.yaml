@@ -1,0 +1,9 @@
+---
+features:
+  - |
+    Add evidence-aware threshold queries to ``DDSketch``.  A query now
+    distinguishes a quantile that is confirmed below a threshold, confirmed
+    above it, and undecidable because a retained bucket spans the threshold.
+    ``get_quantile_bounds`` exposes the enclosing bucket interval, while
+    ``get_quantile_relations`` and ``get_quantile_values`` evaluate a whole
+    group of thresholds or quantiles in a single pass.
