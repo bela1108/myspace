@@ -1,0 +1,14 @@
+---
+features:
+  - |
+    Added ddsketch.audit_summary_batch for capacity- and precision-checked
+    merging of legacy summary shards. It normalizes supported logarithmic,
+    linear-interpolated, and cubic-interpolated mappings into conservative
+    physical-value intervals, returns order-independent quantile envelopes and
+    threshold decisions, and quarantines unverifiable shards while retaining
+    adjacent usable shards.
+fixes:
+  - |
+    BaseDDSketch.merge now requires identical mapping class, gamma, and index
+    offset instead of comparing gamma alone, preventing different baseline or
+    approximation key spaces from being silently combined.

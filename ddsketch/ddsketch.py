@@ -190,8 +190,8 @@ class BaseDDSketch(object):
         """
         if not self._mergeable(sketch):
             raise ValueError(
-                "Cannot merge two DDSketches with different parameters, got %r and %r"
-                % (self._mapping.gamma, sketch._mapping.gamma)
+                "Cannot merge DDSketches with different mapping identities, got %r and %r"
+                % (self._mapping_identity(), sketch._mapping_identity())
             )
 
         if sketch.count == 0:
@@ -216,8 +216,16 @@ class BaseDDSketch(object):
 
     def _mergeable(self, other):
         # type: (BaseDDSketch) -> bool
-        """Two sketches can be merged only if their gammas are equal."""
-        return self._mapping.gamma == other._mapping.gamma
+        """Two sketches can share bins only with the same mapping key space."""
+        return self._mapping_identity() == other._mapping_identity()
+
+    def _mapping_identity(self):
+        # type: () -> tuple
+        return (
+            type(self._mapping),
+            self._mapping.gamma,
+            self._mapping._offset,
+        )
 
     def _copy(self, sketch):
         # type: (BaseDDSketch) -> None

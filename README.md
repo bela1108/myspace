@@ -53,6 +53,26 @@ sketch.merge(another_sketch)
 ```
 The quantiles of `values` concatenated with `other_values` are still accurate to within the relative error.
 
+## Mixed-generation summary acceptance
+
+`merge` is intended for sketches that share the same mapping class, gamma, and index offset. Legacy summaries written with different relative accuracy, baseline offset, or logarithmic approximation should be checked with `audit_summary_batch` before acceptance.
+
+```python
+from ddsketch import audit_summary_batch
+
+report = audit_summary_batch(
+    old_summaries,
+    quantiles=(0.5, 0.95, 0.99),
+    threshold_requests=((0.99, latency_limit),),
+)
+q99 = report.quantile(0.99)
+decision = report.threshold_decisions[-1]
+```
+
+The auditor verifies declared capacity, interval counts, and precision metadata. Supported built-in logarithmic, linear-interpolated, and cubic-interpolated mappings are converted to conservative physical-value envelopes. The returned `QuantileReport.lower_bound` and `upper_bound` contain the reference quantile for supported generation combinations; a threshold decision is `confirmed_below` or `confirmed_above` only when the whole envelope is on one side of the threshold, and otherwise is `unproven`.
+
+Invalid or unverifiable shards are quarantined with machine-readable reasons while adjacent valid shards remain in the merged report. Reordering the same batch produces the same `state_digest` and quantile envelopes. The compact `array`-backed ledger keeps the additional merge working set small for batches such as 64 summaries with at most 512 valid intervals each.
+
 ## Development
 
 To work on ddsketch a Python interpreter must be installed. It is recommended to use the provided development
