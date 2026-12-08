@@ -1,4 +1,9 @@
-from xmltodict import parse, ParsingInterrupted
+from xmltodict import (
+    parse,
+    parse_partial,
+    ParsingInterrupted,
+    PartialParser,
+)
 import collections
 import pytest
 from io import BytesIO
@@ -23,6 +28,191 @@ def test_chunk_iterator(chunks):
 def test_incomplete_chunk_iterator():
     with pytest.raises(expat.ExpatError):
         parse(iter(['<a>']))
+
+
+def test_partial_parse_publishes_only_closed_items():
+    xml = '<root><scope id="1"><sample>first</sample></scope><scope id="2">secret</sc'
+    items = []
+    result = parse_partial(
+        xml,
+        item_depth=2,
+        item_callback=lambda path, item: items.append((list(path), item)) or True,
+    )
+
+    assert result.status == 'pending'
+    assert result.document_complete is False
+    assert result.value is None
+    assert result.completed_item_count == 1
+    assert result.pending_path == [
+        ('root', None),
+        ('scope', {'id': '2'}),
+    ]
+    assert items == [
+        (
+            [('root', None), ('scope', {'id': '1'})],
+            {'@id': '1', 'sample': 'first'},
+        )
+    ]
+
+
+def test_partial_parse_value_excludes_pending_text_and_preserves_root_attrs():
+    xml = '<root version="1"><scope>published</scope><scope>secret</sc'
+    result = parse_partial(xml)
+
+    assert result.status == 'pending'
+    assert result.value == {
+        'root': {
+            '@version': '1',
+            'scope': 'published',
+        }
+    }
+    assert 'secret' not in str(result)
+    assert [name for name, _ in result.pending_path] == ['root', 'scope']
+
+
+def test_partial_parse_complete_document_matches_parse():
+    xml = '<root><scope>ok</scope></root>'
+    result = parse_partial(xml)
+
+    assert result.status == 'complete'
+    assert result.document_complete is True
+    assert result.pending_path == []
+    assert result.completed_item_count == 0
+    assert result.value == parse(xml)
+
+
+def test_partial_parse_empty_input_is_pending():
+    result = parse_partial('')
+
+    assert result.status == 'pending'
+    assert result.document_complete is False
+    assert result.value is None
+    assert result.pending_path == []
+    assert result.completed_item_count == 0
+
+
+def test_partial_parser_publishes_result_after_each_chunk():
+    parser = PartialParser(item_depth=2, item_callback=lambda *_: True)
+    first = parser.feed('<root><scope>first</scope>')
+    second = parser.feed('<scope>second</scope></root>')
+    final = parser.finish()
+
+    assert first.status == 'pending'
+    assert first.completed_item_count == 1
+    assert second.status == 'pending'
+    assert second.completed_item_count == 2
+    assert final.status == 'complete'
+    assert final.completed_item_count == 2
+
+
+def test_partial_parser_preserves_streaming_interruption():
+    calls = []
+    parser = PartialParser(
+        item_depth=2,
+        item_callback=lambda path, item: calls.append(item) or len(calls) < 1,
+    )
+
+    with pytest.raises(ParsingInterrupted):
+        parser.feed('<root><scope>first</scope><scope>second</scope></root>')
+    assert calls == ['first']
+
+
+@pytest.mark.parametrize('use_bytes', [False, True])
+def test_partial_parse_consistent_across_tag_and_character_midpoints(use_bytes):
+    xml = (
+        '<root>'
+        + ''.join(f'<scope id="{i}">café{i}</scope>' for i in range(8))
+        + '<scope id="8">naïve</sc'
+    )
+    data = xml.encode('utf-8') if use_bytes else xml
+    expected = parse(xml.rsplit('<scope', 1)[0] + '</root>')
+
+    for chunk_size in range(1, len(data) + 1):
+        parser = PartialParser()
+        for offset in range(0, len(data), chunk_size):
+            parser.feed(data[offset:offset + chunk_size])
+        result = parser.finish()
+
+        assert result.status == 'pending', chunk_size
+        assert result.value == expected, chunk_size
+        assert 'naïve' not in str(result.value), chunk_size
+        assert result.pending_path[-1] == ('scope', {'id': '8'}), chunk_size
+
+
+def test_partial_parse_streaming_keeps_only_pending_scope_buffered():
+    scope_count = 64
+    sample_count = 256
+    large_scope = '<scope>{}</scope>'.format(
+        ''.join(f'<sample id="{i}">value-{i}</sample>' for i in range(sample_count))
+    )
+    xml = '<root>{}</root>'.format(large_scope * scope_count)
+    data = xml.encode('utf-8')
+    chunks = (data[offset:offset + 4096] for offset in range(0, len(data), 4096))
+    max_pending_bytes = 0
+    parser = PartialParser(
+        item_depth=3,
+        item_callback=lambda path, item: True,
+    )
+
+    for chunk in chunks:
+        parser.feed(chunk)
+        max_pending_bytes = max(max_pending_bytes, len(parser.buffer.pending))
+
+    result = parser.finish()
+    assert result.status == 'complete'
+    assert result.completed_item_count == scope_count * sample_count
+    assert result.value is None
+    assert max_pending_bytes < 4 * 1024 * 1024
+
+
+def test_partial_parse_does_not_treat_malformed_xml_as_truncation():
+    with pytest.raises(expat.ExpatError):
+        parse_partial('<root><scope></other></root>')
+
+
+def test_partial_parse_keeps_entities_disabled_by_default():
+    with pytest.raises((ValueError, expat.ExpatError)):
+        parse_partial('<!DOCTYPE root [<!ENTITY evil "value">]><root>&evil;</root>')
+
+
+@pytest.mark.parametrize('tail', [
+    b'<![CDATA[secret',
+    b'<!--secret',
+    b'&amp',
+])
+def test_partial_parse_keeps_pending_root_markup_out_of_value(tail):
+    data = b'<root><scope>published</scope>' + tail
+    parser = PartialParser()
+    for offset in range(0, len(data), 2):
+        parser.feed(data[offset:offset + 2])
+    result = parser.finish()
+
+    assert result.status == 'pending'
+    assert result.value == {'root': {'scope': 'published'}}
+    assert 'secret' not in str(result.value)
+
+
+def test_partial_parse_buffers_split_utf8_byte_sequences():
+    data = '<root><scope>café</scope><scope>naïve</sc'.encode('utf-8')
+    parser = PartialParser()
+    for index, byte in enumerate(data):
+        parser.feed(bytes([byte]))
+
+    result = parser.finish()
+    assert result.status == 'pending'
+    assert result.value == {'root': {'scope': 'café'}}
+    assert 'naïve' not in str(result.value)
+
+
+def test_partial_parse_accepts_file_and_iterator_input():
+    xml = b'<root><scope>published</scope><scope>secret</sc'
+    file_result = parse_partial(BytesIO(xml))
+    iterator_result = parse_partial(
+        xml[index:index + 3] for index in range(0, len(xml), 3)
+    )
+
+    assert file_result == iterator_result
+    assert file_result.value == {'root': {'scope': 'published'}}
 
 
 def test_minimal():

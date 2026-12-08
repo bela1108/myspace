@@ -141,6 +141,29 @@ $ gunzip -c enwiki.dicts.gz | python script2.py
 ...
 ```
 
+### Partial and incremental parsing
+
+Use `PartialParser` when an XML document may be delivered in chunks or truncated before its closing tag. Items at `item_depth` are delivered through `item_callback` as soon as their complete closing element has been parsed. The unfinished tail is represented by `pending_path`; its character data is not included in the result.
+
+```python
+>>> parser = xmltodict.PartialParser(item_depth=2, item_callback=handle_artist)
+>>> result = parser.feed(first_chunk)
+>>> result = parser.feed(second_chunk)
+>>> result = parser.finish()
+>>> result.status
+'pending'
+```
+
+`parse_partial()` accepts the same inputs and options as `parse()` and returns a `PartialParseResult`:
+
+- `value`: the safely parseable document value, or `None` when streaming with `item_depth > 0`.
+- `status`: `'complete'` when the whole document was closed, otherwise `'pending'`.
+- `document_complete`: boolean equivalent of `status`.
+- `pending_path`: name and attribute pairs for elements still open at EOF.
+- `completed_item_count`: number of complete streamed items delivered through `item_callback`.
+
+Malformed XML that is not merely an unfinished document still raises `xml.parsers.expat.ExpatError`. Chunks may split XML tags or multibyte UTF-8 characters; partial markup and incomplete byte sequences are buffered until a later chunk completes them.
+
 ## Roundtripping
 
 You can also convert in the other direction, using the `unparse()` method:

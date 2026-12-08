@@ -7,6 +7,7 @@ from xml.sax.xmlreader import AttributesImpl
 from io import StringIO
 from collections.abc import Iterator, Mapping
 import codecs
+from dataclasses import dataclass
 import re
 
 _INVALID_XML_CHARS = re.compile(
@@ -15,6 +16,207 @@ _INVALID_XML_CHARS = re.compile(
 
 class ParsingInterrupted(Exception):
     pass
+
+
+_PARTIAL_EOF_MESSAGES = frozenset((
+    expat.errors.XML_ERROR_NO_ELEMENTS,
+    expat.errors.XML_ERROR_PARTIAL_CHAR,
+    expat.errors.XML_ERROR_UNCLOSED_CDATA_SECTION,
+    expat.errors.XML_ERROR_UNCLOSED_TOKEN,
+))
+
+
+@dataclass(frozen=True)
+class PartialParseResult:
+    value: object
+    complete: bool
+    pending_path: list[tuple]
+    completed_item_count: int
+
+    @property
+    def document_complete(self):
+        return self.complete
+
+    @property
+    def status(self):
+        return 'complete' if self.complete else 'pending'
+
+
+class _IncrementalTextBuffer:
+    def __init__(self, encoding='utf-8'):
+        self.encoding = encoding or 'utf-8'
+        self.pending = bytearray()
+
+    def add(self, chunk):
+        if isinstance(chunk, str):
+            self.pending.extend(chunk.encode(self.encoding))
+        elif isinstance(chunk, (bytes, bytearray, memoryview)):
+            self.pending.extend(bytes(chunk))
+        else:
+            raise TypeError(
+                'XML chunks must be strings, bytes, bytearrays, or memoryviews'
+            )
+
+    def drain(self, final):
+        data = bytes(self.pending)
+        self.pending.clear()
+        if final or not data:
+            return data, True
+
+        safe_end = len(data)
+        last_tag_start = data.rfind(b'<')
+        if last_tag_start >= 0 and b'>' not in data[last_tag_start:]:
+            safe_end = last_tag_start
+
+        if self.encoding.lower().replace('_', '-') == 'utf-8':
+            while safe_end and data[safe_end - 1] >= 0x80:
+                safe_end -= 1
+
+        if safe_end == len(data):
+            return data, True
+        self.pending.extend(data[safe_end:])
+        return data[:safe_end], False
+
+
+class PartialParser:
+    """Incrementally parse XML while retaining only complete elements."""
+
+    def __init__(
+        self,
+        encoding=None,
+        expat=expat,
+        process_namespaces=False,
+        namespace_separator=':',
+        disable_entities=True,
+        process_comments=False,
+        **kwargs
+    ):
+        item_callback = kwargs.get('item_callback', lambda *args: True)
+        self._completed_item_count = 0
+
+        def counting_callback(path, item):
+            should_continue = item_callback(path, item)
+            if should_continue:
+                self._completed_item_count += 1
+            return should_continue
+
+        kwargs['item_callback'] = counting_callback
+        self.handler = _DictSAXHandler(
+            namespace_separator=namespace_separator,
+            **kwargs
+        )
+        if not process_namespaces:
+            namespace_separator = None
+        self.parser = self._create_parser(
+            expat, encoding, namespace_separator, disable_entities,
+            process_comments
+        )
+        self.buffer = _IncrementalTextBuffer(encoding)
+        self.complete = False
+        self._finished = False
+
+    def _create_parser(
+        self, expat_module, encoding, namespace_separator,
+        disable_entities, process_comments
+    ):
+        parser = expat_module.ParserCreate(encoding, namespace_separator)
+        parser.ordered_attributes = True
+        parser.StartNamespaceDeclHandler = self.handler.startNamespaceDecl
+        parser.StartElementHandler = self.handler.startElement
+        parser.EndElementHandler = self.handler.endElement
+        parser.CharacterDataHandler = self.handler.characters
+        if process_comments:
+            parser.CommentHandler = self.handler.comments
+        parser.buffer_text = True
+        if disable_entities:
+            def _forbid_entities(*_args, **_kwargs):
+                raise ValueError("entities are disabled")
+
+            parser.EntityDeclHandler = _forbid_entities
+        return parser
+
+    def _parse_buffered(self, final):
+        data, is_final_chunk = self.buffer.drain(final)
+        if data or is_final_chunk:
+            self.parser.Parse(data, final and is_final_chunk)
+
+    def feed(self, chunk):
+        if self._finished:
+            raise ValueError('partial parser has already been finished')
+        self.buffer.add(chunk)
+        self._parse_buffered(False)
+        return self.result()
+
+    def finish(self):
+        if self._finished:
+            return self.result()
+        self._finished = True
+        try:
+            self._parse_buffered(True)
+        except expat.ExpatError as exc:
+            if expat.ErrorString(exc.code) not in _PARTIAL_EOF_MESSAGES:
+                raise
+            self.complete = False
+        else:
+            self.complete = True
+        return self.result()
+
+    def _safe_value(self):
+        if self.handler.item_depth > 0:
+            return None
+        if self.complete:
+            return self.handler.item
+        if not self.handler.path:
+            return None
+        root_item = next(
+            (frame[0] for frame in reversed(self.handler.stack)
+             if frame[0] is not None),
+            self.handler.item
+        )
+        root_name = self.handler.path[0][0]
+        return self.handler.dict_constructor(((root_name, root_item),))
+
+    def result(self):
+        return PartialParseResult(
+            self._safe_value(),
+            self.complete,
+            [entry for entry in self.handler.path],
+            self._completed_item_count,
+        )
+
+
+def parse_partial(
+    xml_input,
+    encoding=None,
+    expat=expat,
+    process_namespaces=False,
+    namespace_separator=':',
+    disable_entities=True,
+    process_comments=False,
+    **kwargs
+):
+    """Parse complete XML content and report an unfinished tail separately."""
+    parser = PartialParser(
+        encoding=encoding,
+        expat=expat,
+        process_namespaces=process_namespaces,
+        namespace_separator=namespace_separator,
+        disable_entities=disable_entities,
+        process_comments=process_comments,
+        **kwargs
+    )
+    if hasattr(xml_input, 'read'):
+        while True:
+            chunk = xml_input.read(4096)
+            if not chunk:
+                break
+            parser.feed(chunk)
+    elif isinstance(xml_input, Iterator):
+        for chunk in xml_input:
+            parser.feed(chunk)
+    else:
+        parser.feed(xml_input)
+    return parser.finish()
 
 
 class _DictSAXHandler:
