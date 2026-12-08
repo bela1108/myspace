@@ -11,6 +11,11 @@ Quadrature with subdivision (``quadsubdiv``)
 
 .. autofunction:: mpmath.quadsubdiv
 
+Audited quadrature (``quadrature_segments``)
+.........................................
+
+.. autofunction:: mpmath.quadrature_segments
+
 Oscillatory quadrature (``quadosc``)
 ....................................
 

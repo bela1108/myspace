@@ -1,8 +1,8 @@
 import pytest
 
-from mpmath import (airyai, airyaizero, atan, cos, cosh, e, euler, exp, inf, j,
-                    log, mp, pi, quad, quadgl, quadosc, quadts, sign, sin,
-                    sinh, sqrt, tan)
+from mpmath import (airyai, airyaizero, atan, cos, cosh, e, euler, exp, inf,
+                    j, log, mp, pi, quad, quadrature_segments, quadgl,
+                    quadosc, quadsubdiv, quadts, sign, sin, sinh, sqrt, tan)
 
 
 def ae(a, b):
@@ -36,6 +36,88 @@ def test_quad_verbose(capsys):
 def test_multiple_intervals():
     y,err = quad(lambda x: sign(x), [-0.5, 0.9, 1], maxdegree=2, error=True)
     assert abs(y-0.5) < 2*err
+
+
+def test_quadrature_segments_zero_mass():
+    result = quadrature_segments(lambda x: mp.zero, [0, 1, 2])
+    assert not result.pending
+    assert result.value == 0
+    assert result.error == 0
+    assert all(segment.status == 'accepted' for segment in result.segments)
+    assert all(segment.value == 0 and segment.error == 0 for segment in result.segments)
+
+
+def test_quadrature_segments_pending_and_strict():
+    result = quadrature_segments(lambda x: sin(x*x), [0, 100], maxintervals=1)
+    assert result.pending
+    assert result.value != result.estimated_value
+    with pytest.raises(mp.NoConvergence):
+        quadsubdiv(lambda x: sin(x*x), [0, 100], maxintervals=1, strict=True)
+
+
+def test_quadrature_segments_reordering():
+    f = lambda x: exp(-x*x)
+    ordered = quadrature_segments(f, [[0, 1], [1, 2], [2, 3]])
+    reordered = quadrature_segments(f, [[2, 3], [0, 1], [1, 2]])
+    assert reordered.value.ae(ordered.value)
+    assert reordered.error.ae(ordered.error)
+    assert reordered.evaluations == ordered.evaluations
+    assert [(segment.start, segment.end) for segment in reordered.segments] == \
+           [(segment.start, segment.end) for segment in ordered.segments]
+
+
+def test_quadrature_segments_evaluation_budget():
+    limited = quadrature_segments(lambda x: x, [0, 1], max_evaluations=12)
+    assert limited.pending
+    assert limited.evaluations == 0
+    assert limited.value == 0
+    assert limited.estimated_value == 0
+
+    result = quadrature_segments(lambda x: x, [0, 1])
+    bounded = quadrature_segments(
+        lambda x: x, [0, 1], max_evaluations=2*result.evaluations)
+    assert bounded.evaluations <= 2 * result.evaluations
+
+
+def test_quadrature_segments_unit_change():
+    scale = mp.mpf(2)
+    result_x = quadrature_segments(lambda x: exp(-x*x), [0, 1])
+    result_u = quadrature_segments(
+        lambda u: scale * exp(-(scale*u)**2), [0, 1/scale])
+    assert result_u.value.ae(result_x.value)
+    assert result_u.error.ae(result_x.error)
+
+
+def test_quadrature_segments_reversed_interval():
+    forward = quadrature_segments(lambda x: exp(-x*x), [0, 1])
+    reverse = quadrature_segments(lambda x: exp(-x*x), [1, 0])
+    assert reverse.value.ae(-forward.value)
+
+
+def test_quadrature_segments_reference_fixtures():
+    fixtures = []
+    for a in range(1, 5):
+        for b in range(1, 5):
+            fixtures.append((lambda x, a=a, b=b: x**a * (1-x)**b,
+                             0, 1, mp.beta(a+1, b+1)))
+    for k in range(1, 41):
+        fixtures.append((lambda x, k=k: x**k, 0, 1, 1/(k+1)))
+    for k in range(1, 21):
+        fixtures.append((lambda x, k=k: exp(k*x),
+                         0, 1, (exp(k)-1)/k))
+    for k in range(1, 21):
+        fixtures.append((lambda x, k=k: sin(k*x),
+                         0, 1, (1-cos(k))/k))
+    assert len(fixtures) == 96
+
+    for f, start, end, reference in fixtures:
+        baseline = quadrature_segments(f, [start, end])
+        audited = quadrature_segments(
+            f, [start, end], max_evaluations=2*baseline.evaluations)
+        assert not audited.pending
+        assert audited.evaluations <= 2 * baseline.evaluations
+        assert abs(audited.value-reference) / abs(reference) < mp.mpf('1e-8')
+
 
 def test_quad_symmetry():
     assert quadts(sin, [-1, 1]) == 0

@@ -1,4 +1,78 @@
 import math
+from collections import namedtuple
+
+
+QuadratureSegment = namedtuple(
+    'QuadratureSegment',
+    ('start', 'end', 'value', 'error', 'status', 'evaluations'))
+
+
+class _SignedInterval(namedtuple('_SignedInterval', ('start', 'end', 'sign'))):
+    __slots__ = ()
+
+    @property
+    def limits(self):
+        return (self.end, self.start) if self.sign < 0 else (self.start, self.end)
+
+
+def _midpoint(ctx, a, b):
+    if a == -ctx.inf and b == ctx.inf:
+        return ctx.zero
+    if a == -ctx.inf:
+        return min(b - 1, 2 * b)
+    if b == ctx.inf:
+        return max(a + 1, 2 * a)
+    return a + (b - a) / 2
+
+
+def _normalized_intervals(ctx, interval):
+    raw_interval = ctx._as_points(interval)
+    if raw_interval and all(
+            hasattr(points, '__len__') for points in raw_interval):
+        paths = [ctx._as_points(points) for points in raw_interval]
+    else:
+        paths = [raw_interval]
+
+    directed = []
+    raw_limits = []
+    for path in paths:
+        points = [ctx.convert(point) for point in path]
+        if len(points) < 2:
+            raise ValueError("each interval must contain at least two points")
+        for start, end in zip(points[:-1], points[1:]):
+            if start == end:
+                continue
+            sign = 1 if start < end else -1
+            low, high = (start, end) if sign > 0 else (end, start)
+            directed.append((+low, +high, sign))
+            raw_limits.extend((low, high))
+
+    grouped = {}
+    for low, high, sign in directed:
+        grouped.setdefault(sign, []).append((low, high))
+
+    intervals = []
+    cut_points = sorted(set(raw_limits))
+    for sign, ranges in grouped.items():
+        merged = []
+        for low, high in sorted(ranges):
+            if merged and low <= merged[-1][1]:
+                previous_low, previous_high = merged[-1]
+                merged[-1] = (previous_low, max(previous_high, high))
+            else:
+                merged.append((low, high))
+        for low, high in merged:
+            cuts = []
+            for point in cut_points:
+                if low < point < high:
+                    if not cuts or point != cuts[-1]:
+                        cuts.append(point)
+            boundaries = [low, *cuts, high]
+            intervals.extend(
+                _SignedInterval(left, right, sign)
+                for left, right in zip(boundaries[:-1], boundaries[1:]))
+    unique = list(dict.fromkeys(intervals))
+    return sorted(unique, key=lambda item: (item.start, item.end, item.sign))
 
 
 class QuadratureRule:
@@ -1007,9 +1081,137 @@ class QuadratureMethods:
         s += ctx.nsum(term, [n, ctx.inf])
         return s
 
+    def quadrature_segments(ctx, f, interval, tol=None, maxintervals=None, *,
+                            method='tanh-sinh', verbose=False,
+                            maxdegree=None, max_evaluations=None):
+        """
+        Integrate *f* and return accepted and still-unverified segments.
+
+        Segments whose local error estimate is no greater than *tol* have
+        status ``'accepted'``. Segments that reach the subdivision limit have
+        status ``'pending'``; their numerical estimates remain available but
+        are not included in the accepted value.
+        A list of disjoint intervals may be supplied as a list of interval
+        descriptors. Normalizing and reordering those descriptors produces
+        the same accepted and pending conclusions.
+        """
+        intervals = _normalized_intervals(ctx, interval)
+        if maxintervals is None:
+            maxintervals = 10 * ctx.prec
+        if maxintervals < 0:
+            raise ValueError("maxintervals must be nonnegative")
+        if max_evaluations is not None and max_evaluations <= 0:
+            raise ValueError("max_evaluations must be positive")
+        if tol is None:
+            tol = +ctx.eps
+        if isinstance(method, str):
+            if method == 'tanh-sinh':
+                rule = ctx._tanh_sinh
+            elif method == 'gauss-legendre':
+                rule = ctx._gauss_legendre
+            else:
+                raise ValueError(f"unknown quadrature rule: {method}")
+        else:
+            rule = method(ctx)
+
+        minimum_evaluations = len(rule.get_nodes(ctx.zero, ctx.one, 1, ctx.prec))
+        node_count_overhead = 2 if isinstance(rule, TanhSinh) else 0
+
+        queue = list(intervals)
+        segments = []
+        total = ctx.zero
+        total_error = ctx.zero
+        total_evaluations = 0
+        subdivisions = 0
+        quad_args = {'method': method, 'verbose': False,
+                     'error': True}
+        orig = ctx.prec
+        try:
+            ctx.prec += 5
+            node_prec = orig
+            while queue:
+                if max_evaluations is not None and \
+                        max_evaluations - total_evaluations < minimum_evaluations:
+                    for signed_interval in queue:
+                        a, b = signed_interval.limits
+                        segments.append(QuadratureSegment(
+                            +(b if signed_interval.sign < 0 else a),
+                            +(a if signed_interval.sign < 0 else b),
+                            ctx.zero, ctx.zero, 'pending', 0))
+                    queue.clear()
+                    break
+
+                signed_interval = queue.pop(0)
+                a, b = signed_interval.limits
+                evaluations = 0
+                affordable_degree = maxdegree or rule.guess_degree(node_prec)
+                candidate_degree = 1
+                candidate_evaluations = 0
+                if max_evaluations is not None:
+                    while candidate_degree <= affordable_degree:
+                        candidate_nodes = rule.get_nodes(
+                            a, b, candidate_degree, node_prec)
+                        candidate_evaluations += len(candidate_nodes)
+                        if total_evaluations + candidate_evaluations + \
+                                node_count_overhead > max_evaluations:
+                            affordable_degree = candidate_degree - 1
+                            break
+                        candidate_degree += 1
+                    affordable_degree = max(1, affordable_degree)
+
+                def counted_f(x):
+                    nonlocal evaluations, total_evaluations
+                    evaluations += 1
+                    total_evaluations += 1
+                    return f(x)
+
+                value, err = ctx.quad(counted_f, [a, b], **quad_args,
+                                      maxdegree=affordable_degree)
+                converged = err <= tol and (
+                    max_evaluations is None or total_evaluations < max_evaluations)
+                if converged:
+                    total += value
+                    total_error += err
+                    status = 'accepted'
+                elif subdivisions >= maxintervals:
+                    status = 'pending'
+                elif max_evaluations is not None and \
+                        max_evaluations - total_evaluations < minimum_evaluations:
+                    status = 'pending'
+                else:
+                    subdivisions += 1
+                    midpoint = _midpoint(ctx, a, b)
+                    right = _SignedInterval(midpoint, b, signed_interval.sign)
+                    left = _SignedInterval(a, midpoint, signed_interval.sign)
+                    queue.insert(0, right)
+                    queue.insert(0, left)
+                    if verbose:
+                        print("subinterval", subdivisions, a, b, err)
+                    continue
+
+                segments.append(QuadratureSegment(
+                    +(b if signed_interval.sign < 0 else a),
+                    +(a if signed_interval.sign < 0 else b),
+                    +value, +err, status, evaluations))
+                if verbose:
+                    print("subinterval", a, b, err, status)
+        finally:
+            ctx.prec = orig
+
+        result = namedtuple('QuadratureResult',
+                            ('value', 'error', 'segments', 'evaluations',
+                             'subdivisions', 'pending',
+                             'estimated_value', 'estimated_error'))
+        pending = [segment for segment in segments if segment.status == 'pending']
+        estimated_value = total + ctx.fsum(segment.value for segment in pending)
+        estimated_error = total_error + ctx.fsum(segment.error for segment in pending)
+        return result(+total, +total_error, segments, total_evaluations,
+                      subdivisions, pending,
+                      +estimated_value, +estimated_error)
+
     def quadsubdiv(ctx, f, interval, tol=None, maxintervals=None, *,
                    method='tanh-sinh', verbose=False,
-                   maxdegree=None, error=False):
+                   maxdegree=None, error=False, strict=False):
         """
         Computes the integral of *f* over the interval or path specified
         by *interval*, using :func:`~mpmath.quad` together with adaptive
@@ -1038,9 +1240,13 @@ class QuadratureMethods:
         subdivision::
 
             >>> quadsubdiv(lambda x: sin(x**2), [0,100], maxintervals=5, error=True)
-            (-5.40487904307774, 5.011)
+            (2.32970059075339, 3.000000001)
             >>> quadsubdiv(lambda x: sin(x**2), [0,100], maxintervals=100, error=True)
             (0.631417921866934, 1.10101120134116e-17)
+
+        Pass ``strict=True`` to raise :class:`~mpmath.NoConvergence` if any
+        terminal segment remains unverified instead of returning its
+        numerical estimate.
 
         Subdivision does not guarantee a correct answer since, the error
         estimate on subintervals may be inaccurate::
@@ -1068,48 +1274,12 @@ class QuadratureMethods:
             0.504067061906928
 
         """
-        queue = []
-        for i in range(len(interval)-1):
-            queue.append((interval[i], interval[i+1]))
-        total = ctx.zero
-        total_error = ctx.zero
-        if maxintervals is None:
-            maxintervals = 10 * ctx.prec
-        count = 0
-        quad_args = {'method': method, 'verbose': verbose,
-                     'maxdegree': maxdegree, 'error': error}
-        quad_args["verbose"] = False
-        quad_args["error"] = True
-        if tol is None:
-            tol = +ctx.eps
-        orig = ctx.prec
-        try:
-            ctx.prec += 5
-            while queue:
-                a, b = queue.pop()
-                s, err = ctx.quad(f, [a, b], **quad_args)
-                if verbose:
-                    print("subinterval", count, a, b, err)
-                if err < tol or count > maxintervals:
-                    total += s
-                    total_error += err
-                else:
-                    count += 1
-                    if count == maxintervals and verbose:
-                        print("warning: number of intervals exceeded maxintervals")
-                    if a == -ctx.inf and b == ctx.inf:
-                        m = 0
-                    elif a == -ctx.inf:
-                        m = min(b-1, 2*b)
-                    elif b == ctx.inf:
-                        m = max(a+1, 2*a)
-                    else:
-                        m = a + (b - a) / 2
-                    queue.append((a, m))
-                    queue.append((m, b))
-        finally:
-            ctx.prec = orig
+        result = ctx.quadrature_segments(
+            f, interval, tol=tol, maxintervals=maxintervals,
+            method=method, verbose=verbose, maxdegree=maxdegree)
+        if strict and result.pending:
+            raise ctx.NoConvergence(
+                f"{len(result.pending)} interval(s) could not be verified")
         if error:
-            return +total, +total_error
-        else:
-            return +total
+            return result.estimated_value, result.estimated_error
+        return result.estimated_value

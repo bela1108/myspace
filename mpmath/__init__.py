@@ -115,6 +115,7 @@ quadgl = mp.quadgl
 quadts = mp.quadts
 quadosc = mp.quadosc
 quadsubdiv = mp.quadsubdiv
+quadrature_segments = mp.quadrature_segments
 
 invertlaplace = mp.invertlaplace
 invlaptalbot = mp.invlaptalbot
