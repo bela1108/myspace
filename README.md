@@ -68,6 +68,32 @@ To run the unit tests you will have to install [PyTorch](https://pytorch.org/), 
 python -m pytest
 ```
 
+### Audit projections
+
+`micrograd.audit` adds order-independent explanations for a requested output head.
+Each projection recomputes reverse-mode derivatives for that target's ancestor graph,
+returns only the explicitly authorized leaves, and restores the gradients that were
+present before the audit call.
+
+```python
+from micrograd.audit import AuditProgram
+
+auditor = AuditProgram()
+total_loss.backward()  # the ordinary total update
+
+report_a = auditor.explain(head_a, allowed=[shared_weight, weight_a, bias_a])
+report_b = auditor.explain(head_b, allowed=[shared_weight, weight_b, bias_b])
+
+print(report_a.gradients)
+```
+
+Fresh calls never reuse a previous explanation or accumulate into `Value.grad`. Pass
+`cumulative=True` only when repeated requests are intentionally summed; the report keeps
+the latest projection in `gradients` and the separate running total in
+`cumulative_gradients`. Traversal starts at the requested head, so unrelated heads and
+their private nodes are not scanned. The regression suite includes a 100,000-node,
+eight-head overlapping graph with an additional peak-memory bound below 12 MiB.
+
 ### License
 
 MIT
