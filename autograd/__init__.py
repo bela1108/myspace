@@ -22,3 +22,19 @@ from .differential_operators import (
     value_and_grad,
     vector_jacobian_product,
 )
+from .spectral_audit import (
+    DEFAULT_PROJECTION_TOLERANCE,
+    DEFAULT_SPECTRAL_TOLERANCE,
+    ReorderAuditResult,
+    ReorderComparison,
+    SpectralAuditReport,
+    SpectralGroup,
+    audit_batch,
+    audit_column_reorder,
+    audit_matrix,
+    build_gap_matrix,
+    compare_reports,
+    iter_spectral_audits,
+    map_report_to_order,
+    run_replay,
+)
