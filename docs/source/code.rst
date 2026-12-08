@@ -221,6 +221,24 @@ slots holding remainders or counts.
     :members:
 
 
+Receipt Registry
+----------------
+
+ReceiptRegistry combines an exact receipt ledger with a compact counting
+quotient filter used as an advisory approximate index. Eligibility is decided by
+the ledger, so an unregistered revocation or a repeated revocation delivery
+never removes another valid receipt. Revocation state survives saving and
+reopening; replaying a registration for an already revoked identifier does
+not restore it. At the 100,000-receipt scale, the compact index and its
+metadata use only a few bytes per active receipt.
+
+ReceiptRegistry
++++++++++++++++
+
+.. autoclass:: probables.ReceiptRegistry
+    :members:
+
+
 Utilities
 ------------------
 
