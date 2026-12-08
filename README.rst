@@ -85,6 +85,37 @@ Recorded values can be iterated over using the recorded iterator:
                 item.percentile)
 
 
+Coverage-aware overflow reporting
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When worker latencies can exceed the configured Hdr range, treating rejected
+records as absent makes percentiles describe only the retained short samples.
+CoverageHistogram keeps the measurable Hdr distribution and separate
+below/above uncertainty counters:
+
+.. code::
+
+    from hdrh.coverage import CoverageHistogram, merge_coverage_histograms
+
+    report = CoverageHistogram(1, 1_000_000_000, significant_figures=4)
+    for latency in latency_stream:
+        report.record_value(latency)
+
+    p99 = report.assess_percentile(99)
+    if p99.decidable:
+        print(p99.lower_bound, p99.upper_bound, p99.estimate)
+    else:
+        print(p99.status, p99.lower_bound, p99.upper_bound)
+
+    aggregate = merge_coverage_histograms(worker_reports)
+
+The verdict rank uses total_count, including out-of-range observations.
+Resolved verdicts include the Hdr equivalent-value interval containing the
+rank; ranks in the separate tails return unresolved_below_range or
+unresolved_above_range.  The deterministic 120,000-observation replay and
+the 4 MiB extra-peak-memory check are covered by test/test_coverage.py.
+Run python -m hdrh.coverage to print the fixed replay report.
+
 A histoblob (base64 encoded/compressed histogram) is a convenient way to serialize and store a histogram instance
 without losing precision (lossless). The resulting base 64 string can then be stored inside a standard
 container such as a JSON document, XML, CSV...
@@ -516,4 +547,3 @@ Links
 -----
 
 * Source: https://github.com/HdrHistogram/HdrHistogram_py.git
-
