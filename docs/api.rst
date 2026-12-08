@@ -73,6 +73,22 @@ JSON
 .. autofunction:: format
 
 
+JSON Lines
+----------
+
+.. currentmodule:: msgspec.jsonlines
+
+.. autoclass:: Record
+
+.. autoclass:: PendingRecord
+
+.. autofunction:: scan_json_lines
+
+.. autofunction:: scan_json_bytes
+
+.. autofunction:: scan_json_file
+
+
 MessagePack
 -----------
 
