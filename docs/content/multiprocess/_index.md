@@ -92,6 +92,11 @@ Gauges have several modes they can run in, which can be selected with the `multi
 - 'max': Return a single timeseries that is the maximum of the values of all processes (alive or dead).
 - 'sum': Return a single timeseries that is the sum of the values of all processes (alive or dead).
 - 'mostrecent': Return a single timeseries that is the most recent value among all processes (alive or dead).
+  If multiple processes report different values for the same labels at the same
+  newest timestamp, the result is ambiguous: that label set is omitted from the
+  collection (and reported as a diagnostic) instead of depending on the order
+  the process files happen to be read in. Repeated identical values at the same
+  timestamp are unambiguous and are returned normally.
 
 Prepend 'live' to the beginning of the mode to return the same result but only considering living processes
 (e.g., 'liveall, 'livesum', 'livemax', 'livemin', 'livemostrecent').
@@ -115,6 +120,13 @@ Collector that aggregates metrics written by all processes in the multiprocess d
 | `path` | `Optional[str]` | `None` | Path to the directory containing the per-process metric files. Defaults to the `PROMETHEUS_MULTIPROC_DIR` environment variable. |
 
 Raises `ValueError` if `path` is not set or does not point to an existing directory.
+
+After `collect()`, the collector's `diagnostics` attribute contains one entry
+for each `mostrecent`/`livemostrecent` label set that was left unresolved
+because workers reported conflicting values at the same newest timestamp. Each
+entry includes the metric/sample names, labels, timestamp, conflicting values,
+and the contributing pids. A summary `UserWarning` is also emitted, and the same
+summary is logged at warning level.
 
 ```python
 from prometheus_client import multiprocess, CollectorRegistry

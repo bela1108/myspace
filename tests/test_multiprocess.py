@@ -251,6 +251,55 @@ class TestMultiProcess(unittest.TestCase):
         mark_process_dead(123, os.environ['PROMETHEUS_MULTIPROC_DIR'])
         self.assertEqual(1, self.registry.get_sample_value('g'))
 
+    def test_gauge_mostrecent_conflicting_ties_are_unresolved(self):
+        g1 = Gauge('g', 'help', registry=None, multiprocess_mode='mostrecent')
+        values.ValueClass = MultiProcessValue(lambda: 456)
+        g2 = Gauge('g', 'help', registry=None, multiprocess_mode='mostrecent')
+        with mock.patch('prometheus_client.metrics.time.time', return_value=1.0):
+            g1.set(1)
+            g2.set(2)
+        values.close_all_multiprocess_files()
+
+        files = glob.glob(os.path.join(self.tempdir, 'gauge_mostrecent_*.db'))
+        self.assertEqual(2, len(files))
+        for ordered in (files, list(reversed(files))):
+            diagnostics = []
+            metrics = {m.name: m for m in self.collector.merge(ordered, diagnostics=diagnostics)}
+            self.assertEqual([], metrics['g'].samples)
+            self.assertEqual(1, len(diagnostics))
+            self.assertEqual({}, diagnostics[0]['labels'])
+            self.assertEqual(1.0, diagnostics[0]['timestamp'])
+            self.assertEqual([1.0, 2.0], diagnostics[0]['values'])
+
+        with warnings.catch_warnings(record=True) as caught, \
+                self.assertLogs('prometheus_client.multiprocess', level='WARNING') as logs:
+            warnings.simplefilter('always')
+            self.assertIsNone(self.registry.get_sample_value('g'))
+            self.assertEqual(1, len(caught))
+            self.assertIn('unresolved', str(caught[0].message))
+            self.assertEqual(1, len(logs.records))
+
+    def test_gauge_mostrecent_equal_ties_are_usable(self):
+        g1 = Gauge('g', 'help', registry=None, multiprocess_mode='mostrecent')
+        values.ValueClass = MultiProcessValue(lambda: 456)
+        g2 = Gauge('g', 'help', registry=None, multiprocess_mode='mostrecent')
+        with mock.patch('prometheus_client.metrics.time.time', return_value=1.0):
+            g1.set(0.4)
+            g2.set(0.4)
+        self.assertEqual(0.4, self.registry.get_sample_value('g'))
+
+    def test_gauge_mostrecent_older_reading_does_not_win(self):
+        g1 = Gauge('g', 'help', registry=None, multiprocess_mode='mostrecent')
+        values.ValueClass = MultiProcessValue(lambda: 456)
+        g2 = Gauge('g', 'help', registry=None, multiprocess_mode='mostrecent')
+        with mock.patch('prometheus_client.metrics.time.time', side_effect=[2.0, 1.0]):
+            g1.set(1)
+            g2.set(2)
+        files = glob.glob(os.path.join(self.tempdir, 'gauge_mostrecent_*.db'))
+        for ordered in (files, list(reversed(files))):
+            metrics = {m.name: m for m in self.collector.merge(ordered)}
+            self.assertEqual([Sample('g', {}, 1.0)], metrics['g'].samples)
+
     def test_gauge_livemostrecent(self):
         g1 = Gauge('g', 'help', registry=None, multiprocess_mode='livemostrecent')
         values.ValueClass = MultiProcessValue(lambda: 456)
@@ -264,6 +313,26 @@ class TestMultiProcess(unittest.TestCase):
         values.close_all_multiprocess_files()
         mark_process_dead(123, os.environ['PROMETHEUS_MULTIPROC_DIR'])
         self.assertEqual(2, self.registry.get_sample_value('g'))
+
+    def test_gauge_livemostrecent_worker_exit_keeps_active_reading(self):
+        g1 = Gauge('g', 'help', registry=None, multiprocess_mode='livemostrecent')
+        values.ValueClass = MultiProcessValue(lambda: 456)
+        g2 = Gauge('g', 'help', registry=None, multiprocess_mode='livemostrecent')
+        with mock.patch('prometheus_client.metrics.time.time', return_value=1.0):
+            g1.set(0.4)
+            g2.set(0.6)
+        with warnings.catch_warnings(), \
+                self.assertLogs('prometheus_client.multiprocess', level='WARNING'):
+            warnings.simplefilter('ignore')
+            self.assertIsNone(self.registry.get_sample_value('g'))
+
+        values.close_all_multiprocess_files()
+        mark_process_dead(123, os.environ['PROMETHEUS_MULTIPROC_DIR'])
+        path = os.path.join(self.tempdir, 'gauge_livemostrecent_456.db')
+        d = mmap_dict.MmapedDict(path)
+        d.write_value(mmap_dict.mmap_key('g', 'g', [], [], 'help'), 0.7, 2.0)
+        d.close()
+        self.assertEqual(0.7, self.registry.get_sample_value('g'))
 
     def test_namespace_subsystem(self):
         c1 = Counter('c', 'help', registry=None, namespace='ns', subsystem='ss')
