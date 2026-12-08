@@ -52,7 +52,10 @@ class _DictSAXHandler:
         self.strip_whitespace = strip_whitespace
         self.namespace_separator = namespace_separator
         self.namespaces = namespaces
-        self.namespace_declarations = dict_constructor()
+        self.pending_namespace_declarations = {}
+        self.active_namespaces = {}
+        self.namespace_scope_stack = []
+        self.pending_namespace_scope = []
         self.force_list = force_list
         self.comment_key = comment_key
 
@@ -77,19 +80,82 @@ class _DictSAXHandler:
             return attrs
         return self.dict_constructor(zip(attrs[0::2], attrs[1::2]))
 
+    @staticmethod
+    def _copy_namespaces(namespaces):
+        return dict(namespaces)
+
     def startNamespaceDecl(self, prefix, uri):
-        self.namespace_declarations[prefix or ''] = uri
+        prefix = prefix or ''
+        self.pending_namespace_declarations[prefix] = uri
+        self.pending_namespace_scope.append(
+            (prefix, self.active_namespaces.get(prefix))
+        )
+
+    def _enter_namespace_scope(self, attrs):
+        local_namespaces = None
+        if self.pending_namespace_scope:
+            previous_namespaces = self._copy_namespaces(self.active_namespaces)
+            active_namespaces = self._copy_namespaces(self.active_namespaces)
+            for prefix, _previous_uri in self.pending_namespace_scope:
+                active_namespaces[prefix] = (
+                    self.pending_namespace_declarations[prefix]
+                )
+            self.active_namespaces = active_namespaces
+            self.namespace_scope_stack.append(
+                (previous_namespaces, self.pending_namespace_scope)
+            )
+            self.pending_namespace_scope = []
+            if attrs is None:
+                attrs = self.dict_constructor()
+            local_namespaces = self.dict_constructor(
+                self.pending_namespace_declarations
+            )
+            attrs['xmlns'] = local_namespaces
+            self.pending_namespace_declarations = {}
+        else:
+            active_namespaces = self._copy_namespaces(self.active_namespaces)
+            if self.namespace_separator is not None and active_namespaces:
+                self.namespace_scope_stack.append(
+                    (active_namespaces, None)
+                )
+        path_attrs = self._path_attrs(attrs, active_namespaces)
+        if local_namespaces is not None:
+            attrs['xmlns'] = local_namespaces
+        return path_attrs
+
+    def _exit_namespace_scope(self):
+        if not self.namespace_scope_stack:
+            return
+        previous_namespaces, declarations = self.namespace_scope_stack.pop()
+        if declarations is None:
+            self.active_namespaces = previous_namespaces
+            return
+        active_namespaces = previous_namespaces
+        for prefix, previous_uri in reversed(declarations):
+            if previous_uri is None:
+                active_namespaces.pop(prefix, None)
+            else:
+                active_namespaces[prefix] = previous_uri
+        self.active_namespaces = active_namespaces
+
+    def _path_attrs(self, attrs, active_namespaces):
+        if self.namespace_separator is None or not active_namespaces:
+            return attrs
+        path_attrs = dict()
+        path_attrs['xmlns'] = dict(active_namespaces)
+        for key, value in attrs.items():
+            if key == 'xmlns':
+                path_attrs['xmlns:local'] = dict(value)
+            else:
+                path_attrs[key] = value
+        return path_attrs
 
     def startElement(self, full_name, attrs):
         self._separator_pending = True
         name = self._build_name(full_name)
         attrs = self._attrs_to_dict(attrs)
-        if self.namespace_declarations:
-            if not attrs:
-                attrs = self.dict_constructor()
-            attrs['xmlns'] = self.namespace_declarations
-            self.namespace_declarations = self.dict_constructor()
-        self.path.append((name, attrs or None))
+        path_attrs = self._enter_namespace_scope(attrs)
+        self.path.append((name, path_attrs or None))
         if len(self.path) >= self.item_depth:
             self.stack.append((self.item, self.data))
             if self.xml_attribs:
@@ -102,10 +168,10 @@ class _DictSAXHandler:
                         entry = (key, value)
                     if entry:
                         attr_entries.append(entry)
-                attrs = self.dict_constructor(attr_entries)
+                attrs = self.dict_constructor(attr_entries) if attr_entries else None
             else:
                 attrs = None
-            self.item = attrs or None
+            self.item = attrs
             self.data = []
 
     def endElement(self, full_name):
@@ -139,6 +205,7 @@ class _DictSAXHandler:
                 self.item = None
                 self.data = []
             self.path.pop()
+            self._exit_namespace_scope()
             return
         if self.stack:
             data = (None if not self.data
@@ -159,6 +226,7 @@ class _DictSAXHandler:
             self.item = None
             self.data = []
         self.path.pop()
+        self._exit_namespace_scope()
 
     def characters(self, data):
         if len(self.path) < self.item_depth:

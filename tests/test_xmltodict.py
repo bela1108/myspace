@@ -2,6 +2,7 @@ from xmltodict import parse, ParsingInterrupted
 import collections
 import pytest
 from io import BytesIO
+import tracemalloc
 
 from xml.parsers.expat import ParserCreate
 from xml.parsers import expat
@@ -827,6 +828,188 @@ def test_namespace_on_root_without_other_attrs():
         }
     }
     assert parse(xml, process_namespaces=True, namespaces=namespaces) == expected
+
+
+@pytest.mark.parametrize('chunk_size', [1, 13, 4096])
+def test_streaming_namespace_rebinding_preserves_effective_bindings(chunk_size):
+    xml = (
+        '<records xmlns:p="urn:root" xmlns:q="urn:shared">'
+        '<group xmlns:p="urn:group">'
+        '<p:record q:id="same">1</p:record>'
+        '<p:record xmlns:p="urn:inner" q:id="rebound">2</p:record>'
+        '<p:record q:id="restored">3</p:record>'
+        '</group>'
+        '<outer>'
+        '<p:record q:id="outside">4</p:record>'
+        '</outer>'
+        '</records>'
+    )
+    chunks = (
+        xml.encode('utf-8')[index:index + chunk_size]
+        for index in range(0, len(xml), chunk_size)
+    )
+    streamed = []
+
+    parse(
+        chunks,
+        process_namespaces=True,
+        item_depth=3,
+        item_callback=lambda path, item: streamed.append((list(path), item)) or True,
+    )
+
+    root_attrs = streamed[0][0][0][1]
+    group_attrs = streamed[0][0][1][1]
+    outer_attrs = streamed[3][0][1][1]
+    assert root_attrs == {
+        'xmlns': {'p': 'urn:root', 'q': 'urn:shared'},
+        'xmlns:local': {'p': 'urn:root', 'q': 'urn:shared'},
+    }
+    assert group_attrs == {
+        'xmlns': {'p': 'urn:group', 'q': 'urn:shared'},
+        'xmlns:local': {'p': 'urn:group'},
+    }
+    assert outer_attrs == {
+        'xmlns': {'p': 'urn:root', 'q': 'urn:shared'},
+    }
+
+    expected_records = [
+        ('urn:group:record', None, {'p': 'urn:group', 'q': 'urn:shared'},
+         {'@urn:shared:id': 'same', '#text': '1'}),
+        ('urn:inner:record', {'p': 'urn:inner'},
+         {'p': 'urn:inner', 'q': 'urn:shared'},
+         {'@xmlns': {'p': 'urn:inner'},
+          '@urn:shared:id': 'rebound', '#text': '2'}),
+        ('urn:group:record', None, {'p': 'urn:group', 'q': 'urn:shared'},
+         {'@urn:shared:id': 'restored', '#text': '3'}),
+        ('urn:root:record', None, {'p': 'urn:root', 'q': 'urn:shared'},
+         {'@urn:shared:id': 'outside', '#text': '4'}),
+    ]
+    assert len(streamed) == len(expected_records)
+    for (path, item), (name, local, effective, expected_item) in zip(
+        streamed, expected_records
+    ):
+        record_name, record_attrs = path[-1]
+        assert record_name == name
+        assert record_attrs['xmlns'] == effective
+        assert record_attrs.get('xmlns:local') == local
+        assert item == expected_item
+
+
+def test_streaming_default_namespace_undeclaration_restores_on_exit():
+    xml = (
+        '<root xmlns="urn:root" xmlns:p="urn:prefix">'
+        '<outer><inner xmlns=""><p:child>1</p:child></inner>'
+        '<child>2</child></outer></root>'
+    )
+    streamed = []
+
+    parse(
+        xml,
+        process_namespaces=True,
+        item_depth=3,
+        item_callback=lambda path, item: streamed.append((list(path), item)) or True,
+    )
+
+    assert streamed[0][0][-1] == (
+        'inner',
+        {
+            'xmlns': {'': None, 'p': 'urn:prefix'},
+            'xmlns:local': {'': None},
+        },
+    )
+    assert streamed[1][0][-1] == (
+        'urn:root:child',
+        {'xmlns': {'': 'urn:root', 'p': 'urn:prefix'}},
+    )
+
+
+@pytest.mark.parametrize('chunk_size', [1, 13, 4096])
+def test_streaming_namespace_rebinding_uses_bounded_memory(chunk_size):
+    record_count = 50000
+
+    def parts():
+        yield '<root xmlns:p="urn:outer" xmlns:q="urn:shared">'
+        for index in range(record_count):
+            if index % 2:
+                yield f'<p:record xmlns:p="urn:inner" q:id="{index}">{index}</p:record>'
+            else:
+                yield f'<p:record q:id="{index}">{index}</p:record>'
+        yield '</root>'
+
+    def chunks():
+        buffered = b''
+        for part in parts():
+            buffered += part.encode('utf-8')
+            while len(buffered) >= chunk_size:
+                yield buffered[:chunk_size]
+                buffered = buffered[chunk_size:]
+        if buffered:
+            yield buffered
+
+    seen = 0
+
+    def callback(path, item):
+        nonlocal seen
+        uri = 'urn:inner' if seen % 2 else 'urn:outer'
+        element_name, element_attrs = path[-1]
+        assert element_name == f'{uri}:record'
+        assert element_attrs['xmlns'] == {
+            'p': uri,
+            'q': 'urn:shared',
+        }
+        expected_item = (
+            {
+                '@xmlns': {'p': 'urn:inner'},
+                '@urn:shared:id': str(seen),
+                '#text': str(seen),
+            }
+            if seen % 2
+            else {'@urn:shared:id': str(seen), '#text': str(seen)}
+        )
+        assert item == expected_item
+        seen += 1
+        return True
+
+    tracemalloc.start()
+    try:
+        parse(
+            chunks(),
+            process_namespaces=True,
+            item_depth=2,
+            item_callback=callback,
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert seen == record_count
+    assert peak < 4 * 1024 * 1024
+
+
+def test_streaming_unknown_namespace_remains_reviewable_without_poisoning_records():
+    xml = (
+        '<root xmlns:p="urn:known" xmlns:u="urn:unknown">'
+        '<p:record>1</p:record>'
+        '<u:record>2</u:record>'
+        '<p:record>3</p:record>'
+        '</root>'
+    )
+    namespaces = {'urn:known': 'known'}
+    streamed = []
+
+    parse(
+        xml,
+        process_namespaces=True,
+        namespaces=namespaces,
+        item_depth=2,
+        item_callback=lambda path, item: streamed.append((path[-1][0], item)) or True,
+    )
+
+    assert streamed == [
+        ('known:record', '1'),
+        ('urn:unknown:record', '2'),
+        ('known:record', '3'),
+    ]
 
 
 def test_force_list_true_applies_to_all_keys():
