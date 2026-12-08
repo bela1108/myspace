@@ -113,6 +113,43 @@ If you want to print the histogram in a plotter-friendly percentile tabular form
 .. code::
 
     histogram.output_percentile_distribution(file, scaling_ratio)
+
+Mixed precision capacity audits
+-------------------------------
+
+During a sampler precision rollout, archives with different significant
+figures should retain their bucket intervals instead of treating a coarse
+bucket representative as an exact observation. The hdrh.precision_audit
+module projects every non-empty HDR bucket to its conservative inclusive
+value interval and adjudicates the requested rank from those interval masses.
+A threshold crossed by a coarse interval produces uncertain rather than a
+forced allow or deny.
+
+.. code:: python
+
+    from hdrh.precision_audit import PrecisionAuditor
+
+    auditor = PrecisionAuditor()
+    auditor.add_archive(old_coarse_histogram, "old-sig1")
+    auditor.add_archive(new_fine_histogram, "new-sig3")
+    decision = auditor.evaluate_permit(
+        threshold=10_000,
+        percentile=99.0,
+        minimum_count=5_000,
+    )
+    print(decision.status, decision.interval)
+
+The offline replay builds 24 summaries of 5,000 records each across significant
+figures 1 through 4, checks every reported rank interval against the sorted
+row-by-row reference, conserves the total sample count, and records merge
+timing:
+
+.. code:: shell
+
+    python scripts/replay_precision_audit.py
+
+Matching geometry still uses the original native array add path, so same
+precision legacy workloads keep their previous response and performance path.
     
 For additional help on how to use the API:
 
@@ -516,4 +553,3 @@ Links
 -----
 
 * Source: https://github.com/HdrHistogram/HdrHistogram_py.git
-
