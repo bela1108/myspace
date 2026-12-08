@@ -461,6 +461,44 @@ converted = json_stream.to_standard_types(results)
 print(converted)  # prints [1, 2, 3]
 ```
 
+### Qualification-gated public projections
+
+`json_stream.qualification` provides an optional order-independent gate for
+approval records whose qualification field may appear before or after a very
+large explanation. The incremental scanner accepts arbitrary byte chunks and
+does not retain the full large string in Python memory; oversized text is
+spilled to a private temporary file until the record is allowed.
+
+```python
+from json_stream import qualify_stream, QualificationPolicy
+
+policy = QualificationPolicy(
+    qualification_keys=("qualification", "ok", "approval_status"),
+    content_keys=("explanation", "notice", "body"),
+)
+
+for record in qualify_stream(response_chunks, policy):
+    if record.status == "allowed":
+        print(record.record_id, record.visible_fields["public"])
+        print(record.read_field("explanation"))
+    else:
+        # Denied and pending records never expose the protected explanation.
+        print(record.status, record.reasons, record.withheld_fields)
+    record.close()
+```
+
+The status is one of `allowed`, `denied`, or `pending`. Missing or unknown
+qualification evidence and truncated input are reported as `pending`; use
+`qualify_scopes()` to isolate independent input ranges so one truncated scope
+does not stop later records.
+
+The offline replay harness checks a 6 MiB explanation in multiple object
+positions and block sizes from 1 byte to 16 KiB:
+
+```bash
+PYTHONPATH=src python -m json_stream.qualification_replay --size-mib 6
+```
+
 #### Thread safety (experimental)
 
 There is also a thread-safe version of the `json.dump` context manager:
