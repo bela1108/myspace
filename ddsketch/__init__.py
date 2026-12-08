@@ -7,6 +7,9 @@ from .mapping import LinearlyInterpolatedMapping
 from .mapping import LogarithmicMapping
 from .store import CollapsingHighestDenseStore
 from .store import CollapsingLowestDenseStore
+from .summary import SummaryEvidence
+from .summary import SummaryReport
+from .summary import SummaryStatus
 
 
 __version__ = get_version()
@@ -21,4 +24,7 @@ __all__ = [
     "LogarithmicMapping",
     "CollapsingHighestDenseStore",
     "CollapsingLowestDenseStore",
+    "SummaryEvidence",
+    "SummaryReport",
+    "SummaryStatus",
 ]

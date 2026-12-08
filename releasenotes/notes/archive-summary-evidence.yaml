@@ -1,0 +1,13 @@
+---
+features:
+  - |
+    Preserve authoritative count, sum, mean, minimum and maximum evidence in
+    protobuf DDSketch archives. New archives include a summary and evidence
+    status; older quantile-only archives remain readable and explicitly report
+    missing summary fields. Merging archives with incomplete evidence records
+    partial coverage instead of treating the known subset as the full
+    population.
+fixes:
+  - |
+    Prevent deserialized archives from silently resetting a negative mean to
+    zero and losing exact extrema after save/load or process restart.

@@ -34,12 +34,16 @@ DDSketch implementations are also available in:
 <a href="https://github.com/DataDog/sketches-py/">Python</a>
 <a href="https://github.com/DataDog/sketches-js/">JavaScript</a>
 """
+
 import typing
 
 from .mapping import LogarithmicMapping
 from .store import CollapsingHighestDenseStore
 from .store import CollapsingLowestDenseStore
 from .store import DenseStore
+from .summary import SummaryEvidence
+from .summary import SummaryStatus
+from .summary import build_summary_report
 
 
 if typing.TYPE_CHECKING:
@@ -78,8 +82,10 @@ class BaseDDSketch(object):
         store,
         negative_store,
         zero_count,
+        summary_evidence=None,
+        verified_count=None,
     ):
-        # type: (KeyMapping, Store, Store, float) -> None
+        # type: (KeyMapping, Store, Store, float, Optional[SummaryEvidence], Optional[float]) -> None
         self._mapping = mapping
         self._store = store
         self._negative_store = negative_store
@@ -90,6 +96,12 @@ class BaseDDSketch(object):
         self._min = float("+inf")
         self._max = float("-inf")
         self._sum = 0.0
+        self._verified_count = (
+            self._count if verified_count is None else float(verified_count)
+        )
+        self._summary_evidence = summary_evidence or SummaryEvidence.complete(
+            self._count
+        )
 
     def __repr__(self):
         # type: () -> str
@@ -112,6 +124,61 @@ class BaseDDSketch(object):
         return self._count
 
     @property
+    def min(self):
+        # type: () -> Optional[float]
+        """Return the population minimum when summary evidence is complete."""
+        if (
+            self.summary_status == SummaryStatus.COMPLETE
+            and self._summary_evidence.min_available
+            and self._count > 0
+        ):
+            return self._min
+        return None
+
+    @property
+    def max(self):
+        # type: () -> Optional[float]
+        """Return the population maximum when summary evidence is complete."""
+        if (
+            self.summary_status == SummaryStatus.COMPLETE
+            and self._summary_evidence.max_available
+            and self._count > 0
+        ):
+            return self._max
+        return None
+
+    @property
+    def total(self):
+        # type: () -> Optional[float]
+        """Return the exact population total when summary evidence is complete."""
+        if (
+            self._summary_evidence.sum_available
+            and self.summary_status == SummaryStatus.COMPLETE
+        ):
+            return self._sum
+        return None
+
+    @property
+    def mean(self):
+        # type: () -> Optional[float]
+        """Return the exact population mean when summary evidence is complete."""
+        return self.avg
+
+    @property
+    def summary_status(self):
+        """Return complete, partial, or missing summary evidence."""
+        return self._summary_evidence.status
+
+    @property
+    def summary_evidence(self):
+        return self._summary_evidence
+
+    @property
+    def summary(self):
+        """Return summary values and evidence coverage for this sketch."""
+        return build_summary_report(self)
+
+    @property
     def name(self):
         # type: () -> str
         """str: name of the sketch"""
@@ -125,15 +192,22 @@ class BaseDDSketch(object):
 
     @property
     def avg(self):
-        # type: () -> float
-        """Return the exact average of the values added to the sketch."""
+        # type: () -> Optional[float]
+        """Return the population average when full summary evidence exists."""
+        if self._count == 0 or not self._summary_evidence.mean_available:
+            return None
         return self._sum / self._count
 
     @property
     def sum(self):  # noqa: A003
-        # type: () -> float
-        """Return the exact sum of the values added to the sketch."""
-        return self._sum
+        # type: () -> Optional[float]
+        """Return the population sum when full summary evidence exists."""
+        if (
+            self._summary_evidence.sum_available
+            and self.summary_status == SummaryStatus.COMPLETE
+        ):
+            return self._sum
+        return None
 
     def add(self, val, weight=1.0):
         # type: (float, float) -> None
@@ -155,6 +229,25 @@ class BaseDDSketch(object):
             self._min = val
         if val > self._max:
             self._max = val
+
+        self._verified_count += weight
+        evidence = self._summary_evidence
+        if evidence.status == SummaryStatus.COMPLETE and self._count > 0:
+            evidence.mean_available = True
+            evidence.min_available = True
+            evidence.max_available = True
+            evidence.verified_count = self._verified_count
+        elif evidence.status == SummaryStatus.MISSING:
+            self._summary_evidence = SummaryEvidence(
+                status=SummaryStatus.PARTIAL,
+                count_available=True,
+                sum_available=True,
+                mean_available=False,
+                min_available=True,
+                max_available=True,
+                verified_count=self._verified_count,
+                source="runtime-partial-evidence",
+            )
 
     def get_quantile_value(self, quantile):
         # type: (float) -> Optional[float]
@@ -184,7 +277,7 @@ class BaseDDSketch(object):
         return quantile_value
 
     def merge(self, sketch):
-        # type: (BaseDDSketch) -> None
+        # type: (BaseDDSketch) -> BaseDDSketch
         """Merge the given sketch into this one. After this operation, this sketch
         encodes the values that were added to both this and the input sketch.
         """
@@ -195,11 +288,11 @@ class BaseDDSketch(object):
             )
 
         if sketch.count == 0:
-            return
+            return self
 
         if self._count == 0:
             self._copy(sketch)
-            return
+            return self
 
         # Merge the stores
         self._store.merge(sketch._store)
@@ -214,10 +307,53 @@ class BaseDDSketch(object):
         if sketch._max > self._max:
             self._max = sketch._max
 
+        self._merge_summary_evidence(sketch)
+        return self
+
     def _mergeable(self, other):
         # type: (BaseDDSketch) -> bool
         """Two sketches can be merged only if their gammas are equal."""
         return self._mapping.gamma == other._mapping.gamma
+
+    def _merge_summary_evidence(self, sketch):
+        left = self._summary_evidence
+        right = sketch._summary_evidence
+
+        self._verified_count += sketch._verified_count
+        verified_count = self._verified_count
+        total_count = self._count
+        sum_available = left.sum_available or right.sum_available
+        min_available = left.min_available or right.min_available
+        max_available = left.max_available or right.max_available
+        complete = (
+            verified_count >= total_count
+            and left.count_available
+            and right.count_available
+            and sum_available
+            and min_available
+            and max_available
+        )
+
+        if complete:
+            status = SummaryStatus.COMPLETE
+            mean_available = total_count > 0
+        elif verified_count > 0:
+            status = SummaryStatus.PARTIAL
+            mean_available = False
+        else:
+            status = SummaryStatus.MISSING
+            mean_available = False
+
+        self._summary_evidence = SummaryEvidence(
+            status=status,
+            count_available=left.count_available and right.count_available,
+            sum_available=sum_available,
+            mean_available=mean_available,
+            min_available=min_available,
+            max_available=max_available,
+            verified_count=verified_count,
+            source="merged-summary-evidence",
+        )
 
     def _copy(self, sketch):
         # type: (BaseDDSketch) -> None
@@ -229,6 +365,8 @@ class BaseDDSketch(object):
         self._max = sketch._max
         self._count = sketch._count
         self._sum = sketch._sum
+        self._verified_count = sketch._verified_count
+        self._summary_evidence = sketch._summary_evidence.copy()
 
 
 class DDSketch(BaseDDSketch):

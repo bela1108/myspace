@@ -22,6 +22,52 @@ message DDSketch {
 
   // The count for the value zero and its close neighborhood (whose width depends on the mapping).
   double zeroCount = 4;
+
+  // Authoritative summary statistics maintained independently of the quantile bins.
+  // Archives written by versions before this field existed leave it unset; their
+  // quantiles remain usable while the evidence status records missing summaries.
+  Summary summary = 5;
+}
+
+// Exact summary evidence preserved alongside the approximate bin snapshot.
+message Summary {
+  // Total number of weighted observations represented by the sketch.
+  double count = 1;
+
+  // Exact sum of all weighted input values.
+  double sum = 2;
+
+  // Exact minimum input value.
+  double min = 3;
+
+  // Exact maximum input value.
+  double max = 4;
+
+  // Provenance and per-field availability for this summary.
+  SummaryEvidence evidence = 5;
+}
+
+// Evidence status and coverage for summary fields.
+message SummaryEvidence {
+  enum Status {
+    UNKNOWN = 0;
+    // Every applicable summary field is authoritative for the whole population.
+    COMPLETE = 1;
+    // Only part of the population has authoritative summary evidence.
+    PARTIAL = 2;
+    // The archive contains only the quantile/bin snapshot and lacks summaries.
+    MISSING = 3;
+  }
+
+  Status status = 1;
+  bool count_verified = 2;
+  bool sum_verified = 3;
+  bool mean_verified = 4;
+  bool min_verified = 5;
+  bool max_verified = 6;
+
+  // Number of weighted observations covered by the authoritative summary values.
+  double verified_count = 7;
 }
 
 // How to map positive values to the bins they belong to.
