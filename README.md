@@ -564,6 +564,44 @@ with open('test.bin', 'rb') as f:
     # ... process data2 ...
 ```
 
+### Byte-faithful attestation
+
+Offline approval must be traceable to the exact original bytes of an
+attachment, not to a re-serialised or parsed value. `json_stream.attestation`
+witnesses raw stream bytes and produces an independent record per JSON
+document: a byte range, a digest over that exact range, the parsed value and
+an optional per-record signature.
+
+Two JSON documents that parse to an equal value are still distinct materials
+when their bytes differ (different escaping, key order, whitespace or key
+casing). They may share a display value, but they get independent witnesses,
+ranges, digests and signature conclusions.
+
+```python
+from json_stream.attestation import attest_bytes, verify_record
+
+attachment = b'{"a": 1, "b": "x\u0041"}' + b'{ "b": "xA", "a": 1 }'
+result = attest_bytes(attachment)
+for record in result:
+    print(record.index, record.byte_range.as_dict(), record.digest)
+    assert verify_record(record, attachment)
+# the stream digest equals hashing the whole attachment in one call
+assert result.stream_digest == hashlib.sha256(attachment).hexdigest()
+```
+
+For streaming sources, `attest_stream()` yields each record as soon as its
+final byte has been consumed and the cursor parked, before the next document
+is read. The witness only retains a rolling tail bounded by one tokenizer
+read-ahead window plus constant-size hash state, so the append state stays
+under 1 MiB even for 50 MiB streams. Re-chunking the input never changes a
+range or digest, because hashing observes the original byte sequence only.
+A seekable binary stream and the Rust tokenizer's `correct_cursor` support
+are required.
+
+Pass `retain_bytes=True` to also keep each document's exact bytes on the
+record, and pass a `signer` callable to attach an independent signature per
+record.
+
 ### Custom tokenizer
 
 You can supply an alternative JSON tokenizer implementation. Simply pass 
