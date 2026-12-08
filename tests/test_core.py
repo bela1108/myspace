@@ -1,5 +1,4 @@
 from concurrent.futures import ThreadPoolExecutor
-import math
 import os
 from threading import Barrier, Event
 import time
@@ -444,9 +443,9 @@ class TestHistogram(unittest.TestCase):
         self.assertEqual(0, self.registry.get_sample_value('h_bucket', {'le': '1.0'}))
         self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '2.5'}))
         self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '5.0'}))
-        self.assertEqual(3, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
-        self.assertEqual(3, self.registry.get_sample_value('h_count'))
-        self.assertEqual(float("inf"), self.registry.get_sample_value('h_sum'))
+        self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
+        self.assertEqual(2, self.registry.get_sample_value('h_count'))
+        self.assertEqual(4.5, self.registry.get_sample_value('h_sum'))
 
     def test_histogram_nan(self):
         self.histogram.observe(2)
@@ -456,9 +455,22 @@ class TestHistogram(unittest.TestCase):
         self.assertEqual(0, self.registry.get_sample_value('h_bucket', {'le': '1.0'}))
         self.assertEqual(1, self.registry.get_sample_value('h_bucket', {'le': '2.5'}))
         self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '5.0'}))
-        self.assertEqual(3, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
-        self.assertEqual(3, self.registry.get_sample_value('h_count'))
-        self.assertTrue(math.isnan(self.registry.get_sample_value('h_sum')))
+        self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
+        self.assertEqual(2, self.registry.get_sample_value('h_count'))
+        self.assertEqual(5, self.registry.get_sample_value('h_sum'))
+
+    def test_histogram_non_finite_observations_dropped(self):
+        self.histogram.observe(2.5)
+        self.histogram.observe(float('nan'))
+        self.histogram.observe(float('inf'))
+        self.histogram.observe(float('-inf'))
+        self.histogram.observe(0.005)
+
+        self.assertEqual(1, self.registry.get_sample_value('h_bucket', {'le': '0.005'}))
+        self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '2.5'}))
+        self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
+        self.assertEqual(2, self.registry.get_sample_value('h_count'))
+        self.assertEqual(2.505, self.registry.get_sample_value('h_sum'))
 
     def test_histogram_not_observable(self):
         """.observe() must fail if the Summary is not observable."""

@@ -684,9 +684,14 @@ class Histogram(MetricWrapperBase):
         https://prometheus.io/docs/practices/histograms/#count-and-sum-of-observations
         for details.
 
-        NaN observations are counted in the +Inf bucket and make the sum NaN.
+        NaN and infinite observations are dropped: they are not counted in
+        any bucket or the count, and do not affect the sum. This keeps the
+        histogram usable and verifiable even when a few bad samples are
+        mixed into an otherwise healthy stream of observations.
         """
         self._raise_if_not_observable()
+        if not math.isfinite(amount):
+            return
         self._sum.inc(amount)
         for i, bound in enumerate(self._upper_bounds):
             if amount <= bound:

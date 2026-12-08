@@ -1,5 +1,4 @@
 import glob
-import math
 import os
 import shutil
 import struct
@@ -118,12 +117,13 @@ class TestMultiProcess(unittest.TestCase):
         values.ValueClass = MultiProcessValue(lambda: 456)
         h2 = Histogram('h', 'help', registry=None)
         h1.observe(float('nan'))
+        h1.observe(float('inf'))
         h2.observe(2)
 
         self.assertEqual(1, self.registry.get_sample_value('h_bucket', {'le': '5.0'}))
-        self.assertEqual(2, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
-        self.assertEqual(2, self.registry.get_sample_value('h_count'))
-        self.assertTrue(math.isnan(self.registry.get_sample_value('h_sum')))
+        self.assertEqual(1, self.registry.get_sample_value('h_bucket', {'le': '+Inf'}))
+        self.assertEqual(1, self.registry.get_sample_value('h_count'))
+        self.assertEqual(2, self.registry.get_sample_value('h_sum'))
 
     def test_histogram_negative_buckets(self):
         h1 = Histogram('h', 'help', labelnames=['l'], buckets=[-1, 0, 1], registry=None)
