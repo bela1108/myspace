@@ -9944,6 +9944,18 @@ ms_write(EncoderState *self, const char *s, Py_ssize_t n)
     return 0;
 }
 
+static MS_INLINE char *
+ms_reserve_output(EncoderState *self, Py_ssize_t n)
+{
+    Py_ssize_t required = self->output_len + n;
+    if (MS_UNLIKELY(required > self->max_output_len)) {
+        if (ms_resize(self, required) < 0) return NULL;
+    }
+    char *out = self->output_buffer_raw + self->output_len;
+    self->output_len = required;
+    return out;
+}
+
 static int
 Encoder_init(Encoder *self, PyObject *args, PyObject *kwds)
 {
@@ -12056,6 +12068,238 @@ ms_encode_base64(const char *input, Py_ssize_t input_size, char *out) {
     }
 }
 
+#define MS_BUFFER_CHUNK_SIZE 4095
+
+static int
+ms_write_base64_chunk(
+    EncoderState *state,
+    const char *input,
+    Py_ssize_t input_size,
+    bool final_chunk,
+    unsigned int *charbuf,
+    int *nbits
+) {
+    Py_ssize_t encoded_size = ms_encode_base64_size(state->mod, input_size);
+    if (encoded_size < 0) return -1;
+    if (ms_ensure_space(state, encoded_size) < 0) return -1;
+
+    char *out = state->output_buffer_raw + state->output_len;
+    char *start = out;
+    for (; input_size > 0; input_size--, input++) {
+        *charbuf = (*charbuf << 8) | (unsigned char)(*input);
+        *nbits += 8;
+        while (*nbits >= 6) {
+            unsigned char index = (*charbuf >> (*nbits - 6)) & 0x3f;
+            *nbits -= 6;
+            *out++ = base64_encode_table[index];
+        }
+    }
+    if (final_chunk) {
+        if (*nbits == 2) {
+            *out++ = base64_encode_table[(*charbuf & 3) << 4];
+            *out++ = '=';
+            *out++ = '=';
+        }
+        else if (*nbits == 4) {
+            *out++ = base64_encode_table[(*charbuf & 0xf) << 2];
+            *out++ = '=';
+        }
+    }
+    encoded_size = out - start;
+    state->output_len += encoded_size;
+    return 0;
+}
+
+static int
+ms_write_noncontiguous_buffer(
+    EncoderState *state,
+    const Py_buffer *buffer,
+    bool encode_base64
+) {
+    Py_ssize_t remaining = buffer->len / buffer->itemsize;
+    Py_ssize_t cursor[64];
+    char *chunk;
+    Py_ssize_t dim;
+    int status = 0;
+    Py_ssize_t items_written = 0;
+    unsigned int base64_charbuf = 0;
+    int base64_nbits = 0;
+
+    if (remaining == 0) return 0;
+    if (buffer->ndim > 64) {
+        PyErr_SetString(PyExc_ValueError, "memoryview has too many dimensions");
+        return -1;
+    }
+
+    memset(cursor, 0, sizeof(Py_ssize_t) * buffer->ndim);
+
+    while (remaining > 0) {
+        Py_ssize_t chunk_items = Py_MIN(remaining, MS_BUFFER_CHUNK_SIZE);
+        Py_ssize_t chunk_bytes = chunk_items * buffer->itemsize;
+        Py_ssize_t logical_index = items_written;
+
+        chunk = PyMem_Malloc((size_t)chunk_bytes);
+        if (chunk == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        char *dest = chunk;
+
+        for (dim = buffer->ndim - 1; dim >= 0; dim--) {
+            cursor[dim] = logical_index % buffer->shape[dim];
+            logical_index /= buffer->shape[dim];
+        }
+
+        if (buffer->ndim == 1) {
+            const char *source = (
+                (const char *)buffer->buf + cursor[0] * buffer->strides[0]
+            );
+            for (Py_ssize_t i = 0; i < chunk_items; i++) {
+                if (buffer->itemsize == 1) {
+                    *dest++ = *source;
+                }
+                else {
+                    memcpy(dest, source, buffer->itemsize);
+                    dest += buffer->itemsize;
+                }
+                source += buffer->strides[0];
+            }
+        }
+        else {
+            for (Py_ssize_t i = 0; i < chunk_items; i++) {
+                const char *source = (const char *)buffer->buf;
+                for (dim = 0; dim < buffer->ndim; dim++) {
+                    source += cursor[dim] * buffer->strides[dim];
+                }
+                memcpy(dest, source, buffer->itemsize);
+                dest += buffer->itemsize;
+                if (i + 1 < chunk_items) {
+                    for (dim = buffer->ndim - 1; dim >= 0; dim--) {
+                        cursor[dim]++;
+                        if (cursor[dim] < buffer->shape[dim]) break;
+                        cursor[dim] = 0;
+                    }
+                }
+            }
+        }
+
+        if (encode_base64) {
+            status = ms_write_base64_chunk(
+                state,
+                chunk,
+                chunk_bytes,
+                items_written + chunk_items == buffer->len / buffer->itemsize,
+                &base64_charbuf,
+                &base64_nbits
+            );
+            if (status < 0) goto cleanup;
+        }
+        else if (ms_write(state, chunk, chunk_bytes) < 0) {
+            status = -1;
+            goto cleanup;
+        }
+
+        remaining -= chunk_items;
+        items_written += chunk_items;
+        PyMem_Free(chunk);
+        chunk = NULL;
+    }
+
+cleanup:
+    PyMem_Free(chunk);
+    return status;
+}
+
+static int
+ms_write_noncontiguous_binary_buffer(
+    EncoderState *state,
+    const Py_buffer *buffer
+) {
+    Py_ssize_t total_items = buffer->len / buffer->itemsize;
+    if (buffer->ndim == 1) {
+        const char *source = (const char *)buffer->buf;
+        Py_ssize_t remaining = total_items;
+        while (remaining > 0) {
+            Py_ssize_t chunk_items = Py_MIN(remaining, MS_BUFFER_CHUNK_SIZE);
+            Py_ssize_t chunk_bytes = chunk_items * buffer->itemsize;
+            char *dest = ms_reserve_output(state, chunk_bytes);
+            if (dest == NULL) return -1;
+            for (Py_ssize_t i = 0; i < chunk_items; i++) {
+                memcpy(dest, source, buffer->itemsize);
+                dest += buffer->itemsize;
+                source += buffer->strides[0];
+            }
+            remaining -= chunk_items;
+        }
+        return 0;
+    }
+    if (buffer->ndim == 2) {
+        const char *row = (const char *)buffer->buf;
+        Py_ssize_t rows_remaining = buffer->shape[0];
+        Py_ssize_t row_bytes = buffer->shape[1] * buffer->itemsize;
+        while (rows_remaining > 0) {
+            Py_ssize_t rows_in_chunk = Py_MIN(
+                rows_remaining,
+                MS_BUFFER_CHUNK_SIZE / buffer->shape[1]
+            );
+            if (rows_in_chunk == 0) rows_in_chunk = 1;
+            char *dest = ms_reserve_output(state, rows_in_chunk * row_bytes);
+            if (dest == NULL) return -1;
+            for (
+                Py_ssize_t row_index = 0;
+                row_index < rows_in_chunk;
+                row_index++
+            ) {
+                const char *item = row;
+                for (
+                    Py_ssize_t column = 0;
+                    column < buffer->shape[1];
+                    column++
+                ) {
+                    if (buffer->itemsize == 1) {
+                        *dest++ = *item;
+                    }
+                    else {
+                        memcpy(dest, item, buffer->itemsize);
+                        dest += buffer->itemsize;
+                    }
+                    item += buffer->strides[1];
+                }
+                row += buffer->strides[0];
+            }
+            rows_remaining -= rows_in_chunk;
+        }
+        return 0;
+    }
+
+    Py_ssize_t cursor[64];
+    if (buffer->ndim > 64) {
+        PyErr_SetString(PyExc_ValueError, "memoryview has too many dimensions");
+        return -1;
+    }
+    memset(cursor, 0, sizeof(Py_ssize_t) * buffer->ndim);
+
+    for (Py_ssize_t i = 0; i < total_items; i++) {
+        const char *source = (const char *)buffer->buf;
+        for (Py_ssize_t dim = 0; dim < buffer->ndim; dim++) {
+            source += cursor[dim] * buffer->strides[dim];
+        }
+        if (ms_write(state, source, buffer->itemsize) < 0) return -1;
+
+        for (Py_ssize_t dim = buffer->ndim - 1; dim >= 0; dim--) {
+            cursor[dim]++;
+            if (cursor[dim] < buffer->shape[dim]) break;
+            cursor[dim] = 0;
+        }
+    }
+    return 0;
+}
+
+static bool
+ms_buffer_is_contiguous(const Py_buffer *buffer) {
+    return PyBuffer_IsContiguous((Py_buffer *)buffer, 'C') != 0;
+}
+
 /*************************************************************************
  * UUID Utilities                                                        *
  *************************************************************************/
@@ -13117,10 +13361,7 @@ mpack_encode_str(EncoderState *self, PyObject *obj)
 }
 
 static int
-mpack_encode_bin(EncoderState *self, const char* buf, Py_ssize_t len) {
-    if (buf == NULL) {
-        return -1;
-    }
+mpack_encode_bin_header(EncoderState *self, Py_ssize_t len) {
     if (len < (1 << 8)) {
         char header[2] = {MP_BIN8, (uint8_t)len};
         if (ms_write(self, header, 2) < 0)
@@ -13144,7 +13385,16 @@ mpack_encode_bin(EncoderState *self, const char* buf, Py_ssize_t len) {
         );
         return -1;
     }
-    return len > 0 ? ms_write(self, buf, len) : 0;
+    return 0;
+}
+
+static int
+mpack_encode_bin(EncoderState *self, const char* buf, Py_ssize_t len) {
+    if (buf == NULL) {
+        return -1;
+    }
+    int status = mpack_encode_bin_header(self, len);
+    return status < 0 ? status : (len > 0 ? ms_write(self, buf, len) : 0);
 }
 
 static int
@@ -13172,8 +13422,24 @@ mpack_encode_memoryview(EncoderState *self, PyObject *obj)
 {
     int out;
     Py_buffer buffer;
-    if (PyObject_GetBuffer(obj, &buffer, PyBUF_CONTIG_RO) < 0) return -1;
-    out = mpack_encode_bin(self, buffer.buf, buffer.len);
+    if (PyObject_GetBuffer(obj, &buffer, PyBUF_STRIDED_RO) < 0) return -1;
+    if (ms_buffer_is_contiguous(&buffer)) {
+        out = mpack_encode_bin(self, buffer.buf, buffer.len);
+    }
+    else {
+        if (buffer.len >= (1LL << 32)) {
+            PyBuffer_Release(&buffer);
+            PyErr_SetString(
+                self->mod->EncodeError,
+                "Can't encode bytes-like objects longer than 2**32 - 1"
+            );
+            return -1;
+        }
+        out = mpack_encode_bin_header(self, buffer.len);
+        if (out == 0) {
+            out = ms_write_noncontiguous_binary_buffer(self, &buffer);
+        }
+    }
     PyBuffer_Release(&buffer);
     return out;
 }
@@ -14421,8 +14687,29 @@ json_encode_memoryview(EncoderState *self, PyObject *obj)
 {
     int out;
     Py_buffer buffer;
-    if (PyObject_GetBuffer(obj, &buffer, PyBUF_CONTIG_RO) < 0) return -1;
-    out = json_encode_bin(self, buffer.buf, buffer.len);
+    if (PyObject_GetBuffer(obj, &buffer, PyBUF_STRIDED_RO) < 0) return -1;
+    if (ms_buffer_is_contiguous(&buffer)) {
+        out = json_encode_bin(self, buffer.buf, buffer.len);
+    }
+    else {
+        Py_ssize_t encoded_len = ms_encode_base64_size(self->mod, buffer.len);
+        if (encoded_len < 0) {
+            PyBuffer_Release(&buffer);
+            return -1;
+        }
+        if (ms_ensure_space(self, encoded_len + 2) < 0) {
+            PyBuffer_Release(&buffer);
+            return -1;
+        }
+        if (ms_write(self, "\"", 1) < 0) {
+            PyBuffer_Release(&buffer);
+            return -1;
+        }
+        out = ms_write_noncontiguous_buffer(self, &buffer, true);
+        if (out == 0) {
+            out = ms_write(self, "\"", 1);
+        }
+    }
     PyBuffer_Release(&buffer);
     return out;
 }
@@ -20476,6 +20763,96 @@ to_builtins_binary(ToBuiltinsState *self, const char *buf, Py_ssize_t size) {
 }
 
 static PyObject *
+to_builtins_noncontiguous_memoryview(ToBuiltinsState *self, const Py_buffer *buffer) {
+    Py_ssize_t output_size = ms_encode_base64_size(self->mod, buffer->len);
+    if (output_size < 0) return NULL;
+    PyObject *out = PyUnicode_New(output_size, 127);
+    if (out == NULL) return NULL;
+
+    char *dest = ascii_get_buffer(out);
+    Py_ssize_t total_items = buffer->len / buffer->itemsize;
+    Py_ssize_t remaining = total_items;
+    Py_ssize_t items_written = 0;
+    char *chunk = PyMem_Malloc(MS_BUFFER_CHUNK_SIZE * buffer->itemsize);
+    int nbits = 0;
+    unsigned int charbuf = 0;
+
+    if (chunk == NULL) {
+        Py_DECREF(out);
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    while (remaining > 0) {
+        Py_ssize_t chunk_items = Py_MIN(remaining, MS_BUFFER_CHUNK_SIZE);
+        Py_ssize_t chunk_bytes = chunk_items * buffer->itemsize;
+        const char *source;
+
+        if (buffer->ndim == 1) {
+            source = (
+                (const char *)buffer->buf + items_written * buffer->strides[0]
+            );
+            for (Py_ssize_t i = 0; i < chunk_items; i++) {
+                memcpy(chunk + i * buffer->itemsize, source, buffer->itemsize);
+                source += buffer->strides[0];
+            }
+        }
+        else {
+            Py_ssize_t cursor[64];
+            Py_ssize_t logical_index = items_written;
+            if (buffer->ndim > 64) {
+                Py_DECREF(out);
+                PyMem_Free(chunk);
+                PyErr_SetString(PyExc_ValueError, "memoryview has too many dimensions");
+                return NULL;
+            }
+            for (Py_ssize_t dim = buffer->ndim - 1; dim >= 0; dim--) {
+                cursor[dim] = logical_index % buffer->shape[dim];
+                logical_index /= buffer->shape[dim];
+            }
+            for (Py_ssize_t i = 0; i < chunk_items; i++) {
+                source = (const char *)buffer->buf;
+                for (Py_ssize_t dim = 0; dim < buffer->ndim; dim++) {
+                    source += cursor[dim] * buffer->strides[dim];
+                }
+                memcpy(chunk + i * buffer->itemsize, source, buffer->itemsize);
+                for (Py_ssize_t dim = buffer->ndim - 1; dim >= 0; dim--) {
+                    cursor[dim]++;
+                    if (cursor[dim] < buffer->shape[dim]) break;
+                    cursor[dim] = 0;
+                }
+            }
+        }
+
+        bool final_chunk = items_written + chunk_items == total_items;
+        for (Py_ssize_t i = 0; i < chunk_bytes; i++) {
+            charbuf = (charbuf << 8) | (unsigned char)chunk[i];
+            nbits += 8;
+            while (nbits >= 6) {
+                unsigned char index = (charbuf >> (nbits - 6)) & 0x3f;
+                nbits -= 6;
+                *dest++ = base64_encode_table[index];
+            }
+        }
+        if (final_chunk) {
+            if (nbits == 2) {
+                *dest++ = base64_encode_table[(charbuf & 3) << 4];
+                *dest++ = '=';
+                *dest++ = '=';
+            }
+            else if (nbits == 4) {
+                *dest++ = base64_encode_table[(charbuf & 0xf) << 2];
+                *dest++ = '=';
+            }
+        }
+        remaining -= chunk_items;
+        items_written += chunk_items;
+    }
+    PyMem_Free(chunk);
+    return out;
+}
+
+static PyObject *
 to_builtins_datetime(ToBuiltinsState *self, PyObject *obj) {
     char buf[32];
     int size = ms_encode_datetime(self->mod, obj, buf);
@@ -20947,8 +21324,13 @@ to_builtins(ToBuiltinsState *self, PyObject *obj, bool is_key) {
         if (builtin_types & MS_BUILTIN_MEMORYVIEW) goto builtin;
         PyObject *out;
         Py_buffer buffer;
-        if (PyObject_GetBuffer(obj, &buffer, PyBUF_CONTIG_RO) < 0) return NULL;
-        out = to_builtins_binary(self, buffer.buf, buffer.len);
+        if (PyObject_GetBuffer(obj, &buffer, PyBUF_STRIDED_RO) < 0) return NULL;
+        if (PyBuffer_IsContiguous(&buffer, 'C')) {
+            out = to_builtins_binary(self, buffer.buf, buffer.len);
+        }
+        else {
+            out = to_builtins_noncontiguous_memoryview(self, &buffer);
+        }
         PyBuffer_Release(&buffer);
         return out;
     }

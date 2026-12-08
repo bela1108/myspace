@@ -1,3 +1,4 @@
+import array
 import base64
 import datetime
 import decimal
@@ -208,6 +209,21 @@ class TestToBuiltins:
         res = to_builtins(msg)
         sol = base64.b64encode(msg).decode("utf-8")
         assert res == sol
+
+    @pytest.mark.parametrize("size", [2, 3, 4095, 4096])
+    def test_noncontiguous_memoryview(self, size):
+        msg = memoryview(bytearray(os.urandom(size * 2)))[::2]
+        expected = bytes(msg.tolist())
+
+        assert not msg.contiguous
+        assert to_builtins(msg) == base64.b64encode(expected).decode("utf-8")
+
+    def test_noncontiguous_multibyte_memoryview(self):
+        values = array.array("H", range(10))
+        msg = memoryview(values)[::2]
+        expected = b"".join(value.to_bytes(2, "little") for value in msg.tolist())
+
+        assert to_builtins(msg) == base64.b64encode(expected).decode("utf-8")
 
     @pytest.mark.parametrize("typ", [bytes, bytearray, memoryview])
     def test_binary_builtin_types(self, typ):

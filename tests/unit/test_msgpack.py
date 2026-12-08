@@ -520,6 +520,58 @@ class TestEncoderMisc:
         assert buf.startswith(prefix + bytes(20 - len(prefix)))
         assert b"Z" not in buf
 
+    @pytest.mark.parametrize("size", [2, 4094, 4095, 4096, 8191])
+    def test_encode_noncontiguous_memoryview(self, size):
+        backing = bytearray((index * 3) % 256 for index in range(size * 2))
+        view = memoryview(backing)[::2]
+        expected = bytes(view.tolist())
+
+        assert not view.contiguous
+        encoded = msgspec.msgpack.encode(view)
+        assert msgspec.msgpack.decode(encoded, type=bytes) == expected
+
+    def test_encode_noncontiguous_multibyte_memoryview(self):
+        values = array.array("H", range(10))
+        view = memoryview(values)[::2]
+        expected = b"".join(value.to_bytes(2, "little") for value in view.tolist())
+
+        encoded = msgspec.msgpack.encode(view)
+        assert msgspec.msgpack.decode(encoded, type=bytes) == expected
+
+    def test_encode_noncontiguous_multidimensional_memoryview(self):
+        backing = bytearray(range(36))
+        view = memoryview(backing[::2]).cast("B", [3, 2, 3])[::-1]
+        values = view.tolist()
+        while values and isinstance(values[0], list):
+            values = [item for row in values for item in row]
+        expected = bytes(values)
+
+        assert not view.contiguous
+        encoded = msgspec.msgpack.encode(view)
+        assert msgspec.msgpack.decode(encoded, type=bytes) == expected
+
+    def test_noncontiguous_shards_preserve_row_and_column_order(self):
+        backing = bytearray(range(96))
+        matrix = memoryview(backing[::2]).cast("B", [6, 8])[::-1]
+        row_ids = list(range(6))
+
+        shards = [
+            msgspec.msgpack.decode(
+                msgspec.msgpack.encode(matrix[row:row + 2]), type=bytes
+            )
+            for row in range(0, len(row_ids), 2)
+        ]
+        payload = b"".join(shards)
+        contiguous = msgspec.msgpack.decode(
+            msgspec.msgpack.encode(matrix), type=bytes
+        )
+        report = msgspec.msgpack.decode(
+            msgspec.msgpack.encode({"row_ids": row_ids, "values": payload})
+        )
+
+        assert report == {"row_ids": row_ids, "values": contiguous}
+        assert set(report) == {"row_ids", "values"}
+
     @pytest.mark.parametrize(
         "dt, dt_str",
         [

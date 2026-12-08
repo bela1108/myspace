@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import array
 import base64
 import datetime
 import decimal
@@ -770,6 +771,39 @@ class TestBinary:
         s = msgspec.json.encode(x)
         expected = b'"' + base64.b64encode(x) + b'"'
         assert s == expected
+
+    @pytest.mark.parametrize("size", [2, 3, 4094, 4095, 4096, 8191])
+    def test_encode_noncontiguous_memoryview(self, size):
+        backing = bytearray((index * 7) % 256 for index in range(size * 2))
+        view = memoryview(backing)[::2]
+        expected = bytes(view.tolist())
+
+        assert not view.contiguous
+        assert msgspec.json.encode(view) == (
+            b'"' + base64.b64encode(expected) + b'"'
+        )
+
+    def test_encode_noncontiguous_multibyte_memoryview(self):
+        values = array.array("H", range(10))
+        view = memoryview(values)[::2]
+        expected = b"".join(value.to_bytes(2, "little") for value in view.tolist())
+
+        assert msgspec.json.encode(view) == (
+            b'"' + base64.b64encode(expected) + b'"'
+        )
+
+    def test_encode_noncontiguous_multidimensional_memoryview(self):
+        backing = bytearray(range(36))
+        view = memoryview(backing[::2]).cast("B", [3, 2, 3])[::-1]
+        values = view.tolist()
+        while values and isinstance(values[0], list):
+            values = [item for row in values for item in row]
+        expected = bytes(values)
+
+        assert not view.contiguous
+        assert msgspec.json.encode(view) == (
+            b'"' + base64.b64encode(expected) + b'"'
+        )
 
     @pytest.mark.parametrize(
         "x", [b"", b"a", b"ab", b"abc", b"abcd", b"abcde", b"abcdef", b"\x00\xff"]
