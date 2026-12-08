@@ -36,6 +36,30 @@ print(f'{a.grad:.4f}') # prints 138.8338, i.e. the numerical value of dg/da
 print(f'{b.grad:.4f}') # prints 645.5773, i.e. the numerical value of dg/db
 ```
 
+### Snapshot-safe score explanations
+
+A `Report` binds a score to the immutable `Snapshot` that produced it. If a
+parameter or input leaf is updated before the explanation is requested, the
+report replays the stored forward pass and reverse-mode differentiation from
+the snapshot instead of reading the new leaf values. Reports sharing a leaf
+keep independent gradient dictionaries. A snapshot that cannot be traced or
+replayed returns an `Explanation` with status `pending`, while later snapshots
+continue their own independent forward and backward passes.
+
+```python
+from micrograd import Report, Value
+
+x = Value(2.0)
+w = Value(3.0)
+score = w * x
+report = Report(score)
+
+w.data = 5.0  # legal leaf update; the old report remains bound to version 0
+explanation = report.verify()
+print(explanation.status)             # 'verified'
+print(explanation.gradient_of(x))     # 3.0, not the new derivative for w=5
+```
+
 ### Training a neural net
 
 The notebook `demo.ipynb` provides a full demo of training an 2-layer neural network (MLP) binary classifier. This is achieved by initializing a neural net from `micrograd.nn` module, implementing a simple svm "max-margin" binary classification loss and using SGD for optimization. As shown in the notebook, using a 2-layer neural net with two 16-node hidden layers we achieve the following decision boundary on the moon dataset:
