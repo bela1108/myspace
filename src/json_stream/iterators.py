@@ -13,15 +13,27 @@ class IterableStream(io.RawIOBase):
         return chunk
 
     def readinto(self, buffer):
-        try:
-            # Wrap `buffer: WriteableBuffer` in memoryview to ensure len() and slicing
-            mv = memoryview(buffer)
-            chunk = self.remainder or self._normalize_chunk(next(self.iterator))
-            length = min(len(mv), len(chunk))
-            mv[:length], self.remainder = chunk[:length], chunk[length:]
-            return length
-        except StopIteration:
-            return 0    # indicate EOF
+        # Wrap `buffer: WriteableBuffer` in memoryview to ensure len() and slicing
+        mv = memoryview(buffer)
+        chunk = self.remainder
+        if not chunk:
+            chunk = self._next_nonempty_chunk()
+            if chunk is None:
+                return 0    # indicate EOF only once the source is exhausted
+        length = min(len(mv), len(chunk))
+        mv[:length], self.remainder = chunk[:length], chunk[length:]
+        return length
+
+    def _next_nonempty_chunk(self):
+        # Empty chunks (e.g. keepalive/heartbeat pauses) carry no data and must
+        # not be treated as EOF: RawIOBase.readinto() returning 0 means the stream
+        # ended. Skip them, whether they arrive at the start, in the middle, or
+        # several in a row, until real data arrives or the source actually stops.
+        for chunk in self.iterator:
+            chunk = self._normalize_chunk(chunk)
+            if chunk:
+                return chunk
+        return None
 
     def readable(self):
         return True
