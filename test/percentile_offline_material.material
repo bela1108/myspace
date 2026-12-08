@@ -1,0 +1,35 @@
+{
+  "encoded_histogram": "HISTFAAAACR4nJNpmSzMwMDAzgABzFCaEcp9Yf8BwmI7yshylJELAGJyBQw=",
+  "requests": [
+    {"percentile": 0, "label": "edge-low"},
+    {"percentile": 30, "label": "zero-bucket"},
+    {"percentile": 35, "label": "first-nonzero"},
+    {"percentile": 50, "label": "duplicate-a"},
+    {"percentile": 50, "label": "duplicate-b"},
+    {"percentile": 55, "label": "second-nonzero"},
+    {"percentile": 100, "label": "edge-high"},
+    {"rank": 100, "label": "duplicate-high"},
+    {"percentile": 101, "label": "invalid-high"},
+    {"percentile": -1, "label": "invalid-low"},
+    {"percentile": "bad", "label": "invalid-text"}
+  ],
+  "expected": [
+    {"percentile": 0.0, "status": "zero", "value": 0, "low": 0, "high": 0, "count": 3, "cumulative": 3},
+    {"percentile": 30.0, "status": "zero", "value": 0, "low": 0, "high": 0, "count": 3, "cumulative": 3},
+    {"percentile": 35.0, "status": "range", "value": 100, "low": 100, "high": 100, "count": 2, "cumulative": 5},
+    {"percentile": 50.0, "status": "range", "value": 100, "low": 100, "high": 100, "count": 2, "cumulative": 5},
+    {"percentile": 50.0, "status": "range", "value": 100, "low": 100, "high": 100, "count": 2, "cumulative": 5},
+    {"percentile": 55.0, "status": "range", "value": 200, "low": 200, "high": 200, "count": 5, "cumulative": 10},
+    {"percentile": 100.0, "status": "range", "value": 200, "low": 200, "high": 200, "count": 5, "cumulative": 10},
+    {"percentile": 100.0, "status": "range", "value": 200, "low": 200, "high": 200, "count": 5, "cumulative": 10},
+    {"percentile": null, "status": "invalid", "value": null, "low": null, "high": null, "count": null, "cumulative": null},
+    {"percentile": null, "status": "invalid", "value": null, "low": null, "high": null, "count": null, "cumulative": null},
+    {"percentile": null, "status": "invalid", "value": null, "low": null, "high": null, "count": null, "cumulative": null}
+  ],
+  "empty_encoded_histogram": "HISTFAAAABl4nJNpmSzMgADMUJoRyn1h/wHCAgBCXwNl",
+  "empty_expected": [
+    {"percentile": 0.0, "status": "missing", "value": null},
+    {"percentile": 50.0, "status": "missing", "value": null},
+    {"percentile": 100.0, "status": "missing", "value": null}
+  ]
+}

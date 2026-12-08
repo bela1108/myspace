@@ -28,6 +28,8 @@ from hdrh.iterators import PercentileIterator
 from hdrh.iterators import LinearIterator
 from hdrh.iterators import LogIterator
 from hdrh.codec import HdrHistogramEncoder
+from hdrh.percentile import query_percentile_results
+from hdrh.percentile import query_percentile_values
 
 def get_bucket_count(value, subb_count, unit_mag):
     smallest_untrackable_value = subb_count << unit_mag
@@ -325,6 +327,47 @@ class HdrHistogram():
                     break
         return result
 
+    def get_percentile_results(self, requests):
+        '''Query percentiles in request order with evidence status.
+
+        Unlike :meth:`get_percentile_to_value_dict`, duplicate requests are
+        retained and invalid rows become explicit ``invalid`` results.  Empty
+        histograms produce ``missing`` rows (value ``None``), while recorded
+        zero values produce ``zero`` rows (value ``0``).
+
+        Args:
+            requests: iterable of percentiles, request mappings, or
+                ``PercentileRequest`` instances.
+        Returns:
+            a list of :class:`hdrh.percentile.PercentileResult` in the same
+            order as ``requests``.
+        '''
+        return query_percentile_results(self, requests)
+
+    def get_percentiles(self, requests):
+        '''Alias for :meth:`get_percentile_results`.'''
+        return self.get_percentile_results(requests)
+
+    def get_percentile_report(self, requests):
+        '''Alias for :meth:`get_percentile_results`.'''
+        return self.get_percentile_results(requests)
+
+    def get_batch_percentiles(self, requests):
+        '''Alias for :meth:`get_percentile_results`.'''
+        return self.get_percentile_results(requests)
+
+    def get_percentile_values(self, requests):
+        '''Return ordered percentile values without evidence metadata.'''
+        return query_percentile_values(self, requests)
+
+    def get_value_at_percentiles(self, requests):
+        '''Ordered value-only batch query, matching ``get_value_at_percentile``.
+
+        ``None`` is returned for missing or invalid rows so callers can still
+        distinguish them from a true zero (which is returned as ``0``).
+        '''
+        return self.get_percentile_values(requests)
+
     def get_total_count(self):
         return self.total_count
 
@@ -526,9 +569,15 @@ class HdrHistogram():
             # do an in-place addition of one array to another
             self.encoder.add(other_hist.encoder)
 
-            self.total_count += other_hist.get_total_count()
-            self.max_value = max(self.max_value, other_hist.get_max_value())
-            self.min_value = min(self.get_min_value(), other_hist.get_min_value())
+            other_total = other_hist.get_total_count()
+            if other_total:
+                if not self.total_count:
+                    self.min_value = other_hist.min_value
+                    self.max_value = other_hist.max_value
+                else:
+                    self.min_value = min(self.min_value, other_hist.min_value)
+                    self.max_value = max(self.max_value, other_hist.max_value)
+            self.total_count += other_total
         else:
             # Arrays are not a direct match, so we can't just stream through and add them.
             # Instead, go through the array and add each non-zero value found at it's proper value:

@@ -74,6 +74,45 @@ the total number of values recorded or the value at a given percentile:
      count = histogram.get_total_count()
      value = histogram.get_value_at_percentile(99.9)
 
+For audit or risk-review workloads that need many fixed percentile ranks, use the
+ordered batch query. It scans the histogram once, keeps duplicate requests and
+invalid rows in place, and reports why a value is (or is not) available:
+
+.. code::
+
+     requests = [0, 50, {'percentile': 99.9, 'source': 'health-1'}, 101]
+     rows = histogram.get_percentile_results(requests)
+     for row in rows:
+         print(row.percentile, row.status, row.value, row.interval)
+
+Each result is in the same position as its request and exposes ``status``:
+
+- ``missing``: there is no evidence (an empty histogram or unreachable counts).
+  ``value`` is ``None``, which is intentionally different from a real zero.
+- ``zero``: the histogram recorded real zero-valued readings; ``value`` is ``0``
+  and the interval is the zero bucket.
+- ``range``: the rank fell in a non-zero bucket. ``value`` is the reported
+  percentile value and ``lowest_equivalent_value`` / ``highest_equivalent_value``
+  give the interval that can be checked against offline material.
+- ``invalid``: the request was not a finite percentile in ``[0, 100]``; the row
+  carries an ``error`` and does not stop the rest of the batch.
+
+``get_percentile_values()`` / ``get_value_at_percentiles()`` return just the
+ordered values (``None`` for missing or invalid rows), while
+``get_percentile_results()`` (also available as ``get_percentiles()``,
+``get_percentile_report()`` and ``get_batch_percentiles()``) returns the full
+rows. Rows can be serialized with ``row.as_dict()`` or ``row.to_json()``. Merging
+histogram shards with ``add()`` / ``decode_and_add()`` preserves real-zero
+counters, so a zero shard remains ``zero`` after an empty shard is merged in.
+
+The single-process benchmark below runs 100 summaries with 1500 fixed ranks each
+and checks that the batch path is at least 4x faster than calling
+``get_value_at_percentile()`` rank by rank:
+
+.. code::
+
+     python benchmarks/percentile_batch.py
+
 Recorded values can be iterated over using the recorded iterator:
 
 .. code::
@@ -516,4 +555,3 @@ Links
 -----
 
 * Source: https://github.com/HdrHistogram/HdrHistogram_py.git
-
