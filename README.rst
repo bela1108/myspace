@@ -153,6 +153,30 @@ using the ``basic_parse`` function:
                     if event == 'map_key' and value == 'name')
 
 
+Structured locations and authorization
+--------------------------------------
+
+Dot-separated prefixes are convenient for selecting values,
+but they cannot distinguish a literal key called ``x.y``
+from member ``y`` inside object ``x``.
+The structured parsing API represents locations as tuples:
+object members are strings and array elements are integer indices.
+Given ``{"x.y": 1, "x": {"y": 2}, "item": [3]}`` the values are located at
+``('x.y',)``, ``('x', 'y')`` and ``('item', 0)`` respectively.
+
+Use ``structured_parse`` to inspect these events,
+or ``authorized_records`` to stream only explicitly allowed fields::
+
+    allowed = [('x', 'y'), ('item', 0)]
+    for path, value in ijson.authorized_records(stream, allowed):
+        publish(path, value)
+
+Records are emitted as soon as each allowed field completes,
+in the order in which they appear in the JSON document.
+Fields outside the allowlist are skipped while parsing and are not built
+into an output object.
+
+
 Command line
 ------------
 
@@ -456,6 +480,12 @@ It works as follows:
 When using the ``ijson.items`` function,
 the prefix works as the selection
 for which objects should be automatically built and returned by ijson.
+
+Because dots and ``item`` are encoded as parts of this string,
+the prefix format cannot by itself distinguish a key containing those characters
+from an object member or an array element.
+Use ``ijson.structured_parse`` and ``ijson.authorized_records``
+when those structural distinctions matter.
 
 
 Backends

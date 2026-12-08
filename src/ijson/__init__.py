@@ -14,6 +14,20 @@ also two other backends using the C library yajl in ``ijson.backends`` that have
 the same API and are faster under CPython.
 '''
 from ijson.adapters import from_iter
+from ijson.access import (
+    as_path,
+    authorized_events,
+    authorized_events_async,
+    authorized_events_coro,
+    authorized_records,
+    authorized_records_async,
+    authorized_values,
+    authorized_values_async,
+    structured_parse,
+    structured_parse_async,
+    structured_parse_basecoro,
+    structured_parse_coro,
+)
 from ijson.common import JSONError, IncompleteJSONError, ObjectBuilder
 
 from ijson.utils import coroutine, sendable_list
