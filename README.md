@@ -53,6 +53,19 @@ sketch.merge(another_sketch)
 ```
 The quantiles of `values` concatenated with `other_values` are still accurate to within the relative error.
 
+Keep only the most recent half-open intervals. Late shards are ignored once
+their interval leaves the window, and replacing a shard removes only that
+shard's previous summary.
+```
+from ddsketch import SlidingWindowDDSketch
+
+window = SlidingWindowDDSketch(window_size=15)
+window.add(interval=12, shard_id="host-a", value=0.12)
+window.replace_many(12, "host-a", [0.11, 0.13])
+window.advance_to(13)
+window.get_quantile_value(0.99)
+```
+
 ## Development
 
 To work on ddsketch a Python interpreter must be installed. It is recommended to use the provided development

@@ -1,0 +1,6 @@
+---
+features:
+  - |
+    ``SlidingWindowDDSketch`` adds bounded sliding-window quantile summaries
+    with per-interval shard replacement and expiration without retaining raw
+    observations.
