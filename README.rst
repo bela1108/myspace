@@ -382,9 +382,14 @@ to give users more fine-grained control over certain operations:
   otherwise ``Decimal`` values are constructed.
   Note that building ``float`` values is usually faster,
   but on the other hand there might be loss of precision
-  (which most applications will not care about)
-  and will raise an exception when overflow occurs
-  (e.g., if ``1e400`` is encountered).
+  (which most applications will not care about). Long decimal literals
+  that a ``float`` cannot represent exactly are returned as ``Decimal``
+  values even when this option is enabled, so numbers on opposite sides
+  of a threshold remain distinguishable. When a number is outside the
+  range representable by the selected configuration
+  (e.g., ``1e400`` with ``use_float=True``), ``ijson.PENDING`` (a NaN
+  value; see ``ijson.is_pending``) is emitted and parsing continues with
+  the following values.
   This option also has the side-effect
   that integer numbers bigger than ``2^64``
   (but *sometimes* ``2^32``, see capabilities_)

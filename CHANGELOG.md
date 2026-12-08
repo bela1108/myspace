@@ -2,6 +2,12 @@
 
 ## Development
 
+* Numbers that cannot be represented by the selected numeric configuration
+  (``use_float`` or ``Decimal``) now produce the pending value
+  ``ijson.PENDING`` instead of aborting the parse, so later values in the same
+  document are still delivered. Long decimal literals that a float cannot
+  represent exactly are returned as ``Decimal`` even with ``use_float=True``,
+  keeping threshold comparisons independent of the numeric configuration.
 * Fixed handling of integers longer than `sys.get_int_max_str_digits()`:
   the `yajl2_c` backend no longer crashes on them, and all backends
   now raise the `ValueError` produced by `int()` (#188).

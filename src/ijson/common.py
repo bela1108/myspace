@@ -4,6 +4,8 @@ Backend independent higher level interfaces, common exceptions.
 import decimal
 import inspect
 import io
+import math
+import re
 import warnings
 
 from ijson import compat, utils, utils35
@@ -199,6 +201,49 @@ def kvitems_basecoro(target, prefix, map_type=None):
             target.send((key, builder.value))
 
 
+class _PendingNumber(float):
+    '''NaN-like marker for a number outside the supported numeric range.'''
+
+    def __new__(cls):
+        return float.__new__(cls, 'nan')
+
+    def __eq__(self, other):
+        if other is None:
+            return True
+        if isinstance(other, _PendingNumber):
+            return False
+        try:
+            return math.isnan(other)
+        except TypeError:
+            return False
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __bool__(self):
+        return False
+
+    def is_nan(self):
+        return True
+
+
+PENDING = _PendingNumber()
+'''Value emitted for numbers outside the supported numeric range.'''
+
+
+_NUMBER_RE = re.compile(
+    r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z'
+)
+
+
+def is_pending(value):
+    '''True if *value* marks a number that couldn't be represented exactly.'''
+    try:
+        return math.isnan(value)
+    except TypeError:
+        return False
+
+
 def integer_or_decimal(str_value):
     '''
     Converts string with a numeric value into an int or a Decimal.
@@ -206,7 +251,15 @@ def integer_or_decimal(str_value):
     '''
     if not ('.' in str_value or 'e' in str_value or 'E' in str_value):
         return int(str_value)
-    return decimal.Decimal(str_value)
+    try:
+        return decimal.Decimal(str_value)
+    except decimal.InvalidOperation:
+        # Valid JSON numbers can fall outside Decimal's exponent range. Keep
+        # parsing instead of turning the rest of the document into an error.
+        if _NUMBER_RE.fullmatch(str_value):
+            return PENDING
+        raise
+
 
 def integer_or_float(str_value):
     '''
@@ -215,7 +268,38 @@ def integer_or_float(str_value):
     '''
     if not ('.' in str_value or 'e' in str_value or 'E' in str_value):
         return int(str_value)
-    return float(str_value)
+    # Short literals have few enough significant digits to be represented by
+    # a float without collapsing two distinct values. This is the common,
+    # performance-sensitive path.
+    if len(str_value) <= 15:
+        try:
+            number = float(str_value)
+        except OverflowError:
+            if _NUMBER_RE.fullmatch(str_value):
+                return PENDING
+            raise
+        if math.isinf(number):
+            return PENDING
+        return number
+
+    # Longer literals may carry more precision than a float can preserve.
+    # Keep their exact Decimal value so comparisons around a threshold cannot
+    # depend on the chosen numeric configuration.
+    try:
+        exact = decimal.Decimal(str_value)
+    except decimal.InvalidOperation:
+        if _NUMBER_RE.fullmatch(str_value):
+            return PENDING
+        raise
+    try:
+        number = float(str_value)
+    except OverflowError:
+        return PENDING
+    if math.isinf(number):
+        return PENDING
+    if decimal.Decimal(number) == exact:
+        return number
+    return exact
 
 def number(str_value):
     warnings.warn("number() function will be removed in a later release", DeprecationWarning)

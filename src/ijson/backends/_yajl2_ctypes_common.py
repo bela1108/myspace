@@ -17,7 +17,8 @@ C_STR = CFUNCTYPE(c_int, c_void_p, POINTER(c_ubyte), c_uint)
 _all_cfunct_types = (C_EMPTY, C_INT, C_LONG, C_LONGLONG, C_DOUBLE, C_STR)
 
 
-def _get_callback_data(yajl_version):
+def _get_callback_data(yajl_version, use_float=False):
+    number_converter = common.integer_or_float if use_float else common.integer_or_decimal
     return  [
         # Mapping of JSON parser events to callback C types and value converters.
         # Used to define the Callbacks structure and actual callback functions
@@ -26,7 +27,7 @@ def _get_callback_data(yajl_version):
         ('boolean', 'boolean', C_INT, lambda v: bool(v)),
         ('integer', 'number', C_LONG if yajl_version == 1 else C_LONGLONG, lambda v: int(v)),
         ('double', 'number', C_DOUBLE, lambda v: v),
-        ('number', 'number', C_STR, lambda v, l: common.integer_or_decimal(string_at(v, l).decode("utf-8"))),
+        ('number', 'number', C_STR, lambda v, l: number_converter(string_at(v, l).decode("utf-8"))),
         ('string', 'string', C_STR, lambda v, l: string_at(v, l).decode('utf-8')),
         ('start_map', 'start_map', C_EMPTY, lambda: None),
         ('map_key', 'map_key', C_STR, lambda v, l: string_at(v, l).decode('utf-8')),
@@ -63,7 +64,10 @@ class PendingException:
             raise exception
 
 def _make_callback(send, use_float, pending, field, event, func_type, func):
-    if use_float and field == 'number':
+    # When use_float is on, route every number through the string callback.
+    # YAJL's integer/double callbacks would otherwise silently lose precision
+    # (and overflow) before ijson can preserve the literal exactly.
+    if use_float and field in ('integer', 'double'):
         return func_type()
     def c_callback(_context, *args):
         try:
@@ -75,7 +79,7 @@ def _make_callback(send, use_float, pending, field, event, func_type, func):
     return func_type(c_callback)
 
 def make_callbaks(send, use_float, yajl_version):
-    callback_data = _get_callback_data(yajl_version)
+    callback_data = _get_callback_data(yajl_version, use_float)
     class Callbacks(Structure):
         _fields_ = [(name, type) for name, _, type, _ in callback_data]
     pending = PendingException()

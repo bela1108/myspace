@@ -51,20 +51,6 @@ static int boolean(void * ctx, int val) {
 	return add_event_and_value(ctx, get_enames(ctx).boolean_ename, bval);
 }
 
-static int yajl_integer(void *ctx, long long val)
-{
-	PyObject *ival;
-	Z_N(ival = PyLong_FromLongLong(val))
-	return add_event_and_value(ctx, get_enames(ctx).number_ename, ival);
-}
-
-static int yajl_double(void *ctx, double val)
-{
-	PyObject *dval;
-	Z_N(dval = PyFloat_FromDouble(val))
-	return add_event_and_value(ctx, get_enames(ctx).number_ename, dval);
-}
-
 static int number(void * ctx, const char *numberVal, size_t numberLen) {
 
 	// If original string has a dot or an "e/E" we return a Decimal
@@ -94,7 +80,17 @@ static int number(void * ctx, const char *numberVal, size_t numberLen) {
 		assert(("string provided by yajl is not an integer", endptr != nval));
 	}
 	else {
-		Z_N(val = PyObject_CallFunction(((yajl_parse_context *)ctx)->module_state->Decimal, "s#", numberVal, numberLen));
+		yajl_parse_context *pctx = (yajl_parse_context *)ctx;
+		if (pctx->use_float) {
+			PyObject *str = PyUnicode_FromStringAndSize(numberVal, numberLen);
+			Z_N(str);
+			val = PyObject_CallFunctionObjArgs(pctx->module_state->integer_or_float, str, NULL);
+			Py_DECREF(str);
+			Z_N(val);
+		}
+		else {
+			Z_N(val = PyObject_CallFunction(pctx->module_state->Decimal, "s#", numberVal, numberLen));
+		}
 	}
 
 	return add_event_and_value(ctx, get_enames(ctx).number_ename, val);
@@ -138,7 +134,7 @@ static yajl_callbacks decimal_callbacks = {
 };
 
 static yajl_callbacks float_callbacks = {
-	null, boolean, yajl_integer, yajl_double, NULL, string_cb,
+	null, boolean, NULL, NULL, number, string_cb,
 	start_map, map_key, end_map, start_array, end_array
 };
 
@@ -200,6 +196,7 @@ static int basic_parse_basecoro_init(BasicParseBasecoro *self, PyObject *args, P
 	self->ctx.target_send = target_send;
 	Py_INCREF(self->ctx.target_send);
 	M1_N(self->ctx.module_state = get_state_from_imported_module());
+	self->ctx.use_float = PyObject_IsTrue(use_float);
 
 	/*
 	 * Prepare yajl handle and configure it

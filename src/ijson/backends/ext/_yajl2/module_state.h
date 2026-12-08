@@ -29,6 +29,7 @@ typedef struct _yajl2_state {
 	PyObject *JSONError;
 	PyObject *IncompleteJSONError;
 	PyObject *Decimal;
+	PyObject *integer_or_float;
 } yajl2_state;
 
 /**

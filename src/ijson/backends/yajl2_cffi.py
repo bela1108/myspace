@@ -119,6 +119,12 @@ def number(val, length):
     return common.integer_or_decimal(ffi.string(val, maxlen=length).decode("utf-8"))
 
 
+@ffi.callback('int(void *ctx, const char *numberVal, size_t numberLen)')
+@append_event_to_ctx('number')
+def number_float(val, length):
+    return common.integer_or_float(ffi.string(val, maxlen=length).decode("utf-8"))
+
+
 @ffi.callback('int(void *ctx, const unsigned char *stringVal, size_t stringLen)')
 @append_event_to_ctx('string')
 def string(val, length):
@@ -162,7 +168,7 @@ _decimal_callback_data = (
 )
 
 _float_callback_data = (
-    null, boolean, integer, double, ffi.NULL, string,
+    null, boolean, ffi.NULL, ffi.NULL, number_float, string,
     start_map, map_key, end_map, start_array, end_array
 )
 

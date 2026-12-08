@@ -21,6 +21,7 @@
 typedef struct _yajl_parse_context {
 	yajl2_state *module_state;
 	PyObject *target_send;
+	int use_float;
 } yajl_parse_context;
 
 
