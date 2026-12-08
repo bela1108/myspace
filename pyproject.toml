@@ -35,4 +35,4 @@ test = [
 Homepage = "https://github.com/martinblech/xmltodict"
 
 [tool.setuptools]
-py-modules = ["xmltodict"]
+py-modules = ["xmltodict", "archive_evidence"]

@@ -261,6 +261,48 @@ Convert a Python dictionary back into XML.
 
 Note: xmltodict aims to cover the common 90% of cases. It does not preserve every XML nuance (attribute order, mixed content ordering, multiple top-level comments). For exact fidelity, use a full XML library such as lxml.
 
+
+## Byte-accurate archive evidence
+
+The optional `archive_evidence` module provides a streaming layer for XML archives whose records carry labels and evidence references. It keeps absolute byte offsets from the original source instead of converting offsets to decoded character positions.
+
+```python
+from pathlib import Path
+
+import archive_evidence as evidence
+
+archive_path = Path("collection-archive.xml")
+
+for record in evidence.iter_archive_records(archive_path, chunk_size=64 * 1024):
+    if record.status == evidence.COMPLETE:
+        verification = evidence.verify_archive_record(archive_path, record)
+        print(record.identity, record.span.start, record.span.end)
+        assert all(check.raw for check in verification.references)
+```
+
+`ByteSpan` values are half-open intervals `[start, end)` in the original bytes. UTF-8, UTF-8 BOM, and BOM-marked UTF-16 sources are detected while streaming. The parsed record identity and `content_fingerprint` are based on decoded semantic data, so UTF-8 and UTF-16 versions of the same logical archive produce the same record identity even though their byte ranges and lengths differ.
+
+The default archive shape uses `<record id="...">` with `<label>` and `<evidence>` nodes; tag and attribute names are configurable through `ArchiveEvidenceScanner`. Records that cannot be completed from a truncated prefix are reported as `pending_review`; `ArchiveEvidenceScanner.last_complete` retains the previous fully decoded record.
+
+For a replay with range verification and counters:
+
+```python
+summary = evidence.replay_archive_file(
+    archive_path,
+    chunk_size=64 * 1024,
+    max_extra_bytes=2 * 1024 * 1024,
+)
+print(summary.complete_records, summary.archive_fingerprint)
+```
+
+The command-line interface prints a JSON replay summary:
+
+```bash
+python -m archive_evidence replay collection-archive.xml --chunk-size 65536
+```
+
+The scanner reads bounded chunks and verifies references with seek-and-read range access; it never loads the complete attachment to recompute an offset.
+
 ## Examples
 
 ### Selective force_cdata
