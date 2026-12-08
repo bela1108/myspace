@@ -118,6 +118,27 @@ class BaseTestDDSketches(six.with_metaclass(abc.ABCMeta)):
         assert sketch.sum == pytest.approx(5445 + 11000)
         assert sketch.avg == pytest.approx(74.75)
 
+    def test_zero_and_weak_signals_are_distinct(self):
+        """Exact zeros and subnormal observations stay in separate accounts."""
+        sketch = self._new_dd_sketch()
+        weak = 1e-310
+        for _ in range(3):
+            sketch.add(0.0)
+        for _ in range(2):
+            sketch.add(weak)
+        for _ in range(2):
+            sketch.add(-weak)
+
+        assert sketch.count == 7
+        assert sketch.zero_count == 3
+        assert sketch.positive_count == 2
+        assert sketch.negative_count == 2
+
+        assert sketch.get_quantile_value(0) < 0
+        assert sketch.get_quantile_value(0.2) < 0
+        assert sketch.get_quantile_value(0.5) == 0
+        assert sketch.get_quantile_value(0.99) > 0
+
     def test_merge_equal(self):
         """Test merging equal-sized DDSketches"""
         parameters = [(35, 1), (1, 3), (15, 2), (40, 0.5)]

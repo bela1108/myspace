@@ -253,8 +253,9 @@ class DenseStore(Store):
         if store.min_key < self.min_key or store.max_key > self.max_key:
             self._extend_range(store.min_key, store.max_key)
 
-        for key in range(store.min_key, store.max_key + 1):
-            self.bins[key - self.offset] += store.bins[key - store.offset]
+        for index, count in enumerate(store.bins):
+            if count:
+                self.bins[index + store.offset - self.offset] += count
 
         self.count += store.count
 
@@ -371,12 +372,15 @@ class CollapsingLowestDenseStore(DenseStore):
         collapse_end_idx = min(self.min_key, store.max_key + 1) - store.offset
         if collapse_end_idx > collapse_start_idx:
             collapse_count = sum(store.bins[collapse_start_idx:collapse_end_idx])
-            self.bins[0] += collapse_count
+            if collapse_count:
+                self.bins[0] += collapse_count
         else:
             collapse_end_idx = collapse_start_idx
 
-        for key in range(collapse_end_idx + store.offset, store.max_key + 1):
-            self.bins[key - self.offset] += store.bins[key - store.offset]
+        for index in range(collapse_end_idx, len(store.bins)):
+            count = store.bins[index]
+            if count:
+                self.bins[index + store.offset - self.offset] += count
 
         self.count += store.count
 
@@ -494,11 +498,14 @@ class CollapsingHighestDenseStore(DenseStore):
         collapse_start_idx = max(self.max_key + 1, store.min_key) - store.offset
         if collapse_end_idx > collapse_start_idx:
             collapse_count = sum(store.bins[collapse_start_idx:collapse_end_idx])
-            self.bins[-1] += collapse_count
+            if collapse_count:
+                self.bins[-1] += collapse_count
         else:
             collapse_start_idx = collapse_end_idx
 
-        for key in range(store.min_key, collapse_start_idx + store.offset):
-            self.bins[key - self.offset] += store.bins[key - store.offset]
+        for index in range(collapse_start_idx):
+            count = store.bins[index]
+            if count:
+                self.bins[index + store.offset - self.offset] += count
 
         self.count += store.count

@@ -27,6 +27,18 @@ import sys
 import six
 
 
+# Smallest positive input covered by the mapping's relative-error guarantee.
+# Values below the smallest normal float are subnormals; interpolated mappings
+# lose their accuracy guarantee there for some relative accuracies, so the
+# public lower bound is 1e-310.  Smaller non-zero floats are still accepted and
+# kept out of the exact-zero bucket, but no relative-error guarantee is made.
+MIN_POSITIVE_VALUE = 1e-310
+
+# Smallest positive float representable at all.  Used to prevent decoding a
+# weak bin as an exact zero.
+SMALLEST_POSITIVE_FLOAT = sys.float_info.min * sys.float_info.epsilon
+
+
 class KeyMapping(six.with_metaclass(ABCMeta)):
     """
     Args:
@@ -35,8 +47,10 @@ class KeyMapping(six.with_metaclass(ABCMeta)):
         offset (float): an offset that can be used to shift all bin keys
     Attributes:
         gamma (float): the base for the exponential buckets. gamma = (1 + alpha) / (1 - alpha)
-        min_possible: the smallest value the sketch can distinguish from 0
-        max_possible: the largest value the sketch can handle
+        min_possible: the smallest value for which the relative accuracy
+            guarantee is provided
+        max_possible: the largest value for which the relative accuracy
+            guarantee is provided
         _multiplier (float): used for calculating log_gamma(value) initially, _multiplier = 1 / log(gamma)
     """
 
@@ -52,7 +66,7 @@ class KeyMapping(six.with_metaclass(ABCMeta)):
         gamma_mantissa = 2 * relative_accuracy / (1 - relative_accuracy)
         self.gamma = 1 + gamma_mantissa
         self._multiplier = 1 / math.log1p(gamma_mantissa)
-        self.min_possible = sys.float_info.min * self.gamma
+        self.min_possible = MIN_POSITIVE_VALUE
         self.max_possible = sys.float_info.max / self.gamma
 
     @classmethod
@@ -90,7 +104,11 @@ class KeyMapping(six.with_metaclass(ABCMeta)):
         Returns:
             float: the value represented by the bucket specified by the key
         """
-        return self._pow_gamma(key - self._offset) * (2.0 / (1 + self.gamma))
+        value = self._pow_gamma(key - self._offset) * (2.0 / (1 + self.gamma))
+        # Approximated mappings may underflow to zero well before the smallest
+        # representable positive float. Avoid turning a weak observed value into
+        # an exact zero when decoding a bin.
+        return max(value, SMALLEST_POSITIVE_FLOAT)
 
 
 class LogarithmicMapping(KeyMapping):

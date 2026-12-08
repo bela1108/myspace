@@ -112,6 +112,24 @@ class BaseDDSketch(object):
         return self._count
 
     @property
+    def zero_count(self):
+        # type: () -> float
+        """Return the weight of exactly-zero observations."""
+        return self._zero_count
+
+    @property
+    def positive_count(self):
+        # type: () -> float
+        """Return the weight of positive observations."""
+        return self._store.count
+
+    @property
+    def negative_count(self):
+        # type: () -> float
+        """Return the weight of negative observations."""
+        return self._negative_store.count
+
+    @property
     def name(self):
         # type: () -> str
         """str: name of the sketch"""
@@ -141,9 +159,9 @@ class BaseDDSketch(object):
         if weight <= 0.0:
             raise ValueError("weight must be a positive float, got %r" % weight)
 
-        if val > self._mapping.min_possible:
+        if val > 0.0:
             self._store.add(self._mapping.key(val), weight)
-        elif val < -self._mapping.min_possible:
+        elif val < 0.0:
             self._negative_store.add(self._mapping.key(-val), weight)
         else:
             self._zero_count += weight

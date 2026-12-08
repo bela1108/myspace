@@ -69,9 +69,22 @@ class StoreProto:
         store = DenseStore()
         index = proto.contiguousBinIndexOffset
         store.offset = index
-        for count in proto.contiguousBinCounts:
-            store.add(index, count)
-            index += 1
+        store.bins = list(proto.contiguousBinCounts)
+        store.count = float(sum(store.bins))
+        if store.bins:
+            first_non_zero = -1
+            last_non_zero = -1
+            for i, count in enumerate(store.bins):
+                if count:
+                    if first_non_zero < 0:
+                        first_non_zero = i
+                    last_non_zero = i
+            if first_non_zero < 0:
+                store.min_key = index
+                store.max_key = index + len(store.bins) - 1
+            else:
+                store.min_key = index + first_non_zero
+                store.max_key = index + last_non_zero
         return store
 
 
