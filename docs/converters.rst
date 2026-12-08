@@ -20,6 +20,24 @@ functions*: `msgspec.to_builtins` and `msgspec.convert`.
 These functions are designed to be paired with a Python serialization library as
 pre/post processors for typical ``dumps`` and ``loads`` functions.
 
+For repeated conversions using the same schema and options, create a
+`Converter` once. It caches the compiled type information and conversion
+options, and also provides a native ``convert_many`` path for processing a
+batch of records without repeatedly crossing the Python/C call boundary:
+
+.. code-block:: python
+
+    import msgspec
+
+    class Identity(msgspec.Struct):
+        source: int
+        version: int
+        evidence: str | None
+
+    converter = msgspec.Converter(Identity)
+    identity = converter.convert(record)
+    identities = converter.convert_many(records)
+
 .. image:: _static/converters-light.svg
    :align: center
    :class: only-light

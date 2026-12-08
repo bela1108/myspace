@@ -5,6 +5,8 @@ from typing import (
     Any,
     ClassVar,
     Final,
+    Generic,
+    GenericAlias,
     Literal,
     TypeVar,
     final,
@@ -14,6 +16,7 @@ from typing import (
 from typing_extensions import (
     Buffer,
     Self,
+    TypeForm,
     TypeAlias,
     dataclass_transform,
     disjoint_base,
@@ -68,6 +71,8 @@ class StructMeta(type):
     ) -> _SM: ...
 
 _T = TypeVar("_T")
+
+_DecHookSig: TypeAlias = Callable[[type[Any], Any], Any] | None
 
 @final
 class UnsetType(enum.Enum):
@@ -255,6 +260,43 @@ class Meta:
     extra_json_schema: Final[dict[str, Any] | None]
     extra: Final[dict[str, Any] | None]
     def __rich_repr__(self, /) -> list[tuple[str, Any]]: ...
+
+
+@final
+class Converter(Generic[_T]):
+    strict: Final[bool]
+    from_attributes: Final[bool]
+    dec_hook: Final[_DecHookSig]
+    str_keys: Final[bool]
+
+    @overload
+    def __init__(
+        self: Converter[_T],
+        type: TypeForm[_T],
+        *,
+        strict: bool = True,
+        from_attributes: bool = False,
+        dec_hook: _DecHookSig = None,
+        builtin_types: Iterable[type[Any]] | None = None,
+        str_keys: bool = False,
+    ) -> None: ...
+    @overload
+    def __init__(
+        self: Converter[Any],
+        type: Any = Any,
+        *,
+        strict: bool = True,
+        from_attributes: bool = False,
+        dec_hook: _DecHookSig = None,
+        builtin_types: Iterable[type[Any]] | None = None,
+        str_keys: bool = False,
+    ) -> None: ...
+    def convert(self, obj: Any, /) -> _T: ...
+    def convert_many(self, objs: Iterable[Any], /) -> list[_T]: ...
+    def __class_getitem__(cls, item: Any, /) -> GenericAlias: ...
+    @property
+    def type(self) -> TypeForm[_T]: ...
+
 
 def to_builtins(
     obj: Any,

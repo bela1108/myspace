@@ -37,6 +37,19 @@ typed, you may need to create multiple decoders, one for each type.
     >>> for data in input_buffers:
     ...     msg = decoder.decode(data)  # reuse multiple times
 
+Repeated `msgspec.convert` calls have the same opportunity. Create a
+`msgspec.Converter` once to cache schema state, and use ``convert_many`` for
+batches of same-typed records.
+
+.. code-block:: python
+
+    >>> converter = msgspec.Converter(Identity)  # Create once
+
+    >>> for record in small_batches:
+    ...     identity = converter.convert(record)  # reuse multiple times
+
+    >>> identities = converter.convert_many(large_batch)
+
 
 Use Structs
 -----------

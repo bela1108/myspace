@@ -7371,6 +7371,16 @@ error:
 
 static PyObject *
 StructInfo_Convert_root(PyObject *obj) {
+    if (MS_LIKELY(ms_is_struct_cls(obj))) {
+        StructMetaObject *class = (StructMetaObject *)obj;
+        PyObject *cached = NULL;
+        Py_BEGIN_CRITICAL_SECTION(obj);
+        cached = (PyObject *)class->struct_info;
+        Py_XINCREF(cached);
+        Py_END_CRITICAL_SECTION();
+        if (cached != NULL) return cached;
+    }
+
     TypeBuild build = {0};
     PyObject *info = StructInfo_Convert(obj, &build);
     if (TypeBuild_Finish(&build, info != NULL) < 0) Py_CLEAR(info);
@@ -10380,7 +10390,8 @@ ms_decode_custom(PyObject *obj, PyObject *dec_hook, TypeNode* type, PathNode *pa
     custom_obj = TypeNode_get_custom(type);
 
     if (dec_hook != NULL) {
-        out = PyObject_CallFunctionObjArgs(dec_hook, custom_obj, obj, NULL);
+        PyObject *args[2] = {custom_obj, obj};
+        out = PyObject_Vectorcall(dec_hook, args, 2, NULL);
         Py_DECREF(obj);
         if (out == NULL) {
             ms_maybe_wrap_validation_error(path);
@@ -22242,6 +22253,13 @@ convert_dict_to_struct(
     if (out == NULL) goto error;
 
     Py_ssize_t pos = 0, pos_obj = 0;
+    Py_ssize_t nfields = PyTuple_GET_SIZE(struct_type->struct_encode_fields);
+    bool is_gc = MS_TYPE_IS_GC(struct_type);
+    bool should_untrack = is_gc;
+    bool fast_required = (
+        PyTuple_GET_SIZE(struct_type->struct_defaults) == 0 &&
+        struct_type->post_init == NULL
+    );
     PyObject *key_obj, *val_obj;
     while (PyDict_Next(obj, &pos_obj, &key_obj, &val_obj)) {
         if (!convert_is_str_key(key_obj, path)) goto error;
@@ -22278,10 +22296,29 @@ convert_dict_to_struct(
             );
             if (val == NULL) goto error;
             Struct_set_index(out, field_index, val);
+            if (should_untrack) {
+                should_untrack = !MS_MAYBE_TRACKED(val);
+            }
         }
     }
 
-    if (Struct_fill_in_defaults(struct_type, out, path) < 0) goto error;
+    if (fast_required) {
+        for (Py_ssize_t i = 0; i < nfields; i++) {
+            if (Struct_get_index_noerror(out, i) == NULL) {
+                ms_missing_required_field(
+                    PyTuple_GET_ITEM(struct_type->struct_encode_fields, i),
+                    path
+                );
+                goto error;
+            }
+        }
+        if (is_gc && should_untrack && MS_IS_TRACKED(out)) {
+            PyObject_GC_UnTrack(out);
+        }
+    }
+    else if (Struct_fill_in_defaults(struct_type, out, path) < 0) {
+        goto error;
+    }
     Py_LeaveRecursiveCall();
     return out;
 error:
@@ -22951,6 +22988,274 @@ convert(
     }
 }
 
+typedef struct Converter {
+    PyObject_HEAD
+    PyObject *orig_type;
+    TypeNode *type;
+    PyObject *dec_hook;
+    uint32_t builtin_types;
+    char strict;
+    char from_attributes;
+    char str_keys;
+} Converter;
+
+PyDoc_STRVAR(Converter__doc__,
+"Converter(type='Any', *, strict=True, from_attributes=False, dec_hook=None, builtin_types=None, str_keys=False)\n"
+"--\n"
+"\n"
+"A reusable object converter.\n"
+"\n"
+"A Converter caches the compiled type information and conversion options,\n"
+"making it faster than repeatedly calling `convert` with the same type and\n"
+"options. The configuration is immutable and contains no per-message state.\n"
+"\n"
+"Parameters\n"
+"----------\n"
+"type: Type\n"
+"    A Python type (in type annotation form) to convert objects to.\n"
+"strict: bool, optional\n"
+"    Whether type coercion rules should be strict. Setting to False enables a\n"
+"    wider set of coercion rules from string to non-string types for all values.\n"
+"    Setting ``strict=False`` implies ``str_keys=True, builtin_types=None``.\n"
+"    Default is True.\n"
+"from_attributes: bool, optional\n"
+"    If True, input objects may be coerced to ``Struct``/``dataclass``/``attrs``\n"
+"    types by extracting attributes from the input matching fields in the output\n"
+"    type. Default is False.\n"
+"dec_hook: callable, optional\n"
+"    An optional callback for handling decoding custom types. Should have the\n"
+"    signature ``dec_hook(type: Type, obj: Any) -> Any``.\n"
+"builtin_types: Iterable[type], optional\n"
+"    An iterable of types to treat as additional builtin types.\n"
+"str_keys: bool, optional\n"
+"    Whether the wrapped protocol only supports string keys. Default is False.\n"
+);
+
+static int
+Converter_init(Converter *self, PyObject *args, PyObject *kwargs)
+{
+    PyObject *pytype, *builtin_types = NULL, *dec_hook = NULL;
+    int str_keys = false, strict = true, from_attributes = false;
+    MsgspecState *mod = msgspec_get_global_state();
+    pytype = mod->typing_any;
+
+    char *kwlist[] = {
+        "type", "strict", "from_attributes", "dec_hook", "builtin_types",
+        "str_keys", NULL
+    };
+
+    if (!PyArg_ParseTupleAndKeywords(
+        args, kwargs, "|O$ppOOp", kwlist,
+        &pytype, &strict, &from_attributes, &dec_hook, &builtin_types, &str_keys
+    )) {
+        return -1;
+    }
+
+    self->strict = strict;
+    self->from_attributes = from_attributes;
+    self->builtin_types = 0;
+
+    if (strict) {
+        self->str_keys = str_keys;
+        if (ms_process_builtin_types(mod, builtin_types, &self->builtin_types, NULL) < 0) {
+            return -1;
+        }
+    }
+    else {
+        self->str_keys = true;
+    }
+
+    if (dec_hook == Py_None) {
+        dec_hook = NULL;
+    }
+    else if (dec_hook != NULL && !PyCallable_Check(dec_hook)) {
+        PyErr_SetString(PyExc_TypeError, "dec_hook must be callable");
+        return -1;
+    }
+    Py_XINCREF(dec_hook);
+    self->dec_hook = dec_hook;
+
+    self->type = TypeNode_Convert(pytype);
+    if (self->type == NULL) {
+        Py_XDECREF(self->dec_hook);
+        self->dec_hook = NULL;
+        return -1;
+    }
+    Py_INCREF(pytype);
+    self->orig_type = pytype;
+    return 0;
+}
+
+static int
+Converter_traverse(Converter *self, visitproc visit, void *arg)
+{
+    int out = TypeNode_traverse(self->type, visit, arg);
+    if (out != 0) return out;
+    Py_VISIT(self->orig_type);
+    Py_VISIT(self->dec_hook);
+    return 0;
+}
+
+static int
+Converter_clear(Converter *self)
+{
+    Py_CLEAR(self->orig_type);
+    Py_CLEAR(self->dec_hook);
+    return 0;
+}
+
+static void
+Converter_dealloc(Converter *self)
+{
+    PyObject_GC_UnTrack(self);
+    Converter_clear(self);
+    if (self->type != NULL) {
+        TypeNode_Free(self->type);
+    }
+    Py_TYPE(self)->tp_free((PyObject *)self);
+}
+
+static PyObject *
+Converter_repr(Converter *self)
+{
+    int recursive = Py_ReprEnter((PyObject *)self);
+    if (recursive != 0) {
+        return (recursive < 0) ? NULL : PyUnicode_FromString("...");  /* cpylint-ignore */
+    }
+    PyObject *typstr = PyObject_Repr(self->orig_type);
+    PyObject *out = NULL;
+    if (typstr != NULL) {
+        out = PyUnicode_FromFormat("msgspec.Converter(%U)", typstr);
+    }
+    Py_XDECREF(typstr);
+    Py_ReprLeave((PyObject *)self);
+    return out;
+}
+
+PyDoc_STRVAR(Converter_convert__doc__,
+"convert(obj, /)\n"
+"--\n"
+"\n"
+"Convert ``obj`` to this Converter's configured type.\n"
+);
+
+static PyObject *
+Converter_convert(Converter *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    if (nargs != 1) {
+        PyErr_Format(PyExc_TypeError, "convert expected 1 argument, got %zd", nargs);
+        return NULL;
+    }
+
+    ConvertState state = {
+        .mod = msgspec_get_global_state(),
+        .dec_hook = self->dec_hook,
+        .builtin_types = self->builtin_types,
+        .str_keys = self->str_keys,
+        .from_attributes = self->from_attributes,
+        .strict = self->strict,
+    };
+    return convert(&state, args[0], self->type, NULL);
+}
+
+PyDoc_STRVAR(Converter_convert_many__doc__,
+"convert_many(objs, /)\n"
+"--\n"
+"\n"
+"Convert an iterable of objects to this Converter's configured type.\n"
+"\n"
+"This is faster than repeatedly calling `convert` because the iteration and\n"
+"result allocation are performed in C with the Converter's cached type state.\n"
+);
+
+static PyObject *
+Converter_convert_many(Converter *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    if (nargs != 1) {
+        PyErr_Format(PyExc_TypeError, "convert_many expected 1 argument, got %zd", nargs);
+        return NULL;
+    }
+
+    PyObject *seq = PySequence_Fast(args[0], "objs must be an iterable");
+    if (seq == NULL) return NULL;
+
+    Py_ssize_t size = PySequence_Fast_GET_SIZE(seq);
+    PyObject *out = PyList_New(size);
+    if (out == NULL) {
+        Py_DECREF(seq);
+        return NULL;
+    }
+
+    ConvertState state = {
+        .mod = msgspec_get_global_state(),
+        .dec_hook = self->dec_hook,
+        .builtin_types = self->builtin_types,
+        .str_keys = self->str_keys,
+        .from_attributes = self->from_attributes,
+        .strict = self->strict,
+    };
+
+    PyObject **items = PySequence_Fast_ITEMS(seq);
+    bool recursive_call_failed = Py_EnterRecursiveCall(
+        " while deserializing an object"
+    );
+    if (recursive_call_failed) {
+        Py_CLEAR(out);
+    }
+    else {
+        for (Py_ssize_t i = 0; i < size; i++) {
+            PathNode item_path = {NULL, i, NULL};
+            PyObject *val = convert(&state, items[i], self->type, &item_path);
+            if (val == NULL) {
+                Py_CLEAR(out);
+                break;
+            }
+            PyList_SET_ITEM(out, i, val);
+        }
+        Py_LeaveRecursiveCall();
+    }
+    Py_DECREF(seq);
+    return out;
+}
+
+static struct PyMethodDef Converter_methods[] = {
+    {
+        "convert", (PyCFunction)Converter_convert, METH_FASTCALL,
+        Converter_convert__doc__,
+    },
+    {
+        "convert_many", (PyCFunction)Converter_convert_many, METH_FASTCALL,
+        Converter_convert_many__doc__,
+    },
+    {"__class_getitem__", Py_GenericAlias, METH_O|METH_CLASS},
+    {NULL, NULL}
+};
+
+static PyMemberDef Converter_members[] = {
+    {"type", T_OBJECT_EX, offsetof(Converter, orig_type), READONLY, "The Converter type"},
+    {"strict", T_BOOL, offsetof(Converter, strict), READONLY, "The Converter strict setting"},
+    {"from_attributes", T_BOOL, offsetof(Converter, from_attributes), READONLY, "The Converter from_attributes setting"},
+    {"dec_hook", T_OBJECT, offsetof(Converter, dec_hook), READONLY, "The Converter dec_hook"},
+    {"str_keys", T_BOOL, offsetof(Converter, str_keys), READONLY, "The Converter str_keys setting"},
+    {NULL},
+};
+
+static PyTypeObject Converter_Type = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "msgspec.Converter",
+    .tp_doc = Converter__doc__,
+    .tp_basicsize = sizeof(Converter),
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+    .tp_new = PyType_GenericNew,
+    .tp_init = (initproc)Converter_init,
+    .tp_traverse = (traverseproc)Converter_traverse,
+    .tp_clear = (inquiry)Converter_clear,
+    .tp_dealloc = (destructor)Converter_dealloc,
+    .tp_repr = (reprfunc)Converter_repr,
+    .tp_methods = Converter_methods,
+    .tp_members = Converter_members,
+};
+
 PyDoc_STRVAR(msgspec_convert__doc__,
 "convert(obj, type, *, strict=True, from_attributes=False, dec_hook=None, str_keys=False, builtin_types=None)\n"
 "--\n"
@@ -23355,6 +23660,8 @@ PyInit__core(void)
         goto error;
     if (PyType_Ready(&JSONDecoder_Type) < 0)
         goto error;
+    if (PyType_Ready(&Converter_Type) < 0)
+        goto error;
 
 #define SET_TEMP_OBJ(TEMP) \
     do { \
@@ -23386,6 +23693,7 @@ PyInit__core(void)
     SET_MODULE_REF("MsgpackDecoder", (PyObject *)&Decoder_Type);
     SET_MODULE_REF("JSONEncoder", (PyObject *)&JSONEncoder_Type);
     SET_MODULE_REF("JSONDecoder", (PyObject *)&JSONDecoder_Type);
+    SET_MODULE_REF("Converter", (PyObject *)&Converter_Type);
     SET_MODULE_REF("UnsetType", (PyObject *)&Unset_Type);
     SET_MODULE_REF("StructMeta", (PyObject *)&StructMetaType);
 

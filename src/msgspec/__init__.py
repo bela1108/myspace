@@ -1,4 +1,5 @@
 from ._core import (
+    Converter,
     NODEFAULT,
     UNSET,
     DecodeError,

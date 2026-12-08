@@ -4,6 +4,7 @@ import enum
 import gc
 import math
 import sys
+import time
 import uuid
 from base64 import b64encode
 from collections import UserDict
@@ -202,6 +203,259 @@ def assert_eq(x, y):
 
 def roundtrip(obj, typ):
     return convert(to_builtins(obj), typ)
+
+
+class TestConverter:
+    def test_bad_calls(self):
+        with pytest.raises(TypeError, match="dec_hook must be callable"):
+            msgspec.Converter(int, dec_hook=1)
+        with pytest.raises(TypeError, match="builtin_types must be an iterable"):
+            msgspec.Converter(int, builtin_types=1)
+
+    def test_convert_matches_function(self):
+        class Example(Struct):
+            x: int
+            y: str
+
+        converter = msgspec.Converter(Example)
+        msg = {"x": 1, "y": "a"}
+        expected = convert(msg, Example)
+
+        assert converter.convert(msg) == expected
+        assert converter.convert_many([msg, msg]) == [expected, expected]
+        assert converter.type is Example
+        assert converter.strict is True
+        assert converter.from_attributes is False
+        assert converter.dec_hook is None
+        assert converter.str_keys is False
+        assert repr(converter) == f"msgspec.Converter({Example!r})"
+
+    def test_default_type_is_any(self):
+        obj = object()
+        assert msgspec.Converter().convert(obj) is obj
+        assert msgspec.Converter().convert_many([1, obj]) == [1, obj]
+
+    def test_convert_many_accepts_iterable(self):
+        converter = msgspec.Converter(int)
+        assert converter.convert_many(range(3)) == [0, 1, 2]
+        with pytest.raises(TypeError, match="objs must be an iterable"):
+            converter.convert_many(1)
+        with pytest.raises(TypeError, match="convert_many expected 1 argument"):
+            converter.convert_many()
+
+    def test_options_are_cached(self):
+        class Example:
+            def __init__(self, value):
+                self.value = value
+
+        def dec_hook(typ, obj):
+            assert typ is Example
+            return Example(obj["value"])
+
+        converter = msgspec.Converter(
+            Example,
+            strict=False,
+            from_attributes=True,
+            dec_hook=dec_hook,
+            builtin_types=(datetime.datetime,),
+            str_keys=True,
+        )
+        assert converter.strict is False
+        assert converter.from_attributes is True
+        assert converter.dec_hook is dec_hook
+        assert converter.str_keys is True
+        assert converter.convert({"value": 1}).value == 1
+
+    def test_lax_mode_matches_function_options(self):
+        converter = msgspec.Converter(
+            dict[int, bool],
+            strict=False,
+            builtin_types=(int,),
+            str_keys=False,
+        )
+        msg = {"1": False}
+        assert converter.convert(msg) == convert(msg, dict[int, bool], strict=False)
+        assert converter.strict is False
+        assert converter.str_keys is True
+
+    def test_dec_hook_context_is_isolated(self):
+        calls = []
+
+        class Example:
+            def __init__(self, value):
+                self.value = value
+
+        def dec_hook(typ, obj):
+            calls.append((typ, obj))
+            return Example(obj)
+
+        converter = msgspec.Converter(Example, dec_hook=dec_hook)
+        other = msgspec.Converter(Example)
+
+        assert converter.convert(1).value == 1
+        with pytest.raises(ValidationError, match="Expected `Example`"):
+            other.convert(2)
+        assert calls == [(Example, 1)]
+
+    def test_dec_hook_context_is_isolated_across_threads(self):
+        class Example:
+            def __init__(self, value):
+                self.value = value
+
+        def dec_hook(typ, obj):
+            assert typ is Example
+            return Example(obj)
+
+        converter = msgspec.Converter(Example, dec_hook=dec_hook)
+        with ThreadPoolExecutor(4) as pool:
+            inputs = ((i, i + 1) for i in range(20))
+            results = list(pool.map(converter.convert_many, inputs))
+
+        expected = [value for i in range(20) for value in (i, i + 1)]
+        assert [item.value for pair in results for item in pair] == expected
+
+    def test_batch_and_short_batch_paths_are_independent(self):
+        class Example(Struct):
+            value: int
+
+        converter = msgspec.Converter(Example)
+        records = [{"value": 1}, {"value": 2}, {"value": 3}]
+
+        assert converter.convert_many(records[:2]) == [Example(1), Example(2)]
+        assert converter.convert({"value": 4}) == Example(4)
+        assert converter.convert_many(records[2:]) == [Example(3)]
+        assert converter.convert_many(records) == [
+            Example(1),
+            Example(2),
+            Example(3),
+        ]
+
+    def test_batch_error_path(self):
+        class Example(Struct):
+            value: int
+
+        converter = msgspec.Converter(Example)
+
+        with pytest.raises(ValidationError, match=r"at `\$\[2\].value`"):
+            converter.convert_many(
+                [{"value": 1}, {"value": 2}, {"value": "bad"}]
+            )
+
+    def test_equivalent_identity_representations(self):
+        class Identity(Struct):
+            source: int
+            version: Literal[1]
+            evidence: str | None
+            state: Literal[
+                "verified",
+                "missing_evidence",
+                "unknown_version",
+            ]
+
+        binary = {
+            "source": 16,
+            "version": 1,
+            "evidence": b"reference".hex(),
+            "state": "verified",
+        }
+        reference = dict(binary)
+        converter = msgspec.Converter(Identity)
+
+        assert converter.convert(binary) == converter.convert(reference)
+        with pytest.raises(
+            ValidationError, match="missing required field `evidence`"
+        ):
+            converter.convert(
+                {"source": 16, "version": 1, "state": "missing_evidence"}
+            )
+        with pytest.raises(ValidationError, match="Invalid enum value 2"):
+            converter.convert(
+                {
+                    "source": 16,
+                    "version": 2,
+                    "evidence": None,
+                    "state": "unknown_version",
+                }
+            )
+
+    def test_batch_throughput_for_identity_records(self):
+        class Reference:
+            __slots__ = ("source", "version", "evidence")
+
+            def __init__(self, index):
+                self.source = index % 16
+                self.version = 1
+                self.evidence = "reference"
+
+        class Identity:
+            def __init__(self, source, version, evidence):
+                self.source = source
+                self.version = version
+                self.evidence = evidence
+
+        def dec_hook(typ, obj):
+            if typ is Identity:
+                return Identity(obj.source, obj.version, obj.evidence)
+            raise NotImplementedError
+
+        n = 120_000
+        records = [Reference(index) for index in range(n)]
+        converter = msgspec.Converter(Identity, dec_hook=dec_hook)
+        assert len(converter.convert_many(records)) == n
+
+        def individual():
+            return [
+                convert(record, Identity, dec_hook=dec_hook)
+                for record in records
+            ]
+
+        def batch():
+            return converter.convert_many(records)
+
+        for _ in range(3):
+            individual()
+            batch()
+
+        individual()
+        batch()
+        start = time.perf_counter_ns()
+        individual_time = time.perf_counter_ns() - start
+
+        start = time.perf_counter_ns()
+        batch_time = time.perf_counter_ns() - start
+
+        assert batch_time < individual_time
+
+    def test_single_record_latency_overhead(self):
+        class Identity(Struct):
+            source: int
+            version: int
+            evidence: str
+
+        record = {
+            "source": 16,
+            "version": 1,
+            "evidence": "reference",
+        }
+        converter = msgspec.Converter(Identity)
+
+        for _ in range(1000):
+            convert(record, Identity)
+            converter.convert(record)
+
+        baseline = 0
+        cached = 0
+        iterations = 10_000
+        for _ in range(iterations):
+            start = time.perf_counter_ns()
+            convert(record, Identity)
+            baseline += time.perf_counter_ns() - start
+
+            start = time.perf_counter_ns()
+            converter.convert(record)
+            cached += time.perf_counter_ns() - start
+
+        assert cached <= baseline * 1.10
 
 
 class TestConvert:

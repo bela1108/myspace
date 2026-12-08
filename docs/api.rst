@@ -130,6 +130,8 @@ Converters
 
 .. currentmodule:: msgspec
 
+.. autoclass:: Converter
+
 .. autofunction:: convert
 
 .. autofunction:: to_builtins

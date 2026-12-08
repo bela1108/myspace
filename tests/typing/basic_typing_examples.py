@@ -1294,3 +1294,15 @@ def check_convert() -> None:
 
     o7 = msgspec.convert("1", int, str_keys=True)
     assert_type(o7, int)
+
+
+def check_converter() -> None:
+    converter = msgspec.Converter(int)
+    assert_type(converter, msgspec.Converter[int])
+    assert_type(converter.type, TypeForm[int])
+    assert_type(converter.convert("1"), int)
+    assert_type(converter.convert_many(["1", "2"]), list[int])
+
+    any_converter = msgspec.Converter()
+    assert_type(any_converter, msgspec.Converter[Any])
+    assert_type(any_converter.convert(1), Any)
