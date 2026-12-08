@@ -14,6 +14,7 @@
 * `CountMinSketch` and variants; see [#160](https://github.com/barrust/pyprobables/pull/160)
   * Fix: `CountMeanSketch` and `CountMeanMinSketch` loaded as a `CountMinSketch`
   * Fix: `join()` lost saturation; mean-min query with a width of 1; negative counts overflowed
+  * Fix: saturated bins retain their signed overflow, so later credits, joins, and replays reconcile
   * Fix: invalid parameters raise `InitializationError`
   * Faster `clear()` and `HeavyHitters`
 * `QuotientFilter`: fix removed elements still counted, and removal from a full filter; see [#157](https://github.com/barrust/pyprobables/pull/157); thanks [bardrop](https://github.com/bardrop)

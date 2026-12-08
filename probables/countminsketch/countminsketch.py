@@ -51,6 +51,7 @@ class CountMinSketch:
         "__error_rate",
         "__elements_added",
         "__query_method",
+        "__residual",
         "_bins",
         "_hash_function",
     )
@@ -113,6 +114,7 @@ class CountMinSketch:
                 )
                 raise InitializationError(msg)
             self._bins = array("i", [0]) * (self.width * self.depth)
+            self.__residual = array("q", [0]) * (self.width * self.depth)
 
         if hash_function is None:
             self._hash_function = default_fnv_1a
@@ -241,6 +243,7 @@ class CountMinSketch:
         """Reset the count-min sketch to an empty state"""
         self.__elements_added = 0
         self._bins[:] = array("i", [0]) * (self.width * self.depth)
+        self.__residual[:] = array("q", [0]) * (self.width * self.depth)
 
     def hashes(self, key: KeyT, depth: int | None = None) -> HashResultsT:
         """Return the hashes based on the provided key
@@ -310,7 +313,8 @@ class CountMinSketch:
         Returns:
             int: The number of times the element was likely inserted"""
         bins = [(val % self.width) + (i * self.width) for i, val in enumerate(hashes)]
-        return self.__query_method([self._bins[i] for i in bins])
+        res = self.__query_method([self._bins[i] + self.__residual[i] for i in bins])
+        return max(INT32_T_MIN, min(INT32_T_MAX, res))
 
     def export(self, file: Path | str | IOBase | mmap) -> None:
         """Export the count-min sketch to disk
@@ -324,6 +328,12 @@ class CountMinSketch:
         else:
             # write out the bins
             self._bins.tofile(file)  # type: ignore
+            if any(self.__residual):
+                residual = array(
+                    "q",
+                    (max(INT64_T_MIN, min(INT64_T_MAX, val)) for val in self.__residual),
+                )
+                residual.tofile(file)  # type: ignore
             file.write(self.__FOOTER_STRUCT.pack(self.width, self.depth, self.elements_added))
 
     def join(self, second: "CountMinSketch") -> None:
@@ -351,21 +361,16 @@ class CountMinSketch:
             raise CountMinSketchError("Unable to merge as the count-min sketches are mismatched")
 
         size = self.width * self.depth
-        for i in range(size):
-            if self._bins[i] == INT32_T_MIN or self._bins[i] == INT32_T_MAX:
-                continue
-            if second._bins[i] == INT32_T_MIN or second._bins[i] == INT32_T_MAX:
-                # the other count is saturated (its true value is unknown), so the sum is too
-                self._bins[i] = second._bins[i]
-                continue
-            tmp_els = self._bins[i] + second._bins[i]
-
-            if tmp_els > INT32_T_MAX:
-                self._bins[i] = INT32_T_MAX
-            elif tmp_els < INT32_T_MIN:
-                self._bins[i] = INT32_T_MIN
-            else:
-                self._bins[i] = tmp_els
+        if second is self:
+            for i in range(size):
+                total = 2 * (self._bins[i] + self.__residual[i])
+                self.__set_bin(i, total)
+        else:
+            for i in range(size):
+                # the residual keeps the signed value that lies past the int32 edge, so a later
+                # compensation can be applied to the true count instead of the clamped one
+                total = self._bins[i] + self.__residual[i] + second._bins[i] + second.__residual[i]
+                self.__set_bin(i, total)
 
         # handle adding and removing elements added including handling overflow
         self.__elements_added += second.elements_added
@@ -376,20 +381,15 @@ class CountMinSketch:
             self.__elements_added = INT64_T_MIN
 
     def __update(self, hashes: HashResultsT, num_els: int) -> int:
-        """Add num_els (negative to remove) to each row's bin, saturating at the int32 limits
+        """Add num_els (negative to remove) to each row's bin
 
-        Every new value is calculated and clamped before any is written, so a count that would
-        pass a limit (num_els can be negative for either) cannot leave rows partly updated."""
+        The visible bin saturates at the int32 limits, and the signed amount beyond the limit is
+        kept in a fixed-size residual. That makes a later negative (or positive) compensation
+        apply to the true count instead of to the clamped one."""
         bins = [(val % self.width) + (i * self.width) for i, val in enumerate(hashes)]
-        counts = self._bins
-        vals = [counts[x] + num_els for x in bins]
-        if num_els >= 0:
-            if max(vals) > INT32_T_MAX:
-                vals = [min(val, INT32_T_MAX) for val in vals]
-        elif min(vals) < INT32_T_MIN:
-            vals = [max(val, INT32_T_MIN) for val in vals]
-        for idx, val in zip(bins, vals, strict=True):
-            counts[idx] = val
+        totals = [self._bins[x] + self.__residual[x] + num_els for x in bins]
+        for idx, total in zip(bins, totals, strict=True):
+            self.__set_bin(idx, total)
 
         elements_added = self.__elements_added + num_els
         if elements_added > INT64_T_MAX:
@@ -397,7 +397,20 @@ class CountMinSketch:
         elif elements_added < INT64_T_MIN:
             elements_added = INT64_T_MIN
         self.__elements_added = elements_added
-        return self.__query_method(vals)
+        res = self.__query_method(totals)
+        return max(INT32_T_MIN, min(INT32_T_MAX, res))
+
+    def __set_bin(self, idx: int, total: int) -> None:
+        """Store the clamped int32 view of `total` plus the signed residual beyond that edge"""
+        if total > INT32_T_MAX:
+            self._bins[idx] = INT32_T_MAX
+            self.__residual[idx] = max(INT64_T_MIN, min(INT64_T_MAX, total - INT32_T_MAX))
+        elif total < INT32_T_MIN:
+            self._bins[idx] = INT32_T_MIN
+            self.__residual[idx] = max(INT64_T_MIN, min(INT64_T_MAX, total - INT32_T_MIN))
+        else:
+            self._bins[idx] = total
+            self.__residual[idx] = 0
 
     def __load(self, file: Path | str | IOBase | mmap):
         """load the count-min sketch from file"""
@@ -426,6 +439,11 @@ class CountMinSketch:
 
         offset = self.__BASIC_BIN_STRUCT.size * self.width * self.depth
         self._bins = array("i", bytes(file[:offset]))
+        self.__residual = array("q", [0]) * (self.width * self.depth)
+        extra = len(file) - offset - self.__FOOTER_STRUCT.size
+        residual_size = self.width * self.depth * array("q").itemsize
+        if extra >= residual_size:
+            self.__residual = array("q", bytes(file[offset : offset + residual_size]))
 
     @staticmethod
     def __min_query(results: HashResultsT) -> int:
@@ -846,9 +864,32 @@ class StreamThreshold(CountMinSketch):
         return res
 
     def join(self, second: "StreamThreshold"):  # type: ignore
-        """Join is not supported by StreamThreshold
+        """Join another stream threshold into this one
 
+        The merged bins are queried again for every key that either side had reported, so a
+        joined sketch makes the same threshold decision as the same batch replayed from its
+        signed observations. A key whose merged count falls below the threshold is removed
+        instead of remaining a permanent alert.
+
+        Args:
+            second (StreamThreshold): The stream threshold to merge
         Raises:
-            NotSupportedError: This functionality is currently not supported"""
-        msg = "Joining is not supported for stream threshold"
-        raise NotSupportedError(msg)
+            TypeError: When second is not a :class:`StreamThreshold`
+            CountMinSketchError: When the thresholds or sketch configurations do not match
+        """
+        if not isinstance(second, StreamThreshold):
+            msg = f"Unable to merge a stream threshold with {type(second)}"
+            raise TypeError(msg)
+        if self.threshold != second.threshold:
+            msg = "Unable to merge as the stream thresholds are mismatched"
+            raise CountMinSketchError(msg)
+
+        keys = set(self.__meets_threshold) | set(second.__meets_threshold)
+        super().join(second)
+
+        meets = {}
+        for key in keys:
+            val = self.check(key)
+            if val >= self.__threshold:
+                meets[key] = val
+        self.__meets_threshold = meets

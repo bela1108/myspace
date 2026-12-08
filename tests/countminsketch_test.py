@@ -937,10 +937,23 @@ class TestStreamThreshold(unittest.TestCase):
         self.assertEqual(str(st1), msg)
 
     def test_streamthreshold_join(self):
-        """test that stream threshold raises exception"""
-        st1 = StreamThreshold(threshold=1000, width=1000, depth=5)
-        st2 = StreamThreshold(threshold=1000, width=1000, depth=5)
-        self.assertRaises(NotSupportedError, lambda: st1.join(st2))
+        """a joined stream threshold makes the same decision as the merged signed counts"""
+        st1 = StreamThreshold(threshold=50, width=1000, depth=5)
+        st2 = StreamThreshold(threshold=50, width=1000, depth=5)
+        st1.add("above", 100)
+        st2.remove("above", 60)
+        st1.join(st2)
+        self.assertEqual(40, st1.check("above"))
+        self.assertNotIn("above", st1.meets_threshold)
+
+        st1.add("kept", 70)
+        st2.add("kept", 10)
+        st1.join(st2)
+        self.assertEqual(80, st1.check("kept"))
+        self.assertEqual(80, st1.meets_threshold["kept"])
+
+        mismatch = StreamThreshold(threshold=51, width=1000, depth=5)
+        self.assertRaises(CountMinSketchError, lambda: st1.join(mismatch))
 
 
 class TestCountMinSketchReviewFixes(unittest.TestCase):
@@ -972,18 +985,42 @@ class TestCountMinSketchReviewFixes(unittest.TestCase):
         self.assertEqual(2, sketch.remove("a"))
 
     def test_join_keeps_saturation(self):
-        """joining a saturated bin keeps it saturated (it became a finite, wrong count)"""
+        """joining applies the signed count beyond the int32 edge instead of freezing at it"""
         first, second = CountMinSketch(width=10, depth=3), CountMinSketch(width=10, depth=3)
         first.remove("x", 10)
         second.add("x", 2**31)  # clamped to INT32_T_MAX
         first.join(second)
-        self.assertEqual(INT32_T_MAX, first.check("x"))  # was INT32_T_MAX - 10
+        self.assertEqual(2**31 - 10, first.check("x"))
 
         first, second = CountMinSketch(width=10, depth=3), CountMinSketch(width=10, depth=3)
         first.add("x", 10)
         second.remove("x", 2**31 + 5)  # clamped to INT32_T_MIN
         first.join(second)
-        self.assertEqual(INT32_T_MIN, first.check("x"))
+        self.assertEqual(-(2**31) - 5 + 10, first.check("x"))
+
+    def test_join_reconciles_in_both_directions(self):
+        """forward and reverse merges of a saturated count and a credit agree"""
+        forward, credit = CountMinSketch(width=10, depth=3), CountMinSketch(width=10, depth=3)
+        forward.add("x", INT32_T_MAX + 100)
+        credit.remove("x", 150)
+        forward.join(credit)
+
+        reverse_credit, reverse = CountMinSketch(width=10, depth=3), CountMinSketch(width=10, depth=3)
+        reverse_credit.remove("x", 150)
+        reverse.add("x", INT32_T_MAX + 100)
+        reverse_credit.join(reverse)
+
+        self.assertEqual(INT32_T_MAX - 50, forward.check("x"))
+        self.assertEqual(forward.check("x"), reverse_credit.check("x"))
+
+    def test_saturated_count_round_trips(self):
+        """a replay keeps the signed amount beyond the int32 edge for a later credit"""
+        sketch = CountMinSketch(width=10, depth=3)
+        sketch.add("x", INT32_T_MAX + 100)
+        replayed = CountMinSketch.frombytes(bytes(sketch))
+        self.assertEqual(INT32_T_MAX, replayed.check("x"))
+        replayed.remove("x", 200)
+        self.assertEqual(INT32_T_MAX - 100, replayed.check("x"))
 
     def test_heavy_hitters_invalid_num_hitters(self):
         """num_hitters must be a positive integer (0 failed on the first add)"""
