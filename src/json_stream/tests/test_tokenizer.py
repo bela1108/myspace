@@ -7,10 +7,12 @@ Copyright (c) 2019 Daniel Yule
 """
 import math
 import re
+import tracemalloc
 from io import StringIO
 from unittest import TestCase
 
-from json_stream.tokenizer import tokenize, TokenType
+from json_stream.iterators import ensure_file
+from json_stream.tokenizer import tokenize, Tokenizer, TokenType
 
 
 class TestJsonTokenization(TestCase):
@@ -227,3 +229,44 @@ class TestJsonTokenization(TestCase):
     def test_unicode_surrogate_pair_literal_unterminated(self):
         with self.assertRaisesRegex(ValueError, r"Unterminated unicode literal at end of file"):
             list(tokenize(StringIO(r'"\ud834\ud83')))
+
+    def test_large_string_in_small_chunks(self):
+        # a large string arriving in small chunks must tokenize to the exact value
+        value = 'x' * 1_000_000 + '\\u00e4' + 'y' * 1_000_000
+        doc = ('["%s", "end"]' % value).encode('utf-8')
+
+        def chunks():
+            for i in range(0, len(doc), 800):
+                yield doc[i:i + 800]
+
+        tokens = list(tokenize(ensure_file(chunks())))
+        self.assertEqual(tokens[0], (TokenType.OPERATOR, '['))
+        self.assertEqual(tokens[1], (TokenType.STRING, 'x' * 1_000_000 + '\u00e4' + 'y' * 1_000_000))
+        self.assertEqual(tokens[2], (TokenType.OPERATOR, ','))
+        self.assertEqual(tokens[3], (TokenType.STRING, 'end'))
+        self.assertEqual(tokens[4], (TokenType.OPERATOR, ']'))
+
+    def test_large_token_memory(self):
+        # tokenizing a large string must not accumulate one list entry per
+        # character (~8 bytes each); the peak stays proportional to the token
+        value = 'x' * 1_000_000
+        doc = ('"%s"' % value).encode('utf-8')
+
+        def chunks():
+            for i in range(0, len(doc), 800):
+                yield doc[i:i + 800]
+
+        tracemalloc.start()
+        try:
+            tokens = list(tokenize(ensure_file(chunks())))
+            current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(tokens, [(TokenType.STRING, value)])
+        self.assertLess(peak, 8 * 1024 * 1024)
+
+    def test_token_buffer_stays_bounded(self):
+        # the token buffer is compacted while large tokens accumulate
+        tokenizer = Tokenizer(StringIO('"' + 'x' * 100_000 + '"'))
+        self.assertEqual(next(tokenizer), (TokenType.STRING, 'x' * 100_000))
+        self.assertLessEqual(len(tokenizer.token_buffer), 1)

@@ -3,6 +3,7 @@ Originally based on tokenizer from the NAYA project
 https://github.com/danielyule/naya
 Copyright (c) 2019 Daniel Yule
 """
+import codecs
 import io
 import unicodedata
 from typing import Iterator, Optional, Tuple, Union
@@ -97,9 +98,23 @@ class Tokenizer(Iterator[Token]):
     in __next__, so other ways of feeding characters (buffered or async reads) can
     reuse the same state machine.
     """
+    # Maximum number of individual characters accumulated in token_buffer before they
+    # are joined into a single chunk. Keeps memory usage proportional to the token's
+    # length (rather than ~8 bytes per character) for very large tokens.
+    TOKEN_BUFFER_LIMIT = 4096
+
+    # number of characters/bytes requested from the stream per I/O operation; note
+    # that raw streams (e.g. IterableStream) may return less than this in a single
+    # read, which keeps consumption of chunked/lazy streams lazy: we never pull more
+    # data from the underlying stream than it hands out in one read
+    BLOCK_SIZE = 65536
+
     def __init__(self, stream):
         self.stream = stream
         self._text_stream = False
+        self._decoder = None
+        self._read_buffer = ""
+        self._read_pos = 0
         self.token_buffer = []
         self.unicode_buffer = ""
         self.state = State.WHITESPACE
@@ -163,7 +178,7 @@ class Tokenizer(Iterator[Token]):
                 add_char = True
             elif self.is_delimiter(char):
                 state = State.WHITESPACE
-                token = (TokenType.NUMBER, int("".join(self.token_buffer)))
+                token = (TokenType.NUMBER, int(self._token_text()))
                 advance = False
             else:
                 raise ValueError("A number must contain only digits.  Got '{}'".format(char))
@@ -201,7 +216,7 @@ class Tokenizer(Iterator[Token]):
             if char in "0123456789":
                 add_char = True
             elif self.is_delimiter(char):
-                token = (TokenType.NUMBER, float("".join(self.token_buffer)))
+                token = (TokenType.NUMBER, float(self._token_text()))
                 state = State.WHITESPACE
                 advance = False
             else:
@@ -213,7 +228,7 @@ class Tokenizer(Iterator[Token]):
                 state = State.INTEGER_EXP_0
                 add_char = True
             elif self.is_delimiter(char):
-                token = (TokenType.NUMBER, float("".join(self.token_buffer)))
+                token = (TokenType.NUMBER, float(self._token_text()))
                 state = State.WHITESPACE
                 advance = False
             else:
@@ -326,7 +341,7 @@ class Tokenizer(Iterator[Token]):
                 raise ValueError("Invalid JSON character: '{0}'".format(char))
         elif state == State.STRING:
             if char == "\"":
-                token = (TokenType.STRING, "".join(self.token_buffer))
+                token = (TokenType.STRING, self._token_text())
                 state = State.STRING_END
             elif char == "\\":
                 state = State.STRING_ESCAPE
@@ -423,26 +438,91 @@ class Tokenizer(Iterator[Token]):
 
         if add_char:
             self.token_buffer.append(char)
+            if len(self.token_buffer) >= self.TOKEN_BUFFER_LIMIT:
+                self._compact_token_buffer()
         self.state = state
 
         return advance, token
 
+    def _compact_token_buffer(self):
+        # join what we have so far into a single chunk; joins are associative,
+        # so the final token value is unchanged
+        self.token_buffer = ["".join(self.token_buffer)]
+
+    def _token_text(self):
+        # the accumulated token text; compacted first so that, whenever possible,
+        # the token reuses the buffered string instead of building another copy
+        if len(self.token_buffer) > 1:
+            self._compact_token_buffer()
+        return self.token_buffer[0] if self.token_buffer else ""
+
+    def _prepare_stream(self):
+        data = self.stream.read(0)
+        if isinstance(data, bytes):
+            # decode bytes ourselves (incrementally, so multibyte characters may
+            # straddle read boundaries) instead of wrapping the stream: this lets
+            # us read blocks straight from the raw stream, which for raw streams
+            # (e.g. IterableStream) performs a single readinto() per read and thus
+            # stays as lazy as the underlying stream
+            self._decoder = codecs.getincrementaldecoder(_guess_encoding(self.stream))()
+        self._text_stream = True
+
+    def _read_block(self):
+        # returns the next block of text, or '' at end of stream
+        decoder = self._decoder
+        if decoder is None:
+            return self.stream.read(self.BLOCK_SIZE)
+        while True:
+            data = self.stream.read(self.BLOCK_SIZE)
+            if not data:
+                # flush the decoder (raises on truncated multibyte sequences)
+                return decoder.decode(b'', True)
+            text = decoder.decode(data)
+            if text:
+                return text
+
     def __next__(self) -> Token:
         if not self._text_stream:
-            self.stream = _ensure_text(self.stream)
-            self._text_stream = True
+            self._prepare_stream()
+        process_char = self.process_char
         while not self.eof:
             if self.advance:
-                self.c = self.stream.read(1)
+                pos = self._read_pos
+                buf = self._read_buffer
+                if pos >= len(buf):
+                    buf = self._read_block()
+                    if not buf:
+                        self.c = ''
+                        self.index += 1
+                        self.eof = True
+                        _, token = process_char(SpecialChar.EOF)
+                        if token:
+                            return token
+                        break
+                    self._read_buffer = buf
+                    pos = 0
+                if self.state == State.STRING:
+                    # fast path: consume a run of plain string content (everything
+                    # up to the next closing quote or escape) in one go
+                    quote = buf.find('"', pos)
+                    backslash = buf.find('\\', pos)
+                    if quote < 0:
+                        end = backslash if backslash >= 0 else len(buf)
+                    elif backslash < 0:
+                        end = quote
+                    else:
+                        end = min(quote, backslash)
+                    if end > pos:
+                        self.token_buffer.append(buf[pos:end])
+                        self.index += end - pos
+                        self._read_pos = pos = end
+                        if pos >= len(buf):
+                            continue
+                self.c = buf[pos]
+                self._read_pos = pos + 1
                 self.index += 1
-                if not self.c:
-                    self.eof = True
-                    _, token = self.process_char(SpecialChar.EOF)
-                    if token:
-                        return token
-                    break
             try:
-                self.advance, token = self.process_char(self.c)
+                self.advance, token = process_char(self.c)
             except ValueError as e:
                 raise ValueError("".join([e.args[0], " at index {}".format(self.index)]))
             if token:
