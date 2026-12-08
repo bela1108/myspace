@@ -4,6 +4,7 @@ from ..util import func
 from . import numpy_wrapper as anp
 from .numpy_boxes import ArrayBox
 from .numpy_vjps import (
+    _take_along_axis,
     balanced_eq,
     dot_adjoint_0,
     dot_adjoint_1,
@@ -253,16 +254,20 @@ defjvp_argnum(anp.concatenate_args, fwd_grad_concatenate_args)
 
 
 def fwd_grad_sort(g, ans, x, axis=-1, kind="quicksort", order=None):
-    sort_perm = anp.argsort(x, axis, kind, order)
-    return g[sort_perm]
+    sort_perm = anp.argsort(x, axis=axis, kind=kind, order=order)
+    if axis is None:
+        return anp.reshape(g, (-1,))[sort_perm]
+    return _take_along_axis(g, sort_perm, axis)
 
 
 defjvp(anp.sort, fwd_grad_sort)
 
 
 def fwd_grad_partition(g, ans, x, kth, axis=-1, kind="introselect", order=None):
-    partition_perm = anp.argpartition(x, kth, axis, kind, order)
-    return g[partition_perm]
+    partition_perm = anp.argpartition(x, kth, axis=axis, kind=kind, order=order)
+    if axis is None:
+        return anp.reshape(g, (-1,))[partition_perm]
+    return _take_along_axis(g, partition_perm, axis)
 
 
 defjvp(anp.partition, fwd_grad_partition)

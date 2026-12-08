@@ -772,12 +772,40 @@ def wrapped_reshape(x, *args, **kwargs):
 ArrayBox.reshape = wrapped_reshape
 
 
+def _take_along_axis(x, indices, axis):
+    """Differentiable equivalent of np.take_along_axis.
+
+    NumPy's take_along_axis has no VJP, so index the array explicitly along the
+    requested axis. The remaining axes get broadcast index arrays, which keeps
+    every slice independent (including empty slices and repeated values).
+    """
+    axis = axis % anp.ndim(x)
+    if axis != 0:
+        x = anp.moveaxis(x, axis, 0)
+        indices = anp.moveaxis(indices, axis, 0)
+    shape = anp.shape(x)
+    index = (indices,) + tuple(
+        anp.reshape(anp.arange(size), (1,) * i + (size,) + (1,) * (len(shape) - i - 1))
+        for i, size in enumerate(shape[1:], start=1)
+    )
+    result = x[index]
+    if axis != 0:
+        result = anp.moveaxis(result, 0, axis)
+    return result
+
+
+def _inverse_permutation(permutation, axis):
+    return anp.argsort(permutation, axis=axis)
+
+
 def grad_sort(ans, x, axis=-1, kind="quicksort", order=None):
     # TODO: Cast input with np.asanyarray()
-    if len(x.shape) > 1:
-        raise NotImplementedError("Gradient of sort not implemented for multi-dimensional arrays.")
-    sort_perm = anp.argsort(x, axis, kind, order)
-    return lambda g: unpermuter(g, sort_perm)
+    sort_perm = anp.argsort(x, axis=axis, kind=kind, order=order)
+    if axis is None:
+        inverse_perm = _inverse_permutation(sort_perm, axis=None)
+        return lambda g: anp.reshape(g[inverse_perm], anp.shape(x))
+    inverse_perm = _inverse_permutation(sort_perm, axis)
+    return lambda g: _take_along_axis(g, inverse_perm, axis)
 
 
 defvjp(anp.sort, grad_sort)
@@ -785,10 +813,12 @@ defvjp(anp.sort, grad_sort)
 
 def grad_partition(ans, x, kth, axis=-1, kind="introselect", order=None):
     # TODO: Cast input with np.asanyarray()
-    if len(x.shape) > 1:
-        raise NotImplementedError("Gradient of partition not implemented for multi-dimensional arrays.")
-    partition_perm = anp.argpartition(x, kth, axis, kind, order)
-    return lambda g: unpermuter(g, partition_perm)
+    partition_perm = anp.argpartition(x, kth, axis=axis, kind=kind, order=order)
+    if axis is None:
+        inverse_perm = _inverse_permutation(partition_perm, axis=None)
+        return lambda g: anp.reshape(g[inverse_perm], anp.shape(x))
+    inverse_perm = _inverse_permutation(partition_perm, axis)
+    return lambda g: _take_along_axis(g, inverse_perm, axis)
 
 
 defvjp(anp.partition, grad_partition)
