@@ -1,0 +1,175 @@
+name: Github Actions
+
+on: ["push", "pull_request"]
+
+permissions: {}
+
+jobs:
+  test-linux-macos:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.11"
+          - "3.15"
+        os:
+          - ubuntu-22.04
+          - ubuntu-24.04-arm
+          - macos-15-intel
+          - macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/bottleneck-action
+
+  test-windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.11"
+          - "3.15"
+          - "3.15t"
+        os:
+          - windows-latest
+          - windows-2022
+        include:
+          - os: windows-11-arm
+            python-version: "3.11"
+          - os: windows-11-arm
+            python-version: "3.15"
+          - os: windows-11-arm
+            python-version: "3.15t"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/bottleneck-action
+
+  test-pyversions:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+         - "3.11"
+         - "3.12"
+         - "3.13"
+         - "3.14"
+         - "3.14t"
+         - "3.15"
+         - "3.15t"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/bottleneck-action
+
+  check:
+    # This job is here is the "Required" one for merging PRs, and
+    # it only runs after all the `test-*` jobs above have run. Hence
+    # it serves as a check that CI actually ran before a PR gets merged.
+    needs:
+      - test-linux-macos
+      - test-windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Placeholder for CI checks in PRs
+        run: echo "Done"
+
+  build_wheels:
+    needs:
+      - test-linux-macos
+      - test-windows
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - os: ubuntu-latest
+          archs: x86_64
+          select: '*manylinux*'
+        - os: ubuntu-latest
+          archs: x86_64
+          select: '*musllinux*'
+        - os: ubuntu-24.04-arm
+          archs: aarch64
+          select: '*manylinux*'
+        - os: ubuntu-24.04-arm
+          archs: aarch64
+          select: '*musllinux*'
+        - os: macos-15-intel
+          archs: x86_64
+          select: '*'
+        - os: macos-latest
+          archs: arm64
+          select: '*'
+        - os: windows-latest
+          archs: AMD64
+          select: '*'
+        - os: windows-11-arm
+          archs: ARM64
+          select: '*'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+        env:
+          CIBW_ARCHS: ${{ matrix.archs }}
+          CIBW_BUILD: ${{ matrix.select }}
+        with:
+          extras: uv
+          output-dir: dist
+
+      - name: Store wheel artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
+          path: dist/*.whl
+
+  build_sdist:
+    needs:
+     - test-linux-macos
+     - test-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: false
+
+      - name: Build sdist
+        run: uv build --sdist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/*.tar.gz
+
+  release:
+    needs:
+      - build_wheels
+      - build_sdist
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
