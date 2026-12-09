@@ -1,3 +1,15 @@
+Unreleased
+==========
+
+* Added filterpy.kalman.StreamingFixedLagSmoother: a fixed-lag smoother
+for unbounded streams. It emits each smoothed state as soon as it is final
+and evicts it, so retained memory is bounded by the lag window instead of
+growing with the number of measurements. Supports batched updates,
+explicit tail settlement via flush(), and checkpoint()/restore() for
+resumable processing; output is identical to FixedLagSmoother.smooth_batch
+item for item.
+
+
 Version 1.4.5
 =============
 
@@ -531,4 +543,3 @@ Version 0.0.3
 * Reverted the name change of .x to .X in the various classes. I have no idea what I was thinking - x is a vector, so it should be lower case.
 
 * Moved some code to a new /examples directory to reduce clutter. It is worth noting that the code in there does not run now - it is based on the old procedural unscented KF code, not the new OO based code. However, the test_UKF.py code basically implements this example as a test using the new code. This is more a change for the future.
-
