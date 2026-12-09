@@ -41,6 +41,154 @@ def _softcap(X, softcap):
     return X
 
 
+def _softcap_inplace(X, softcap):
+    if softcap > 0:
+        X /= softcap
+        np.tanh(X, out=X)
+        X *= softcap
+
+
+def _softmax_inplace(X: np.ndarray) -> np.ndarray:
+    """In-place equivalent of ``_softmax`` for a single attention block."""
+    X_max = np.max(X, axis=-1, keepdims=True)
+    row_all_masked = np.isneginf(X_max)
+    zero = np.zeros((), dtype=X.dtype)
+    one = np.ones((), dtype=X.dtype)
+    safe_max = np.where(row_all_masked, zero, X_max)
+    X -= safe_max
+    np.exp(X, out=X)
+    s = np.sum(X, axis=-1, keepdims=True)
+    s = np.where(s == zero, one, s)
+    np.divide(X, s, out=X)
+    return X
+
+
+def _bias_for_group(
+    attn_bias: np.ndarray,
+    batch_index: int,
+    q_num_heads: int,
+    q_heads_per_kv_head: int,
+    kv_head_index: int,
+) -> np.ndarray:
+    """Slices an attention bias down to one KV group of one batch item.
+
+    The bias may be a plain ``(q, kv)`` bias, a rank-3 mask whose leading
+    dimension is the query-head axis, or a rank-4 ``(batch, head, q, kv)``
+    bias. The returned array keeps the trailing ``(q, kv)`` axes so it can be
+    broadcast directly against a ``(q_heads_per_kv_head, q, kv)`` QK block.
+    """
+    if attn_bias.ndim <= 2:
+        return attn_bias
+    q_head_start = kv_head_index * q_heads_per_kv_head
+    q_head_end = q_head_start + q_heads_per_kv_head
+    if attn_bias.ndim == 3:
+        if attn_bias.shape[0] == q_num_heads:
+            return attn_bias[q_head_start:q_head_end]
+        return attn_bias
+    # Rank-4 bias: select the batch item (or reuse the broadcast item) and
+    # then the query-head slice that belongs to this KV head.
+    batch_bias = attn_bias[0] if attn_bias.shape[0] == 1 else attn_bias[batch_index]
+    if batch_bias.shape[0] == q_num_heads:
+        return batch_bias[q_head_start:q_head_end]
+    return batch_bias
+
+
+def _compute_attention_grouped(
+    Q: np.ndarray,
+    K: np.ndarray,
+    V: np.ndarray,
+    attn_bias: np.ndarray,
+    scale,
+    softmax_precision,
+    softcap,
+    qk_matmul_output_mode,
+    need_qk_matmul_output: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Group-query attention without expanding K/V to the query head count.
+
+    Query heads are interleaved by KV head (``head // heads_per_kv``). Each KV
+    head is therefore shared by a contiguous block of query heads, and the QK
+    and probability matrices for that block are computed one batch item at a
+    time. This keeps the temporary workspace proportional to a single KV group
+    instead of ``q_num_heads * kv_sequence_length``.
+    """
+    batch_size, q_num_heads, q_sequence_length, _ = Q.shape
+    kv_num_heads = K.shape[1]
+    kv_sequence_length = K.shape[2]
+    v_head_size = V.shape[3]
+    q_heads_per_kv_head = q_num_heads // kv_num_heads
+    output = np.empty(
+        (batch_size, q_num_heads, q_sequence_length, v_head_size),
+        dtype=Q.dtype,
+    )
+    if need_qk_matmul_output:
+        qk_matmul_output = np.empty(
+            (batch_size, q_num_heads, q_sequence_length, kv_sequence_length),
+            dtype=Q.dtype,
+        )
+    else:
+        qk_matmul_output = np.empty((0,), dtype=Q.dtype)
+
+    debug_mode = qk_matmul_output_mode if need_qk_matmul_output else None
+    for kv_head_index in range(kv_num_heads):
+        q_head_start = kv_head_index * q_heads_per_kv_head
+        q_head_end = q_head_start + q_heads_per_kv_head
+        key_head = K[:, kv_head_index]
+        value_head = V[:, kv_head_index]
+        for batch_index in range(batch_size):
+            q_block = Q[batch_index, q_head_start:q_head_end]
+            # This is the same quadratic scaling as the dense path, just
+            # restricted to the query heads sharing this KV head.
+            qk = numpy_matmul(
+                q_block * scale, (key_head[batch_index] * scale).T
+            )
+
+            # Mode 0 exposes the raw QK matmul, before softcap and bias.
+            if need_qk_matmul_output and debug_mode not in (1, 2, 3):
+                qk_matmul_output[batch_index, q_head_start:q_head_end] = qk
+
+            if softcap is not None:
+                _softcap_inplace(qk, softcap)
+
+            # Mode 1 exposes the post-softcap, pre-bias value.
+            if need_qk_matmul_output and debug_mode == 1:
+                qk_matmul_output[batch_index, q_head_start:q_head_end] = qk
+
+            bias = _bias_for_group(
+                attn_bias,
+                batch_index,
+                q_num_heads,
+                q_heads_per_kv_head,
+                kv_head_index,
+            )
+            qk += bias
+
+            # Mode 2 exposes the bias-added logits before the softmax cast.
+            if need_qk_matmul_output and debug_mode == 2:
+                qk_matmul_output[batch_index, q_head_start:q_head_end] = qk
+
+            if softmax_precision is not None:
+                qk = qk.astype(
+                    onnx.helper.tensor_dtype_to_np_dtype(softmax_precision)
+                )
+            qk_softmax = _softmax_inplace(qk)
+
+            # A fully-masked row has no attendable key; zero it before the
+            # value contraction (and before the mode-3 debug capture).
+            row_all_masked = np.isneginf(np.max(bias, axis=-1, keepdims=True))
+            qk_softmax = np.where(
+                row_all_masked, np.zeros((), dtype=qk_softmax.dtype), qk_softmax
+            )
+            if need_qk_matmul_output and debug_mode == 3:
+                qk_matmul_output[batch_index, q_head_start:q_head_end] = qk_softmax
+            if qk_softmax.dtype != Q.dtype:
+                qk_softmax = qk_softmax.astype(Q.dtype)
+            output[batch_index, q_head_start:q_head_end] = numpy_matmul(
+                qk_softmax, value_head[batch_index]
+            )
+    return output, qk_matmul_output
+
+
 def _apply_causal(base, offset):
     """Adds an offset-aligned (bottom-right) causal bias to `base`.
 
@@ -138,6 +286,7 @@ def _compute_attention(
     left_window_size=None,
     right_window_size=None,
     _validate_attention25=True,
+    _need_qk_matmul_output=True,
 ) -> np.ndarray:
     left_window_size = -1 if left_window_size is None else left_window_size
     right_window_size = -1 if right_window_size is None else right_window_size
@@ -312,15 +461,30 @@ def _compute_attention(
     else:
         k_num_heads = kv_num_heads
         v_num_heads = kv_num_heads
-    if (
+    is_group_query_attention = (
         (q_num_heads != k_num_heads)
         and (q_num_heads % k_num_heads == 0)
         and (k_num_heads == v_num_heads)
-    ):
-        seq_reps = q_num_heads // k_num_heads
-        # Interleave-repeat each KV head: [h0, h0, h1, h1, ...]
-        K = np.repeat(K, repeats=seq_reps, axis=1)
-        V = np.repeat(V, repeats=seq_reps, axis=1)
+    )
+    if is_group_query_attention:
+        # Compute each shared KV head once instead of materializing K/V for all
+        # query heads. This is the same interleaved head assignment as
+        # np.repeat(..., axis=1), but keeps the workspace bounded by one group.
+        output, qk_matmul_output = _compute_attention_grouped(
+            Q,
+            K,
+            V,
+            attn_bias,
+            scale,
+            softmax_precision,
+            softcap,
+            qk_matmul_output_mode,
+            _need_qk_matmul_output,
+        )
+        if input_shape_len == _INPUT_RANK_3D:
+            output = np.transpose(output, (0, 2, 1, 3))
+            output = np.reshape(output, (output.shape[0], output.shape[1], -1))
+        return output, present_key, present_value, qk_matmul_output
 
     # The following pattern is applied
     #      Q          K          V
@@ -353,7 +517,10 @@ def _compute_attention(
     qk_with_bias = qk_matmul_output + attn_bias
     if qk_matmul_output_mode == 1 and softcap is not None:
         pass  # qk_matmul_output already holds the softcapped-only value
-    elif qk_matmul_output_mode == _QK_MATMUL_OUTPUT_WITH_BIAS:
+    elif (
+        _need_qk_matmul_output
+        and qk_matmul_output_mode == _QK_MATMUL_OUTPUT_WITH_BIAS
+    ):
         qk_matmul_output = qk_with_bias.copy()
 
     if softmax_precision is not None:
@@ -381,13 +548,19 @@ def _compute_attention(
         row_all_masked, np.zeros((), dtype=qk_softmax.dtype), qk_softmax
     )
 
-    if qk_matmul_output_mode == _QK_MATMUL_OUTPUT_AFTER_SOFTMAX:
+    if (
+        _need_qk_matmul_output
+        and qk_matmul_output_mode == _QK_MATMUL_OUTPUT_AFTER_SOFTMAX
+    ):
         # Mode 3 exposes the post-softmax probabilities; a fully-masked row is
         # zeroed by the guard above, consistent with the primary output Y (both
         # are 0). This matches the function body (Identity of the guarded softmax),
         # preserving primary == _expanded parity for the qk_matmul_output output.
         qk_matmul_output = qk_softmax
-    qk_matmul_output = qk_matmul_output.astype(Q.dtype)
+    if _need_qk_matmul_output:
+        qk_matmul_output = qk_matmul_output.astype(Q.dtype)
+    else:
+        qk_matmul_output = np.empty((0,), dtype=Q.dtype)
     # Cast softmax output back to input type before final MatMul,
     # matching the expanded function's SoftmaxOut = Cast(..., to=T1).
     qk_softmax = qk_softmax.astype(Q.dtype)
@@ -401,6 +574,10 @@ def _compute_attention(
 
 class Attention(OpRun):
     _validate_attention25 = True
+
+    def _needs_qk_matmul_output(self) -> bool:
+        outputs = getattr(self.onnx_node, "output", ())
+        return len(outputs) > 3 and bool(outputs[3])
 
     def _run(
         self,
@@ -439,6 +616,7 @@ class Attention(OpRun):
             left_window_size=left_window_size,
             right_window_size=right_window_size,
             _validate_attention25=self._validate_attention25,
+            _need_qk_matmul_output=self._needs_qk_matmul_output(),
         )
 
 
