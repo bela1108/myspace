@@ -34,9 +34,10 @@ except ImportError:
     h5py = None
 
 __all__ = [
-    "unitcheck", "resample_equal", "mean_and_cov", "quantile", "jitter_run",
-    "resample_run", "reweight_run", "unravel_run", "merge_runs", "kld_error",
-    "LoglOutput", "LogLikelihood", "RunRecord", "DelayTimer"
+    "unitcheck", "resample_equal", "resample_equal_batched",
+    "ResampledBatch", "mean_and_cov", "quantile", "jitter_run",
+    "resample_run", "reweight_run", "unravel_run", "merge_runs",
+    "kld_error", "LoglOutput", "LogLikelihood", "RunRecord", "DelayTimer"
 ]
 
 SQRTEPS = math.sqrt(float(np.finfo(np.float64).eps))
@@ -51,6 +52,9 @@ IteratorResultShort = namedtuple('IteratorResultShort', [
     'worst', 'ustar', 'vstar', 'loglstar', 'nc', 'worst_it', 'boundidx',
     'bounditer', 'eff', 'delta_logz', 'proposal_stats'
 ])
+
+ResampledBatch = namedtuple('ResampledBatch',
+                            ['samples', 'sample_ids', 'indices'])
 
 _LOWL_VAL = -1e300
 
@@ -925,6 +929,21 @@ Return the list of items in the results object as list of key,value pairs
                               self.importance_weights(),
                               rstate=rstate)
 
+    def samples_equal_batched(self, rstate=None, batch_size=256, n_shards=1,
+                              checkpoint=None,
+                              max_extra_memory=2 * 1024 * 1024):
+        """
+        Yield equally weighted samples, original IDs, and global row indices
+        in bounded-memory batches.
+        """
+        if rstate is None:
+            rstate = get_random_generator()
+        yield from resample_equal_batched(
+            self['samples'], self.importance_weights(),
+            sample_ids=self['samples_id'], rstate=rstate,
+            batch_size=batch_size, n_shards=n_shards, checkpoint=checkpoint,
+            max_extra_memory=max_extra_memory)
+
     def summary(self):
         """Print a quick summary of the results."""
 
@@ -1106,6 +1125,295 @@ def mean_and_cov(samples, weights):
     cov = np.atleast_2d(np.cov(samples, rowvar=False, aweights=weights))
 
     return mean, cov
+
+
+def _validated_weight_sum(weights):
+    total_weight = 0.0
+    for weight in weights:
+        weight = float(weight)
+        if not math.isfinite(weight) or weight < 0.0:
+            raise ValueError("Weights must be finite and non-negative.")
+        total_weight += weight
+    if total_weight <= 0.0:
+        raise ValueError("At least one weight must be positive.")
+    return total_weight
+
+
+class _BatchedResampler:
+    __slots__ = [
+        'nsamples', 'total_weight', 'offset', 'next_draw',
+        'cumulative_weight', 'row', 'sample_ids', 'pending_samples',
+        'pending_sample_ids', 'pending_indices', 'batch_size',
+        'max_extra_memory', 'memory_checked', 'batch_active', 'n_shards',
+        'replay_row'
+    ]
+
+    def __init__(self, nsamples, total_weight, rstate, batch_size,
+                 max_extra_memory, n_shards, sample_ids=None, offset=None,
+                 next_draw=0, cumulative_weight=0.0, row=0,
+                 pending_samples=None, pending_sample_ids=None,
+                 pending_indices=None, replay_row=False):
+        self.nsamples = nsamples
+        self.total_weight = total_weight
+        self.offset = rstate.random() if offset is None else offset
+        self.next_draw = next_draw
+        self.cumulative_weight = cumulative_weight
+        self.row = row
+        self.sample_ids = sample_ids
+        self.pending_samples = pending_samples or []
+        self.pending_sample_ids = pending_sample_ids or []
+        self.pending_indices = pending_indices or []
+        self.batch_size = batch_size
+        self.max_extra_memory = max_extra_memory
+        self.memory_checked = False
+        self.batch_active = bool(self.pending_indices)
+        self.n_shards = n_shards
+        self.replay_row = replay_row
+
+    def checkpoint(self, next_shard, complete=False):
+        return {
+            'version': 1,
+            'nsamples': self.nsamples,
+            'total_weight': self.total_weight,
+            'offset': self.offset,
+            'next_draw': self.next_draw,
+            'cumulative_weight': self.cumulative_weight,
+            'row': self.row,
+            'next_shard': next_shard,
+            'pending_indices': tuple(self.pending_indices),
+            'complete': complete
+        }
+
+    def _check_memory(self, sample, sample_id):
+        sample_size = np.asarray(sample).nbytes
+        identity_size = np.dtype(int).itemsize
+        if sample_id is not None:
+            identity_size += np.asarray(sample_id).nbytes
+        required = self.batch_size * (sample_size + identity_size)
+        if required > self.max_extra_memory:
+            raise ValueError(
+                "batch_size requires %d bytes, which exceeds the %d byte "
+                "extra-memory limit" % (required, self.max_extra_memory))
+        self.memory_checked = True
+
+    def _add(self, sample, sample_id):
+        if not self.memory_checked:
+            self._check_memory(sample, sample_id)
+        self.batch_active = True
+        self.pending_samples.append(sample)
+        self.pending_sample_ids.append(sample_id)
+        self.pending_indices.append(self.row)
+
+    def _flush(self):
+        samples = np.stack(self.pending_samples)
+        indices = np.asarray(self.pending_indices, dtype=int)
+        if self.sample_ids is None:
+            sample_ids = indices.copy()
+        else:
+            sample_ids = np.stack(self.pending_sample_ids)
+        self.pending_samples = []
+        self.pending_sample_ids = []
+        self.pending_indices = []
+        self.batch_active = False
+        return ResampledBatch(samples, sample_ids, indices)
+
+    def process_shard(self, samples, weights, shard, is_final):
+        if len(samples) != len(weights):
+            raise ValueError("Dimension mismatch: len(weights) != len(samples).")
+        if not self.memory_checked or not self.batch_active:
+            sample_id = None
+            if self.sample_ids is not None:
+                sample_id = self.sample_ids[0]
+            self._check_memory(samples[0], sample_id)
+        end_row = self.row + len(weights)
+        for local_row, weight in enumerate(weights):
+            row_advanced = False
+            weight = float(weight)
+            if not math.isfinite(weight) or weight < 0.0:
+                raise ValueError("Weights must be finite and non-negative.")
+            if self.replay_row:
+                self.replay_row = False
+            else:
+                self.cumulative_weight += weight
+            if is_final and self.row == self.nsamples - 1:
+                self.cumulative_weight = self.total_weight
+            if weight > 0.0:
+                while self.next_draw < self.nsamples:
+                    threshold = (
+                        (self.offset + self.next_draw) * self.total_weight
+                        / self.nsamples)
+                    if threshold >= self.cumulative_weight:
+                        break
+                    sample_id = None
+                    if self.sample_ids is not None:
+                        sample_id = self.sample_ids[local_row]
+                    self._add(samples[local_row], sample_id)
+                    self.next_draw += 1
+                    if len(self.pending_indices) == self.batch_size:
+                        self.row += 1
+                        row_advanced = True
+                        next_shard = shard
+                        if self.row >= end_row:
+                            next_shard = min(shard + 1, self.n_shards - 1)
+                        state = self.checkpoint(
+                            next_shard,
+                            complete=self.next_draw == self.nsamples)
+                        state['pending_indices'] = ()
+                        batch = self._flush()
+                        yield batch, state
+            if not row_advanced:
+                self.row += 1
+
+        if is_final and self.pending_indices:
+            batch = self._flush()
+            state = self.checkpoint(shard + 1, complete=True)
+            state['pending_indices'] = ()
+            yield batch, state
+
+
+def resample_equal_batched(samples, weights, sample_ids=None, rstate=None,
+                           batch_size=256, n_shards=1, checkpoint=None,
+                           max_extra_memory=2 * 1024 * 1024):
+    """
+    Yield equally weighted samples without materializing the full output.
+
+    The systematic-resampling positions and weighted CDF are global, so
+    splitting the input into shards produces the same row indices as passing
+    the complete table in one shard. Output batches preserve the original
+    samples, sample IDs, and global input-row indices. Duplicate sample IDs
+    remain distinguishable through the returned row index.
+
+    Parameters
+    ----------
+    samples : `~numpy.ndarray` with shape (nsamples, ...)
+        Set of unequally weighted samples.
+
+    weights : `~numpy.ndarray` with shape (nsamples,)
+        Corresponding finite, non-negative weights. Weights do not need to be
+        normalized.
+
+    sample_ids : array-like with shape (nsamples,), optional
+        Stable identity of each input row. If omitted, the global row indices
+        are used.
+
+    rstate : `~numpy.random.Generator`, optional
+        `~numpy.random.Generator` instance.
+
+    batch_size : int, optional
+        Maximum number of resampled rows in each yielded batch.
+
+    n_shards : int, optional
+        Number of contiguous input shards to scan. Shards are views into the
+        input arrays.
+
+    checkpoint : dict, optional
+        Checkpoint previously emitted by this generator. Resuming starts at
+        the first unprocessed input row recorded by the checkpoint.
+
+    max_extra_memory : int, optional
+        Maximum size, in bytes, of a resampled batch's arrays. The default is
+        2 MiB.
+
+    Yields
+    ------
+    (ResampledBatch, dict) : tuple
+        A batch of resampled original samples and a serializable checkpoint.
+        The checkpoint is safe to use after the corresponding batch has been
+        handed downstream.
+    """
+    samples = np.asarray(samples)
+    weights = np.asarray(weights)
+    nsamples = len(weights)
+    if samples.shape[0] != nsamples:
+        raise ValueError("Dimension mismatch: len(weights) != len(samples).")
+    if sample_ids is not None:
+        sample_ids = np.asarray(sample_ids)
+        if len(sample_ids) != nsamples:
+            raise ValueError(
+                "Dimension mismatch: len(sample_ids) != len(samples).")
+    if not isinstance(batch_size, (int, np.integer)) or batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer.")
+    if (not isinstance(n_shards, (int, np.integer))
+            or not 1 <= n_shards <= nsamples):
+        raise ValueError("n_shards must be an integer in [1, nsamples].")
+    if max_extra_memory <= 0:
+        raise ValueError("max_extra_memory must be positive.")
+
+    total_weight = _validated_weight_sum(weights)
+    if abs(total_weight - 1.0) > SQRTEPS:
+        warnings.warn("Weights do not sum to 1 and have been renormalized.")
+
+    boundaries = [(shard * nsamples) // n_shards
+                  for shard in range(n_shards + 1)]
+    if checkpoint is None:
+        start_shard = 0
+        start_row = 0
+        offset = None
+        next_draw = 0
+        cumulative_weight = 0.0
+        pending_indices = []
+        replay_row = False
+    else:
+        if checkpoint.get('version') != 1:
+            raise ValueError("Unsupported resampling checkpoint version.")
+        if checkpoint.get('complete'):
+            raise ValueError("Resampling checkpoint is already complete.")
+        if checkpoint.get('nsamples') != nsamples:
+            raise ValueError("Checkpoint does not match the number of rows.")
+        if not math.isclose(checkpoint.get('total_weight'), total_weight,
+                            rel_tol=0.0, abs_tol=0.0):
+            raise ValueError("Checkpoint does not match the input weights.")
+        start_shard = checkpoint['next_shard']
+        original_row = checkpoint['row']
+        start_row = original_row
+        offset = checkpoint['offset']
+        next_draw = checkpoint['next_draw']
+        cumulative_weight = checkpoint['cumulative_weight']
+        pending_indices = list(checkpoint['pending_indices'])
+        if not 0 <= start_row < nsamples:
+            raise ValueError("Invalid checkpoint row.")
+        start_shard = int(np.searchsorted(boundaries, start_row,
+                                          side='right') - 1)
+        replay_row = False
+        if original_row > 0 and original_row == boundaries[start_shard]:
+            start_row -= 1
+            replay_row = True
+        original_shard = checkpoint['next_shard']
+        allowed_shards = {original_shard}
+        if start_row > 0:
+            allowed_shards.add(original_shard - 1)
+        if start_shard not in allowed_shards:
+            raise ValueError("Checkpoint shard and row are inconsistent.")
+
+    pending_samples = [samples[row] for row in pending_indices]
+    if sample_ids is None:
+        pending_sample_ids = [None] * len(pending_indices)
+    else:
+        pending_sample_ids = [sample_ids[row] for row in pending_indices]
+
+    if rstate is None:
+        rstate = get_random_generator()
+    resampler = _BatchedResampler(
+        nsamples, total_weight, rstate, int(batch_size),
+        int(max_extra_memory), n_shards, sample_ids=sample_ids,
+        offset=offset, next_draw=next_draw,
+        cumulative_weight=cumulative_weight, row=start_row,
+        pending_samples=pending_samples,
+        pending_sample_ids=pending_sample_ids,
+        pending_indices=pending_indices.copy(), replay_row=replay_row)
+
+    for shard in range(start_shard, n_shards):
+        shard_start = boundaries[shard] if shard > start_shard else start_row
+        shard_end = boundaries[shard + 1]
+        shard_samples = samples[shard_start:shard_end]
+        shard_weights = weights[shard_start:shard_end]
+        if sample_ids is None:
+            shard_ids = None
+        else:
+            shard_ids = sample_ids[shard_start:shard_end]
+        resampler.sample_ids = shard_ids
+        yield from resampler.process_shard(
+            shard_samples, shard_weights, shard, shard == n_shards - 1)
 
 
 def resample_equal(samples, weights, rstate=None):

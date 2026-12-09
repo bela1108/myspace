@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 [Unreleased]
 ### Added
+- `resample_equal_batched()` and `Results.samples_equal_batched()` provide
+  bounded-memory, shard-aware equal-weight resampling while preserving
+  original samples, sample IDs, global row indices, and resumable
+  checkpoints.
 ### Changed
 ### Fixed
 

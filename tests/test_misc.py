@@ -953,6 +953,163 @@ def test_quantile_weighted():
     assert np.allclose(dyutil.quantile([3.], qs, weights=[2.]), 3)
 
 
+def test_resample_equal_batched_shards_and_identities():
+    rstate = np.random.default_rng(1234)
+    nsamples = 180
+    samples = rstate.normal(size=(nsamples, 64))
+    weights = rstate.exponential(size=nsamples)
+    zero_rows = np.array([2, 7, 100])
+    weights[zero_rows] = 0.0
+    sample_ids = rstate.integers(0, 40, size=nsamples)
+
+    def collect(n_shards):
+        batches = list(
+            dyutil.resample_equal_batched(samples,
+                                          weights,
+                                          sample_ids,
+                                          rstate=np.random.default_rng(42),
+                                          batch_size=37,
+                                          n_shards=n_shards))
+        return batches
+
+    full_batches = collect(1)
+    shard_batches = collect(11)
+    full_indices = np.concatenate(
+        [batch.indices for batch, _ in full_batches])
+    shard_indices = np.concatenate(
+        [batch.indices for batch, _ in shard_batches])
+    shard_samples = np.concatenate(
+        [batch.samples for batch, _ in shard_batches])
+    shard_ids = np.concatenate(
+        [batch.sample_ids for batch, _ in shard_batches])
+
+    assert len(full_indices) == nsamples
+    assert np.array_equal(full_indices, shard_indices)
+    assert np.array_equal(shard_samples, samples[shard_indices])
+    assert np.array_equal(shard_ids, sample_ids[shard_indices])
+    assert not np.any(np.isin(shard_indices, zero_rows))
+    assert np.all(np.diff([cp['row'] for _, cp in shard_batches]) > 0)
+
+
+def test_resample_equal_batched_resume():
+    rstate = np.random.default_rng(4321)
+    nsamples = 97
+    samples = rstate.normal(size=(nsamples, 64))
+    weights = rstate.exponential(size=nsamples)
+    weights[::13] = 0.0
+    sample_ids = rstate.integers(0, 20, size=nsamples)
+    batches = list(
+        dyutil.resample_equal_batched(samples,
+                                      weights,
+                                      sample_ids,
+                                      rstate=np.random.default_rng(99),
+                                      batch_size=10,
+                                      n_shards=11))
+    expected = np.concatenate(
+        [batch.indices for batch, _ in batches])
+
+    for stop in range(len(batches) - 1):
+        checkpoint = pickle.loads(pickle.dumps(batches[stop][1]))
+        resumed = list(
+            dyutil.resample_equal_batched(
+                samples,
+                weights,
+                sample_ids,
+                rstate=np.random.default_rng(1),
+                batch_size=10,
+                n_shards=11,
+                checkpoint=checkpoint))
+        observed = np.concatenate(
+            [batch.indices for batch, _ in batches[:stop + 1]] +
+            [batch.indices for batch, _ in resumed])
+        assert np.array_equal(observed, expected)
+
+
+def test_resample_equal_batched_memory_limit():
+    samples = np.zeros((4, 64), dtype=np.float64)
+    weights = np.ones(4)
+    max_bytes = samples.shape[1] * samples.dtype.itemsize + np.dtype(int).itemsize
+    with pytest.raises(ValueError, match='extra-memory limit'):
+        list(
+            dyutil.resample_equal_batched(samples,
+                                          weights,
+                                          batch_size=2,
+                                          max_extra_memory=max_bytes))
+
+
+def test_resample_equal_batched_invalid_weights():
+    samples = np.zeros((3, 2))
+    with pytest.raises(ValueError, match='positive'):
+        list(dyutil.resample_equal_batched(samples, np.zeros(3)))
+    with pytest.raises(ValueError, match='non-negative'):
+        list(dyutil.resample_equal_batched(samples, [1., -1., 1.]))
+    with pytest.raises(ValueError, match='finite'):
+        list(dyutil.resample_equal_batched(samples, [1., np.nan, 1.]))
+    with pytest.raises(ValueError, match='finite'):
+        list(dyutil.resample_equal_batched(samples, [1., np.inf, 1.]))
+
+
+def test_resample_equal_batched_default_identities():
+    samples = np.arange(4)[:, None]
+    batches = list(
+        dyutil.resample_equal_batched(samples,
+                                      np.ones(4),
+                                      rstate=np.random.default_rng(3),
+                                      batch_size=2))
+    indices = np.concatenate(
+        [batch.indices for batch, _ in batches])
+    sample_ids = np.concatenate(
+        [batch.sample_ids for batch, _ in batches])
+    assert np.array_equal(sample_ids, indices)
+
+
+def test_resample_equal_batched_duplicate_identities_stay_distinct():
+    samples = np.arange(10)[:, None]
+    weights = np.full(10, 0.1)
+    sample_ids = np.full(10, 7)
+    batches = list(
+        dyutil.resample_equal_batched(samples,
+                                      weights,
+                                      sample_ids,
+                                      rstate=np.random.default_rng(5),
+                                      batch_size=4))
+    indices = np.concatenate(
+        [batch.indices for batch, _ in batches])
+    sample_ids = np.concatenate(
+        [batch.sample_ids for batch, _ in batches])
+
+    assert np.all(sample_ids == 7)
+    assert np.array_equal(np.sort(np.unique(indices)), np.arange(10))
+    resampled = np.concatenate(
+        [batch.samples for batch, _ in batches])
+    assert np.array_equal(samples[indices], resampled)
+
+
+def test_resample_equal_batched_large_streaming_memory():
+    rstate = np.random.default_rng(2026)
+    nsamples = 70_000
+    samples = rstate.normal(size=(nsamples, 64))
+    weights = 10.0 ** rstate.uniform(-12, 12, size=nsamples)
+    weights[0] = 0.0
+    memory_limit = 2 * 1024 * 1024
+    selected = 0
+
+    for batch, _ in dyutil.resample_equal_batched(
+            samples,
+            weights,
+            rstate=np.random.default_rng(7),
+            batch_size=128,
+            n_shards=11,
+            max_extra_memory=memory_limit):
+        selected += len(batch.indices)
+        assert 0 not in batch.indices
+        batch_bytes = (batch.samples.nbytes + batch.sample_ids.nbytes
+                       + batch.indices.nbytes)
+        assert batch_bytes <= memory_limit
+
+    assert selected == nsamples
+
+
 class Like3:
 
     def __init__(self):

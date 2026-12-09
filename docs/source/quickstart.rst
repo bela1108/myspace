@@ -1143,5 +1143,16 @@ of the results (which uses :meth:`~dynesty.utils.resample_equal`)::
 
     new_samples = res2.samples_equal()
 
+For large tables, equally weighted samples can also be produced in bounded
+memory. Each iteration yields a batch of original samples together with their
+original `samples_id` and global row index, so repeated IDs from distinct
+observations remain distinct. The same generator also returns a checkpoint
+that can resume processing after the batch was handed downstream::
+
+    for batch, checkpoint in res2.samples_equal_batched(n_shards=11):
+        batch.samples      # resampled original parameter vectors
+        batch.sample_ids   # original samples_id values
+        batch.indices      # global rows in the full results table
+
 See :ref:`Nested Sampling Errors` for some additional discussion and
 demonstration of more functions.
