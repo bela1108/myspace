@@ -1,0 +1,122 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-083",
+    "original_repo_url": "https://github.com/facebookresearch/fastText",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/b2d78ea716b2ce91e2caf41ca83e9e28b218ed28",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, fastText, C++, pybind11, NumPy",
+    "prompt_sha256": "395f3ffd7a1ab1a6858da2325aa908b0a6b77e8fae44ad4fa9d1cc0436ca0d5a",
+    "user_prompt": "训练结束的日志照常出现，但从 fastText 导出的子词参数表末尾几乎都是零，字典外词向量跟着消失。同一份训练文本换个桶大小，对照里还有报 NaN 的配置。请修复这个 Python 训练入口下面的原生初始化，测试小矩阵、非整除尺寸和超过百万桶的矩阵。同一初始种子在不同初始化线程数下要逐位一致，每个可训练位置都得有有效的初始值，保存再加载能查同一词向量。百万桶、18 维的初始化用四个 CPU 线程时峰值临时内存额外不超 8 MiB，耗时不超过单线程的 0.8 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-084",
+    "original_repo_url": "https://github.com/facebookresearch/fastText",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/b2d78ea716b2ce91e2caf41ca83e9e28b218ed28",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, fastText, C++, pybind11, NumPy",
+    "prompt_sha256": "1e1e17379def22037dd03ca74e909757ae9b005044dc6040b32cda19594e1a6c",
+    "user_prompt": "词向量服务一次收一筐查询，4.5 万个词在 Python 侧逐条取，再堆进一个矩阵，额外内存涨到十几 MiB。请让 fastText 有一个原生批量取向量入口。字典里找不到但能拆子词的词、空串和重复词都按标量口径返回，普通和量化模型一起验证，预分配的目标数组也可直接接结果。用 18 维的这批词复核，误差上限 2e-6，算上输出的额外峰值在 7 MiB 内，预热中位耗时不高于逐条组装的 0.6 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-085",
+    "original_repo_url": "https://github.com/wesleybowman/UTide",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/d471b7bdbecb9f80f7a9458849bcd527e39cc52c",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, UTide, NumPy, SciPy",
+    "prompt_sha256": "ac225c85cdeb06d9e017cf062e3845b224d9372298b859e59a3cd940676c907b",
+    "user_prompt": "两路不规则采样的互谱，单独缩短频率列表时没变化，换到时间数值较大的归档后相位会漂。准备把它用在训练的频域特征里，请让零点平移、通道交换和频率重排都有一致的结果。通道换位时保留共轭关系，不能用只输出幅度掩盖相位问题。6,000 个采样点和 260 个频率，时间原点平移前后以已表示时间差为准，复数结果相对误差在 1e-9 内，临时内存限制 6 MiB，重复频率也按输入顺序交付。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-086",
+    "original_repo_url": "https://github.com/wesleybowman/UTide",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/d471b7bdbecb9f80f7a9458849bcd527e39cc52c",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, UTide, NumPy, SciPy",
+    "prompt_sha256": "ae7369fc28ecc6e1803a32693fdc81a1c40f61c3e7f697ed1bd939abbadb3d22",
+    "user_prompt": "训练数据做完截窗以后，偶数点的频带能量核对能过，改成奇数点，高频总少一部分，相关通道的互谱也偏低。请找出 UTide 这条频域特征路径的差异，把奇偶长度、实谱和复互谱的能量关系对齐。最高可报告频带是否含边界必须一致，偶数长度的真正最高对称频点不能被算两次。130,001 点的合成信号逐带核验，总能量和互相关误差不超 1e-9，原有偶数输入的预热路径最多慢 15%。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-087",
+    "original_repo_url": "https://github.com/wesleybowman/UTide",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/d471b7bdbecb9f80f7a9458849bcd527e39cc52c",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, UTide, NumPy, SciPy",
+    "prompt_sha256": "342f78b67a603e7ebabfa52987339823f197537f209fb8e3699af6401d3cad5c",
+    "user_prompt": "有两条作为训练特征的周期序列，共用一条时间轴但错峰到达。每个通道单独还有 1,100 个值，放在一起报告主振幅是零。请给联合拟合增加可识别的异步输入模式，两路各自有支持时要按同一相位基准给出振幅、椭圆方向和回放值。互相重叠太少时，联合置信量得明确标出无法估计，单通道还有支持的量继续保留。用 2,200 点交替缺失和局部重叠样本验收，已识别量对照参考误差在 1e-5 内，额外峰值不超过完整活动行拟合的两倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-088",
+    "original_repo_url": "https://github.com/jax-ml/jax",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/b512dae0bbab9dbd3db4e77f7bb5985f1a7d3f05",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, JAX, jaxlib CPU, NumPy, SciPy",
+    "prompt_sha256": "3ad3037ca4f26b468737a4d8ce027c6a59cc11f1c1d25167172b2a94507fdf39",
+    "user_prompt": "频域损失只在混合长度的样本上不稳定。同一行当成 31 点信号去算是一种结果，补到 511 点送批，频率看着还是同一列，实际对应的频率已经变了。请为 JAX 的实数批 FFT 加可编译的逻辑长度输入，正反变换要跟各自长度的单样本结果对齐，补位与有效频点可区分，输入梯度不落到补位。用 1,450 行、最大 511 点、四种奇偶长度检验，正反误差 2e-8 内。变更已有长度的排列不应重新编译，预热后以逐长度批处理为基准，不超过 1.5 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-089",
+    "original_repo_url": "https://github.com/jax-ml/jax",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/b512dae0bbab9dbd3db4e77f7bb5985f1a7d3f05",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, JAX, jaxlib CPU, NumPy, SciPy",
+    "prompt_sha256": "86f9e9d8328a496c3760cff2a803ec8ee62684a4845d6e1f7eec052ca087a2b7",
+    "user_prompt": "现在音频特征在每个 worker 上先算 Welch，再平均，切点改一点，整组功率谱也会跟着变。请让录音按实际起点连续消费，重叠窗跨越任意片边界照常计入，标记为无效的窗及最终未满一窗的位置要有清楚的归属。结果包括每频带和实际参与的窗数，空片、暂停恢复和重发同一片都和全段计算对齐。用 124,000 个采样点、128 点窗和高重叠率测试，工作缓冲只保留当前窗口和当批计算需要的数据，额外内存最多 5 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-090",
+    "original_repo_url": "https://github.com/jax-ml/jax",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/b512dae0bbab9dbd3db4e77f7bb5985f1a7d3f05",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, JAX, jaxlib CPU, NumPy, SciPy",
+    "prompt_sha256": "49e4d0898c44341fff55818c70b86c1db42d663cab291bf419f1f6a04cfc74ee",
+    "user_prompt": "训练特征里一些窗口的和差了一个数量级，输入全是有限数。原样读第一窗是 9，逐值高精度对照是 10，往后挪几格差得更多。请给滑动加和补上可选的高精度 CPU 路径。拉大相消项、在不同起点拆批或改变步长时，凡在浮点范围可表示的窗口都能复算，反向的覆盖次数和边界处理跟原入口一致。以 7 万个元素、宽度 8 到 513 的批验收，代表性窗的绝对误差 1e-7 内，额外工作内存低于 10 MiB，不生成元素数乘窗口宽度的中间阵列。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-091",
+    "original_repo_url": "https://github.com/rlabbe/filterpy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/cff8dce01bb5d72fb222119c0b64b3deccfb80f9",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, FilterPy, NumPy, SciPy",
+    "prompt_sha256": "4b094caf0c8b67c270a757e7c4a2836327a838b2948774293e9675fda324005b",
+    "user_prompt": "调模型时遇到一行缺测，信息滤波的状态继续预测了，输出却把上一条的观测概率又算了一次。更换观测仪器后还有另一条差异，自带的似然和用相同先验做的预测概率对不上。请把实际观测、缺测以及先验约束不完备时的行为对齐，逐步交出状态、协方差和可用的预测似然。1,200 条异方差观测分段送入，参考可辨识步的状态与似然误差不高于 1e-8，普通输入中位耗时不超过原路径的 1.6 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-092",
+    "original_repo_url": "https://github.com/h5netcdf/h5netcdf",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3540b57c28443e955b8bb4ab460b609a3b6e7ccd",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, h5netcdf, h5py, NumPy, HDF5 C",
+    "prompt_sha256": "0561e83484614b09a81f38467d3a62eef08663b5842a1bac7937da227dd3e83b",
+    "user_prompt": "抽样读归档训练向量，随机种子一换，h5netcdf 就报索引必须升序；逐行取的兜底能跑，一批要等一秒多。请提供可保留调用方顺序的原生批量读取，负索引、重复样本、跨维度选择和扩充过的变量都跟逐条读一致，缺失和越界有明确信号。用 6 万行、每批 1,500 个请求验收，只读取覆盖有效请求的物理块，额外内存最高 4 MiB，重复块很多的预热批不超过逐条读取中位时间的 35%。"
+  }
+]
