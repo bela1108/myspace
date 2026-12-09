@@ -479,65 +479,9 @@ def _find_cluster_and_probability(tree, cluster_tree, neighbor_indices,
     return cluster_label, prob, nearest_neighbor
 
 
-def approximate_predict(clusterer, points_to_predict, return_connecting_points=False):
-    """Predict the cluster label of new points. The returned labels
-    will be those of the original clustering found by ``clusterer``,
-    and therefore are not (necessarily) the cluster labels that would
-    be found by clustering the original data combined with
-    ``points_to_predict``, hence the 'approximate' label.
-
-    If you simply wish to assign new points to an existing clustering
-    in the 'best' way possible, this is the function to use. If you
-    want to predict how ``points_to_predict`` would cluster with
-    the original data under HDBSCAN the most efficient existing approach
-    is to simply recluster with the new point(s) added to the original dataset.
-
-    Parameters
-    ----------
-    clusterer : HDBSCAN
-        A clustering object that has been fit to the data and
-        either had ``prediction_data=True`` set, or called the
-        ``generate_prediction_data`` method after the fact.
-
-    points_to_predict : array, or array-like (n_samples, n_features)
-        The new data points to predict cluster labels for. They should
-        have the same dimensionality as the original dataset over which
-        clusterer was fit.
-    
-    return_connecting_points : bool, optional
-        Whether to return the index of the nearest neighbor in the original
-        dataset for each of the ``points_to_predict``. Default is False
-
-    Returns
-    -------
-    labels : array (n_samples,)
-        The predicted labels of the ``points_to_predict``
-
-    probabilities : array (n_samples,)
-        The soft cluster scores for each of the ``points_to_predict``
-
-    neighbors : array (n_samples,)
-        The index of the nearest neighbor in the original dataset for each
-        of the ``points_to_predict``. Only returned if 
-        ``return_connecting_points=True``.
-
-    See Also
-    --------
-    :py:func:`hdbscan.predict.membership_vector`
-    :py:func:`hdbscan.predict.all_points_membership_vectors`
-
-    """
-    if clusterer.prediction_data_ is None:
-        raise ValueError('Clusterer does not have prediction data!'
-                         ' Try fitting with prediction_data=True set,'
-                         ' or run generate_prediction_data on the clusterer')
-
-    points_to_predict = np.asarray(points_to_predict)
-
-    if points_to_predict.shape[1] != \
-            clusterer.prediction_data_.raw_data.shape[1]:
-        raise ValueError('New points dimension does not match fit data!')
-
+def _approximate_predict_unseen(clusterer, points_to_predict,
+                                return_connecting_points=False):
+    """Run the normal nearest-neighbour prediction rules for unseen points."""
     if clusterer.prediction_data_.cluster_tree.shape[0] == 0:
         warn('Clusterer does not have any defined clusters, new data'
              ' will be automatically predicted as noise.')
@@ -585,6 +529,171 @@ def approximate_predict(clusterer, points_to_predict, return_connecting_points=F
     if return_connecting_points:
         return labels, probabilities, neighbors
     return labels, probabilities
+
+
+def approximate_predict(clusterer, points_to_predict,
+                        return_connecting_points=False, point_ids=None,
+                        return_audit=False):
+    """Predict the cluster label of new points. The returned labels
+    will be those of the original clustering found by ``clusterer``,
+    and therefore are not (necessarily) the cluster labels that would
+    be found by clustering the original data combined with
+    ``points_to_predict``, hence the 'approximate' label.
+
+    If you simply wish to assign new points to an existing clustering
+    in the 'best' way possible, this is the function to use. If you
+    want to predict how ``points_to_predict`` would cluster with
+    the original data under HDBSCAN the most efficient existing approach
+    is to simply recluster with the new point(s) added to the original dataset.
+
+    Parameters
+    ----------
+    clusterer : HDBSCAN
+        A clustering object that has been fit to the data and
+        either had ``prediction_data=True`` set, or called the
+        ``generate_prediction_data`` method after the fact.
+
+    points_to_predict : array, or array-like (n_samples, n_features)
+        The data points to predict cluster labels for. They should have the
+        same dimensionality as the original dataset over which clusterer was
+        fit.
+
+    point_ids : array-like (n_samples,), optional
+        Caller-supplied identity for each request row. When the clusterer has
+        a ``training_identity_`` store (see
+        :class:`hdbscan.identity.TrainingIdentityStore`), rows whose identity
+        was part of the fitted data return the exact label and probability
+        recorded at fit time. Identities the store has never seen still go
+        through the normal prediction rules even when their coordinates are
+        identical to a training row. When omitted every row is treated as a
+        new point and the behavior matches the original prediction path.
+
+    return_audit : bool, optional
+        Whether to return a structured array describing, for every row, the
+        snapshot id, whether the stored training result was replayed, and the
+        fitted row index for replayed rows. Default is False.
+    
+    return_connecting_points : bool, optional
+        Whether to return the index of the nearest neighbor in the original
+        dataset for each of the ``points_to_predict``. Default is False
+
+    Returns
+    -------
+    labels : array (n_samples,)
+        The predicted labels of the ``points_to_predict``
+
+    probabilities : array (n_samples,)
+        The soft cluster scores for each of the ``points_to_predict``
+
+    neighbors : array (n_samples,)
+        The index of the nearest neighbor in the original dataset for each
+        of the ``points_to_predict``. Only returned if 
+        ``return_connecting_points=True``.
+
+    audit : structured array (n_samples,)
+        Per-row replay audit with the fields ``snapshot_id``, ``replayed``
+        and ``training_row``. Only returned if ``return_audit=True``.
+
+    See Also
+    --------
+    :py:func:`hdbscan.predict.membership_vector`
+    :py:func:`hdbscan.predict.all_points_membership_vectors`
+
+    """
+    if clusterer.prediction_data_ is None:
+        raise ValueError('Clusterer does not have prediction data!'
+                         ' Try fitting with prediction_data=True set,'
+                         ' or run generate_prediction_data on the clusterer')
+
+    points_to_predict = np.asarray(points_to_predict)
+
+    if points_to_predict.shape[1] != \
+            clusterer.prediction_data_.raw_data.shape[1]:
+        raise ValueError('New points dimension does not match fit data!')
+
+    n_rows = points_to_predict.shape[0]
+
+    if point_ids is None:
+        result = _approximate_predict_unseen(
+            clusterer, points_to_predict,
+            return_connecting_points=return_connecting_points)
+        if not return_audit:
+            return result
+
+        identity_store = getattr(clusterer, 'training_identity_', None)
+        snapshot_id = (
+            identity_store.snapshot_id if identity_store is not None else None)
+        audit = np.zeros(
+            n_rows,
+            dtype=[('snapshot_id', object),
+                   ('replayed', bool),
+                   ('training_row', np.int64)])
+        audit['snapshot_id'] = snapshot_id
+        audit['training_row'] = -1
+        if return_connecting_points:
+            labels, probabilities, neighbors = result
+            return labels, probabilities, audit, neighbors
+        labels, probabilities = result
+        return labels, probabilities, audit
+
+    identity_store = getattr(clusterer, 'training_identity_', None)
+    if identity_store is None:
+        raise ValueError(
+            'point_ids require a training identity store; register the'
+            ' fitted clusterer with a SnapshotRegistry or assign its'
+            ' training_identity_ attribute first')
+
+    point_ids = np.asarray(point_ids, dtype=object)
+    if point_ids.shape != (n_rows,):
+        raise ValueError('point_ids must contain one id per predicted point')
+
+    fitted_rows = identity_store.lookup_rows(point_ids)
+    known_mask = fitted_rows >= 0
+
+    labels = np.empty(n_rows, dtype=np.int32)
+    probabilities = np.empty(n_rows, dtype=np.float64)
+    if return_connecting_points:
+        neighbors = np.full(n_rows, -1, dtype=np.int32)
+    audit = None
+    if return_audit:
+        audit = np.zeros(
+            n_rows,
+            dtype=[('snapshot_id', object),
+                   ('replayed', bool),
+                   ('training_row', np.int64)])
+        audit['snapshot_id'] = identity_store.snapshot_id
+        audit['training_row'] = -1
+
+    if np.any(known_mask):
+        stored_labels, stored_probabilities = \
+            identity_store.result_for_rows(fitted_rows[known_mask])
+        labels[known_mask] = stored_labels
+        probabilities[known_mask] = stored_probabilities
+        if return_audit:
+            audit['replayed'][known_mask] = True
+            audit['training_row'][known_mask] = fitted_rows[known_mask]
+
+    unknown_mask = ~known_mask
+    if np.any(unknown_mask):
+        unknown_result = _approximate_predict_unseen(
+            clusterer,
+            points_to_predict[unknown_mask],
+            return_connecting_points=return_connecting_points)
+        if return_connecting_points:
+            unknown_labels, unknown_probabilities, unknown_neighbors = \
+                unknown_result
+            neighbors[unknown_mask] = unknown_neighbors
+        else:
+            unknown_labels, unknown_probabilities = unknown_result
+        labels[unknown_mask] = unknown_labels
+        probabilities[unknown_mask] = unknown_probabilities
+
+    result = [labels, probabilities]
+    if return_audit:
+        result.append(audit)
+    if return_connecting_points:
+        result.append(neighbors)
+    return tuple(result)
 
 
 def approximate_predict_scores(clusterer, points_to_predict):
