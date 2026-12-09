@@ -23,6 +23,7 @@
                                name##_float32, \
                                name##_int64, \
                                name##_int32, \
+                               NULL, \
                                parse); \
     }
 
@@ -38,6 +39,7 @@ static PyObject *
 nonreducer_axis(char *name,
                 PyObject *args,
                 PyObject *kwds,
+                nra_t,
                 nra_t,
                 nra_t,
                 nra_t,
@@ -199,10 +201,12 @@ NRA_MAIN(argpartition, PARSE_PARTITION)
 /* rankdata -------------------------------------------------------------- */
 
 /* dtype = [['float64', 'float64', 'intp'], ['float32', 'float64', 'intp'],
-            ['int64',   'float64', 'intp'], ['int32',   'float64', 'intp']] */
+            ['int64',   'float64', 'intp'], ['int32',   'float64', 'intp'],
+            ['uint64',  'float64', 'intp']] */
 NRA(rankdata, DTYPE0) {
     Py_ssize_t j=0, k, idx, dupcount=0, i;
-    npy_DTYPE1 old, new, averank, sumranks = 0;
+    npy_DTYPE0 old, new;
+    npy_DTYPE1 averank, sumranks = 0;
 
     PyObject *z = PyArray_ArgSort(a, axis, NPY_QUICKSORT);
     if (z == NULL) return NULL;
@@ -261,7 +265,18 @@ NRA(rankdata, DTYPE0) {
 }
 /* dtype end */
 
-NRA_MAIN(rankdata, PARSE_RANKDATA)
+static PyObject *
+rankdata(PyObject *self, PyObject *args, PyObject *kwds) {
+    return nonreducer_axis("rankdata",
+                           args,
+                           kwds,
+                           rankdata_float64,
+                           rankdata_float32,
+                           rankdata_int64,
+                           rankdata_int32,
+                           rankdata_uint64,
+                           PARSE_RANKDATA);
+}
 
 
 /* nanrankdata ----------------------------------------------------------- */
@@ -269,7 +284,8 @@ NRA_MAIN(rankdata, PARSE_RANKDATA)
 /* dtype = [['float64', 'float64', 'intp'], ['float32', 'float64', 'intp']] */
 NRA(nanrankdata, DTYPE0) {
     Py_ssize_t j=0, k, idx, dupcount=0, i;
-    npy_DTYPE1 old, new, averank, sumranks = 0;
+    npy_DTYPE0 old, new;
+    npy_DTYPE1 averank, sumranks = 0;
 
     PyObject *z = PyArray_ArgSort(a, axis, NPY_QUICKSORT);
     if (z == NULL) return NULL;
@@ -347,6 +363,7 @@ nanrankdata(PyObject *self, PyObject *args, PyObject *kwds) {
                            nanrankdata_float32,
                            rankdata_int64,
                            rankdata_int32,
+                           rankdata_uint64,
                            PARSE_RANKDATA);
 }
 
@@ -626,6 +643,7 @@ nonreducer_axis(char *name,
                 nra_t nra_float32,
                 nra_t nra_int64,
                 nra_t nra_int32,
+                nra_t nra_uint64,
                 parse_type parse) {
 
     int n;
@@ -744,6 +762,8 @@ nonreducer_axis(char *name,
     else if (dtype == NPY_float32) y = nra_float32(a, axis, n);
     else if (dtype == NPY_int64)   y = nra_int64(a, axis, n);
     else if (dtype == NPY_int32)   y = nra_int32(a, axis, n);
+    else if (dtype == NPY_uint64 && nra_uint64 != NULL)
+                                    y = nra_uint64(a, axis, n);
     else                           y = slow(name, args, kwds);
 
     Py_DECREF((PyObject *)a);

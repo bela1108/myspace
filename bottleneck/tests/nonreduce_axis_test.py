@@ -163,6 +163,111 @@ def test_push():
 
 
 # ---------------------------------------------------------------------------
+# Exact 64-bit integer comparisons in rankdata (no float64 key round trip)
+
+
+@pytest.mark.parametrize("dtype", (np.int64, np.uint64))
+def test_rankdata_extreme_integer_tiers(dtype):
+    """Six distinct 64-bit tiers must survive ranking exactly.
+
+    Converting the keys to float64 while grouping ties collapses adjacent
+    values near the range boundary (2**53 spacing), turning six tiers into
+    three. Compare against the exact integer reference instead.
+    """
+    info = np.iinfo(dtype)
+    values = (
+        info.min,
+        info.min + 1,
+        info.max // 2,
+        info.max // 2 + 1,
+        info.max - 1,
+        info.max,
+    )
+    a = np.array(values, dtype=dtype)
+
+    actual = bn.rankdata(a)
+    desired = bn.slow.rankdata(a)
+    assert_array_equal(actual, desired)
+    assert_array_equal(actual, np.arange(1, a.size + 1, dtype=np.float64))
+
+
+@pytest.mark.parametrize("dtype", (np.int64, np.uint64))
+def test_rankdata_integer_ties(dtype):
+    """Duplicated 64-bit tiers receive averaged ranks."""
+    info = np.iinfo(dtype)
+    a = np.array([info.max, info.max, 7, 7, 7, info.min, info.min], dtype=dtype)
+    assert_array_equal(bn.rankdata(a), bn.slow.rankdata(a))
+
+
+@pytest.mark.parametrize("dtype", (np.int64, np.uint64))
+def test_rankdata_reverse_stride(dtype):
+    """Negative-stride views rank the same values as contiguous arrays."""
+    info = np.iinfo(dtype)
+    a = np.array([info.min, info.min + 1, info.max - 1, info.max], dtype=dtype)
+    view = a[::-1]
+    assert not view.flags["C_CONTIGUOUS"]
+    assert_array_equal(bn.rankdata(view), bn.slow.rankdata(view))
+    assert_array_equal(bn.rankdata(view), bn.rankdata(np.ascontiguousarray(view)))
+
+
+@pytest.mark.parametrize("dtype", (np.int64, np.uint64))
+@pytest.mark.parametrize("axis", (0, 1, -1, None))
+def test_rankdata_multicolumn_batch(dtype, axis):
+    """Per-axis ranks are stable across layouts and shuffled sample IDs."""
+    info = np.iinfo(dtype)
+    rs = np.random.RandomState(1234)
+    base = rs.randint(0, 6, size=(40, 7)).astype(dtype)
+    # force extreme tiers into every row of the reduction axis
+    base[:, 0] = info.max
+    base[:, -1] = info.min
+
+    views = {
+        "C": base,
+        "F": np.asfortranarray(base),
+        "transposed": base.T,
+        "reverse-row": base[::-1],
+        "reverse-col": base[:, ::-1],
+    }
+    reference = bn.slow.rankdata(base, axis=axis)
+    for label, view in views.items():
+        view_axis = axis
+        if label == "transposed" and axis is not None:
+            view_axis = 0 if axis == 1 else (1 if axis == 0 else axis)
+        actual = bn.rankdata(view, axis=view_axis)
+        desired = bn.slow.rankdata(view, axis=view_axis)
+        assert_array_equal(actual, desired, err_msg=f"layout={label}")
+
+        # Ranks along the last axis must follow each original sample ID:
+        # invert the view permutation so the same batch rows line up, proving
+        # the result is independent of the underlying memory layout.
+        if axis not in (1, -1):
+            continue
+        if label == "C" or label == "F":
+            aligned = actual
+        elif label == "reverse-row":
+            aligned = actual[::-1]
+        elif label == "reverse-col":
+            aligned = actual[:, ::-1]
+        else:  # transposed view only keeps the same axis when axis == 1
+            if axis != 1:
+                continue
+            aligned = actual.T
+        assert_array_equal(
+            aligned,
+            reference,
+            err_msg=f"layout={label} sample IDs drifted",
+        )
+
+
+def test_nanrankdata_integer_keys():
+    """nanrankdata shares the exact integer path for integral dtypes."""
+    for dtype in (np.int64, np.uint64):
+        info = np.iinfo(dtype)
+        a = np.array([info.max, info.max, info.min, info.max - 1], dtype=dtype)
+        assert_array_equal(bn.nanrankdata(a), bn.slow.nanrankdata(a))
+
+
+# ---------------------------------------------------------------------------
 # Test argument parsing
 
 
