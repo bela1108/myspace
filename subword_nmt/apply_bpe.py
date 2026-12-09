@@ -25,10 +25,398 @@ import random
 import tempfile
 from multiprocessing import Pool, cpu_count
 from contextlib import contextmanager
+import hashlib
+import threading
+from collections import OrderedDict
+
+_MIB = 1024 * 1024
+DEFAULT_CACHE_MAX_ENTRIES = 4096
+DEFAULT_CACHE_MAX_BYTES = 3 * _MIB
+DEFAULT_COLD_CACHE_ENTRIES = 512
+_CACHE_ENTRY_OVERHEAD = 256
+
+
+def _deep_size(value, seen=None):
+    if seen is None:
+        seen = set()
+    value_id = id(value)
+    if value_id in seen:
+        return 0
+    seen.add(value_id)
+    total = sys.getsizeof(value)
+    if isinstance(value, (str, bytes, int, float, bool)) or value is None:
+        return total
+    if isinstance(value, dict):
+        for key, item in value.items():
+            total += _deep_size(key, seen)
+            total += _deep_size(item, seen)
+    elif isinstance(value, (tuple, list, set, frozenset)):
+        for item in value:
+            total += _deep_size(item, seen)
+    return total
+
+
+def _digest_vocabulary(vocabulary):
+    digest = hashlib.sha256()
+    for word in sorted(vocabulary, key=lambda item: repr(item)):
+        if isinstance(word, bytes):
+            digest.update(b"bytes:")
+            digest.update(word)
+        else:
+            digest.update("text:".encode("utf-8"))
+            digest.update(str(word).encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()[:16]
+
+
+class VersionedVocabulary(set):
+
+    def __init__(self, vocabulary=(), version="vocabulary"):
+        super(VersionedVocabulary, self).__init__(vocabulary)
+        self.version = version
+        self.revision = 0
+
+    def add(self, item):
+        if item not in self:
+            super(VersionedVocabulary, self).add(item)
+            self.revision += 1
+
+    def remove(self, item):
+        super(VersionedVocabulary, self).remove(item)
+        self.revision += 1
+
+    def discard(self, item):
+        if item in self:
+            super(VersionedVocabulary, self).discard(item)
+            self.revision += 1
+
+    def pop(self):
+        item = super(VersionedVocabulary, self).pop()
+        self.revision += 1
+        return item
+
+    def clear(self):
+        if self:
+            super(VersionedVocabulary, self).clear()
+            self.revision += 1
+
+    def update(self, *iterables):
+        before = len(self)
+        for iterable in iterables:
+            super(VersionedVocabulary, self).update(iterable)
+        if len(self) != before:
+            self.revision += 1
+
+    def intersection_update(self, *others):
+        before = len(self)
+        super(VersionedVocabulary, self).intersection_update(*others)
+        if len(self) != before:
+            self.revision += 1
+
+    def difference_update(self, *others):
+        before = len(self)
+        super(VersionedVocabulary, self).difference_update(*others)
+        if len(self) != before:
+            self.revision += 1
+
+    def symmetric_difference_update(self, other):
+        before = len(self)
+        super(VersionedVocabulary, self).symmetric_difference_update(other)
+        if len(self) != before:
+            self.revision += 1
+
+
+class VocabularySnapshot(object):
+
+    __slots__ = ("words", "version", "revision", "digest")
+
+    def __init__(self, vocabulary, version=None, revision=None):
+        if isinstance(vocabulary, VocabularySnapshot):
+            self.words = vocabulary.words
+            self.version = version or vocabulary.version
+            self.revision = vocabulary.revision if revision is None else revision
+            self.digest = vocabulary.digest
+            return
+
+        if isinstance(vocabulary, VersionedVocabulary):
+            words = frozenset(vocabulary)
+            source_version = vocabulary.version
+            source_revision = vocabulary.revision
+        else:
+            words = frozenset(vocabulary)
+            source_version = "vocabulary"
+            source_revision = 0
+
+        self.words = words
+        self.version = version or source_version
+        self.revision = source_revision if revision is None else revision
+        self.digest = _digest_vocabulary(words)
+
+    def __contains__(self, item):
+        return item in self.words
+
+
+class _CacheScope(object):
+
+    __slots__ = ("cache", "scope_id")
+
+    def __init__(self, cache, scope_id):
+        self.cache = cache
+        self.scope_id = scope_id
+
+    def __contains__(self, word):
+        try:
+            self.cache._get((self.scope_id, word))
+        except KeyError:
+            return False
+        return True
+
+    def __getitem__(self, word):
+        return self.cache._get((self.scope_id, word))
+
+    def __setitem__(self, word, value):
+        self.cache._put((self.scope_id, word), value)
+
+    def get(self, word, default=None):
+        try:
+            return self[word]
+        except KeyError:
+            return default
+
+
+class BoundedSemanticCache(object):
+
+    def __init__(self, max_entries=DEFAULT_CACHE_MAX_ENTRIES,
+                 max_bytes=DEFAULT_CACHE_MAX_BYTES,
+                 cold_max_entries=DEFAULT_COLD_CACHE_ENTRIES):
+        self.max_entries = max_entries
+        self.max_bytes = max_bytes
+        self.cold_max_entries = min(cold_max_entries, max_entries)
+        self._lock = threading.RLock()
+        self._cold = OrderedDict()
+        self._hot = OrderedDict()
+        self._bytes = 0
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+        self.promotions = 0
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_lock"] = None
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._lock = threading.RLock()
+
+    def scope(self, scope_id):
+        return _CacheScope(self, scope_id)
+
+    def __len__(self):
+        with self._lock:
+            return len(self._cold) + len(self._hot)
+
+    def memory_usage(self):
+        with self._lock:
+            return self._bytes
+
+    def stats(self):
+        with self._lock:
+            return {
+                "entries": len(self._cold) + len(self._hot),
+                "cold_entries": len(self._cold),
+                "hot_entries": len(self._hot),
+                "memory_bytes": self._bytes,
+                "max_entries": self.max_entries,
+                "max_bytes": self.max_bytes,
+                "hits": self.hits,
+                "misses": self.misses,
+                "evictions": self.evictions,
+                "promotions": self.promotions,
+            }
+
+    def clear(self, scope_id=None):
+        with self._lock:
+            if scope_id is None:
+                self._cold.clear()
+                self._hot.clear()
+                self._bytes = 0
+                return
+            for tier in (self._cold, self._hot):
+                keys = [key for key in tier if key[0] == scope_id]
+                for key in keys:
+                    self._remove_locked(tier, key)
+
+    def promote_scope(self, scope_id):
+        with self._lock:
+            keys = [key for key in self._cold if key[0] == scope_id]
+            for key in keys:
+                value, cost, uses = self._cold.pop(key)
+                self._hot[key] = (value, cost)
+            self._evict_locked()
+
+    def _get(self, key):
+        with self._lock:
+            if key in self._hot:
+                value, cost = self._hot[key]
+                self._hot.move_to_end(key)
+                self.hits += 1
+                return value
+
+            if key in self._cold:
+                value, cost, uses = self._cold.pop(key)
+                uses += 1
+                if uses >= 2:
+                    self._hot[key] = (value, cost)
+                    self.promotions += 1
+                else:
+                    self._cold[key] = (value, cost, uses)
+                self.hits += 1
+                return value
+
+            self.misses += 1
+            raise KeyError(key)
+
+    def _put(self, key, value):
+        with self._lock:
+            if key in self._hot:
+                _, cost = self._hot.pop(key)
+                self._bytes -= cost
+            elif key in self._cold:
+                _, cost, _ = self._cold.pop(key)
+                self._bytes -= cost
+
+            cost = _deep_size(key) + _deep_size(value) + _CACHE_ENTRY_OVERHEAD
+            self._bytes += cost
+            self._cold[key] = (value, cost, 1)
+            self._evict_locked()
+
+    def _remove_locked(self, tier, key):
+        entry = tier.pop(key)
+        cost = entry[1]
+        self._bytes -= cost
+        self.evictions += 1
+
+    def _evict_oldest_locked(self):
+        if self._cold:
+            key = next(iter(self._cold))
+            self._remove_locked(self._cold, key)
+        elif self._hot:
+            key = next(iter(self._hot))
+            self._remove_locked(self._hot, key)
+
+    def _evict_locked(self):
+        while len(self._cold) > self.cold_max_entries:
+            key = next(iter(self._cold))
+            self._remove_locked(self._cold, key)
+
+        while len(self._cold) + len(self._hot) > self.max_entries:
+            self._evict_oldest_locked()
+
+        while self._bytes > self.max_bytes and (self._cold or self._hot):
+            self._evict_oldest_locked()
+
+
+class SegmentationRequest(object):
+
+    __slots__ = ("request_id", "model_version", "text", "tokens",
+                 "vocabulary", "vocabulary_version", "dropout")
+
+    def __init__(self, text=None, tokens=None, model_version=None,
+                 vocabulary=None, vocabulary_version=None, request_id=None, dropout=0):
+        if text is None and tokens is None:
+            raise ValueError("A segmentation request requires text or tokens")
+        self.request_id = request_id
+        self.model_version = model_version
+        self.text = text
+        self.tokens = list(tokens) if tokens is not None else None
+        self.vocabulary_version = vocabulary_version
+        self.dropout = dropout
+        if vocabulary is None:
+            self.vocabulary = None
+        elif isinstance(vocabulary, VocabularySnapshot):
+            self.vocabulary = vocabulary
+        else:
+            self.vocabulary = VocabularySnapshot(
+                vocabulary, version=vocabulary_version)
+
+
+class VersionedBPEWorker(object):
+
+    def __init__(self, max_entries=DEFAULT_CACHE_MAX_ENTRIES,
+                 max_bytes=DEFAULT_CACHE_MAX_BYTES,
+                 cold_max_entries=DEFAULT_COLD_CACHE_ENTRIES):
+        self.cache = BoundedSemanticCache(
+            max_entries=max_entries,
+            max_bytes=max_bytes,
+            cold_max_entries=cold_max_entries)
+        self._models = {}
+        self._lock = threading.RLock()
+
+    def register_model(self, model_version, codes, **kwargs):
+        with self._lock:
+            if model_version in self._models:
+                raise KeyError("Model version already registered: {0}".format(model_version))
+            kwargs.setdefault("cache", self.cache)
+            bpe = BPE(codes, model_version=model_version, **kwargs)
+            self._models[model_version] = bpe
+            return bpe
+
+    def model(self, model_version):
+        return self._models[model_version]
+
+    def process(self, request):
+        bpe = self._models.get(request.model_version)
+        if bpe is None:
+            if request.model_version is None and len(self._models) == 1:
+                bpe = next(iter(self._models.values()))
+            else:
+                raise KeyError("Unknown model version: {0}".format(request.model_version))
+
+        if request.text is not None:
+            return bpe.process_line(
+                request.text,
+                dropout=request.dropout,
+                vocabulary=request.vocabulary)
+        return bpe.segment_tokens(
+            request.tokens,
+            dropout=request.dropout,
+            vocabulary=request.vocabulary)
+
+    def process_batch(self, requests):
+        return [self.process(request) for request in requests]
+
+    def warm(self, model_version, tokens, vocabulary=None, vocabulary_version=None):
+        bpe = self.model(model_version)
+        bpe.warm(tokens, vocabulary=vocabulary,
+                 vocabulary_version=vocabulary_version)
+        return self
+
+    def stats(self):
+        return self.cache.stats()
+
+
+def _configuration_fingerprint(bpe):
+    merge_material = sorted(
+        ((tuple(pair), rank) for pair, rank in bpe.bpe_codes.items()),
+        key=lambda item: repr(item[0]))
+    material = "\x1f".join([
+        str(bpe.is_bytes),
+        ".".join(str(part) for part in bpe.version),
+        bpe.separator if isinstance(bpe.separator, str) else repr(bpe.separator),
+        repr(bpe.glossaries),
+        repr(merge_material),
+    ])
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 class BPE(object):
 
-    def __init__(self, codes, merges=-1, separator='@@', vocab=None, glossaries=None, is_bytes=False):
+    def __init__(self, codes, merges=-1, separator='@@', vocab=None, glossaries=None,
+                 is_bytes=False, model_version=None, cache=None,
+                 cache_max_entries=DEFAULT_CACHE_MAX_ENTRIES,
+                 cache_max_bytes=DEFAULT_CACHE_MAX_BYTES,
+                 cold_cache_entries=DEFAULT_COLD_CACHE_ENTRIES):
 
         codes.seek(0)
         offset=1
@@ -69,7 +457,12 @@ class BPE(object):
 
         self.separator = separator
 
-        self.vocab = vocab
+        if vocab is None:
+            self.vocab = None
+        elif isinstance(vocab, (VersionedVocabulary, VocabularySnapshot)):
+            self.vocab = vocab
+        else:
+            self.vocab = VersionedVocabulary(vocab)
 
         if glossaries:
             if is_bytes:
@@ -82,7 +475,67 @@ class BPE(object):
 
         self.glossaries = glossaries if glossaries else []
 
-        self.cache = {}
+        self.model_version = model_version or "default"
+        self.config_fingerprint = _configuration_fingerprint(self)
+        if isinstance(cache, BoundedSemanticCache):
+            self._semantic_cache = cache
+        elif cache is None:
+            self._semantic_cache = BoundedSemanticCache(
+                max_entries=cache_max_entries,
+                max_bytes=cache_max_bytes,
+                cold_max_entries=cold_cache_entries)
+        else:
+            self._semantic_cache = None
+            self.cache = cache
+
+        if self._semantic_cache is not None:
+            self.cache = self._semantic_cache
+
+    def _resolve_vocabulary(self, vocabulary, vocabulary_version):
+        if vocabulary is None:
+            return self.vocab
+        if isinstance(vocabulary, VocabularySnapshot):
+            if vocabulary_version is not None:
+                return VocabularySnapshot(vocabulary, version=vocabulary_version)
+            return vocabulary
+        if isinstance(vocabulary, VersionedVocabulary):
+            return vocabulary
+        return VocabularySnapshot(vocabulary, version=vocabulary_version)
+
+    def _cache_scope_id(self, vocabulary, vocabulary_version=None, model_version=None):
+        model_identity = model_version or self.model_version
+        if isinstance(vocabulary, VocabularySnapshot):
+            vocabulary_identity = (
+                "snapshot", vocabulary.version, vocabulary.revision, vocabulary.digest)
+        elif isinstance(vocabulary, VersionedVocabulary):
+            vocabulary_identity = (
+                "versioned", vocabulary.version, vocabulary.revision, id(vocabulary))
+        elif vocabulary is None:
+            vocabulary_identity = ("none",)
+        else:
+            vocabulary_identity = (
+                "set", vocabulary_version or "vocabulary", _digest_vocabulary(vocabulary))
+        return (model_identity, self.config_fingerprint, vocabulary_identity)
+
+    def _cache_view(self, vocabulary, vocabulary_version=None, model_version=None):
+        if self._semantic_cache is None:
+            return self.cache
+        scope_id = self._cache_scope_id(
+            vocabulary, vocabulary_version, model_version)
+        return self._semantic_cache.scope(scope_id)
+
+    def warm(self, tokens, vocabulary=None, vocabulary_version=None, model_version=None):
+        active_vocabulary = self._resolve_vocabulary(
+            vocabulary, vocabulary_version)
+        self.segment_tokens(
+            list(tokens),
+            vocabulary=active_vocabulary,
+            model_version=model_version)
+        if self._semantic_cache is not None:
+            scope_id = self._cache_scope_id(
+                active_vocabulary, vocabulary_version, model_version)
+            self._semantic_cache.promote_scope(scope_id)
+        return self
 
     def process_lines(self, filename, outfile, dropout=0, num_workers=1):
 
@@ -127,7 +580,8 @@ class BPE(object):
         else:
             raise ValueError('`num_workers` is expected to be a positive number, but got {}.'.format(num_workers))
 
-    def process_line(self, line, dropout=0):
+    def process_line(self, line, dropout=0, vocabulary=None,
+                     vocabulary_version=None, model_version=None):
         """segment line, dealing with leading and trailing whitespace"""
 
         out = b"" if self.is_bytes else ""
@@ -136,7 +590,11 @@ class BPE(object):
         if leading_whitespace:
             out += line[:leading_whitespace]
 
-        out += self.segment(line, dropout)
+        out += self.segment(
+            line, dropout,
+            vocabulary=vocabulary,
+            vocabulary_version=vocabulary_version,
+            model_version=model_version)
 
         trailing_whitespace = len(line)-len(line.rstrip(self.strip_chars))
         if trailing_whitespace and trailing_whitespace != len(line):
@@ -144,14 +602,25 @@ class BPE(object):
 
         return out
 
-    def segment(self, sentence, dropout=0):
+    def segment(self, sentence, dropout=0, vocabulary=None,
+                vocabulary_version=None, model_version=None):
         """segment single sentence (whitespace-tokenized string) with BPE encoding"""
-        segments = self.segment_tokens(sentence.strip(self.strip_chars).split(self.split_char), dropout)
+        segments = self.segment_tokens(
+            sentence.strip(self.strip_chars).split(self.split_char),
+            dropout,
+            vocabulary=vocabulary,
+            vocabulary_version=vocabulary_version,
+            model_version=model_version)
         return self.split_char.join(segments)
 
-    def segment_tokens(self, tokens, dropout=0):
+    def segment_tokens(self, tokens, dropout=0, vocabulary=None,
+                       vocabulary_version=None, model_version=None):
         """segment a sequence of tokens with BPE encoding"""
         output = []
+        active_vocabulary = self._resolve_vocabulary(
+            vocabulary, vocabulary_version)
+        cache_view = self._cache_view(
+            active_vocabulary, vocabulary_version, model_version)
         for word in tokens:
             # eliminate double spaces
             if not word:
@@ -160,10 +629,10 @@ class BPE(object):
                         for out in encode(segment,
                                           self.bpe_codes,
                                           self.bpe_codes_reverse,
-                                          self.vocab,
+                                          active_vocabulary,
                                           self.separator,
                                           self.version,
-                                          self.cache,
+                                          cache_view,
                                           self.glossaries_regex,
                                           self.is_bytes,
                                           dropout)]
@@ -277,8 +746,11 @@ def encode(orig, bpe_codes, bpe_codes_reverse, vocab, separator, version, cache,
     """Encode word based on list of BPE merge operations, which are applied consecutively
     """
 
-    if not dropout and orig in cache:
-        return cache[orig]
+    if not dropout:
+        try:
+            return cache[orig]
+        except KeyError:
+            pass
 
     if glossaries_regex and glossaries_regex.match(orig):
         cache[orig] = (orig,)

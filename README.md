@@ -108,6 +108,8 @@ echo "I am flying to <country>Switzerland</country> at noon ." | subword-nmt app
 I am fly@@ ing to <country>Switzerland</country> at no@@ on .
 ```
 
+- Versioned vocabularies and bounded semantic cache: long-running inference workers can mix model and vocabulary versions without reusing a segmentation computed for another vocabulary. BPE cache entries are scoped by merge/separator/glossary configuration, model version, and vocabulary revision or immutable snapshot digest. VersionedVocabulary increments its revision on in-place mutation; VocabularySnapshot freezes the words captured when a request is submitted. BoundedSemanticCache uses bounded hot/cold LRU storage so a stream of one-time words cannot grow the cache without limit, while warmed common words remain protected. VersionedBPEWorker and SegmentationRequest provide a small batch/request facade for interleaved versions.
+
 - byte-level BPE: while BPE uses characters as basic units in Sennrich et al., 2016),
   [Radford et al., 2019](https://d4mucfpksywv.cloudfront.net/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
   use bytes as basic units. This can be enabled with the argument `--bytes` for `subword-nmt learn-bpe`.
