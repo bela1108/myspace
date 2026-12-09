@@ -174,6 +174,8 @@ class JsonSchemaObject(BaseModel):
     def validate_exclusive_maximum_and_exclusive_minimum(
         cls, values: Dict[str, Any]
     ) -> Any:
+        if not isinstance(values, dict):
+            return values
         
         # LMFE addition: support "additionalProperties": bool option
         if isinstance(values, bool):
@@ -205,6 +207,8 @@ class JsonSchemaObject(BaseModel):
         return value
 
     items: Union[List[JsonSchemaObject], JsonSchemaObject, bool, None] = None
+    prefixItems: Optional[List[JsonSchemaObject]] = None
+    additionalItems: Union[JsonSchemaObject, bool, None] = None
     uniqueItems: Optional[bool] = None
     type: Union[str, List[str], None] = None
     format: Optional[str] = None
@@ -271,7 +275,7 @@ class JsonSchemaObject(BaseModel):
 
     @cached_property
     def is_array(self) -> bool:
-        return self.items is not None or self.type == 'array'
+        return self.items is not None or self.prefixItems is not None or self.type == 'array'
 
     @cached_property
     def ref_object_name(self) -> str:  # pragma: no cover
@@ -279,7 +283,10 @@ class JsonSchemaObject(BaseModel):
 
     @field_validator('items', mode='before')
     def validate_items(cls, values: Any) -> Any:
-        # this condition expects empty dict
+        # An empty schema is equivalent to no schema. Keep booleans intact,
+        # since 'items': false has meaning in both draft-07 and 2020-12.
+        if values is False or values is True:
+            return values
         return values or None
 
     @cached_property

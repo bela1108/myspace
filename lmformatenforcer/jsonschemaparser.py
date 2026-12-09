@@ -2,7 +2,7 @@ from copy import deepcopy
 import enum
 import json
 import sys
-from typing import Dict, Hashable, List, Optional, Union, cast
+from typing import Dict, Hashable, List, Optional, Tuple, Union, cast
 
 
 from .external.jsonschemaobject import JsonSchemaObject, json_schema_data_formats
@@ -107,7 +107,7 @@ class JsonSchemaParser(CharacterLevelParser):
                 new_top_parser = new_object_stack[-1]
                 if isinstance(new_top_parser, ListParsingState):
                     new_top_parser = new_top_parser._clone()
-                    new_top_parser.num_items_seen += 1
+                    new_top_parser._on_item_completed()
                     new_object_stack[-1] = new_top_parser
                     
 
@@ -262,9 +262,64 @@ def get_parser(
         )
     elif value_schema.type == "number":
         return NumberParsingState(parsing_state, True)
-    elif value_schema.type == "array":
-        item_schema = value_schema.items or JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
-        return ListParsingState(parsing_state, item_schema, value_schema.minItems, value_schema.maxItems)
+    elif value_schema.type == "array" or value_schema.prefixItems is not None:
+        # Tuple validation comes in two dialects: draft-07 uses an array in
+        # 'items' (+ 'additionalItems'), while 2020-12 uses 'prefixItems'
+        # (+ 'items' for the remaining positions).
+        prefix_items = value_schema.prefixItems
+        items = value_schema.items
+        positional_item_types: Optional[Tuple[JsonSchemaObject, ...]] = None
+        additional_item_type = JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
+        additional_items_allowed = True
+
+        if prefix_items is not None:
+            positional_item_types = tuple(prefix_items)
+            extra_schema = items
+            if extra_schema is None and value_schema.additionalItems is not None:
+                extra_schema = value_schema.additionalItems
+            if extra_schema is False:
+                additional_items_allowed = False
+            elif isinstance(extra_schema, JsonSchemaObject):
+                additional_item_type = extra_schema
+        elif isinstance(items, list):
+            positional_item_types = tuple(items)
+            additional_items = value_schema.additionalItems
+            if additional_items is False:
+                additional_items_allowed = False
+            elif isinstance(additional_items, JsonSchemaObject):
+                additional_item_type = additional_items
+        elif items is False:
+            # An array with no allowed items, equivalent to maxItems: 0.
+            positional_item_types = ()
+            additional_items_allowed = False
+        else:
+            item_schema = items if isinstance(items, JsonSchemaObject) else JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
+            return ListParsingState(parsing_state, item_schema, value_schema.minItems, value_schema.maxItems)
+
+        min_items = value_schema.minItems
+        if min_items is None:
+            # For a positional tuple, reaching the last declared position is
+            # what makes the array complete. An explicit minItems can still
+            # allow trailing positions to be optional.
+            min_items = len(positional_item_types)
+        max_items = value_schema.maxItems
+        if not additional_items_allowed:
+            tuple_length = len(positional_item_types)
+            max_items = tuple_length if max_items is None else min(max_items, tuple_length)
+        list_member_type = (
+            positional_item_types[0]
+            if positional_item_types
+            else JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
+        )
+        return ListParsingState(
+            parsing_state,
+            list_member_type,
+            min_items,
+            max_items,
+            positional_item_types=positional_item_types,
+            additional_item_type=additional_item_type,
+            additional_items_allowed=additional_items_allowed,
+        )
     elif isinstance(value_schema.type, list):
         parsers = [get_parser(parsing_state, JsonSchemaObject(type=schema)) for schema in value_schema.type]
         return UnionParser(parsers)
@@ -632,9 +687,13 @@ class StringParsingState(PrimitiveParsingState):
 
 class ListParsingState(PrimitiveParsingState):
     list_member_type: JsonSchemaObject
+    positional_item_types: Optional[Tuple[JsonSchemaObject, ...]] = None
+    additional_item_type: Optional[JsonSchemaObject] = None
+    additional_items_allowed: bool = True
     seen_list_opener: bool = False
     seen_list_closer: bool = False
     num_items_seen: int = 0
+    current_item_index: int = 0
 
     def __init__(
         self,
@@ -642,19 +701,72 @@ class ListParsingState(PrimitiveParsingState):
         list_member_type: JsonSchemaObject,
         min_items: Optional[int],
         max_items: Optional[int],
+        positional_item_types: Optional[Tuple[JsonSchemaObject, ...]] = None,
+        additional_item_type: Optional[JsonSchemaObject] = None,
+        additional_items_allowed: bool = True,
     ):
         super().__init__(root)
         self.list_member_type = list_member_type
+        self.positional_item_types = positional_item_types
+        self.additional_item_type = additional_item_type
+        self.additional_items_allowed = additional_items_allowed
         self.min_items = min_items
         self.max_items = max_items
         default_max = root.config.max_json_array_length
         if self.max_items is None and default_max > 0 and (min_items is None or min_items < default_max):
             self.max_items = default_max
 
+    def _item_schema(self, index: int) -> Optional[JsonSchemaObject]:
+        if self.positional_item_types is not None:
+            if index < len(self.positional_item_types):
+                return self.positional_item_types[index]
+            if not self.additional_items_allowed:
+                return None
+            return self.additional_item_type or JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
+        return self.list_member_type
+
+    def _item_parser(self, index: int) -> Optional[CharacterLevelParser]:
+        item_schema = self._item_schema(index)
+        if item_schema is None:
+            return None
+        return get_parser(self.root, item_schema)
+
+    def _push_item_parser(self, index: int) -> None:
+        item_parser = self._item_parser(index)
+        if item_parser is None:
+            return
+        requires_items = self.min_items is not None and self.min_items > 0
+        if requires_items:
+            parser_to_push = item_parser
+        else:
+            # If we don't require items, we can also end immediately, the Union + ForceStopParser combination achieves this
+            empty_list_parser = ForceStopParser(allow_whitespace=True)
+            if isinstance(item_parser, UnionParser):
+                item_parser.parsers.append(empty_list_parser)
+                parser_to_push = item_parser
+            else:
+                parser_to_push = UnionParser([item_parser, empty_list_parser])
+        self.root.context.active_parser.object_stack.append(parser_to_push)
+
+    def _on_item_completed(self) -> None:
+        # This is called when an item parser (usually a nested array) is popped
+        # after its closing character. Use an assignment rather than an
+        # increment, so a following comma cannot count the same item twice.
+        self.num_items_seen = self.current_item_index + 1
+
     def _clone(self) -> PrimitiveParsingState:
-        new = ListParsingState(self.root, self.list_member_type, self.min_items, self.max_items)
+        new = ListParsingState(
+            self.root,
+            self.list_member_type,
+            self.min_items,
+            self.max_items,
+            positional_item_types=self.positional_item_types,
+            additional_item_type=self.additional_item_type,
+            additional_items_allowed=self.additional_items_allowed,
+        )
         new.parsed_string = self.parsed_string
         new.num_items_seen = self.num_items_seen
+        new.current_item_index = self.current_item_index
         new.seen_list_opener = self.seen_list_opener
         new.seen_list_closer = self.seen_list_closer
         return new
@@ -668,31 +780,17 @@ class ListParsingState(PrimitiveParsingState):
                 # state on top of the stack instead of pushing an item parser,
                 # so only whitespace and the closing bracket remain allowed.
                 return self
-            item_parser = get_parser(self.root, self.list_member_type)
-            requires_items = self.min_items is not None and self.min_items > 0
-            if requires_items:
-                parser_to_push = item_parser
-            else:
-                # If we don't require items, we can also end immediately, the Union + ForceStopParser combination achieves this
-                empty_list_parser = ForceStopParser(allow_whitespace=True)
-                if isinstance(item_parser, UnionParser):
-                    item_parser.parsers.append(empty_list_parser)
-                    parser_to_push = item_parser
-                else:
-                    parser_to_push = UnionParser([item_parser, empty_list_parser])
-            self.root.context.active_parser.object_stack.append(parser_to_push)
+            self.current_item_index = 0
+            self._push_item_parser(0)
         elif new_character == "]":
             self.seen_list_closer = True
         elif new_character == ",":
             if not self.seen_list_closer:
-                self.num_items_seen += 1
-                
-                self.root.context.active_parser.object_stack.append(
-                    get_parser(
-                        self.root,
-                        self.list_member_type,
-                    )
-                )
+                next_index = self.current_item_index + 1
+                if self.positional_item_types is None or self._item_schema(next_index) is not None:
+                    self.num_items_seen = next_index
+                    self.current_item_index = next_index
+                    self._push_item_parser(next_index)
         return self
 
     def get_allowed_characters(self) -> str:
@@ -707,20 +805,38 @@ class ListParsingState(PrimitiveParsingState):
         return self.seen_list_closer
     
     def get_allowed_control_characters(self):
-        num_items = self.num_items_seen
         top_parser = self.root.context.active_parser.object_stack[-1]
         is_on_top = top_parser == self or isinstance(top_parser, UnionParser) and self in top_parser.parsers
-        if (not is_on_top) and self.root.context.active_parser.last_non_whitespace_character != "[":
-            # If there is an active parser above us, and the last character is not [, 
-            # there is an active item parser on the stack that we did not count yet.
-            num_items += 1
+        item_in_progress = not is_on_top
+        item_can_end = top_parser.can_end() if item_in_progress else True
+        if item_in_progress:
+            last_non_whitespace = self.root.context.active_parser.last_non_whitespace_character
+            item_started = last_non_whitespace != ("[" if self.current_item_index == 0 else ",")
+            num_items = self.current_item_index + 1 if item_started else self.num_items_seen
+        else:
+            item_started = True
+            num_items = self.num_items_seen
         control_characters = ""
         has_enough_items = self.min_items is None or num_items >= self.min_items
-        can_add_another_item = self.max_items is None or num_items < self.max_items
+        next_item_index = num_items
+        next_item_available = (
+            self.positional_item_types is None
+            or self._item_schema(next_item_index) is not None
+        )
+        can_add_another_item = (
+            (self.max_items is None or num_items < self.max_items)
+            and next_item_available
+        )
 
-        if num_items > 0 and can_add_another_item:
+        separator_ready = not item_in_progress or item_started
+        if num_items > 0 and can_add_another_item and separator_ready and (not item_in_progress or item_can_end):
             control_characters += ","
-        if has_enough_items:
+        can_close_current_item = (
+            not item_in_progress
+            or (item_started and item_can_end)
+            or (not item_started and self.current_item_index == 0 and item_can_end)
+        )
+        if has_enough_items and can_close_current_item:
             control_characters += "]"
         return control_characters
     
