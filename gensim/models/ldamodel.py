@@ -90,6 +90,7 @@ A lot of parameters can be tuned to optimize training for your specific case
 """
 
 import logging
+import itertools
 import numbers
 import os
 import time
@@ -314,6 +315,206 @@ class LdaState(utils.SaveLoad):
         return result
 
 
+class LdaStreamState:
+    """Position of an open logical training stream, see :meth:`LdaModel.begin_stream`.
+
+    The state is stored on the model itself (as ``model._stream_state``), so it is automatically
+    persisted by :meth:`LdaModel.save` and restored by :meth:`LdaModel.load`, even when the model
+    is saved in between two update boundaries of the stream.
+
+    """
+    def __init__(self, chunksize, total, decay, offset, update_every, eval_every, other):
+        """
+
+        Parameters
+        ----------
+        chunksize : int
+            Number of documents per training chunk, aligned with what a single continuous
+            :meth:`LdaModel.update` call over the whole stream would use.
+        total : int or None
+            Total number of documents declared for the stream. None if unknown upfront.
+        decay : float
+            Learning rate decay, see :meth:`LdaModel.update`.
+        offset : float
+            Learning rate offset, see :meth:`LdaModel.update`.
+        update_every : int
+            Number of chunks to be iterated through for each model update.
+        eval_every : int
+            Log perplexity is estimated every that many updates.
+        other : :class:`~gensim.models.ldamodel.LdaState`
+            Accumulator for the sufficient statistics collected since the last M step.
+
+        """
+        self.chunksize = chunksize
+        self.total = total
+        self.decay = decay
+        self.offset = offset
+        self.update_every = update_every
+        self.eval_every = eval_every
+        self.other = other
+        # documents received but not yet emitted as a training chunk
+        self.buffer = []
+        # number of documents fed into the stream so far
+        self.docs_seen = 0
+        # number of training chunks processed so far
+        self.chunks_total = 0
+        # whether `other` holds sufficient statistics that have not been blended into the model yet
+        self.dirty = False
+
+
+class LdaStreamSession:
+    """Feed documents into an open logical training stream, see :meth:`LdaModel.begin_stream`.
+
+    A session is a thin, non-persistent handle: the actual stream position lives on the model,
+    so a stream may be fed through several sessions (e.g. after saving and reloading the model)
+    and still produce exactly the same result as one continuous training pass.
+
+    """
+    def __init__(self, model):
+        """
+
+        Parameters
+        ----------
+        model : :class:`~gensim.models.ldamodel.LdaModel`
+            The model whose open stream this session feeds.
+
+        """
+        self.model = model
+        if model.callbacks:
+            self.callback = Callback(model.callbacks)
+            self.callback.set_model(model)
+        else:
+            self.callback = None
+
+    @property
+    def _state(self):
+        state = getattr(self.model, '_stream_state', None)
+        if state is None:
+            raise RuntimeError("no open logical training stream; call LdaModel.begin_stream() first")
+        return state
+
+    def _rho(self):
+        """Get the current learning rate, mirroring the schedule of a continuous training pass."""
+        state = self._state
+        return pow(state.offset + (self.model.num_updates / state.chunksize), -state.decay)
+
+    def _mstep(self):
+        """Perform an M step: blend the accumulated sufficient statistics into the model."""
+        state = self._state
+        self.model.do_mstep(self._rho(), state.other, extra_pass=False)
+        state.other = LdaState(self.model.eta, self.model.state.sstats.shape, self.model.dtype)
+        state.dirty = False
+
+    def _process_chunk(self, chunk, final):
+        """Run the E step (and an M step, if an update boundary is reached) for one chunk.
+
+        Parameters
+        ----------
+        chunk : list of list of (int, float)
+            The documents of this chunk.
+        final : bool
+            Whether this is the last chunk of the stream (mirrors the ``reallen == lencorpus``
+            condition of a continuous training pass).
+
+        """
+        model = self.model
+        state = self._state
+        state.chunks_total += 1
+        if state.eval_every and (final or state.chunks_total % (state.eval_every * model.numworkers) == 0):
+            model.log_perplexity(chunk, total_docs=state.total if state.total is not None else state.docs_seen)
+        gammat = model.do_estep(chunk, state.other)
+        if model.optimize_alpha:
+            model.update_alpha(gammat, self._rho())
+        state.dirty = True
+        if state.update_every and state.chunks_total % (state.update_every * model.numworkers) == 0:
+            self._mstep()
+
+    def update(self, corpus):
+        """Feed the next batch of documents into the stream.
+
+        The input is traversed exactly once; it may be a one-shot iterable. Documents are
+        buffered across calls so that training chunks always align to absolute stream
+        positions, regardless of how the input was split into batches.
+
+        Parameters
+        ----------
+        corpus : iterable of list of (int, float)
+            The next batch of documents of the logical stream.
+
+        Returns
+        -------
+        :class:`~gensim.models.ldamodel.LdaStreamSession`
+            This session, to allow chaining.
+
+        """
+        state = self._state
+        model = self.model
+        buffer = state.buffer
+        chunksize = state.chunksize
+        iterator = iter(corpus)
+        while True:
+            if len(buffer) == chunksize:
+                # a full buffer is only processed once one more document arrives, so that
+                # the last chunk of the stream is always processed with final=True
+                try:
+                    doc = next(iterator)
+                except StopIteration:
+                    break
+                self._process_chunk(buffer, final=False)
+                buffer = state.buffer = []
+                buffer.append(doc)
+                state.docs_seen += 1
+                if state.total is None:
+                    model.state.numdocs += 1
+            else:
+                space = chunksize - len(buffer)
+                before = len(buffer)
+                buffer.extend(itertools.islice(iterator, space))
+                added = len(buffer) - before
+                state.docs_seen += added
+                if state.total is None:
+                    model.state.numdocs += added
+                if added < space:
+                    break  # input exhausted
+        return self
+
+    def finish(self):
+        """Close the stream, training on any buffered documents and flushing pending updates.
+
+        Returns
+        -------
+        :class:`~gensim.models.ldamodel.LdaModel`
+            The trained model.
+
+        """
+        state = self._state
+        model = self.model
+        if state.buffer:
+            self._process_chunk(state.buffer, final=True)
+            state.buffer = []
+        if state.total is not None and state.docs_seen != state.total:
+            raise RuntimeError(
+                "logical training stream size changed during training: "
+                "expected %i documents, got %i" % (state.total, state.docs_seen)
+            )
+        if state.dirty:
+            self._mstep()
+        if self.callback is not None:
+            current_metrics = self.callback.on_epoch_end(0)
+            for metric, value in current_metrics.items():
+                model.metrics[metric].append(value)
+        model._stream_state = None
+        return model
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if exc_type is None:
+            self.finish()
+        return False
+
+
 class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
     """Train and use Online Latent Dirichlet Allocation model as presented in
     `'Online Learning for LDA' by Hoffman et al.`_
@@ -455,6 +656,8 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
         self.offset = offset
         self.minimum_probability = minimum_probability
         self.num_updates = 0
+        # position of an open logical training stream, see begin_stream(); None if no stream is open
+        self._stream_state = None
 
         self.passes = passes
         self.update_every = update_every
@@ -902,7 +1105,19 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
             turn the term IDs into floats, these will be converted back into integers in inference, which incurs a
             performance hit. For distributed computing it may be desirable to keep the chunks as `numpy.ndarray`.
 
+        See Also
+        --------
+        :meth:`~gensim.models.ldamodel.LdaModel.begin_stream`
+            Compose several batches of documents into a single logical training stream that is
+            equivalent to one continuous `update` call over their concatenation.
+
         """
+        if getattr(self, '_stream_state', None) is not None:
+            logger.warning(
+                "LdaModel.update() called while a logical training stream is open; "
+                "the open stream is left untouched"
+            )
+
         # use parameters given in constructor, unless user explicitly overrode them
         if decay is None:
             decay = self.decay
@@ -1046,6 +1261,109 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
                 self.do_mstep(rho(), other, pass_ > 0)
                 del other
                 dirty = False
+
+    def begin_stream(self, total=None, decay=None, offset=None, update_every=None, eval_every=None):
+        """Open (or resume) a logical training stream composed of an arbitrary number of document batches.
+
+        Documents fed through the returned :class:`~gensim.models.ldamodel.LdaStreamSession` are trained
+        on exactly as if their concatenation had been passed to a single continuous
+        :meth:`~gensim.models.ldamodel.LdaModel.update` call: chunk boundaries, the learning-rate
+        schedule and the M steps are aligned to absolute document positions in the stream instead of
+        to individual batches. Splitting the same documents into batches of different (uneven) sizes
+        therefore yields the same final topic matrix and document counts, down to numerical accuracy.
+
+        The stream position is stored on the model, so the model may be saved and reloaded at any
+        point - even before an update boundary is reached - and the stream resumed through a new
+        session without affecting the final result. Each batch is traversed exactly once, so
+        one-shot iterables are supported, and the stream performs a single pass over the input.
+
+        Parameters
+        ----------
+        total : int, optional
+            Total number of documents the stream will consist of. Declaring it makes the stream
+            exactly equivalent to a continuous `update` call over a corpus of that length, and
+            enables an integrity check when the stream is finished. If omitted, the document count
+            is tracked as documents arrive.
+        decay : float, optional
+            Learning rate decay, overrides the model attribute for this stream. See :meth:`update`.
+        offset : float, optional
+            Learning rate offset, overrides the model attribute for this stream. See :meth:`update`.
+        update_every : int, optional
+            Number of chunks to be iterated through for each model update.
+        eval_every : int, optional
+            Log perplexity is estimated every that many updates.
+
+        Returns
+        -------
+        :class:`~gensim.models.ldamodel.LdaStreamSession`
+            A session for feeding document batches into the open stream. Call its
+            :meth:`~gensim.models.ldamodel.LdaStreamSession.update` method with each batch and
+            :meth:`~gensim.models.ldamodel.LdaStreamSession.finish` once the stream is complete
+            (or use the session as a context manager).
+
+        Examples
+        --------
+        .. sourcecode:: pycon
+
+            >>> from gensim.models import LdaModel
+            >>> from gensim.test.utils import common_corpus, common_dictionary
+            >>>
+            >>> lda = LdaModel(id2word=common_dictionary, num_topics=5, random_state=0)
+            >>> with lda.begin_stream(total=len(common_corpus)) as stream:
+            ...     for doc in common_corpus:
+            ...         stream.update([doc])
+
+        """
+        existing = getattr(self, '_stream_state', None)
+        if existing is not None:
+            # resume the open stream, e.g. after the model was saved and reloaded mid-stream
+            if total is not None and existing.total is not None and total != existing.total:
+                logger.warning(
+                    "resuming a logical training stream of %i documents, ignoring total=%i",
+                    existing.total, total
+                )
+            return LdaStreamSession(self)
+
+        if self.dispatcher is not None:
+            raise NotImplementedError("logical training streams are not supported in distributed mode")
+        if total is not None and total <= 0:
+            raise ValueError("total must be a positive integer or None")
+
+        # use parameters given in constructor, unless user explicitly overrode them
+        if decay is None:
+            decay = self.decay
+        if offset is None:
+            offset = self.offset
+        if update_every is None:
+            update_every = self.update_every
+        if eval_every is None:
+            eval_every = self.eval_every
+        if self.passes != 1:
+            logger.warning(
+                "logical training streams perform a single pass over the input; ignoring passes=%i",
+                self.passes
+            )
+
+        # align the chunk size with what a continuous update() call over the whole stream would use
+        chunksize = self.chunksize if total is None else min(total, self.chunksize)
+        if total is not None:
+            # a continuous update() call accounts for the full corpus length upfront
+            self.state.numdocs += total
+
+        self._stream_state = LdaStreamState(
+            chunksize=chunksize, total=total, decay=decay, offset=offset,
+            update_every=update_every, eval_every=eval_every,
+            other=LdaState(self.eta, self.state.sstats.shape, self.dtype),
+        )
+        if self.callbacks:
+            # initialize metrics list to store metric values after the single pass
+            self.metrics = defaultdict(list)
+        logger.info(
+            "opened logical LDA training stream, %s topics, chunksize %i, "
+            "updating model once every %i chunks, evaluating perplexity every %i chunks",
+            self.num_topics, chunksize, update_every, eval_every or 0
+        )
+        return LdaStreamSession(self)
 
     def do_mstep(self, rho, other, extra_pass=False):
         """Maximization step: use linear interpolation between the existing topics and
@@ -1675,6 +1993,10 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
         if not hasattr(result, 'dtype'):
             result.dtype = np.float64  # float64 was implicitly used before (cause it's default in numpy)
             logging.info("dtype was not set in saved %s file %s, assuming np.float64", result.__class__.__name__, fname)
+
+        # models saved before logical training streams existed have no `_stream_state`
+        if not hasattr(result, '_stream_state'):
+            result._stream_state = None
 
         state_fname = utils.smart_extension(fname, '.state')
         try:
