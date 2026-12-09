@@ -1,0 +1,74 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-126",
+    "original_repo_url": "https://github.com/tslearn-team/tslearn",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/be9b68cd6558e8c30075fe4a137489b6b8635571",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, tslearn, NumPy, SciPy, Numba, scikit-learn",
+    "prompt_sha256": "e917891d0f224c4f4489b418978b97eda7c07f739bd000200090f9ce44417a7a",
+    "user_prompt": "时序向量压成四段后，原来只有五个采样的那条解回来跟最长一条一样，填充位居然有自己的数值。请修复时序段聚合的变长路径，使编码、反解、距离各自都认得到真实段边界。不可观测的末端继续保留为无效位，段里确有零值和整段为空也要分清。用 6,200 条、有效长度 5–11 的批核对段均值和带权距离，别让同一行放进不同宽度的训练批就改变结果。正常等长的预热开销最多增加 20%，附加元数据不超过每行每段一次固定尺寸记录。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-127",
+    "original_repo_url": "https://github.com/tslearn-team/tslearn",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/be9b68cd6558e8c30075fe4a137489b6b8635571",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, tslearn, NumPy, SciPy, Numba, scikit-learn",
+    "prompt_sha256": "dbffe72728a7a56d9637209256646dab94aac5c7313affe4ab2ee4a721806df2",
+    "user_prompt": "归一化训练特征的请求分给六个 worker 后，回放报告里同一列的标准分相差 70 多，数值没改，变的是各组看见的输入范围。希望给时序标准化器加可合并的校准和冻结入口，分片有缺列、极端常量和完全空支持时，全局的计数、均值和尺度需要一致。冻结前后的版本有明确身份，取旧模型反解新样本也能核对相同版本。31,000 条序列对照整批拟合，普通有效值误差小于 1e-7，校准状态内存最多 3 MiB 且不能缓存样本。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-128",
+    "original_repo_url": "https://github.com/tslearn-team/tslearn",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/be9b68cd6558e8c30075fe4a137489b6b8635571",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, tslearn, NumPy, SciPy, Numba, scikit-learn",
+    "prompt_sha256": "85a17d330913dc76c6893975359eb8b98a33c2756704bb21f3748e0895d192af",
+    "user_prompt": "和参考序列差五个点的样本，完整的带窗 DTW 能算，候选筛选的包络下界却直接报长度不匹配。请把变长下界接到一批近邻搜索上。合法窗和数值范围变化时，剪掉的候选不能比保留结果更近；真实最优距离、并列顺序和长度边界须与不剪枝的参考一致。拿最长约 1,600 点的同类和明显不相似序列混合测，对可证高距离组至少减少一半完整距离调用，额外工作内存低于 8 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-129",
+    "original_repo_url": "https://github.com/pykalman/pykalman",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/af2a1f4801545233225b0fe336a266f9c4570247",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, pykalman, NumPy, SciPy, scikit-base",
+    "prompt_sha256": "037ead6a738379c62ec35328006e5eb9d431d03427c478f46416ae649d09f2e4",
+    "user_prompt": "设备有时一整晚不报数据，模型只需要缺口两侧和中间几个指定点，平滑器仍把三万多条空位置一项项算完。请让连续无观测区间有较快的处理方式，协方差、不等间隔的明确时间参数、已恢复观测后对缺口产生的回溯影响都要能对照。输出条件只给一组需要的时间点，旧的逐点查询仍保持语义。用 33,000 步夹有效首尾与中间抽查，误差低于 1e-7，额外内存最多 3 MiB、预热耗时低于逐点路径的一半。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-130",
+    "original_repo_url": "https://github.com/TDAmeritrade/stumpy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/47e620bd3b75c0e2835b7b0d9d2f52e693986671",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, STUMPY, NumPy, SciPy, Numba",
+    "prompt_sha256": "d6f0f422f7bc17eef2dfe2e28c3bd1e3bb206f77309e66a0ccfc0e5367245137",
+    "user_prompt": "查的是绝对偏差，同一批信号换单位后，1,100 个点只剩一个匹配距离是有限的，单位缩小时，原来不同的距离倒都成了零。请修复 STUMPY 的非标准化距离，直到真正不可表示才允许无穷或零，合理的大值和小值应保留排序、距离及最邻近位置。校核至少两种 p 值以及有缺失的时间点，预热在常见数值范围不超过现有的 1.35 倍，成批计算不得分配滑窗个数乘窗宽的阵列。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-131",
+    "original_repo_url": "https://github.com/pydata/bottleneck",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/6402bf8051d06699700ccac7e5c806045f499ad3",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, Bottleneck, NumPy, C",
+    "prompt_sha256": "af4fb522ed01306f1231b997078a7447bccb2f2fa05e363b1f605499f24bc4c7",
+    "user_prompt": "离线复核一批训练候选，只取分数最低的 100 条，结果混进了七个 NaN，重排输入后同分候选也换了。请给原生部分选择加确定模式，按数据是否有效、分数与调用方样本 ID 验证输出，负步长批和不同轴方向结果一致。有效结果不足时返回真实数量，重复 ID 有明确规则，分片再归并也能找回相同边界候选。这组 28 万条的数据，额外峰值最多 8 MiB，热路径不得比完整稳定排序的 60% 更慢。"
+  }
+]
