@@ -24,6 +24,17 @@ If you don't trust the input YAML stream, you should use:
 
     >>> yaml.safe_load(stream)
 
+Large sequences can be consumed incrementally without composing the whole
+document first:
+
+    >>> for worker in yaml.safe_load_sequence(stream, key='workers'):
+    ...     process(worker)
+
+The stream may be a file-like object, a byte/string value, or an iterable of
+byte/string chunks.  Merge keys, anchors defined before the sequence, block
+scalars and explicit nulls are constructed with the same semantics as
+`safe_load`.
+
 ## Testing
 
 PyYAML includes a comprehensive test suite.

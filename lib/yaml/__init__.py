@@ -7,6 +7,7 @@ from .nodes import *
 
 from .loader import *
 from .dumper import *
+from .stream import *
 
 __version__ = '7.0.0.dev0'
 try:
@@ -82,17 +83,30 @@ def load(stream, Loader):
     finally:
         loader.dispose()
 
-def load_all(stream, Loader):
+def load_all(stream, Loader, **kwds):
     """
     Parse all YAML documents in a stream
     and produce corresponding Python objects.
     """
-    loader = Loader(stream)
-    try:
-        while loader.check_data():
-            yield loader.get_data()
-    finally:
-        loader.dispose()
+    stream_items = kwds.pop('stream_items', False)
+    stream_items = kwds.pop('items', stream_items)
+    stream_items = kwds.pop('records', stream_items)
+    stream_items = kwds.pop('sequence', stream_items)
+    stream_items = stream_items or 'key' in kwds or 'path' in kwds \
+        or 'retain_anchors' in kwds
+    stream_items = stream_items or getattr(Loader, 'stream_sequence', False)
+    if stream_items:
+        return load_sequence(stream, Loader=Loader, **kwds)
+    if kwds:
+        raise TypeError("unexpected keyword argument %r" % next(iter(kwds)))
+    def documents():
+        loader = Loader(stream)
+        try:
+            while loader.check_data():
+                yield loader.get_data()
+        finally:
+            loader.dispose()
+    return documents()
 
 def full_load(stream):
     """
@@ -104,7 +118,7 @@ def full_load(stream):
     """
     return load(stream, FullLoader)
 
-def full_load_all(stream):
+def full_load_all(stream, **kwds):
     """
     Parse all YAML documents in a stream
     and produce corresponding Python objects.
@@ -112,7 +126,7 @@ def full_load_all(stream):
     Resolve all tags except those known to be
     unsafe on untrusted input.
     """
-    return load_all(stream, FullLoader)
+    return load_all(stream, FullLoader, **kwds)
 
 def safe_load(stream):
     """
@@ -124,7 +138,7 @@ def safe_load(stream):
     """
     return load(stream, SafeLoader)
 
-def safe_load_all(stream):
+def safe_load_all(stream, **kwds):
     """
     Parse all YAML documents in a stream
     and produce corresponding Python objects.
@@ -132,7 +146,7 @@ def safe_load_all(stream):
     Resolve only basic YAML tags. This is known
     to be safe for untrusted input.
     """
-    return load_all(stream, SafeLoader)
+    return load_all(stream, SafeLoader, **kwds)
 
 def unsafe_load(stream):
     """
@@ -144,7 +158,7 @@ def unsafe_load(stream):
     """
     return load(stream, UnsafeLoader)
 
-def unsafe_load_all(stream):
+def unsafe_load_all(stream, **kwds):
     """
     Parse all YAML documents in a stream
     and produce corresponding Python objects.
@@ -152,7 +166,7 @@ def unsafe_load_all(stream):
     Resolve all tags, even those known to be
     unsafe on untrusted input.
     """
-    return load_all(stream, UnsafeLoader)
+    return load_all(stream, UnsafeLoader, **kwds)
 
 def emit(events, stream=None, Dumper=Dumper,
         canonical=None, indent=None, width=None,
@@ -387,4 +401,3 @@ class YAMLObject(metaclass=YAMLObjectMetaclass):
         """
         return dumper.represent_yaml_object(cls.yaml_tag, data, cls,
                 flow_style=cls.yaml_flow_style)
-
