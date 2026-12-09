@@ -10,6 +10,32 @@ from queue import Queue, Empty
 def zero():
     return 0
 
+
+class _ConcatStreams:
+    def __init__(self, streams):
+        self.streams = streams
+
+    def read(self, size=-1):
+        if size is None or size < 0:
+            return b''.join(stream.read() for stream in self.streams)
+        result = bytearray()
+        while len(result) < size:
+            chunk = self.streams[0].read(size - len(result))
+            if chunk:
+                result.extend(chunk)
+            if len(result) == size:
+                break
+            if not chunk:
+                if len(self.streams) == 1:
+                    break
+                self.streams.pop(0).close()
+        return bytes(result)
+
+    def close(self):
+        for stream in self.streams:
+            stream.close()
+
+
 class Buffer(Interface):
     def __init__(self, fast, slow, available_memory=1e9):
         self.lock = Lock()
@@ -63,6 +89,18 @@ class Buffer(Interface):
             self.fast.iset(key, value, lock=False)
         finally:
             if lock: self.lock.release()
+
+    def open_key(self, key, lock=True):
+        if lock:
+            self.lock.acquire()
+        fast = self.fast.open_key(key, lock=False)
+        slow = self.slow.open_key(key, lock=False)
+        return _ConcatStreams([fast, slow])
+
+    def close_key(self, stream, lock=True):
+        stream.close()
+        if lock:
+            self.lock.release()
 
     def _delete(self, keys, lock=True):
         if lock: self.lock.acquire()

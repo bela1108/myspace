@@ -4,6 +4,7 @@ import os
 import shutil
 import string
 import tempfile
+from io import BytesIO
 
 from .core import Interface
 import locket
@@ -61,6 +62,24 @@ class File(Interface):
             if lock:
                 self.lock.release()
         return result
+
+    def open_key(self, key, lock=True):
+        if lock:
+            self.lock.acquire()
+        try:
+            try:
+                return open(self.filename(key), 'rb')
+            except OSError:
+                return BytesIO(b'')
+        except Exception:
+            if lock:
+                self.lock.release()
+            raise
+
+    def close_key(self, stream, lock=True):
+        stream.close()
+        if lock:
+            self.lock.release()
 
     def _iset(self, key, value, lock=True):
         """ Idempotent set """

@@ -1,5 +1,6 @@
 from .core import Interface
 from threading import Lock
+from io import BytesIO
 
 
 class Dict(Interface):
@@ -36,6 +37,16 @@ class Dict(Interface):
             if lock:
                 self.lock.release()
         return result
+
+    def open_key(self, key, lock=True):
+        if lock:
+            self.lock.acquire()
+        return BytesIO(b''.join(self.data.get(key, [])))
+
+    def close_key(self, stream, lock=True):
+        stream.close()
+        if lock:
+            self.lock.release()
 
     def _iset(self, key, value, lock=True):
         """ Idempotent set """
