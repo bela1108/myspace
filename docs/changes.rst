@@ -1,6 +1,14 @@
 Changes
 -------
 
+Unreleased
+~~~~~~~~~~
+
+- ``resample_nu`` now supports ``anti_aliasing=True`` (also ``"auto"`` or
+  ``mode="anti_alias"``) for variable-rate target positions.  The low-pass
+  cutoff follows the local target spacing, positions without input support
+  return ``NaN``, and repeated queries remain consistent.
+
 v0.4.3
 ~~~~~~
 2024-03-05

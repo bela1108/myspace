@@ -72,6 +72,31 @@ The next block illustrates resampling along an arbitrary dimension.
 
     # y_low is now a 10-by-3-(5*11025)-by-2 tensor of data
 
+
+Variable-rate target positions
+==============================
+
+When target positions are derived from a clock-corrected or variable-rate
+timeline, ``resample_nu`` can adapt its anti-aliasing filter to the local
+sample spacing::
+
+    import numpy as np
+    import resampy
+
+    sr_orig = 48000.0
+    x = np.sin(2 * np.pi * 1000.0 * np.arange(88000) / sr_orig)
+
+    # Target times are close to, but not exactly on, a uniform grid.
+    steps = 2.0 + 0.01 * np.sin(np.arange(43999) / 7000.0)
+    t_out = np.cumsum(steps) / sr_orig
+
+    y = resampy.resample_nu(x, sr_orig, t_out, anti_aliasing=True)
+
+With ``anti_aliasing=True``, sparse regions are filtered to their local
+Nyquist frequency while dense regions keep the full input bandwidth.
+Positions outside the input support evaluate to ``NaN``, which makes missing
+samples easy to identify in downstream processing.
+
 Integer-valued samples
 ======================
 Integer-valued inputs are supported, but because resampy interpolates between
@@ -123,5 +148,4 @@ resampy allows you to control the design of the filters used in resampling opera
 
     # Or use the pre-built fast filter
     y = resampy.resample(x, sr_orig, sr_new, filter='kaiser_fast')
-
 
