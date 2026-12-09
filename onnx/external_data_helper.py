@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import mmap
 import os
 import re
 import uuid
 import warnings
 from itertools import chain
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Literal, Self
 
 import onnx.checker as onnx_checker
 import onnx.onnx_cpp2py_export.checker as c_checker
@@ -22,6 +23,11 @@ from onnx.onnx_pb import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
+
+    import numpy as np
+
+
+ReadMode = Literal["copy", "mmap"]
 
 
 def _open_external_data_fd(
@@ -161,6 +167,162 @@ def _read_external_data_bytes(tensor: TensorProto, base_dir: str) -> bytes:
     fd = _open_external_data_fd(base_dir, info.location, tensor.name, True)
     with os.fdopen(fd, "rb") as data_file:
         return _validate_external_data_file_bounds(data_file, info, tensor.name)
+
+
+class ExternalDataReader:
+    """Reads external tensor data with selectable ownership semantics.
+
+    ``copy`` returns independent bytes and preserves the historical loading
+    behavior. ``mmap`` returns read-only views of memory-mapped byte ranges.
+    Identical ranges from the same file share one mapping. Overlapping but
+    non-identical ranges use separate mappings, while views of those ranges
+    still share their overlapping bytes through the operating system. A view
+    keeps its mapping alive after the reader is closed; the reader itself must
+    not be used after closing.
+    """
+
+    def __init__(self, base_dir: str, read_mode: ReadMode = "copy") -> None:
+        if read_mode not in {"copy", "mmap"}:
+            raise ValueError(f"Unsupported external data read mode: {read_mode!r}")
+        self.base_dir = base_dir
+        self.read_mode = read_mode
+        self._closed = False
+        self._files: dict[str, dict[tuple[int, int], mmap.mmap]] = {}
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+    def read_bytes(self, tensor: TensorProto) -> bytes | memoryview:
+        """Read one external tensor without mutating its metadata."""
+        self._ensure_open()
+        if self.read_mode == "copy":
+            return _read_external_data_bytes(tensor, self.base_dir)
+        return self._read_mapped_bytes(tensor)
+
+    def copy_bytes(self, tensor: TensorProto) -> bytes:
+        """Read one external tensor as bytes independent of the reader."""
+        data = self.read_bytes(tensor)
+        return bytes(data)
+
+    def read_tensor(self, tensor: TensorProto) -> TensorProto:
+        """Return a copied TensorProto whose raw data is owned by the copy.
+
+        Even in mmap mode, the returned protobuf contains an explicit byte
+        copy because protobuf cannot own an external buffer. Mutating the copy
+        therefore does not affect other tensors or reader views.
+        """
+        result = TensorProto()
+        result.CopyFrom(tensor)
+        result.raw_data = self.copy_bytes(tensor)
+        result.data_location = TensorProto.DEFAULT
+        del result.external_data[:]
+        return result
+
+    def read_model(self, model: ModelProto) -> dict[str, np.ndarray]:
+        """Return shared arrays for every external tensor in ``model``."""
+        self._ensure_open()
+        import onnx.numpy_helper  # noqa: PLC0415
+
+        return {
+            tensor.name: onnx.numpy_helper.to_array(tensor, external_data_reader=self)
+            for tensor in _get_all_tensors(model)
+            if uses_external_data(tensor)
+        }
+
+    def load_tensor(self, tensor: TensorProto) -> None:
+        """Replace external metadata with independently owned raw bytes."""
+        self._ensure_open()
+        tensor.raw_data = self.copy_bytes(tensor)
+        tensor.data_location = TensorProto.DEFAULT
+        del tensor.external_data[:]
+
+    def load_model(self, model: ModelProto) -> None:
+        """Load every external tensor in ``model`` with independent bytes."""
+        self._ensure_open()
+        for tensor in _get_all_tensors(model):
+            if uses_external_data(tensor):
+                self.load_tensor(tensor)
+
+    def close(self) -> None:
+        """Release mappings retained by the reader.
+
+        Existing arrays or memoryviews retain their own mapping references and
+        remain valid. Mappings with no retained view are reclaimed immediately.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        self._files.clear()
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("ExternalDataReader is closed.")
+
+    def _read_mapped_bytes(self, tensor: TensorProto) -> memoryview:
+        info = ExternalDataInfo(tensor)
+        fd = _open_external_data_fd(
+            self.base_dir, info.location, tensor.name, read_only=True
+        )
+        try:
+            with os.fdopen(fd, "rb", closefd=False) as data_file:
+                file_size = os.fstat(data_file.fileno()).st_size
+                start = info.offset if info.offset is not None else 0
+                if start > file_size:
+                    raise ValueError(
+                        f"External data offset ({start}) exceeds file size "
+                        f"({file_size}) for tensor {tensor.name!r}"
+                    )
+                length = info.length if info.length is not None else file_size - start
+                end = start + length
+                if end > file_size:
+                    available = file_size - start
+                    raise ValueError(
+                        f"External data length ({length}) exceeds available data "
+                        f"({available} bytes from offset {start}) "
+                        f"for tensor {tensor.name!r}"
+                    )
+                if length == 0:
+                    return memoryview(b"")
+                mapped = self._get_mapping(info.location, data_file, start, end)
+                map_start = self._containing_mapping_start(info.location, start, end)
+                return memoryview(mapped)[start - map_start : end - map_start]
+        finally:
+            os.close(fd)
+
+    def _get_mapping(
+        self,
+        location: str,
+        data_file: IO[bytes],
+        start: int,
+        end: int,
+    ) -> mmap.mmap:
+        mappings = self._files.setdefault(location, {})
+        for (map_start, map_end), mapped in mappings.items():
+            if map_start <= start and end <= map_end:
+                return mapped
+
+        map_start, map_end = start, end
+        alignment = getattr(mmap, "ALLOCATIONGRANULARITY", mmap.PAGESIZE)
+        map_start = map_start // alignment * alignment
+        mapped = mmap.mmap(
+            data_file.fileno(),
+            map_end - map_start,
+            access=mmap.ACCESS_READ,
+            offset=map_start,
+        )
+        mappings[(map_start, map_end)] = mapped
+        return mapped
+
+    def _containing_mapping_start(self, location: str, start: int, end: int) -> int:
+        alignment = getattr(mmap, "ALLOCATIONGRANULARITY", mmap.PAGESIZE)
+        for map_start, map_end in self._files.get(location, {}):
+            aligned_start = map_start // alignment * alignment
+            if aligned_start <= start and end <= map_end:
+                return aligned_start
+        raise RuntimeError("External data mapping was not retained.")
 
 
 def load_external_data_for_tensor(tensor: TensorProto, base_dir: str) -> None:

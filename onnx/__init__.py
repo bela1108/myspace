@@ -62,6 +62,7 @@ __all__ = [
     "Version",
     # Utility functions
     "convert_model_to_external_data",
+    "ExternalDataReader",
     "load",
     "load_external_data_for_model",
     "load_model_from_string",
@@ -83,6 +84,7 @@ from typing import IO, Literal
 from onnx import serialization
 from onnx.onnx_cpp2py_export import ONNX_ML
 from onnx.external_data_helper import (
+    ExternalDataReader,
     load_external_data_for_model,
     write_external_data_tensors,
     convert_model_to_external_data,

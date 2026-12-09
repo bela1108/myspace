@@ -27,6 +27,22 @@ load_external_data_for_model(onnx_model, "data/directory/path/")
 # Then the onnx_model has loaded the external data from the specific directory
 ```
 
+### Read-only shared mappings
+
+Use `ExternalDataReader(read_mode="mmap")` when many tensors refer to the same external file and only read-only arrays are needed. The reader validates each tensor's offset and length against the actual file before mapping that requested range. It never reads or maps the whole file merely to perform validation.
+
+```python
+from onnx import ExternalDataReader, numpy_helper
+
+with ExternalDataReader("data/directory/path/", read_mode="mmap") as reader:
+    array = numpy_helper.to_array(external_tensor, external_data_reader=reader)
+    shared_arrays = reader.read_model(onnx_model)
+```
+
+The returned arrays preserve the tensor's ONNX element type, offset, and shape. Directly represented types return read-only arrays. Packed sub-byte types and big-endian platforms require unpacking or byteswapping, so those arrays are independent copies by construction. Identical ranges in the same file reuse the same mapping; non-identical overlapping or disjoint ranges use separate mappings. Non-contiguous NumPy views remain backed by their mapping. Calling `copy_bytes()`, `read_tensor()`, `load_tensor()`, or `ndarray.copy()` returns an independent copy, so later changes to that copy cannot affect another tensor or view.
+
+Closing the reader releases the mappings retained by the reader. Arrays and memoryviews that are still referenced keep their underlying mapping alive and remain valid, while using a closed reader raises an error.
+
 ## Converting an ONNX Model to External Data
 
 ```python

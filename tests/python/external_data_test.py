@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import io
+import mmap
 import os
 import pathlib
 import shutil
+import tracemalloc
 import uuid
 import warnings
 from typing import TYPE_CHECKING, Any
@@ -29,6 +31,7 @@ from onnx.external_data_helper import (
     _ALLOWED_EXTERNAL_DATA_KEYS,
     _MAX_EXTERNAL_DATA_PADDING,
     ExternalDataInfo,
+    ExternalDataReader,
     convert_model_from_external_data,
     convert_model_to_external_data,
     load_external_data_for_model,
@@ -2200,3 +2203,248 @@ class TestRemoveExternalDataField:
         tensor = self._make_tensor([("location", "a.bin")])
         remove_external_data_field(tensor, "checksum")
         assert self._entries(tensor) == [("location", "a.bin")]
+
+
+class TestExternalDataMmapReader:
+    def _make_external_tensor(
+        self,
+        location: str,
+        offset: int,
+        length: int,
+        shape: tuple[int, ...],
+        name: str,
+        dtype: Any = np.float32,
+    ) -> TensorProto:
+        tensor = TensorProto()
+        tensor.name = name
+        tensor.data_type = helper.np_dtype_to_tensor_dtype(np.dtype(dtype))
+        tensor.dims.extend(shape)
+        tensor.data_location = TensorProto.EXTERNAL
+        for key, value in (
+            ("location", location),
+            ("offset", str(offset)),
+            ("length", str(length)),
+        ):
+            entry = tensor.external_data.add()
+            entry.key = key
+            entry.value = value
+        return tensor
+
+    def test_shared_overlapping_views_and_independent_ranges(
+        self, tmp_path: Path
+    ) -> None:
+        shared_file = tmp_path / "shared.bin"
+        independent_file = tmp_path / "independent.bin"
+        shared_size = 64 * 1024
+        shared_payload = np.arange(shared_size // 4, dtype=np.float32) + 1
+        tail_payload = np.arange(4, dtype=np.float32) + 100
+        shared_file.write_bytes(shared_payload.tobytes() + tail_payload.tobytes())
+        independent_payload = np.arange(8, dtype=np.int32)
+        independent_file.write_bytes(independent_payload.tobytes())
+        second_file = tmp_path / "second.bin"
+        second_payload = np.arange(2, dtype=np.uint8)
+        second_file.write_bytes(second_payload.tobytes())
+
+        tensors = [
+            self._make_external_tensor(
+                "shared.bin", 0, shared_size, (shared_size // 4,), f"shared_{i}"
+            )
+            for i in range(300)
+        ]
+        tensors.extend(
+            [
+                self._make_external_tensor("shared.bin", 8, 32, (8,), "overlap"),
+                self._make_external_tensor("shared.bin", 128, 16, (4,), "disjoint"),
+                self._make_external_tensor(
+                    "shared.bin",
+                    shared_size,
+                    16,
+                    (4,),
+                    "tail_disjoint",
+                ),
+                self._make_external_tensor(
+                    "independent.bin", 0, 32, (8,), "independent", np.int32
+                ),
+                self._make_external_tensor(
+                    "second.bin", 0, 2, (2,), "second_independent", np.uint8
+                ),
+            ]
+        )
+
+        with ExternalDataReader(str(tmp_path), read_mode="mmap") as reader:
+            arrays = [
+                onnx.numpy_helper.to_array(tensor, external_data_reader=reader)
+                for tensor in tensors
+            ]
+
+            assert all(not array.flags.writeable for array in arrays)
+            assert all(np.shares_memory(arrays[0], array) for array in arrays[:301])
+            shared_mappings = reader._files["shared.bin"]
+            assert len(shared_mappings) == 2
+            assert (0, shared_size) in shared_mappings
+            assert (shared_size, shared_size + 16) in shared_mappings
+            assert len(reader._files["independent.bin"]) == 1
+            assert len(reader._files["second.bin"]) == 1
+            np.testing.assert_array_equal(arrays[0], shared_payload)
+            np.testing.assert_array_equal(arrays[300], shared_payload[2:10])
+            np.testing.assert_array_equal(arrays[301], shared_payload[32:36])
+            np.testing.assert_array_equal(arrays[303], independent_payload)
+            np.testing.assert_array_equal(arrays[302], tail_payload)
+            np.testing.assert_array_equal(arrays[304], second_payload)
+
+            non_contiguous = arrays[0][::2]
+            copied = non_contiguous.copy()
+            assert not non_contiguous.flags.contiguous
+            assert np.shares_memory(non_contiguous, arrays[0])
+            assert not np.shares_memory(copied, arrays[0])
+            copied[:] = 0
+            assert np.all(non_contiguous != 0)
+
+        assert all(np.shares_memory(arrays[0], array) for array in arrays[:301])
+        np.testing.assert_array_equal(arrays[0], shared_payload)
+        np.testing.assert_array_equal(arrays[303], independent_payload)
+
+    def test_peak_additional_memory_below_limit(self, tmp_path: Path) -> None:
+        shared_size = 64 * 1024
+        payload = np.arange(shared_size // 4, dtype=np.float32)
+        (tmp_path / "shared.bin").write_bytes(payload.tobytes())
+        tensors = [
+            self._make_external_tensor(
+                "shared.bin", 0, shared_size, (shared_size // 4,), f"weight_{i}"
+            )
+            for i in range(300)
+        ]
+        tensors.extend(
+            [
+                self._make_external_tensor("shared.bin", 256, 64, (16,), "a"),
+                self._make_external_tensor("shared.bin", 1024, 64, (16,), "b"),
+            ]
+        )
+
+        tracemalloc.start()
+        baseline = tracemalloc.take_snapshot()
+        try:
+            with ExternalDataReader(str(tmp_path), read_mode="mmap") as reader:
+                arrays = [
+                    onnx.numpy_helper.to_array(tensor, external_data_reader=reader)
+                    for tensor in tensors
+                ]
+            peak = sum(
+                stat.size_diff
+                for stat in tracemalloc.take_snapshot().compare_to(baseline, "lineno")
+                if stat.size_diff > 0
+            )
+        finally:
+            tracemalloc.stop()
+
+        assert peak < 5 * 1024 * 1024
+        assert all(np.shares_memory(arrays[0], array) for array in arrays[:300])
+
+    def test_mmap_reader_validates_each_range_without_full_file_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        payload = np.arange(16, dtype=np.uint8)
+        file_size = len(payload)
+        (tmp_path / "data.bin").write_bytes(payload.tobytes())
+        valid = self._make_external_tensor("data.bin", 2, 4, (4,), "valid", np.uint8)
+        invalid = self._make_external_tensor(
+            "data.bin", 12, 8, (8,), "invalid", np.uint8
+        )
+        original_mmap = mmap.mmap
+        reads: list[int] = []
+        mappings: list[tuple[int, int]] = []
+
+        def tracked_mmap(*args, **kwargs):
+            length = args[1] if len(args) > 1 else kwargs["length"]
+            mappings.append((kwargs.get("offset", 0), length))
+            return original_mmap(*args, **kwargs)
+
+        class TrackingReader(io.BufferedReader):
+            def read(self, size: int | None = -1):
+                reads.append(-1 if size is None or size < 0 else size)
+                return super().read(size)
+
+        def tracked_fdopen(fd, *_args, **kwargs):
+            return TrackingReader(
+                io.FileIO(fd, "rb", closefd=kwargs.get("closefd", False))
+            )
+
+        monkeypatch.setattr(mmap, "mmap", tracked_mmap)
+        monkeypatch.setattr(os, "fdopen", tracked_fdopen)
+
+        with ExternalDataReader(str(tmp_path), read_mode="mmap") as reader:
+            array = onnx.numpy_helper.to_array(valid, external_data_reader=reader)
+            np.testing.assert_array_equal(array, payload[2:6])
+            with pytest.raises(ValueError, match=r"length.*exceeds available data"):
+                reader.read_bytes(invalid)
+
+        assert reads == []
+        assert all(mapped_length < file_size for _, mapped_length in mappings)
+
+    def test_copy_mode_returns_independent_bytes(self, tmp_path: Path) -> None:
+        payload = np.arange(4, dtype=np.uint8)
+        (tmp_path / "data.bin").write_bytes(payload.tobytes())
+        tensor = self._make_external_tensor("data.bin", 0, 4, (4,), "value", np.uint8)
+
+        with ExternalDataReader(str(tmp_path), read_mode="copy") as reader:
+            first = reader.copy_bytes(tensor)
+            second = reader.copy_bytes(tensor)
+            assert first == second
+            assert first is not second
+
+        with pytest.raises(RuntimeError, match="closed"):
+            reader.read_bytes(tensor)
+
+    def test_model_and_tensor_copies_are_independent(self, tmp_path: Path) -> None:
+        payload = np.arange(4, dtype=np.float32) + 1
+        (tmp_path / "data.bin").write_bytes(payload.tobytes())
+        tensor = self._make_external_tensor(
+            "data.bin", 0, payload.nbytes, payload.shape, "value", np.float32
+        )
+        model = helper.make_model(
+            helper.make_graph([], "g", [], [], initializer=[tensor])
+        )
+
+        with ExternalDataReader(str(tmp_path), read_mode="mmap") as reader:
+            shared = reader.read_model(model)
+            copied_tensor = reader.read_tensor(tensor)
+            np.testing.assert_array_equal(shared["value"], payload)
+            assert not shared["value"].flags.writeable
+            assert copied_tensor.data_location == TensorProto.DEFAULT
+            assert not copied_tensor.external_data
+            copied_array = onnx.numpy_helper.to_array(copied_tensor).copy()
+            copied_array[:] = 0
+            np.testing.assert_array_equal(shared["value"], payload)
+
+            reader.load_tensor(tensor)
+            assert tensor.data_location == TensorProto.DEFAULT
+            embedded = onnx.numpy_helper.to_array(tensor).copy()
+            embedded[:] = 0
+            np.testing.assert_array_equal(shared["value"], payload)
+
+    def test_packed_tensor_type_shape_and_content(self, tmp_path: Path) -> None:
+        payload = np.array(
+            [0, 1, 2, 3, -1, -2],
+            dtype=helper.tensor_dtype_to_np_dtype(TensorProto.INT4),
+        )
+        tensor = from_array(payload, "packed")
+        raw_data = tensor.raw_data
+        (tmp_path / "packed.bin").write_bytes(raw_data)
+        tensor.ClearField("raw_data")
+        tensor.data_location = TensorProto.EXTERNAL
+        for key, value in (
+            ("location", "packed.bin"),
+            ("offset", "0"),
+            ("length", str(len(raw_data))),
+        ):
+            entry = tensor.external_data.add()
+            entry.key = key
+            entry.value = value
+
+        with ExternalDataReader(str(tmp_path), read_mode="mmap") as reader:
+            array = onnx.numpy_helper.to_array(tensor, external_data_reader=reader)
+            np.testing.assert_array_equal(array, payload.reshape(tensor.dims))
+            assert array.dtype == helper.tensor_dtype_to_np_dtype(tensor.data_type)
+            assert tuple(array.shape) == tuple(tensor.dims)
+            assert array.flags.writeable
+            assert not np.shares_memory(array, reader.read_bytes(tensor))

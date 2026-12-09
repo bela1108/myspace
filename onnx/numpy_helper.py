@@ -18,6 +18,8 @@ from onnx import helper
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from onnx.external_data_helper import ExternalDataReader
+
 
 def to_float8e8m0(
     x: np.ndarray,
@@ -231,25 +233,42 @@ def _reshape_or_raise(
         ) from e
 
 
-def to_array(tensor: onnx.TensorProto, base_dir: str | None = None) -> np.ndarray:  # noqa: PLR0911
-    """Converts a tensor def object to a numpy array.
+def _array_from_raw_tensor(
+    tensor: onnx.TensorProto, raw_data: bytes | memoryview
+) -> np.ndarray:
+    tensor_dtype = tensor.data_type
+    np_dtype = helper.tensor_dtype_to_np_dtype(tensor_dtype)
+    dims = tensor.dims
 
-    This function uses ml_dtypes if the dtype is not a native numpy dtype.
+    if sys.byteorder == "big":
+        # Convert endian from little to big. This explicit byte copy is
+        # required because a byteswapped view cannot alias little-endian data.
+        raw_data = np.frombuffer(raw_data, dtype=np_dtype).byteswap().tobytes()
 
-    Args:
-        tensor: a TensorProto object.
-        base_dir: directory containing external tensor data. This must be provided
-            explicitly for an external tensor. Pass an empty string to use the
-            current working directory intentionally.
+    if tensor_dtype in {
+        onnx.TensorProto.INT4,
+        onnx.TensorProto.UINT4,
+        onnx.TensorProto.FLOAT4E2M1,
+    }:
+        data = np.frombuffer(raw_data, dtype=np.uint8)
+        return _unpack_4bit(data, dims).view(np_dtype)
 
-    Returns:
-        arr: the converted array.
-    """
-    if tensor.HasField("segment"):
-        raise ValueError("Currently not supporting loading segments.")
-    if tensor.data_type == onnx.TensorProto.UNDEFINED:
-        raise TypeError("The element type in the input tensor is UNDEFINED.")
+    if tensor_dtype in {
+        onnx.TensorProto.UINT2,
+        onnx.TensorProto.INT2,
+    }:
+        data = np.frombuffer(raw_data, dtype=np.uint8)
+        return _unpack_2bit(data, dims).view(np_dtype)
 
+    if tensor_dtype in {onnx.TensorProto.FLOAT6E2M3, onnx.TensorProto.FLOAT6E3M2}:
+        data = np.frombuffer(raw_data, dtype=np.uint8)
+        unpacked = _unpack_6bit(data, dims)
+        return unpacked.view(np_dtype)
+
+    return _reshape_or_raise(np.frombuffer(raw_data, dtype=np_dtype), dims, tensor)
+
+
+def _array_from_typed_fields(tensor: onnx.TensorProto) -> np.ndarray:
     tensor_dtype = tensor.data_type
     np_dtype = helper.tensor_dtype_to_np_dtype(tensor_dtype)
     storage_np_dtype = helper.tensor_dtype_to_np_dtype(
@@ -257,61 +276,6 @@ def to_array(tensor: onnx.TensorProto, base_dir: str | None = None) -> np.ndarra
     )
     storage_field = helper.tensor_dtype_to_field(tensor_dtype)
     dims = tensor.dims
-
-    if tensor.data_type == onnx.TensorProto.STRING:
-        utf8_strings = getattr(tensor, storage_field)
-        ss = [s.decode("utf-8") for s in utf8_strings]
-        return _reshape_or_raise(np.asarray(ss).astype(np_dtype), dims, tensor)
-
-    # Load raw data from external tensor if it exists, without mutating the
-    # input tensor: writing the data back into `tensor.raw_data` would leave
-    # the tensor's data_location/external_data fields stale, corrupting a
-    # subsequent save of the model.
-    external_raw_data = None
-    if onnx.external_data_helper.uses_external_data(tensor):
-        if base_dir is None:
-            raise ValueError(
-                "External tensor data requires an explicit base_dir; "
-                "pass an empty string to use the current working directory."
-            )
-        external_raw_data = onnx.external_data_helper._read_external_data_bytes(
-            tensor, base_dir
-        )
-
-    if external_raw_data is not None or tensor.HasField("raw_data"):
-        # Raw_bytes support: using frombuffer.
-        raw_data = (
-            external_raw_data if external_raw_data is not None else tensor.raw_data
-        )
-        if sys.byteorder == "big":
-            # Convert endian from little to big
-            raw_data = np.frombuffer(raw_data, dtype=np_dtype).byteswap().tobytes()
-
-        if tensor_dtype in {
-            onnx.TensorProto.INT4,
-            onnx.TensorProto.UINT4,
-            onnx.TensorProto.FLOAT4E2M1,
-        }:
-            data = np.frombuffer(raw_data, dtype=np.uint8)
-            return _unpack_4bit(data, dims).view(np_dtype)
-
-        if tensor_dtype in {
-            onnx.TensorProto.UINT2,
-            onnx.TensorProto.INT2,
-        }:
-            data = np.frombuffer(raw_data, dtype=np.uint8)
-            return _unpack_2bit(data, dims).view(np_dtype)
-
-        if tensor_dtype in {onnx.TensorProto.FLOAT6E2M3, onnx.TensorProto.FLOAT6E3M2}:
-            # raw_data is always the packed 6-bit stream (matching UINT4/UINT2's
-            # single-format convention below). A byte-length-based sniff between
-            # "packed" and "one byte per element" would be ambiguous for small
-            # tensors -- e.g. 3 elements pack to ceil(3*6/8) = 3 bytes too.
-            data = np.frombuffer(raw_data, dtype=np.uint8)
-            unpacked = _unpack_6bit(data, dims)
-            return unpacked.view(np_dtype)
-
-        return _reshape_or_raise(np.frombuffer(raw_data, dtype=np_dtype), dims, tensor)
 
     if tensor_dtype in {
         onnx.TensorProto.BFLOAT16,
@@ -348,9 +312,6 @@ def to_array(tensor: onnx.TensorProto, base_dir: str | None = None) -> np.ndarra
         onnx.TensorProto.FLOAT6E2M3,
         onnx.TensorProto.FLOAT6E3M2,
     }:
-        # Only the low 6 bits of each int32_data entry are meaningful; mask
-        # before reinterpreting, matching _pack_6bit's masking of the packed
-        # raw_data representation.
         return _reshape_or_raise(
             (
                 np.array(tensor.int32_data, dtype=np.int32)
@@ -366,30 +327,86 @@ def to_array(tensor: onnx.TensorProto, base_dir: str | None = None) -> np.ndarra
         onnx.TensorProto.UINT4,
         onnx.TensorProto.INT4,
         onnx.TensorProto.FLOAT4E2M1,
-    }:
-        data = (
-            np.array(tensor.int32_data, dtype=np.int32).view(np.uint32).astype(np.uint8)
-        )
-        return _unpack_4bit(data, dims).view(np_dtype)
-
-    if tensor_dtype in {
+    } | {
         onnx.TensorProto.UINT2,
         onnx.TensorProto.INT2,
     }:
         data = (
             np.array(tensor.int32_data, dtype=np.int32).view(np.uint32).astype(np.uint8)
         )
-        return _unpack_2bit(data, dims).view(np_dtype)
+        if tensor_dtype in {onnx.TensorProto.UINT2, onnx.TensorProto.INT2}:
+            return _unpack_2bit(data, dims).view(np_dtype)
+        return _unpack_4bit(data, dims).view(np_dtype)
 
     data = getattr(tensor, storage_field)
-    if tensor_dtype in (onnx.TensorProto.COMPLEX64, onnx.TensorProto.COMPLEX128):
-        return _reshape_or_raise(
-            np.array(data, dtype=storage_np_dtype).view(dtype=np_dtype), dims, tensor
-        )
-
-    return _reshape_or_raise(
-        np.asarray(data, dtype=storage_np_dtype).astype(np_dtype), dims, tensor
+    array = (
+        np.array(data, dtype=storage_np_dtype).view(dtype=np_dtype)
+        if tensor_dtype in (onnx.TensorProto.COMPLEX64, onnx.TensorProto.COMPLEX128)
+        else np.asarray(data, dtype=storage_np_dtype).astype(np_dtype)
     )
+    return _reshape_or_raise(array, dims, tensor)
+
+
+def to_array(
+    tensor: onnx.TensorProto,
+    base_dir: str | None = None,
+    *,
+    external_data_reader: ExternalDataReader | None = None,
+) -> np.ndarray:
+    """Converts a tensor def object to a numpy array.
+
+    This function uses ml_dtypes if the dtype is not a native numpy dtype.
+
+    Args:
+        tensor: a TensorProto object.
+        base_dir: directory containing external tensor data. This must be provided
+            explicitly for an external tensor. Pass an empty string to use the
+            current working directory intentionally.
+        external_data_reader: reader controlling copy or read-only mmap ownership.
+
+    Returns:
+        arr: the converted array.
+    """
+    if tensor.HasField("segment"):
+        raise ValueError("Currently not supporting loading segments.")
+    if tensor.data_type == onnx.TensorProto.UNDEFINED:
+        raise TypeError("The element type in the input tensor is UNDEFINED.")
+
+    tensor_dtype = tensor.data_type
+    np_dtype = helper.tensor_dtype_to_np_dtype(tensor_dtype)
+    storage_field = helper.tensor_dtype_to_field(tensor_dtype)
+    dims = tensor.dims
+
+    if tensor.data_type == onnx.TensorProto.STRING:
+        utf8_strings = getattr(tensor, storage_field)
+        ss = [s.decode("utf-8") for s in utf8_strings]
+        return _reshape_or_raise(np.asarray(ss).astype(np_dtype), dims, tensor)
+
+    # Load raw data from external tensor if it exists, without mutating the
+    # input tensor: writing the data back into `tensor.raw_data` would leave
+    # the tensor's data_location/external_data fields stale, corrupting a
+    # subsequent save of the model.
+    external_raw_data = None
+    if onnx.external_data_helper.uses_external_data(tensor):
+        if external_data_reader is not None:
+            external_raw_data = external_data_reader.read_bytes(tensor)
+        else:
+            if base_dir is None:
+                raise ValueError(
+                    "External tensor data requires an explicit base_dir; "
+                    "pass an empty string to use the current working directory."
+                )
+            external_raw_data = onnx.external_data_helper._read_external_data_bytes(
+                tensor, base_dir
+            )
+
+    if external_raw_data is not None or tensor.HasField("raw_data"):
+        raw_data = (
+            external_raw_data if external_raw_data is not None else tensor.raw_data
+        )
+        return _array_from_raw_tensor(tensor, raw_data)
+
+    return _array_from_typed_fields(tensor)
 
 
 def tobytes_little_endian(array: np.ndarray) -> bytes:
