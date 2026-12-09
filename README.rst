@@ -60,6 +60,34 @@ To run unit tests::
     python setup.py test
 
 
+Streaming front-end
+-------------------
+
+``vadstream.VadStreamer`` accepts 16-bit mono PCM in arbitrarily sized
+byte chunks (the transport may split the stream at any byte, including
+odd-length chunks that cut a sample in half) and emits one
+``FrameDecision`` per promised audio frame, each carrying the VAD
+verdict and the frame's absolute sample interval::
+
+    import vadstream
+
+    streamer = vadstream.VadStreamer(16000, frame_duration_ms=30, mode=1)
+    for chunk in chunks:            # any chunk sizes, even odd ones
+        for decision in streamer.feed(chunk):
+            print(decision.start_sample, decision.end_sample,
+                  decision.is_speech)
+    tail = streamer.flush(pad=True)  # resolve leftover samples
+
+A decision is returned as soon as the last byte of its frame arrives,
+and the internal input buffer never exceeds two frames.  The native
+frame length may be changed with ``set_frame_duration()`` only at an
+explicit frame boundary (no partial frame buffered).
+``flush(pad=True)`` zero-pads residual samples to a full frame and
+classifies them (``padded=True``); ``flush(pad=False)`` drops them
+(``dropped=True``, ``is_speech=None``).  ``reset()`` cancels the
+stream and rewinds all state so a fresh stream replays identically.
+
+
 History
 -------
 
