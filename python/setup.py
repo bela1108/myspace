@@ -99,6 +99,9 @@ class build_ext_unix(_build_ext):
   """Override build_extension to run cmake."""
 
   def build_extension(self, ext):
+    if ext.name == 'sentencepiece._streaming_native':
+      return _build_ext.build_extension(self, ext)
+
     cflags, libs = get_cflags_and_libs('../build')
     abseil_libs = find_abseil_lib('../build')
 
@@ -166,6 +169,9 @@ class build_ext_win(_build_ext):
   """Override build_extension to run cmake."""
 
   def build_extension(self, ext):
+    if ext.name == 'sentencepiece._streaming_native':
+      return _build_ext.build_extension(self, ext)
+
     # Must pre-install sentencepice into build directory.
     arch = get_win_arch()
 
@@ -284,10 +290,20 @@ if Pybind11Extension:
       'sentencepiece._sentencepiece',
       sources=['src/sentencepiece/sentencepiece_pybind.cc'],
   )
+  STREAMING_NATIVE_EXT = Pybind11Extension(
+      'sentencepiece._streaming_native',
+      sources=['src/sentencepiece/streaming_native.cc'],
+      extra_compile_args=['-std=c++17'],
+  )
 else:
   SENTENCEPIECE_EXT = Extension(
       'sentencepiece._sentencepiece',
       sources=['src/sentencepiece/sentencepiece_pybind.cc'],
+  )
+  STREAMING_NATIVE_EXT = Extension(
+      'sentencepiece._streaming_native',
+      sources=['src/sentencepiece/streaming_native.cc'],
+      extra_compile_args=['-std=c++17'],
   )
 
 
@@ -307,6 +323,6 @@ if __name__ == '__main__':
           'sentencepiece/sentencepiece_model_pb2',
           'sentencepiece/sentencepiece_pb2',
       ],
-      ext_modules=[SENTENCEPIECE_EXT],
+      ext_modules=[SENTENCEPIECE_EXT, STREAMING_NATIVE_EXT],
       cmdclass=cmdclass,
   )

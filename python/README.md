@@ -180,6 +180,47 @@ print('pad=', sp.pad_id())  # Output: pad= -1 (disabled)
 print([sp.id_to_piece(i) for i in range(5)])
 # Output: ['<unk>', '<s>', '</s>', '\r', '▁']
 ```
+### Streaming Decoding
+
+Generation systems often receive IDs one segment at a time. Decoding each
+segment independently can split a byte-fallback character (for example, the
+four UTF-8 bytes of the owl emoji) into several replacement characters and can
+move the first dummy space. Use `sentencepiece.StreamingDecoder` to keep the
+small cross-segment state and emit text as soon as a stable fragment is
+available:
+
+```python
+import sentencepiece as spm
+
+sp = spm.SentencePieceProcessor(model_file='model.model')
+decoder = spm.StreamingDecoder(sp, max_pending_pieces=64)
+
+pieces = []
+for segment_ids in generation_segments:
+    # Each returned chunk is also a plain str and carries cumulative output
+    # offsets plus the consumed global ID interval.
+    for chunk in decoder.add_ids(segment_ids):
+        print(chunk.text, chunk.start, chunk.end, chunk.id_start, chunk.id_end)
+        pieces.append(str(chunk))
+
+# Flush an incomplete trailing UTF-8 byte run using one-shot decode rules.
+pieces.extend(str(chunk) for chunk in decoder.finish())
+
+streamed_text = ''.join(pieces)
+assert streamed_text == sp.decode(all_ids)
+print(decoder.offset_mapping())
+```
+
+The decoder handles consecutive byte-fallback pieces, invisible control
+symbols, ordinary piece continuation, leading dummy-space state, and an
+incomplete byte suffix at `finish()`. Arbitrary ID segmentation produces the
+same text and per-ID offsets as one-shot
+`sp.decode(all_ids, return_type='offset_mapping')`. The default segment result
+coalesces all text produced by one `add_ids` call; pass `detailed=True` for
+one chunk per decode event. The module-level `spm.stream_decode(sp, segments)`
+generator and the processor factory `sp.streaming_decoder()` are also
+available.
+
 ### Offset Mapping
 
 If you want to perform direct character-level or byte-level alignment operations (like text highlighting, substring extraction, or mapping tokens back to original text), you can use `return_type='offset_mapping'`. 

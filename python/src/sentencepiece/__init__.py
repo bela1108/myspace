@@ -4,6 +4,7 @@ import csv
 import io
 import importlib.resources
 from . import _sentencepiece
+from .streaming import StreamingDecoder, stream_decode
 
 def _is_sequence(x):
     return hasattr(x, '__len__') and not isinstance(x, (str, bytes))
@@ -896,3 +897,71 @@ try:
     SetDataDir(os.path.join(str(importlib.resources.files('sentencepiece')), 'package_data'))
 except Exception:
     pass
+
+_STREAMING_LAZY_EXPORTS = {
+    "DEFAULT_MAX_PENDING_PIECES": "DEFAULT_MAX_PENDING_PIECES",
+    "StreamChunk": "StreamChunk",
+    "StreamingChunkList": "StreamingChunkList",
+    "StreamingSentencePieceDecoder": "StreamingSentencePieceDecoder",
+    "StreamDecoder": "StreamDecoder",
+    "IncrementalDecoder": "IncrementalDecoder",
+    "StreamingDetokenizer": "StreamingDetokenizer",
+    "IncrementalDetokenizer": "IncrementalDetokenizer",
+    "stream_decode_text": "stream_decode_text",
+}
+
+
+def __getattr__(name):
+    exported_name = _STREAMING_LAZY_EXPORTS.get(name)
+    if exported_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from . import streaming as _streaming
+
+    return getattr(_streaming, exported_name)
+
+
+def _make_streaming_decoder(self, **kwargs):
+    return StreamingDecoder(self, **kwargs)
+
+
+def _stream_decode(self, segments, **kwargs):
+    return stream_decode(self, segments, **kwargs)
+
+
+SentencePieceProcessor.StreamingDecoder = _make_streaming_decoder
+SentencePieceProcessor.StreamDecoder = _make_streaming_decoder
+SentencePieceProcessor.IncrementalDecoder = _make_streaming_decoder
+SentencePieceProcessor.StreamingDetokenizer = _make_streaming_decoder
+SentencePieceProcessor.IncrementalDetokenizer = _make_streaming_decoder
+SentencePieceProcessor.streaming_decoder = _make_streaming_decoder
+SentencePieceProcessor.stream_decoder = _make_streaming_decoder
+SentencePieceProcessor.stream_decode = _stream_decode
+
+
+__all__ = [
+    "SentencePieceProcessor",
+    "SentencePieceTrainer",
+    "SentencePieceNormalizer",
+    "ThreadPool",
+    "ConvertToFlatbuffer",
+    "SetRandomGeneratorSeed",
+    "SetMinLogLevel",
+    "SetNBestTimeout",
+    "SetDataDir",
+    "convert_to_flatbuffer",
+    "set_random_generator_seed",
+    "set_min_log_level",
+    "set_nbest_timeout",
+    "set_data_dir",
+    "StreamingDecoder",
+    "StreamingSentencePieceDecoder",
+    "StreamDecoder",
+    "IncrementalDecoder",
+    "StreamingDetokenizer",
+    "IncrementalDetokenizer",
+    "StreamChunk",
+    "StreamingChunkList",
+    "stream_decode",
+    "stream_decode_text",
+    "DEFAULT_MAX_PENDING_PIECES",
+]
