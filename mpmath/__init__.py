@@ -9,6 +9,16 @@ from .usertools import monitor, timing
 from .ctx_fp import FPContext
 from .ctx_mp import MPContext
 from .ctx_iv import MPIntervalContext
+from .calculus.refinement import (
+    DEFAULT_GRID_WIDTHS,
+    MAX_EVALUATION_LEVELS,
+    RefinementCertificate,
+    RefinementDecision,
+    certify_independent_difference,
+    certify_paired_difference,
+    certify_refinement_difference,
+    student_t_critical,
+)
 
 fp = FPContext()
 mp = MPContext()

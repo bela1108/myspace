@@ -2,6 +2,7 @@ from . import calculus
 # XXX: hack to set methods
 from . import approximation
 from . import differentiation
+from . import refinement
 from . import extrapolation
 from . import polynomials
 from . import fft
