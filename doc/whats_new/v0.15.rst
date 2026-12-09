@@ -14,6 +14,13 @@ Bug fixes
 Enhancements
 ............
 
+- Add :class:`~imblearn.under_sampling.ShardedTomekLinks` and
+  :func:`~imblearn.under_sampling.sharded_tomek_links` for order-independent
+  sharded Tomek-link cleaning.  The implementation keeps original sample IDs,
+  applies the same class-retention strategies as :class:`TomekLinks`, resolves
+  distance ties by stable identifier order, and uses bounded distance blocks
+  for sparse high-dimensional inputs.
+
 Compatibility
 .............
 

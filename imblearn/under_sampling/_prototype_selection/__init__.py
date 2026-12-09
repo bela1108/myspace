@@ -24,6 +24,13 @@ from imblearn.under_sampling._prototype_selection._one_sided_selection import (
 from imblearn.under_sampling._prototype_selection._random_under_sampler import (
     RandomUnderSampler,
 )
+from imblearn.under_sampling._prototype_selection._sharded_tomek_links import (
+    Shard,
+    ShardedTomekLinks,
+    ShardedTomekResult,
+    merge_shards,
+    sharded_tomek_links,
+)
 from imblearn.under_sampling._prototype_selection._tomek_links import TomekLinks
 
 __all__ = [
@@ -31,6 +38,11 @@ __all__ = [
     "InstanceHardnessThreshold",
     "NearMiss",
     "TomekLinks",
+    "Shard",
+    "ShardedTomekLinks",
+    "ShardedTomekResult",
+    "merge_shards",
+    "sharded_tomek_links",
     "EditedNearestNeighbours",
     "RepeatedEditedNearestNeighbours",
     "AllKNN",

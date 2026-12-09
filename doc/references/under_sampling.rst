@@ -45,3 +45,10 @@ Prototype selection
    OneSidedSelection
    RandomUnderSampler
    TomekLinks
+   ShardedTomekLinks
+
+The :class:`ShardedTomekLinks` helper accepts shards with original identifiers,
+computes the global reciprocal-neighbor decision in bounded distance blocks,
+and returns retained rows sorted by those identifiers.  The lower-level
+:func:`~imblearn.under_sampling.sharded_tomek_links` function and
+:class:`~imblearn.under_sampling.Shard` are also available.

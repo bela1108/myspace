@@ -14,7 +14,12 @@ from imblearn.under_sampling._prototype_selection import (
     OneSidedSelection,
     RandomUnderSampler,
     RepeatedEditedNearestNeighbours,
+    Shard,
+    ShardedTomekLinks,
+    ShardedTomekResult,
     TomekLinks,
+    merge_shards,
+    sharded_tomek_links,
 )
 
 __all__ = [
@@ -23,6 +28,11 @@ __all__ = [
     "InstanceHardnessThreshold",
     "NearMiss",
     "TomekLinks",
+    "Shard",
+    "ShardedTomekLinks",
+    "ShardedTomekResult",
+    "merge_shards",
+    "sharded_tomek_links",
     "EditedNearestNeighbours",
     "RepeatedEditedNearestNeighbours",
     "AllKNN",
