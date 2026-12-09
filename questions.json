@@ -1,0 +1,122 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-027",
+    "original_repo_url": "https://github.com/openopt/copt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/1a586731e00cd2d448b5368b88c49d3d8a232678",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, COPT, NumPy, SciPy, Numba",
+    "prompt_sha256": "6606843b5ce9e07293b73f98a5af77b17339d1a54118e24ac41319f7198ec84d",
+    "user_prompt": "逻辑回归的 Newton 步进拿一份请求跑不一致，两次梯度之间量出来的改变量和二阶接口给的方向能差到 7，截距那项倒很接近。对含截距和正则的稀疏输入，前向、梯度和二阶方向结果要在统一口径下可以差分复核，换成三个不等大的训练片时给到同一组方向，相对误差小于 1e-6。6 万行、36 列、每行约 7 个有效值，连续请求 24 个方向，预热后的额外峰值小于 5 MiB，不能把每片扩成稠密 Hessian。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-028",
+    "original_repo_url": "https://github.com/openopt/copt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/1a586731e00cd2d448b5368b88c49d3d8a232678",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, COPT, NumPy, SciPy, Numba",
+    "prompt_sha256": "db5dcb4ac85b5e051fd3da94460e0a14c9a384640fa3c3be45ea418d2c94fd0d",
+    "user_prompt": "离线蒸馏有几份 logit 特别大，报表的损失突然变成 NaN，同一份梯度却有正常的小数。矛盾软标签和低权样本不能因为预测极端就一起丢掉。希望聚合出的目标值和梯度与可表示的高精度参考都对上，极小但有效的惩罚也要保留，分批累积时有效质量的口径一致。拿 20 万行对照，常见幅度下的处理时间不能超过现有实现的 1.2 倍，异常高幅值下合法项的相对误差小于 1e-9。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-029",
+    "original_repo_url": "https://github.com/openopt/copt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/1a586731e00cd2d448b5368b88c49d3d8a232678",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, COPT, NumPy, SciPy, Numba",
+    "prompt_sha256": "b31cb60581f90d0eecbb7f18347a9062cd7cfa04113f7a8cbf3e999bae2837b5",
+    "user_prompt": "特征长条被切七段以后，分段平滑在切口多了几个不存在的变点，整条求解的目标要低一些，反复加大单段迭代也没消掉。希望已有样本顺序保持，拆成任意长度再拼的目标及样本结果分别对齐整条参考，长平台跨过几个分片、紧贴切口的真实阶跃和最后的短段都要检查。对 18 万点、分片最多 4096 点的输入，结果误差小于 1e-6，输入输出之外的工作峰值低于 3 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-030",
+    "original_repo_url": "https://github.com/scikit-learn-contrib/hdbscan",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/74350b1c92e2633ce850e239d81d1cb81dc246cf",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, HDBSCAN, NumPy, Cython",
+    "prompt_sha256": "3c0377125d25d3c441f620de5783736956add079693f92814ce576caa02c257f",
+    "user_prompt": "拿训练行做回放，标签对得上，同一个 ID 的成员强度却最高差 0.14。回放行有正式身份，新到的数据可能恰好取相同坐标，必须能区分。批预测中的旧 ID 要和当初的训练结果对齐，没见过的 ID 仍按预测规则处理。模型刚换过快照时，混着两个版本回放也要能复核每条强度。取训练 1,600 样本和 1,300 条回放/新样本混合请求，普通新样本的吞吐最多降低 15%，不要用重新拟合解决一次预测。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-031",
+    "original_repo_url": "https://github.com/PyWavelets/pywt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/a259c13f47d47e1143d5ad570e07a986c249adb5",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, PyWavelets, NumPy, Cython",
+    "prompt_sha256": "7fc0e6f4ed275872a39341d0792a9750c2e059882efe0d43d33b3eab5bf40a0e",
+    "user_prompt": "一条 144,001 点的特征分三段做小波分解，拼起来两个子带的长度都没问题，详情系数却差到 1.5 以上，解回去也对不上样本。要求奇偶混合分段、两级及以上分解、不同合法边界设置下，正向子带和逆向样本都能和不分段的结果对照，相同的子带编号必须一直指同一采样位置。双精度小样逐项误差小于 1e-10，长条一遍读入，剩余工作空间上限 1.5 MiB，输出可分段消费。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-032",
+    "original_repo_url": "https://github.com/zarr-developers/zarr-python",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/4242af5f84365c24d70778eee5c52a01f83ec48d",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Zarr, NumPy, Numcodecs",
+    "prompt_sha256": "5ce199117a61bcb3101f7d860c351e9eb56265b248610ec68598d8486a63b47a",
+    "user_prompt": "量化归档进推理前处理时，有一条原本是缺测，读回来成了 0.58，另外几条正常大值还在另一端冒出来。请按同一批次的尺度约定复原物理输入，区分可表示值、需另行处理的有效极值和真正缺测。普通值的反量化误差小于半格再加 1e-5，换样本顺序和不同存档切法结果一致。85,000 个元素的对照里，额外表示开销不超过原 16 位量化体积的 12%，并验证缺测和大量正常值相邻时不会误判。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-033",
+    "original_repo_url": "https://github.com/zarr-developers/zarr-python",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/4242af5f84365c24d70778eee5c52a01f83ec48d",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Zarr, NumPy, Numcodecs",
+    "prompt_sha256": "0c03fe7841d14e25dd5b17ebecc4437c712c51cbc0d21ea95d79bcb327961c3f",
+    "user_prompt": "两个校正 worker 给同一批向量写不同列，一个补偶数列，一个补奇数列，最后 98,304 个值只改成了 49,152 个，训练读取还以为这一批完整。需要一致的提交状态，两次更新交错、某个 worker 失败后重试、读者同时拉取下一批时，已经承诺的向量要和顺序参考逐项相同，重跑不叠加校正。独立块无共享时，8,192 行规模并行写入吞吐要保持已有路径的 80% 以上，单个块的冲突不应把无关批全挡住。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-034",
+    "original_repo_url": "https://github.com/msgpack/msgpack-python",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/4ee3be5d40ed1e3ee30a44cc406d43f0bb8ea3dc",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "流式 Parser 任意切分状态机",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, msgpack, Cython",
+    "prompt_sha256": "43fd0fb4f8490942b04132211fd31940e03c77ac9fba3fc090deb4597b5c09c9",
+    "user_prompt": "离线推理录包里有种 MessagePack 响应，里面一个扩展值带了 120 万个 float32。接收端等最后一个字节才交出第一组数，峰值还多用十几兆。希望任意切点都能分段交付成批数值，浮点切在半个元素、两个扩展值连续来和尾部标记缺失时，样本数、内容和最终状态都能逐条核对。每个消费批至多 4,096 个值，看到够一批的字节后再读不超过一个网络块就须可消费，预热后的额外内存低于 768 KiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-035",
+    "original_repo_url": "https://github.com/lmcinnes/pynndescent",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/219aa984019acdb6c66ab83ce3c597a8cbcb61ad",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, PyNNDescent, Numba, NumPy",
+    "prompt_sha256": "5944592f1c91fed96ac2b5951101074a5d62c9e5592960f0eedafebb3f3c54f4",
+    "user_prompt": "检索的两份分布只改了计量单位，从 0.19056 的距离跳到了 0.69305，排序把两条本来相近的候选推开了。每条输入可以有独立量纲，零质量支持和真正没证据的空分布要有可区分的结果，互换输入和补空桶都不得改变有证据的双侧结果，绝对误差小于 1e-10。每条 12 万槽、至多 64 个有效值，批量打 200 对时额外工作内存小于 6 MiB，保持原本的稠密调用也可用。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-036",
+    "original_repo_url": "https://github.com/lmcinnes/umap",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/10a57d44f8c7072e2ec4a97b05d75152ad25ca34",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, UMAP, PyNNDescent, Numba, NumPy",
+    "prompt_sha256": "3ae64a89022c7bba96dfde839248c59b9dae3e3bc85ff6c433e5308eb82d081d",
+    "user_prompt": "检索特征的邻域计算单查时半径只有 0.00062，混进另一批距离大很多的查询，原来这一行变成了 3.10。需要从最终邻接权来看，对同一组近邻距离分别单查、重排或混入别的请求，权重、连接数和绝对距离的排序都要对齐，正常的同组更换范围仍然应改变本组结果。19,000 行、每行七个近邻，同批有四个量纲相差上万的来源，P95 不超过当前全向量路径的 1.25 倍，权重最大误差小于 1e-7。"
+  }
+]
