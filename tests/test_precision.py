@@ -1,0 +1,223 @@
+import functools
+from unittest.mock import patch
+
+import mersenne
+import naive
+import numpy as np
+import numpy.testing as npt
+import pytest
+from numba import cuda
+
+from stumpy import config, core, rng, sdp
+
+if cuda.is_available():
+    from stumpy.gpu_stump import gpu_stump
+else:  # pragma: no cover
+    from stumpy.core import _gpu_stump_dnf as gpu_stump  # noqa: F401
+
+from stumpy.snippets import _get_all_profiles, snippets
+
+try:
+    from numba.errors import NumbaPerformanceWarning
+except ModuleNotFoundError:
+    from numba.core.errors import NumbaPerformanceWarning
+
+TEST_THREADS_PER_BLOCK = 10
+
+
+def test_mpdist_snippets_s():
+    # This test function raises an error if the distance between
+    # a subsequence (of length `s`) and itelf becomes non-zero
+    # in the performant version. Fixing this loss-of-precision can
+    # result in this test being passed.
+    state = mersenne.seed_to_state(0)
+    with rng.fix_state(state):
+        T = rng.RNG.uniform(-1000, 1000, [64]).astype(np.float64)
+        m = 10
+        k = 3
+        s = 3
+
+        (
+            ref_snippets,
+            ref_indices,
+            ref_profiles,
+            ref_fractions,
+            ref_areas,
+            ref_regimes,
+        ) = naive.mpdist_snippets(T, m, k, s=s)
+        (
+            cmp_snippets,
+            cmp_indices,
+            cmp_profiles,
+            cmp_fractions,
+            cmp_areas,
+            cmp_regimes,
+        ) = snippets(T, m, k, s=s)
+
+        npt.assert_allclose(
+            cmp_fractions, ref_fractions, atol=1.5 * 10**-config.STUMPY_TEST_PRECISION
+        )
+
+
+def test_distace_profile():
+    # This test function raises an error when the distance profile between
+    # the query `Q = T[i: i+m]`  and `T` becomes non-zero at index `i`.
+    T = rng.RNG.rand(64)
+    m = 3
+    T, M_T, Σ_T, T_subseq_isconstant = core.preprocess(T, m)
+
+    for i in range(len(T) - m + 1):
+        Q = T[i : i + m]
+        ref_D = naive.distance_profile(Q, T, m)
+        cmp_D = core.mass(
+            Q, T, M_T=M_T, Σ_T=Σ_T, T_subseq_isconstant=T_subseq_isconstant, query_idx=i
+        )
+
+        npt.assert_allclose(cmp_D, ref_D, atol=1.5e-07)
+
+
+def test_calculate_squared_distance():
+    # This test function raises an error if the distance between a subsequence
+    # and another does not satisfy the symmetry property.
+    state = mersenne.seed_to_state(332)
+    with rng.fix_state(state):
+        T = rng.RNG.uniform(-1000.0, 1000.0, [64])
+        m = 3
+
+        T_subseq_isconstant = core.rolling_isconstant(T, m)
+        M_T, Σ_T = core.compute_mean_std(T, m)
+
+        n = len(T)
+        k = n - m + 1
+        for i in range(k):
+            for j in range(k):
+                QT_i = sdp._njit_sliding_dot_product(T[i : i + m], T)
+                dist_ij = core._calculate_squared_distance(
+                    m,
+                    QT_i[j],
+                    M_T[i],
+                    Σ_T[i],
+                    M_T[j],
+                    Σ_T[j],
+                    T_subseq_isconstant[i],
+                    T_subseq_isconstant[j],
+                )
+
+                QT_j = sdp._njit_sliding_dot_product(T[j : j + m], T)
+                dist_ji = core._calculate_squared_distance(
+                    m,
+                    QT_j[i],
+                    M_T[j],
+                    Σ_T[j],
+                    M_T[i],
+                    Σ_T[i],
+                    T_subseq_isconstant[j],
+                    T_subseq_isconstant[i],
+                )
+
+                cmp_distance_difference = dist_ij - dist_ji
+                ref_distance_difference = 0.0
+
+                npt.assert_allclose(
+                    cmp_distance_difference, ref_distance_difference, atol=1.5e-14
+                )
+
+
+@pytest.mark.parametrize(
+    "seed, m, k, s",
+    [(2135137202, 10, 3, 3), (2636, 9, 3, 3), (332, 10, 3, 3), (1615, 10, 3, 3)],
+)
+def test_snippets(seed, m, k, s):
+    state = mersenne.seed_to_state(seed)
+    with rng.fix_state(state):
+        T = rng.RNG.uniform(-1000, 1000, [64]).astype(np.float64)
+        isconstant_custom_func = functools.partial(
+            naive.isconstant_func_stddev_threshold, quantile_threshold=0.05
+        )
+        D = _get_all_profiles(
+            T,
+            m,
+            s=s,
+            mpdist_T_subseq_isconstant=isconstant_custom_func,
+        )
+        (
+            ref_snippets,
+            ref_indices,
+            ref_profiles,
+            ref_fractions,
+            ref_areas,
+            ref_regimes,
+        ) = naive.mpdist_snippets(
+            T,
+            m,
+            k,
+            s=s,
+            mpdist_T_subseq_isconstant=isconstant_custom_func,
+            D=D,
+        )
+
+        (
+            cmp_snippets,
+            cmp_indices,
+            cmp_profiles,
+            cmp_fractions,
+            cmp_areas,
+            cmp_regimes,
+        ) = snippets(T, m, k, s=s, mpdist_T_subseq_isconstant=isconstant_custom_func)
+
+        npt.assert_allclose(
+            cmp_snippets, ref_snippets, atol=1.5 * 10**-config.STUMPY_TEST_PRECISION
+        )
+        npt.assert_allclose(
+            cmp_indices, ref_indices, atol=1.5 * 10**-config.STUMPY_TEST_PRECISION
+        )
+        npt.assert_allclose(
+            cmp_profiles, ref_profiles, atol=1.5 * 10**-config.STUMPY_TEST_PRECISION
+        )
+        npt.assert_allclose(
+            cmp_fractions, ref_fractions, atol=1.5 * 10**-config.STUMPY_TEST_PRECISION
+        )
+        npt.assert_allclose(
+            cmp_areas, ref_areas, atol=1.5 * 10**-config.STUMPY_TEST_PRECISION
+        )
+        npt.assert_allclose(cmp_regimes, ref_regimes, atol=1.5e-07)
+
+
+@pytest.mark.filterwarnings("ignore", category=NumbaPerformanceWarning)
+@patch("stumpy.config.STUMPY_THREADS_PER_BLOCK", TEST_THREADS_PER_BLOCK)
+def test_distance_symmetry_property_in_gpu():
+    if not cuda.is_available():  # pragma: no cover
+        pytest.skip("Skipping Tests No GPUs Available")
+
+    # This test function raises an error if the distance between a subsequence
+    # and another one does not satisfy the symmetry property.
+    state = mersenne.seed_to_state(332)
+    with rng.fix_state(state):
+        T = rng.RNG.uniform(-1000.0, 1000.0, [64])
+        m = 3
+
+        i, j = 2, 10
+        # M_T, Σ_T = core.compute_mean_std(T, m)
+        # Σ_T[i] is `650.912209452633`
+        # Σ_T[j] is `722.0717285148525`
+
+        # This test raises an error if arithmetic operation in ...
+        # ... `gpu_stump._compute_and_update_PI_kernel` does not
+        # generate the same result if values of variable for mean and std
+        # are swapped.
+
+        T_A = T[i : i + m]
+        T_B = T[j : j + m]
+
+        mp_AB = gpu_stump(T_A, m, T_B)
+        mp_BA = gpu_stump(T_B, m, T_A)
+
+        d_ij = mp_AB[0, 0]
+        d_ji = mp_BA[0, 0]
+
+        cmp_distance_difference = d_ij - d_ji
+        ref_distance_difference = 0.0
+
+        npt.assert_allclose(
+            cmp_distance_difference, ref_distance_difference, atol=1.5e-15
+        )
