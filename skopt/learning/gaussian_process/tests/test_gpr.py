@@ -9,7 +9,12 @@ from scipy import optimize
 
 from skopt.learning import GaussianProcessRegressor
 from skopt.learning.gaussian_process.gpr import _param_for_white_kernel_in_Sum
-from skopt.learning.gaussian_process.kernels import RBF, Matern, WhiteKernel
+from skopt.learning.gaussian_process.kernels import (
+    RBF,
+    ConstantKernel,
+    Matern,
+    WhiteKernel,
+)
 
 rng = np.random.RandomState(0)
 X = rng.randn(5, 5)
@@ -138,3 +143,65 @@ def test_gpr_handles_similar_points():
     model = GaussianProcessRegressor()
     # this fails if singular matrix is not handled
     model.fit(X, y)
+
+
+@pytest.mark.fast_test
+def test_predict_batch_matches_per_point_and_preserves_order():
+    rng = np.random.RandomState(0)
+    X = rng.randn(20, 3)
+    y = rng.randn(20)
+    X_query = rng.randn(50, 3)
+    X_query[:5] = X[:5]
+    perm = rng.permutation(len(X_query))
+    X_query = X_query[perm]
+
+    gpr = GaussianProcessRegressor(rbf, random_state=0).fit(X, y)
+    mean, std = gpr.predict(X_query, return_std=True)
+
+    mean_loop = []
+    std_loop = []
+    for point in X_query:
+        point_mean, point_std = gpr.predict(point.reshape(1, -1), return_std=True)
+        mean_loop.append(point_mean[0])
+        std_loop.append(point_std[0])
+
+    assert_array_almost_equal(mean, mean_loop)
+    assert_array_almost_equal(std, std_loop)
+
+
+@pytest.mark.fast_test
+def test_predict_batch_does_not_zero_near_duplicate_variance():
+    rng = np.random.RandomState(0)
+    X = rng.rand(30, 2)
+    y = rng.rand(30)
+    for i in range(5):
+        X[2 * i + 1] = X[2 * i]
+
+    gpr = GaussianProcessRegressor(
+        ConstantKernel(1.0, constant_value_bounds="fixed")
+        * RBF(1.0, length_scale_bounds="fixed"),
+        alpha=1e-10,
+        optimizer=None,
+    ).fit(X, y)
+    mean, var = gpr.predict(X, return_var=True)
+
+    assert np.all(np.isfinite(mean))
+    assert np.all(np.isfinite(var))
+    assert np.all(var > 0)
+
+
+@pytest.mark.fast_test
+def test_predict_batch_selected_covariance_matches_full_covariance():
+    rng = np.random.RandomState(0)
+    X = rng.randn(20, 3)
+    y = rng.randn(20)
+    X_query = rng.randn(8, 3)
+    pairs = np.array([[0, 1], [2, 5], [7, 7]])
+
+    gpr = GaussianProcessRegressor(rbf + wk, random_state=0).fit(X, y)
+    _, covariance = gpr.predict(X_query, return_cov=True)
+    _, _, selected = gpr.predict(X_query, return_var=True, cov_indices=pairs)
+
+    assert_array_almost_equal(
+        selected, [covariance[0, 1], covariance[2, 5], covariance[7, 7]]
+    )
