@@ -1,0 +1,98 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-064",
+    "original_repo_url": "https://github.com/tinygrad/tinygrad",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/e08ec9435de33f0ac6a34a25f0597efee59141d3",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, tinygrad, NumPy, C",
+    "prompt_sha256": "29a5827b01b97a7d2ef96de78a3f965ed3885e9d6f2ef56f4b1161e2c4c90ee1",
+    "user_prompt": "训练输出给每个位置留一份对数前缀统计，CPU 版到 4,600 个位置就明显变慢，显存不用，进程也涨了十几兆。希望跨批切点还能维持同一条前缀的历史，极小输入、前导空值、非连续布局、前向结果和可微行的反向贡献都和参考对得上，不能把空值改成普通的零概率值。用 4,600 位置的 CPU 负载预热后测，工作内存小于 8 MiB，重复调用耗时中位数低于原路径的 50%，float32 的有效前缀最大误差小于 8e-5。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-065",
+    "original_repo_url": "https://github.com/tinygrad/tinygrad",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/e08ec9435de33f0ac6a34a25f0597efee59141d3",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, tinygrad, NumPy, C",
+    "prompt_sha256": "c50049926f5c9f76009a0543f6184473acde297e2dc963ca6defa406dd5d53a5",
+    "user_prompt": "时序分类合批推理后，有几条短序列的状态差了 0.23 左右，单条算和把它补到同批长度不一样。请让每条序列在自己的有效步终止，分片接着处理时按原 ID 恢复状态，后端训练用到的两个携带量以及输入、参数梯度与独立短序列参考对齐。640 条最多 94 步，混有空和只一步的序列，梯度误差小于 1e-5，预热后额外峰值低于逐项保留所有完整时间步图的 60%。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-066",
+    "original_repo_url": "https://github.com/ljvmiranda921/pyswarms",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/e2d1a753bcf90993889d31e3c7ab02b1bc26389b",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, PySwarms, NumPy, SciPy",
+    "prompt_sha256": "ce7eaf21af2eb8f827e5893ab1ddee9d5ae0b876f2ea21703b10e6519e0702d2",
+    "user_prompt": "训练调参收回几个失败试验后，粒子的最佳记录里反倒出现一批负无穷，另一些旧 NaN 再也刷不掉。候选有稳定 ID 和评价代次，迟到结果、失败重试和合法负分要有不同影响，已确认最优分数及其参数组合要一起更新，重复返回不增加一次更新。6.6 万个 32 维候选的压力测试里，含失败的批次也要和单条可核对的参考吻合，额外工作峰值低于 8 MiB，不计输入和最终输出向量。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-067",
+    "original_repo_url": "https://github.com/ljvmiranda921/pyswarms",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/e2d1a753bcf90993889d31e3c7ab02b1bc26389b",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, PySwarms, NumPy, SciPy",
+    "prompt_sha256": "436865b5790bfe84623a58db34554274690e908b0b19ff479b73cacd5ca95c9f",
+    "user_prompt": "调参跑到一半停了一次，恢复后惯性权重从 0.25 跳回 0.54，后面的两套系数也不再跟之前的轨迹接得上。希望续跑能按当初确认的计划复现每个试验点，多套参数各自更新不互相重置，临时延长预算时已交付的位置仍可回查，新剩余计划也要能保存再续。用 1.5 万试验点和三条不同更新曲线做交错恢复，结果逐项比对独立参考，恢复时重算的历史位置不超过 32 个。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-068",
+    "original_repo_url": "https://github.com/dottxt-ai/outlines",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/f3c7d1f75dd15eecd32971de15e2dce0bfcfa985",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Outlines, NumPy, outlines-core (Rust)",
+    "prompt_sha256": "edafdb175706889b267f84d47b08ffd437713298934bf2c62415792fbb57634b",
+    "user_prompt": "做约束生成有个可复现问题，候选 A 和 B 先各走合法路径，调整了 beam 的行次序后，下一步没改 token 却被报成非法。要求每个候选按自己的当前历史给出和单条前缀参考相同的可选 token 集合，剪掉、复制分支、回退几步再续以及本批变宽变窄都可恢复，已经结束的候选不能再被推进。测试 3,200 个短候选，重排行不能每步扫描整个历史，额外工作区小于 6 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-069",
+    "original_repo_url": "https://github.com/dottxt-ai/outlines",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/f3c7d1f75dd15eecd32971de15e2dce0bfcfa985",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, Outlines, NumPy, outlines-core (Rust)",
+    "prompt_sha256": "9d9bbcbd8837dede0f880949724c02b5634ecb9e8895916d502b0f0fe58cb48d",
+    "user_prompt": "模型为了少分配，把一排初始分数共享给一批候选，约束过滤一进原生路径就报只读数组错误。需要接受只读广播和步长不连续的输入，原始分数仍可被其他请求使用，各候选输出只遮掉自己不允许的 token，原来允许位置的分数与独立参考逐项相同。用 4.8 万行及多种共享关系测试，预热后额外峰值低于 4 MiB，原生过滤时间低于当前连续可写路径的 60%。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-070",
+    "original_repo_url": "https://github.com/guidance-ai/guidance",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/86004adee32ea54c3dcd700bfdbcb469cd7e20ff",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "流式 Parser 任意切分状态机",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Guidance, llguidance",
+    "prompt_sha256": "95864a9d09da3842d33f3d6f92bc78c0b6d8f130906009ebe976afd398a959c2",
+    "user_prompt": "约束生成接住的一份正常参数有四千多字节，代理整块发会在约第 998 字节报错，改送小块以后反而能正确完成。希望给什么切分都能得到同样的匹配、捕获和剩余合法字符，句尾少一个终止字节时不提前发布完整结果，补回来后可以续上，不能重复发布前面已经确认的捕获，非 ASCII 内容也能还原。连续送 400 份同量级参数，已交付的内容不会一直留在解析工作区，峰值控制在 2 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-071",
+    "original_repo_url": "https://github.com/cgohlke/tifffile",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/215b802222ce6904ffe2c695925aefd801e9f0cb",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, tifffile, NumPy, native tile decoding",
+    "prompt_sha256": "01326312f47395cb92fff9c7ac89bb347cc326dc1c950d4248ff1521073d94f8",
+    "user_prompt": "训练只抽四通道图里零散的几个小区域，当前为了拿两张 31×29 的块，先把约 29 MB 的原图展开了。输出要求按请求给的通道次序和坐标返回，右下角被裁开的 tile、重复窗口、交叠窗口的值都须逐点等于完整解码参考。以 1,903×1,903 四通道的普通 tiled TIFF 集测 48 个分散请求，工作峰值小于 4 MiB，重复取相邻部分时不能按请求重复读所有相关块。"
+  }
+]
