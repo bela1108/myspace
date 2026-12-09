@@ -118,7 +118,7 @@ class TestGPUPathOnCPU(unittest.TestCase):
         saved = (_mh.cp, _mh._GPU_OK_CACHE)
         _mh.cp, _mh._GPU_OK_CACHE = cp_module, gpu_cache
         try:
-            data = _make_data(500)
+            data = _make_data(_mh._BATCH_CHUNK_SIZE + 37)
             results = {}
             for scheme in SCHEMES:
                 m = MinHash(num_perm=128, seed=3, scheme=scheme, gpu_mode="always")
@@ -130,7 +130,7 @@ class TestGPUPathOnCPU(unittest.TestCase):
 
     def test_gpu_branch_matches_cpu_all_schemes(self):
         gpu = self._run_with_shim(self._shim(), True)
-        data = _make_data(500)
+        data = _make_data(_mh._BATCH_CHUNK_SIZE + 37)
         for scheme in SCHEMES:
             m_cpu = MinHash(num_perm=128, seed=3, scheme=scheme, gpu_mode="disable")
             m_cpu.update_batch(data)
@@ -144,5 +144,26 @@ class TestGPUPathOnCPU(unittest.TestCase):
         bad.uint32 = np.uint64  # affine32 caches wrongly built as uint64
         gpu = self._run_with_shim(bad, True)
         m_cpu = MinHash(num_perm=128, seed=3, scheme="affine32", gpu_mode="disable")
-        m_cpu.update_batch(_make_data(500))
+        m_cpu.update_batch(_make_data(_mh._BATCH_CHUNK_SIZE + 37))
         self.assertFalse(np.array_equal(m_cpu.hashvalues, gpu["affine32"]))
+
+    def test_gpu_branch_failure_leaves_signature_unchanged(self):
+        saved = (_mh.cp, _mh._GPU_OK_CACHE, _mh._BATCH_CHUNK_SIZE)
+        _mh.cp, _mh._GPU_OK_CACHE, _mh._BATCH_CHUNK_SIZE = self._shim(), True, 4
+        try:
+            sketch = MinHash(num_perm=16, seed=3, scheme="affine32", gpu_mode="always")
+            sketch.update_batch(_make_data(4))
+            expected = sketch.digest().copy()
+            failing_token = _make_data(10)[-1]
+
+            def failing_hash(value):
+                if value == failing_token:
+                    raise RuntimeError("invalid legal feature range")
+                return hash(value) & 0xFFFFFFFF
+
+            sketch.hashfunc = failing_hash
+            with self.assertRaisesRegex(RuntimeError, "invalid legal feature range"):
+                sketch.update_batch(_make_data(10))
+            self.assertTrue(np.array_equal(sketch.digest(), expected))
+        finally:
+            _mh.cp, _mh._GPU_OK_CACHE, _mh._BATCH_CHUNK_SIZE = saved

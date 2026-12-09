@@ -1,4 +1,5 @@
 import pickle
+import tracemalloc
 import unittest
 
 import numpy as np
@@ -135,6 +136,79 @@ class TestMinHash(unittest.TestCase):
         m2, m3 = minhash.MinHash.bulk(b, **kwargs)
         self.assertTrue(np.array_equal(m1.hashvalues, m2.hashvalues))
         self.assertTrue(np.array_equal(m1.hashvalues, m3.hashvalues))
+
+
+@pytest.mark.parametrize("scheme", ["legacy", "affine32", "affine64"])
+@pytest.mark.parametrize("num_perm", [1, 32, 256])
+@pytest.mark.parametrize("size", [0, 1, minhash._BATCH_CHUNK_SIZE - 1, minhash._BATCH_CHUNK_SIZE,
+                                  minhash._BATCH_CHUNK_SIZE + 1, minhash._BATCH_CHUNK_SIZE * 2 + 3])
+def test_update_batch_matches_itemwise_for_iterators_and_chunk_boundaries(scheme, num_perm, size):
+    data = list(range(size))
+
+    itemwise = minhash.MinHash(num_perm=num_perm, seed=11, scheme=scheme, hashfunc=fake_hash_func)
+    for value in data[: max(size // 3, 0)]:
+        itemwise.update(value)
+
+    batched = minhash.MinHash(num_perm=num_perm, seed=11, scheme=scheme, hashfunc=fake_hash_func)
+    batched.update_batch(iter(data[: max(size // 3, 0)]))
+    for value in data[max(size // 3, 0) :]:
+        itemwise.update(value)
+    batched.update_batch(iter(data[max(size // 3, 0) :]))
+
+    assert batched.digest().dtype == itemwise.digest().dtype
+    assert np.array_equal(batched.digest(), itemwise.digest())
+
+
+def test_update_batch_consumes_iterator_lazily_in_chunks(monkeypatch):
+    chunk_sizes = []
+    original_chunked = minhash._chunked
+
+    def recording_chunked(values, chunk_size=minhash._BATCH_CHUNK_SIZE):
+        for chunk in original_chunked(values, chunk_size):
+            chunk_sizes.append(len(chunk))
+            yield chunk
+
+    monkeypatch.setattr(minhash, "_chunked", recording_chunked)
+    sketch = minhash.MinHash(num_perm=8, seed=3, hashfunc=fake_hash_func)
+    data = range(minhash._BATCH_CHUNK_SIZE * 2 + 5)
+
+    sketch.update_batch(data)
+
+    assert chunk_sizes == [minhash._BATCH_CHUNK_SIZE, minhash._BATCH_CHUNK_SIZE, 5]
+
+
+def test_update_batch_failure_leaves_published_signature_unchanged(monkeypatch):
+    monkeypatch.setattr(minhash, "_BATCH_CHUNK_SIZE", 4)
+    sketch = minhash.MinHash(num_perm=8, seed=3, hashfunc=fake_hash_func)
+    sketch.update_batch([100, 101, 102, 103])
+    expected = sketch.digest().copy()
+
+    def failing_hash(value):
+        if value == 10:
+            raise RuntimeError("invalid legal feature range")
+        return value
+
+    sketch.hashfunc = failing_hash
+
+    with pytest.raises(RuntimeError, match="invalid legal feature range"):
+        sketch.update_batch(iter(range(12)))
+
+    assert np.array_equal(sketch.digest(), expected)
+
+
+@pytest.mark.parametrize("num_perm", [128, 256])
+def test_update_batch_keeps_temporary_python_memory_bounded(num_perm):
+    sketch = minhash.MinHash(num_perm=num_perm, seed=5, hashfunc=fake_hash_func)
+    data = range(200_000)
+
+    tracemalloc.start()
+    _current_before, peak_before = tracemalloc.get_traced_memory()
+    sketch.update_batch(data)
+    _current_after, peak_after = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    temporary_peak = peak_after - peak_before
+    assert temporary_peak < 16 * 1024 * 1024
 
 
 @pytest.mark.parametrize("scheme", ["legacy", "affine32", "affine64"])

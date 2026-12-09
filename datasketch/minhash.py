@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import warnings
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Iterator
 from typing import TYPE_CHECKING, Callable, Optional, Union
 
 try:
@@ -81,6 +81,10 @@ _SCHEME_CODES = {
 }
 _SCHEME_CODES_INV = {code: scheme for scheme, code in _SCHEME_CODES.items()}
 
+# Bounds the per-call temporary matrix in update_batch to roughly
+# _BATCH_CHUNK_SIZE * num_perm entries, regardless of the input size.
+_BATCH_CHUNK_SIZE = 1024
+
 # MurmurHash3 finalizer constants per width:
 # (shift1, multiplier1, shift2, multiplier2, shift3).
 _FMIX_CONSTANTS = {
@@ -106,6 +110,16 @@ def _fmix(hv, width: int):
     hv = hv ^ (hv >> s2)
     hv = hv * m2
     return hv ^ (hv >> s3)
+
+
+def _chunked(values: Iterable, chunk_size: int = _BATCH_CHUNK_SIZE) -> Iterator[list]:
+    """Yield fixed-size chunks without materializing the whole iterable."""
+    iterator = iter(values)
+    while True:
+        chunk = [item for _, item in zip(range(chunk_size), iterator)]
+        if not chunk:
+            return
+        yield chunk
 
 
 def _check_scheme_consistency(known: Optional[str], minhash) -> Optional[str]:
@@ -465,9 +479,20 @@ class MinHash:
                 'disable' : CPU
                 'detect'  : GPU if available else CPU
                 'always'  : GPU (error if unavailable)
+            - Inputs are consumed in fixed-size chunks, so iterators and
+            arbitrarily large batches use bounded temporary memory.
+            - Intermediate reductions stay private until every input has
+            been processed successfully, so an exception never publishes a
+            partially updated signature.
 
         Args:
             b (Iterable): Values to be hashed using the hash function specified.
+
+        Raises:
+            ValueError: If a hash function output does not fit the current
+                permutation scheme. The MinHash state is left unchanged.
+            RuntimeError: If ``gpu_mode='always'`` is set but no GPU backend
+                is available. The MinHash state is left unchanged.
 
         Examples:
             Basic usage with string values (default SHA1 hash, requires bytes):
@@ -489,14 +514,6 @@ class MinHash:
                 m.update_batch([b"token1", b"token2"])
 
         """
-        # Hash on CPU to preserve hashfunc semantics
-        hv_list = [self.hashfunc(_b) for _b in b]
-        # Optimization: empty batch is a no-op (preserves original behavior)
-        if not hv_list:
-            return
-
-        a, b = self.permutations
-
         # Decide backend
         use_gpu = False
         if self._gpu_mode == "always":
@@ -509,33 +526,46 @@ class MinHash:
             use_gpu = False
 
         if use_gpu:
-            # GPU path (keep indentation minimal as requested)
             self._ensure_gpu_caches()
-            if self.scheme == _SCHEME_LEGACY:
-                hv_gpu = cp.asarray(hv_list, dtype=cp.uint64).reshape(-1, 1)
-                phv_gpu = (hv_gpu * self._a_gpu + self._b_gpu) % cp.uint64(_mersenne_prime)
-                phv_gpu = cp.bitwise_and(phv_gpu, cp.uint64(_max_hash))
-            else:
-                # Validate and convert on CPU, then transfer to device.
-                hv_gpu = cp.asarray(self._hash_input_array(hv_list)).reshape(-1, 1)
-                hv_gpu = _fmix(hv_gpu, _SCHEME_WIDTHS[self.scheme])
-                phv_gpu = hv_gpu * self._a_gpu + self._b_gpu
             base_gpu = cp.asarray(self.hashvalues)
-            # column-wise min without extra vstack
-            col_min = cp.minimum(base_gpu, cp.min(phv_gpu, axis=0))
-            self.hashvalues = cp.asnumpy(col_min).astype(_SCHEME_DTYPES[self.scheme], copy=False)
+            working_gpu = base_gpu.copy()
+            saw_value = False
+            for hv_list in _chunked(b, _BATCH_CHUNK_SIZE):
+                # Hashing remains on CPU to preserve hashfunc semantics.
+                hv_list = [self.hashfunc(value) for value in hv_list]
+                if self.scheme == _SCHEME_LEGACY:
+                    hv_gpu = cp.asarray(hv_list, dtype=cp.uint64).reshape(-1, 1)
+                    phv_gpu = (hv_gpu * self._a_gpu + self._b_gpu) % cp.uint64(_mersenne_prime)
+                    phv_gpu = cp.bitwise_and(phv_gpu, cp.uint64(_max_hash))
+                else:
+                    # Validate and convert on CPU, then transfer one chunk to device.
+                    hv_gpu = cp.asarray(self._hash_input_array(hv_list)).reshape(-1, 1)
+                    hv_gpu = _fmix(hv_gpu, _SCHEME_WIDTHS[self.scheme])
+                    phv_gpu = hv_gpu * self._a_gpu + self._b_gpu
+                working_gpu = cp.minimum(working_gpu, cp.min(phv_gpu, axis=0))
+                saw_value = True
+            if saw_value:
+                self.hashvalues = cp.asnumpy(working_gpu).astype(_SCHEME_DTYPES[self.scheme], copy=False)
             return
 
-        # CPU path
-        if self.scheme == _SCHEME_LEGACY:
-            hv = np.array(hv_list, dtype=np.uint64, ndmin=2).T
-            phv = (hv * a + b) % _mersenne_prime
-            phv = np.bitwise_and(phv, _max_hash)
-        else:
-            hv = self._hash_input_array(hv_list).reshape(-1, 1)
-            hv = _fmix(hv, _SCHEME_WIDTHS[self.scheme])
-            phv = hv * a + b
-        self.hashvalues = np.minimum(self.hashvalues, phv.min(axis=0))
+        # CPU path. Keep a private working signature so an error from the
+        # hash function or dtype validation cannot publish partial results.
+        permutation_a, permutation_b = self.permutations
+        working = self.hashvalues.copy()
+        for values in _chunked(b, _BATCH_CHUNK_SIZE):
+            # Hash one bounded chunk at a time; iterators therefore never need
+            # a full N-element Python list of hash outputs.
+            hv_list = [self.hashfunc(value) for value in values]
+            if self.scheme == _SCHEME_LEGACY:
+                hv = np.array(hv_list, dtype=np.uint64, ndmin=2).T
+                phv = (hv * permutation_a + permutation_b) % _mersenne_prime
+                phv = np.bitwise_and(phv, _max_hash)
+            else:
+                hv = self._hash_input_array(hv_list).reshape(-1, 1)
+                hv = _fmix(hv, _SCHEME_WIDTHS[self.scheme])
+                phv = hv * permutation_a + permutation_b
+            working = np.minimum(working, phv.min(axis=0))
+        self.hashvalues = working
 
     def jaccard(self, other: MinHash) -> float:
         """Estimate the `Jaccard similarity`_ (resemblance) between the sets
