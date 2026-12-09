@@ -2,6 +2,8 @@ from copy import deepcopy
 import enum
 import json
 import sys
+from decimal import Decimal
+from math import gcd
 from typing import Dict, Hashable, List, Optional, Union, cast
 
 
@@ -245,7 +247,15 @@ def get_parser(
         else:
             raise Exception("Unsupported enum type " + str(value_schema.enum))
     elif value_schema.type == "integer":
-        return NumberParsingState(parsing_state, False)
+        return NumberParsingState(
+            parsing_state,
+            False,
+            minimum=value_schema.minimum,
+            maximum=value_schema.maximum,
+            exclusive_minimum=value_schema.exclusiveMinimum,
+            exclusive_maximum=value_schema.exclusiveMaximum,
+            multiple_of=value_schema.multipleOf,
+        )
     elif value_schema.type == "boolean":
         return StringParsingState(
             parsing_state,
@@ -261,7 +271,15 @@ def get_parser(
             require_closing_quote=False,
         )
     elif value_schema.type == "number":
-        return NumberParsingState(parsing_state, True)
+        return NumberParsingState(
+            parsing_state,
+            True,
+            minimum=value_schema.minimum,
+            maximum=value_schema.maximum,
+            exclusive_minimum=value_schema.exclusiveMinimum,
+            exclusive_maximum=value_schema.exclusiveMaximum,
+            multiple_of=value_schema.multipleOf,
+        )
     elif value_schema.type == "array":
         item_schema = value_schema.items or JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
         return ListParsingState(parsing_state, item_schema, value_schema.minItems, value_schema.maxItems)
@@ -435,22 +453,844 @@ class PrimitiveParsingState(BaseParsingState):
         return True
 
 
+class _NumberPrefix:
+    """A parsed (possibly incomplete) JSON number literal."""
+
+    __slots__ = (
+        "text",
+        "valid",
+        "sign",
+        "int_digits",
+        "has_dot",
+        "frac_digits",
+        "has_exp",
+        "exp_sign",
+        "exp_digits",
+    )
+
+    def __init__(
+        self,
+        text,
+        valid,
+        sign,
+        int_digits,
+        has_dot,
+        frac_digits,
+        has_exp,
+        exp_sign,
+        exp_digits,
+    ):
+        self.text = text
+        self.valid = valid
+        self.sign = sign
+        self.int_digits = int_digits
+        self.has_dot = has_dot
+        self.frac_digits = frac_digits
+        self.has_exp = has_exp
+        self.exp_sign = exp_sign
+        self.exp_digits = exp_digits
+
+
+def _parse_number_prefix(text):
+    length = len(text)
+    pos = 0
+    sign = 1
+    if pos < length and text[pos] == "-":
+        sign = -1
+        pos += 1
+
+    int_start = pos
+    while pos < length and text[pos].isdigit():
+        pos += 1
+    int_digits = text[int_start:pos]
+
+    has_dot = False
+    frac_digits = ""
+    if pos < length and text[pos] == ".":
+        has_dot = True
+        pos += 1
+        frac_start = pos
+        while pos < length and text[pos].isdigit():
+            pos += 1
+        frac_digits = text[frac_start:pos]
+
+    has_exp = False
+    exp_sign = ""
+    exp_digits = ""
+    if pos < length and text[pos] in "eE":
+        has_exp = True
+        pos += 1
+        if pos < length and text[pos] in "+-":
+            exp_sign = text[pos]
+            pos += 1
+        exp_start = pos
+        while pos < length and text[pos].isdigit():
+            pos += 1
+        exp_digits = text[exp_start:pos]
+
+    valid = pos == length
+    if valid:
+        if len(int_digits) > 1 and int_digits[0] == "0":
+            valid = False
+        if not int_digits and (has_dot or has_exp):
+            valid = False
+        if has_dot and has_exp and not frac_digits:
+            valid = False
+
+    return _NumberPrefix(
+        text,
+        valid,
+        sign,
+        int_digits,
+        has_dot,
+        frac_digits,
+        has_exp,
+        exp_sign,
+        exp_digits,
+    )
+
+
+def _decimal_from_coeff_exp(coeff, exponent):
+    if coeff == 0:
+        return Decimal(0)
+    sign = 0 if coeff > 0 else 1
+    digits = tuple(int(digit) for digit in str(abs(coeff)))
+    return Decimal((sign, digits, exponent))
+
+
+def _coeff_exp_adjusted(coeff, exponent):
+    if coeff == 0:
+        return 0
+    return len(str(abs(coeff))) - 1 + exponent
+
+
+def _decimal_coeff_exp(value):
+    if value.is_zero():
+        return 0, value.as_tuple().exponent
+    value_tuple = value.as_tuple()
+    coeff = 0
+    for digit in value_tuple.digits:
+        coeff = coeff * 10 + digit
+    if value_tuple.sign:
+        coeff = -coeff
+    return coeff, value_tuple.exponent
+
+
+def _scale_decimal(value, shift):
+    coeff, exponent = _decimal_coeff_exp(value)
+    return _decimal_from_coeff_exp(coeff, exponent + shift)
+
+
+def _decimal_is_integer(value):
+    if value.is_zero():
+        return True
+    value_tuple = value.as_tuple()
+    if value_tuple.exponent >= 0:
+        return True
+    if len(value_tuple.digits) + value_tuple.exponent <= 0:
+        return False
+    return all(digit == 0 for digit in value_tuple.digits[value_tuple.exponent:])
+
+
+def _factor_count(value, factor):
+    value = abs(value)
+    if value == 0:
+        return 0
+    count = 0
+    while value % factor == 0:
+        value //= factor
+        count += 1
+    return count
+
+
+def _is_decimal_multiple(value, step):
+    """Exact multipleOf check, avoiding Decimal division precision limits."""
+    value_coeff, value_exp = _decimal_coeff_exp(value)
+    if value_coeff == 0:
+        return True
+    step_coeff, step_exp = _decimal_coeff_exp(step)
+    if step_coeff == 0:
+        return False
+    exponent_delta = value_exp - step_exp
+
+    step_coeff = abs(step_coeff)
+    rest = step_coeff
+    step_twos = 0
+    step_fives = 0
+    while rest % 2 == 0:
+        rest //= 2
+        step_twos += 1
+    while rest % 5 == 0:
+        rest //= 5
+        step_fives += 1
+
+    value_coeff = abs(value_coeff)
+    if rest != 1 and value_coeff % rest != 0:
+        return False
+    required_twos = max(0, step_twos - exponent_delta)
+    required_fives = max(0, step_fives - exponent_delta)
+    return (
+        _factor_count(value_coeff, 2) >= required_twos
+        and _factor_count(value_coeff, 5) >= required_fives
+    )
+
+
+def _step_rest_divides(value, step):
+    value_coeff, _ = _decimal_coeff_exp(value)
+    step_coeff, _ = _decimal_coeff_exp(step)
+    rest = abs(step_coeff)
+    while rest % 2 == 0:
+        rest //= 2
+    while rest % 5 == 0:
+        rest //= 5
+    return abs(value_coeff) % rest == 0
+
+
+def _decimal_floor_divmod(value, divisor):
+    value_coeff, value_exp = _decimal_coeff_exp(value)
+    divisor_coeff, divisor_exp = _decimal_coeff_exp(divisor)
+    divisor_coeff = abs(divisor_coeff)
+    exponent_delta = value_exp - divisor_exp
+    if exponent_delta >= 0:
+        numerator = value_coeff * 10 ** exponent_delta
+        denominator = divisor_coeff
+    else:
+        numerator = value_coeff
+        denominator = divisor_coeff * 10 ** (-exponent_delta)
+    return divmod(numerator, denominator)
+
+
+def _integer_step_period(step):
+    """Smallest integer period such that every multiple is an integer."""
+    step_coeff, step_exp = _decimal_coeff_exp(step)
+    step_coeff = abs(step_coeff)
+    if step_exp >= 0:
+        return step_coeff * 10 ** step_exp
+    scale = 10 ** (-step_exp)
+    return step_coeff // gcd(step_coeff, scale)
+
+
+class _NumberConstraints:
+    __slots__ = (
+        "minimum",
+        "maximum",
+        "exclusive_minimum",
+        "exclusive_maximum",
+        "multiple_of",
+        "integer",
+        "integer_period",
+        "positive_bounds",
+        "negative_bounds",
+        "positive_smallest",
+        "negative_smallest",
+    )
+
+    def __init__(
+        self,
+        minimum,
+        maximum,
+        exclusive_minimum,
+        exclusive_maximum,
+        multiple_of,
+        integer,
+    ):
+        self.minimum = None if minimum is None else Decimal(str(minimum))
+        self.maximum = None if maximum is None else Decimal(str(maximum))
+        self.exclusive_minimum = (
+            None if exclusive_minimum is None else Decimal(str(exclusive_minimum))
+        )
+        self.exclusive_maximum = (
+            None if exclusive_maximum is None else Decimal(str(exclusive_maximum))
+        )
+        self.multiple_of = None if multiple_of is None else Decimal(str(multiple_of))
+        self.integer = integer
+        self.integer_period = (
+            _integer_step_period(self.multiple_of)
+            if self.multiple_of is not None and self.multiple_of > 0
+            else None
+        )
+        self.positive_bounds = _target_magnitude_bounds(self, False)
+        self.negative_bounds = _target_magnitude_bounds(self, True)
+        self.positive_smallest = _smallest_positive_target_value(self, False)
+        self.negative_smallest = _smallest_positive_target_value(self, True)
+
+    def has_numeric_constraints(self):
+        return any(
+            value is not None
+            for value in (
+                self.minimum,
+                self.maximum,
+                self.exclusive_minimum,
+                self.exclusive_maximum,
+                self.multiple_of,
+            )
+        )
+
+
+def _number_is_valid(value, constraints):
+    if constraints.integer and not _decimal_is_integer(value):
+        return False
+    if constraints.minimum is not None and value < constraints.minimum:
+        return False
+    if constraints.maximum is not None and value > constraints.maximum:
+        return False
+    if (
+        constraints.exclusive_minimum is not None
+        and value <= constraints.exclusive_minimum
+    ):
+        return False
+    if (
+        constraints.exclusive_maximum is not None
+        and value >= constraints.exclusive_maximum
+    ):
+        return False
+    if constraints.multiple_of is not None:
+        if constraints.multiple_of <= 0:
+            return False
+        return _is_decimal_multiple(value, constraints.multiple_of)
+    return True
+
+
+def _number_value_from_prefix(prefix):
+    if not prefix.valid or not prefix.int_digits:
+        return None
+    if prefix.has_dot and not prefix.frac_digits:
+        return None
+    if prefix.has_exp and not prefix.exp_digits:
+        return None
+    literal = prefix.int_digits
+    if prefix.has_dot:
+        literal += "." + prefix.frac_digits
+    if prefix.has_exp:
+        literal += "e" + prefix.exp_sign + prefix.exp_digits
+    if prefix.sign < 0:
+        literal = "-" + literal
+    try:
+        return Decimal(literal)
+    except Exception:
+        return None
+
+
+def _number_mantissa_from_prefix(prefix):
+    if not prefix.valid or not prefix.int_digits:
+        return None
+    literal = prefix.int_digits
+    if prefix.has_dot:
+        if not prefix.frac_digits:
+            return None
+        literal += "." + prefix.frac_digits
+    if prefix.sign < 0:
+        literal = "-" + literal
+    return Decimal(literal)
+
+
+def _exponent_prefix_contains(exponent, prefix):
+    if not prefix.has_exp:
+        return False
+    if not prefix.exp_digits and not prefix.exp_sign:
+        return True
+    if not prefix.exp_digits:
+        return exponent <= 0 if prefix.exp_sign == "-" else exponent >= 0
+
+    digits_value = int(prefix.exp_digits)
+    if digits_value == 0:
+        return exponent <= 0 if prefix.exp_sign == "-" else exponent >= 0
+
+    if prefix.exp_sign == "-":
+        exponent = -exponent
+    if exponent < digits_value:
+        return False
+
+    exponent_length = len(str(exponent))
+    digit_length = len(str(digits_value))
+    base_power = exponent_length - digit_length
+    for power in (base_power - 1, base_power):
+        if power < 0:
+            continue
+        lower = digits_value * 10 ** power
+        upper = (digits_value + 1) * 10 ** power
+        if lower <= exponent < upper:
+            return True
+    return False
+
+
+def _exponent_prefix_allows_negative_without_bound(prefix):
+    if not prefix.has_exp:
+        return False
+    if not prefix.exp_digits and not prefix.exp_sign:
+        return True
+    return prefix.exp_sign == "-"
+
+
+def _exponent_prefix_maximum(prefix):
+    if not prefix.has_exp:
+        return None
+    if not prefix.exp_digits:
+        return None if prefix.exp_sign != "-" else 0
+    digits_value = int(prefix.exp_digits)
+    if prefix.exp_sign == "-":
+        return 0 if digits_value == 0 else -digits_value
+    return None
+
+
+def _exponent_prefix_minimum(prefix):
+    if not prefix.has_exp:
+        return None
+    if not prefix.exp_digits:
+        return None if prefix.exp_sign == "-" else 0
+    digits_value = int(prefix.exp_digits)
+    if digits_value == 0:
+        return None if prefix.exp_sign == "-" else 0
+    return None if prefix.exp_sign == "-" else digits_value
+
+
+def _target_magnitude_bounds(constraints, negative):
+    """Return the allowed absolute-value interval, or None if it is empty."""
+    if not negative:
+        lower = Decimal(0)
+        lower_inclusive = True
+        if constraints.minimum is not None and constraints.minimum > 0:
+            lower = constraints.minimum
+        if constraints.exclusive_minimum is not None:
+            if constraints.exclusive_minimum >= lower:
+                lower = constraints.exclusive_minimum
+                lower_inclusive = False
+
+        upper = constraints.maximum
+        upper_inclusive = True
+        if constraints.exclusive_maximum is not None:
+            if upper is None or constraints.exclusive_maximum <= upper:
+                upper = constraints.exclusive_maximum
+                upper_inclusive = False
+        if upper is not None and upper < 0:
+            return None
+        if upper is not None and (
+            upper < lower or (upper == lower and not (lower_inclusive and upper_inclusive))
+        ):
+            return None
+        return lower, lower_inclusive, upper, upper_inclusive
+
+    if constraints.minimum is not None and constraints.minimum > 0:
+        return None
+    if (
+        constraints.minimum is not None
+        and constraints.minimum == 0
+        and constraints.exclusive_minimum is not None
+        and constraints.exclusive_minimum >= 0
+    ):
+        return None
+
+    lower = Decimal(0)
+    lower_inclusive = True
+    if constraints.maximum is not None:
+        maximum_magnitude = -constraints.maximum
+        if maximum_magnitude > 0:
+            lower = maximum_magnitude
+            lower_inclusive = constraints.exclusive_maximum is None
+        elif maximum_magnitude == 0:
+            lower_inclusive = constraints.exclusive_maximum is None
+    if constraints.exclusive_maximum is not None:
+        exclusive_magnitude = -constraints.exclusive_maximum
+        if exclusive_magnitude >= lower:
+            lower = exclusive_magnitude
+            lower_inclusive = False
+
+    upper = None
+    upper_inclusive = True
+    if constraints.minimum is not None:
+        upper = -constraints.minimum
+    if constraints.exclusive_minimum is not None:
+        exclusive_magnitude = -constraints.exclusive_minimum
+        if upper is None or exclusive_magnitude <= upper:
+            upper = exclusive_magnitude
+            upper_inclusive = False
+    if upper is not None and (
+        upper < lower or (upper == lower and not (lower_inclusive and upper_inclusive))
+    ):
+        return None
+    return lower, lower_inclusive, upper, upper_inclusive
+
+
+def _smallest_integer_at_or_above(value, inclusive):
+    quotient, remainder = _decimal_floor_divmod(value, Decimal(1))
+    if remainder == 0 and inclusive:
+        return Decimal(quotient)
+    return Decimal(quotient + 1)
+
+
+def _smallest_multiple_at_or_above(value, inclusive, step):
+    quotient, remainder = _decimal_floor_divmod(value, step)
+    if remainder == 0 and inclusive:
+        multiple_index = quotient
+    else:
+        multiple_index = quotient + 1
+    step_coeff, step_exp = _decimal_coeff_exp(step)
+    return _decimal_from_coeff_exp(multiple_index * step_coeff, step_exp)
+
+
+def _smallest_period_at_or_above(value, inclusive, period):
+    quotient, remainder = _decimal_floor_divmod(value, Decimal(period))
+    if remainder == 0 and inclusive:
+        multiple_index = quotient
+    else:
+        multiple_index = quotient + 1
+    return Decimal(multiple_index * period)
+
+
+def _interval_has_valid_number(
+    low,
+    low_inclusive,
+    high,
+    high_inclusive,
+    constraints,
+    clip_to_bounds=True,
+):
+    if clip_to_bounds:
+        for bound, inclusive in (
+            (constraints.minimum, True),
+            (constraints.exclusive_minimum, False),
+        ):
+            if bound is None:
+                continue
+            if bound > low:
+                low, low_inclusive = bound, inclusive
+            elif bound == low:
+                low_inclusive = low_inclusive and inclusive
+
+        if high is not None:
+            for bound, inclusive in (
+                (constraints.maximum, True),
+                (constraints.exclusive_maximum, False),
+            ):
+                if bound is None:
+                    continue
+                if bound < high:
+                    high, high_inclusive = bound, inclusive
+                elif bound == high:
+                    high_inclusive = high_inclusive and inclusive
+
+    if high is not None and (
+        low > high or (low == high and not (low_inclusive and high_inclusive))
+    ):
+        return False
+    if constraints.multiple_of is not None and constraints.multiple_of <= 0:
+        return False
+
+    if constraints.multiple_of is not None and constraints.multiple_of > 0:
+        if constraints.integer:
+            if constraints.integer_period is not None:
+                candidate = _smallest_period_at_or_above(
+                    low, low_inclusive, constraints.integer_period
+                )
+            else:
+                candidate = _smallest_integer_at_or_above(low, low_inclusive)
+        else:
+            candidate = _smallest_multiple_at_or_above(
+                low, low_inclusive, constraints.multiple_of
+            )
+    elif constraints.integer:
+        candidate = _smallest_integer_at_or_above(low, low_inclusive)
+    else:
+        if high is None:
+            return True
+        if low < high:
+            return True
+        return low == high and low_inclusive and high_inclusive
+
+    if high is not None and (
+        candidate > high or (candidate == high and not high_inclusive)
+    ):
+        return False
+    return True
+
+
+def _target_has_valid_number(constraints, negative):
+    bounds = constraints.negative_bounds if negative else constraints.positive_bounds
+    if bounds is None:
+        return False
+    low, low_inclusive, high, high_inclusive = bounds
+    if high is None:
+        if constraints.multiple_of is not None:
+            return constraints.multiple_of > 0
+        return True
+    return _interval_has_valid_number(
+        low, low_inclusive, high, high_inclusive, constraints, clip_to_bounds=False
+    )
+
+
+def _smallest_positive_target_value(constraints, negative):
+    bounds = constraints.negative_bounds if negative else constraints.positive_bounds
+    if bounds is None:
+        return None
+    low, low_inclusive, high, high_inclusive = bounds
+
+    if constraints.multiple_of is not None and constraints.multiple_of > 0:
+        if constraints.integer and constraints.integer_period is not None:
+            candidate = _smallest_period_at_or_above(
+                low, low_inclusive, constraints.integer_period
+            )
+            if candidate == 0:
+                candidate = Decimal(constraints.integer_period)
+        else:
+            candidate = _smallest_multiple_at_or_above(
+                low, low_inclusive, constraints.multiple_of
+            )
+            if candidate == 0:
+                candidate = constraints.multiple_of
+    elif constraints.integer:
+        candidate = _smallest_integer_at_or_above(low, low_inclusive)
+        if candidate == 0:
+            candidate = Decimal(1)
+    else:
+        return low if low > 0 else Decimal(0)
+
+    if high is not None and (
+        candidate > high or (candidate == high and not high_inclusive)
+    ):
+        return None
+    return candidate
+
+
+def _scaled_interval_is_feasible(coeff, exponent, negative, constraints):
+    bounds = constraints.negative_bounds if negative else constraints.positive_bounds
+    if bounds is None:
+        return False
+    target_low, _, target_high, _ = bounds
+
+    if coeff == 0:
+        if constraints.integer:
+            return _number_is_valid(Decimal(0), constraints)
+        return _target_has_valid_number(constraints, negative)
+    if target_high is not None and target_high <= 0:
+        return False
+
+    upper_adjusted = _coeff_exp_adjusted(coeff + 1, exponent)
+    lower_adjusted = _coeff_exp_adjusted(coeff, exponent)
+    if target_high is not None:
+        start_power = target_high.adjusted() - upper_adjusted + 1
+    else:
+        reference = target_low
+        if reference <= 0:
+            positive_reference = (
+                constraints.negative_smallest
+                if negative
+                else constraints.positive_smallest
+            )
+            if positive_reference is not None:
+                reference = positive_reference
+        if reference > 0:
+            start_power = reference.adjusted() - lower_adjusted + 1
+        else:
+            start_power = 0
+        if constraints.multiple_of is not None and constraints.multiple_of > 0:
+            needed_exponent = constraints.multiple_of.adjusted() + 1
+            start_power = max(start_power, needed_exponent - exponent)
+        elif constraints.integer:
+            start_power = max(start_power, -exponent)
+
+    smallest_positive = (
+        constraints.negative_smallest
+        if negative
+        else constraints.positive_smallest
+    )
+    if smallest_positive is not None and smallest_positive > 0:
+        stop_power = smallest_positive.adjusted() - upper_adjusted - 2
+    else:
+        stop_power = None
+
+    power = start_power
+    iterations = 0
+    while True:
+        if stop_power is not None and power < stop_power:
+            return False
+        scaled_high = _decimal_from_coeff_exp(coeff + 1, exponent + power)
+        if scaled_high <= target_low:
+            return False
+        scaled_low = _decimal_from_coeff_exp(coeff, exponent + power)
+        if target_high is not None and scaled_low > target_high:
+            power -= 1
+            iterations += 1
+            if iterations > 4096:
+                return False
+            continue
+
+        if negative:
+            low, low_inclusive = -scaled_high, False
+            high, high_inclusive = -scaled_low, True
+        else:
+            low, low_inclusive = scaled_low, True
+            high, high_inclusive = scaled_high, False
+        if _interval_has_valid_number(
+            low, low_inclusive, high, high_inclusive, constraints
+        ):
+            return True
+
+        power -= 1
+        iterations += 1
+        if iterations > 4096:
+            return False
+
+
+def _prefix_can_be_completed(prefix, constraints):
+    if not prefix.valid:
+        return False
+
+    value = _number_value_from_prefix(prefix)
+    if value is not None and _number_is_valid(value, constraints):
+        return True
+
+    if not prefix.int_digits:
+        if prefix.sign > 0:
+            if prefix.text == "":
+                return _target_has_valid_number(
+                    constraints, False
+                ) or _target_has_valid_number(constraints, True)
+            return _target_has_valid_number(constraints, False)
+        return _target_has_valid_number(constraints, True)
+
+    if not prefix.has_exp:
+        if prefix.has_dot:
+            fraction_length = len(prefix.frac_digits)
+            coeff = int(prefix.int_digits + prefix.frac_digits)
+            exponent = -fraction_length
+        else:
+            coeff = int(prefix.int_digits)
+            exponent = 0
+        return _scaled_interval_is_feasible(
+            coeff, exponent, prefix.sign < 0, constraints
+        )
+
+    mantissa = _number_mantissa_from_prefix(prefix)
+    if mantissa is None:
+        return False
+    if mantissa == 0:
+        return _number_is_valid(Decimal(0), constraints)
+
+    negative = mantissa < 0
+    magnitude = abs(mantissa)
+    bounds = constraints.negative_bounds if negative else constraints.positive_bounds
+    if bounds is None:
+        return False
+    target_low, _, target_high, _ = bounds
+    if target_high is not None and target_high <= 0:
+        return False
+    if target_high is None and _exponent_prefix_maximum(prefix) is None:
+        if constraints.multiple_of is not None:
+            if constraints.multiple_of <= 0:
+                return False
+            return _step_rest_divides(magnitude, constraints.multiple_of)
+        return True
+
+    if target_high is not None:
+        exponent_value = target_high.adjusted() - magnitude.adjusted() + 1
+    else:
+        reference = target_low
+        if reference <= 0:
+            positive_reference = (
+                constraints.negative_smallest
+                if negative
+                else constraints.positive_smallest
+            )
+            if positive_reference is not None:
+                reference = positive_reference
+        if reference > 0:
+            exponent_value = reference.adjusted() - magnitude.adjusted() + 1
+        else:
+            exponent_value = 0
+        prefix_maximum = _exponent_prefix_maximum(prefix)
+        if prefix_maximum is not None and prefix_maximum > exponent_value:
+            exponent_value = prefix_maximum
+        prefix_minimum = _exponent_prefix_minimum(prefix)
+        if prefix_minimum is not None and prefix_minimum > exponent_value:
+            exponent_value = prefix_minimum
+
+    smallest_positive = (
+        constraints.negative_smallest
+        if negative
+        else constraints.positive_smallest
+    )
+    if smallest_positive is not None and smallest_positive > 0:
+        stop_exponent = smallest_positive.adjusted() - magnitude.adjusted() - 2
+    else:
+        stop_exponent = None
+
+    if stop_exponent is None:
+        if _exponent_prefix_allows_negative_without_bound(prefix):
+            return True
+        minimum_exponent = 0
+        if prefix.exp_digits and int(prefix.exp_digits) > 0:
+            minimum_exponent = int(prefix.exp_digits)
+        candidate_value = _scale_decimal(magnitude, minimum_exponent)
+        if negative:
+            candidate_value = -candidate_value
+        return _number_is_valid(candidate_value, constraints)
+
+    while exponent_value >= stop_exponent:
+        if _exponent_prefix_contains(exponent_value, prefix):
+            candidate_value = _scale_decimal(magnitude, exponent_value)
+            if negative:
+                candidate_value = -candidate_value
+            if _number_is_valid(candidate_value, constraints):
+                return True
+        exponent_value -= 1
+    return False
+
+
 class NumberParsingState(PrimitiveParsingState):
     def __init__(
         self,
         root: JsonSchemaParser,
         allow_floating_point: bool,
+        minimum=None,
+        maximum=None,
+        exclusive_minimum=None,
+        exclusive_maximum=None,
+        multiple_of=None,
     ):
         super().__init__(root)
         self.allow_floating_point = allow_floating_point
+        if any(
+            value is not None
+            for value in (
+                minimum,
+                maximum,
+                exclusive_minimum,
+                exclusive_maximum,
+                multiple_of,
+            )
+        ):
+            self.constraints = _NumberConstraints(
+                minimum,
+                maximum,
+                exclusive_minimum,
+                exclusive_maximum,
+                multiple_of,
+                not allow_floating_point,
+            )
+        else:
+            self.constraints = None
         self.seen_decimal_point = False
         self.seen_whitespace_after_digits = False
         self.seen_exponent = False
         self.seen_digit = False
 
+    def _core_text(self):
+        if self.seen_whitespace_after_digits:
+            return self.parsed_string.rstrip(WHITESPACE_CHARACTERS)
+        return self.parsed_string
+
+    def _is_valid_core(self, core):
+        prefix = _parse_number_prefix(core)
+        value = _number_value_from_prefix(prefix)
+        return value is not None and _number_is_valid(value, self.constraints)
+
     def _clone(self) -> "NumberParsingState":
-        clone = NumberParsingState(self.root, self.allow_floating_point)
+        clone = object.__new__(NumberParsingState)
+        clone.root = self.root
+        clone.stage = StringParsingStage.START_TOKEN
         clone.parsed_string = self.parsed_string
+        clone.allow_floating_point = self.allow_floating_point
+        clone.constraints = self.constraints
         clone.seen_decimal_point = self.seen_decimal_point
         clone.seen_whitespace_after_digits = self.seen_whitespace_after_digits
         clone.seen_exponent = self.seen_exponent
@@ -458,6 +1298,8 @@ class NumberParsingState(PrimitiveParsingState):
         return clone
     
     def add_character(self, new_character: str) -> CharacterLevelParser:
+        if self.constraints is not None:
+            return self._add_character_with_constraints(new_character)
         if not self.parsed_string and new_character in WHITESPACE_CHARACTERS:
             return self
         self = cast(NumberParsingState, super().add_character(new_character))
@@ -480,6 +1322,8 @@ class NumberParsingState(PrimitiveParsingState):
         return self
 
     def get_allowed_characters(self) -> str:
+        if self.constraints is not None:
+            return self._get_allowed_characters_with_constraints()
         if self.seen_whitespace_after_digits:
             return WHITESPACE_CHARACTERS
         allowed_characters = "0123456789"
@@ -500,9 +1344,81 @@ class NumberParsingState(PrimitiveParsingState):
         return allowed_characters
 
     def can_end(self) -> bool:
+        if self.constraints is not None:
+            if not self.parsed_string:
+                return False
+            return self._is_valid_core(self._core_text())
         if self.seen_exponent and self.parsed_string[-1] in "eE+-":
             return False
         return bool(self.parsed_string) and (self.parsed_string[-1].isdigit() or self.seen_whitespace_after_digits)
+
+    def _add_character_with_constraints(self, new_character):
+        if not self.parsed_string and new_character in WHITESPACE_CHARACTERS:
+            return self
+        new = self._clone()
+        new.parsed_string += new_character
+        if new_character in WHITESPACE_CHARACTERS:
+            core = new.parsed_string.rstrip(WHITESPACE_CHARACTERS)
+            if not core or not new._is_valid_core(core):
+                raise LMFormatEnforcerException("Invalid number format")
+            new.seen_whitespace_after_digits = True
+            return new
+        if new.seen_whitespace_after_digits:
+            raise LMFormatEnforcerException("No characters may follow whitespace in a number")
+        prefix = _parse_number_prefix(new.parsed_string)
+        if not prefix.valid:
+            raise LMFormatEnforcerException("Invalid number format")
+        if new_character == ".":
+            new.seen_decimal_point = True
+        elif new_character in "eE":
+            new.seen_exponent = True
+        elif new_character.isdigit():
+            new.seen_digit = True
+        return new
+
+    def _get_allowed_characters_with_constraints(self):
+        core = self._core_text()
+        if self.seen_whitespace_after_digits:
+            return WHITESPACE_CHARACTERS if self._is_valid_core(core) else ""
+        if not core:
+            syntax_characters = "0123456789-" + WHITESPACE_CHARACTERS
+        else:
+            prefix = _parse_number_prefix(core)
+            if not prefix.valid:
+                return ""
+            if prefix.has_exp:
+                if not prefix.exp_digits:
+                    syntax_characters = (
+                        "0123456789" if prefix.exp_sign else "0123456789-+"
+                    )
+                else:
+                    syntax_characters = "0123456789"
+                    if self._is_valid_core(core):
+                        syntax_characters += WHITESPACE_CHARACTERS
+            elif prefix.has_dot and not prefix.frac_digits:
+                syntax_characters = "0123456789"
+            else:
+                syntax_characters = "0123456789eE"
+                if not prefix.has_dot and prefix.int_digits == "0":
+                    syntax_characters = "eE"
+                if self.allow_floating_point and not prefix.has_dot:
+                    syntax_characters += "."
+                if self._is_valid_core(core):
+                    syntax_characters += WHITESPACE_CHARACTERS
+
+        allowed = []
+        for character in syntax_characters:
+            if character in WHITESPACE_CHARACTERS:
+                if not core or self._is_valid_core(core):
+                    allowed.append(character)
+                continue
+            candidate = core + character
+            candidate_prefix = _parse_number_prefix(candidate)
+            if candidate_prefix.valid and _prefix_can_be_completed(
+                candidate_prefix, self.constraints
+            ):
+                allowed.append(character)
+        return "".join(allowed)
 
 
 class StringParsingState(PrimitiveParsingState):
