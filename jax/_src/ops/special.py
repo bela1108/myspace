@@ -38,7 +38,9 @@ import numpy as np
 # @api.jit(static_argnames=("axis",))
 def softmax(x: ArrayLike,
             axis: Axis = -1,
-            where: ArrayLike | None = None) -> Array:
+            where: ArrayLike | None = None,
+            *,
+            posinf_as_selection: bool = False) -> Array:
   r"""Softmax function.
 
   Computes the function which rescales elements to the range :math:`[0, 1]`
@@ -54,51 +56,126 @@ def softmax(x: ArrayLike,
       Either an integer, tuple of integers, or ``None`` (all axes).
     where: Elements to include in the :code:`softmax`. The output for any
       masked-out element is zero.
+    posinf_as_selection: if ``True``, treat each unmasked ``+inf`` as an
+      explicit selection. Selected elements share the probability uniformly,
+      all other elements are zero, and selected rows have zero input gradient.
+      If every element in a row is masked, the whole row is zero.
 
   Returns:
     An array.
 
   Note:
-    If any input values are ``+inf``, the result will be all ``NaN``: this reflects the
-    fact that ``inf / inf`` is not well-defined in the context of floating-point math.
+    Unless ``posinf_as_selection`` is ``True``, input values of ``+inf`` make
+    the result all ``NaN``: this reflects the fact that ``inf / inf`` is not
+    well-defined in the context of floating-point math.
 
   See also:
     :func:`log_softmax`
   """
   if config.softmax_custom_jvp.value:
-    return _softmax(x, axis, where)
+    return _softmax(x, axis, where, posinf_as_selection)
   else:
-    return _softmax_deprecated(x, axis, where)
+    return _softmax_deprecated(
+        x, axis, where, posinf_as_selection)
 
 # TODO(mattjj): replace softmax with _softmax when deprecation flag is removed
-@partial(custom_derivatives.custom_jvp, nondiff_argnums=(1,))
+def _posinf_selection(x: Array, where: ArrayLike | None) -> Array:
+  selection = jnp.isposinf(x)
+  if where is not None:
+    selection = selection & where
+  return selection
+
+
+def _selection_masks(
+    x: Array, where: ArrayLike | None
+) -> tuple[Array, Array, Array]:
+  selection = _posinf_selection(x, where)
+  finite_where = (
+      jnp.ones_like(selection) if where is None else where & ~selection)
+  tangent_where = ~selection if where is None else finite_where
+  return selection, finite_where, tangent_where
+
+
+@partial(custom_derivatives.custom_jvp, nondiff_argnums=(1, 3))
 def _softmax(
     x: ArrayLike,
     axis: Axis = -1,
-    where: ArrayLike | None = None) -> Array:
-  x_max = jnp.max(x, axis, where=where, initial=-np.inf, keepdims=True)
-  x_safe = x if where is None else jnp.where(where, x, -np.inf)
+    where: ArrayLike | None = None,
+    posinf_as_selection: bool = False) -> Array:
+  if not posinf_as_selection:
+    x_max = jnp.max(x, axis, where=where, initial=-np.inf, keepdims=True)
+    x_safe = x if where is None else jnp.where(where, x, -np.inf)
+    unnormalized = jnp.exp(x_safe - x_max)
+    result = unnormalized / jnp.sum(
+        unnormalized, axis, where=where, keepdims=True)
+    if where is not None:
+      result = jnp.where(where, result, 0)
+    return result
+
+  selection, finite_where, tangent_where = _selection_masks(x, where)
+  has_selection = jnp.any(selection, axis=axis, keepdims=True)
+  has_finite = jnp.any(tangent_where, axis=axis, keepdims=True)
+  active = has_selection | has_finite
+  x_max = jnp.max(
+      jnp.where(finite_where, x, -np.inf), axis=axis,
+      initial=-np.inf, keepdims=True)
+  x_max = lax.stop_gradient(jnp.where(active, x_max, 0))
+  x_safe = jnp.where(selection, 0, jnp.where(finite_where, x, -np.inf))
   unnormalized = jnp.exp(x_safe - x_max)
-  result = unnormalized / jnp.sum(unnormalized, axis, where=where, keepdims=True)
+  denominator = jnp.sum(
+      unnormalized, axis=axis, where=finite_where, keepdims=True)
+  denominator = jnp.where(denominator == 0, 1, denominator)
+  count = jnp.sum(selection, axis=axis, keepdims=True, dtype=x.dtype)
+  count = lax.stop_gradient(count)
+  result = jnp.where(
+      has_selection,
+      jnp.where(selection, 1, 0) / jnp.where(count == 0, 1, count),
+      unnormalized / denominator)
+  result = jnp.where(active, result, 0)
   if where is not None:
     result = jnp.where(where, result, 0)
   return result
 
+
 @_softmax.defjvp
-def _softmax_jvp(axis, primals, tangents):
+def _softmax_jvp(axis, posinf_as_selection, primals, tangents):
   (x, where), (x_dot, _) = primals, tangents
-  y = _softmax(x, axis, where)
-  if where is not None:
-    x_dot = jnp.where(where, x_dot, 0)
-  y_dot = y * (x_dot - (y * x_dot).sum(axis, where=where, keepdims=True))
+  y = _softmax(x, axis, where, posinf_as_selection)
+  if posinf_as_selection:
+    selection, finite_where, tangent_where = _selection_masks(x, where)
+    has_selection = jnp.any(selection, axis=axis, keepdims=True)
+    active = has_selection | jnp.any(
+        tangent_where, axis=axis, keepdims=True)
+    x_dot = jnp.where(tangent_where & (~has_selection), x_dot, 0)
+  else:
+    finite_where = where
+    if where is not None:
+      x_dot = jnp.where(where, x_dot, 0)
+  y_dot = y * (
+      x_dot - (y * x_dot).sum(axis=axis, where=finite_where,
+                               keepdims=True))
+  if posinf_as_selection:
+    y_dot = jnp.where(active, y_dot, 0)
   if where is not None:
     y_dot = jnp.where(where, y_dot, 0)
   return y, y_dot
 
+
 def _softmax_deprecated(
     x: ArrayLike,
     axis: Axis = -1,
-    where: ArrayLike | None = None) -> Array:
+    where: ArrayLike | None = None,
+    posinf_as_selection: bool = False) -> Array:
+  if posinf_as_selection:
+    selection, finite_where, tangent_where = _selection_masks(x, where)
+    has_selection = jnp.any(selection, axis=axis, keepdims=True)
+    x_safe = jnp.where(selection, 0, jnp.where(finite_where, x, -np.inf))
+    finite = _softmax.fun(x_safe, axis, finite_where, False)
+    selected_probability = lax.stop_gradient(1.0 / jnp.sum(
+        selection, axis=axis, keepdims=True, dtype=x.dtype))
+    selected = jnp.where(selection, selected_probability, 0)
+    return jnp.where(has_selection, selected,
+                     jnp.where(tangent_where, finite, 0))
   x_max = jnp.max(x, axis, where=where, initial=-np.inf, keepdims=True)
   x_safe = x if where is None else jnp.where(where, x, -np.inf)
   unnormalized = jnp.exp(x_safe - lax.stop_gradient(x_max))

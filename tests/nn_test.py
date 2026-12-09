@@ -834,6 +834,108 @@ class NNFunctionsTest(jtu.JaxTestCase):
     self.assertArraysEqual(fn(x, where=m), expected)
 
   @parameterized.parameters([nn.softmax, nn.log_softmax])
+  def testSoftmaxPosinfAsSelection(self, fn):
+    x = jnp.array([
+        [jnp.inf, 1.0, 2.0],
+        [3.0, jnp.inf, jnp.inf],
+        [3.0, 2.0, 1.0],
+        [-jnp.inf, 1.0, 2.0],
+    ])
+    mask = jnp.array([
+        [True, True, False],
+        [True, True, True],
+        [True, True, True],
+        [False, False, False],
+    ])
+
+    out = fn(x, where=mask, posinf_as_selection=True)
+    if fn is nn.softmax:
+      expected = jnp.array([
+          [1.0, 0.0, 0.0],
+          [0.0, 0.5, 0.5],
+          nn.softmax(x[2]),
+          [0.0, 0.0, 0.0],
+      ])
+    else:
+      expected = jnp.array([
+          [0.0, -jnp.inf, -jnp.inf],
+          [-jnp.inf, -jnp.log(2.0), -jnp.log(2.0)],
+          nn.log_softmax(x[2]),
+          [-jnp.inf, -jnp.inf, -jnp.inf],
+      ])
+    self.assertArraysAllClose(out, expected)
+
+  @parameterized.parameters([nn.softmax, nn.log_softmax])
+  def testSoftmaxPositiveInfinityDefaultsToNaN(self, fn):
+    x = jnp.array([jnp.inf, 1.0])
+    self.assertArraysEqual(fn(x), jnp.full_like(x, jnp.nan))
+
+  @parameterized.parameters(itertools.product(
+      (nn.softmax, nn.log_softmax), (False, True)))
+  def testSoftmaxPosinfAsSelectionGrad(self, fn, custom_jvp):
+    x = jnp.array([
+        [jnp.inf, 1.0, 2.0],
+        [3.0, 2.0, 1.0],
+        [-jnp.inf, 1.0, 2.0],
+    ])
+    mask = jnp.array([
+        [True, True, False],
+        [True, True, True],
+        [False, False, False],
+    ])
+    weights = jnp.array([
+        [0.25, 0.5, 0.75],
+        [0.25, 0.5, 0.25],
+        [1.0, 1.0, 1.0],
+    ])
+
+    def loss(values):
+      return jnp.sum(weights * fn(
+          values, where=mask, posinf_as_selection=True))
+
+    with jax.softmax_custom_jvp(custom_jvp):
+      grad = jax.grad(loss)(x)
+
+    expected = jnp.zeros_like(x)
+    if fn is nn.softmax:
+      probs = nn.softmax(x[1])
+      weighted = jnp.dot(weights[1], probs)
+      expected = expected.at[1].set(probs * (weights[1] - weighted))
+    else:
+      probs = nn.softmax(x[1])
+      expected = expected.at[1].set(weights[1] - weights[1].sum() * probs)
+    self.assertAllClose(grad, expected, atol=1e-6)
+
+  @parameterized.parameters([nn.softmax, nn.log_softmax])
+  def testSoftmaxPosinfAsSelectionLargeMixedBatch(self, fn):
+    rows, width = 64_000, 8
+    rng = np.random.default_rng(0)
+    values = rng.normal(size=(rows, width)).astype(np.float32)
+    mask = rng.integers(0, 2, size=(rows, width), dtype=np.bool_)
+    mask[:, 0] = True
+    selected = rng.integers(0, 3, size=rows) == 0
+    values[selected, 0] = np.inf
+    x = jnp.asarray(values)
+    where = jnp.asarray(mask)
+
+    selected_fn = jax.jit(lambda values: fn(
+        values, axis=-1, where=where, posinf_as_selection=True))
+    out = selected_fn(x)
+    probs = out if fn is nn.softmax else jnp.exp(out)
+    finite_rows = ~selected
+    self.assertAllClose(
+        probs[finite_rows].sum(axis=1), jnp.ones((finite_rows.sum(),)))
+    self.assertAllClose(probs[selected].sum(axis=1), jnp.ones(selected.sum()))
+    self.assertAllClose(out[selected, 1:], jnp.full((selected.sum(), width - 1),
+                                                    0.0 if fn is nn.softmax
+                                                    else -jnp.inf))
+
+    weights = jnp.asarray(rng.normal(size=(rows, width)), dtype=np.float32)
+    grad = jax.grad(
+        lambda values: jnp.sum(weights * selected_fn(values)))(x)
+    self.assertAllClose(grad[selected], jnp.zeros((selected.sum(), width)))
+
+  @parameterized.parameters([nn.softmax, nn.log_softmax])
   def testSoftmaxWhereMask(self, fn):
     x = jnp.array([5.5, 1.3, -4.2, 0.9])
     m = jnp.array([True, False, True, True])

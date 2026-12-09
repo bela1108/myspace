@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import partial
 import operator
 import numpy as np
 from typing import Any, Literal, overload, SupportsIndex
@@ -44,7 +45,10 @@ from jax._src.numpy.reductions import Axis
 from jax._src.sharding_impls import (NamedSharding, PartitionSpec as P,
                                      canonicalize_sharding)
 from jax._src.typing import Array, ArrayLike, DType, DTypeLike
-from jax._src.ops.special import logsumexp as _logsumexp, softmax as _softmax
+from jax._src.ops.special import logsumexp as _logsumexp
+from jax._src.ops.special import _selection_masks
+from jax._src.ops.special import softmax as _softmax_public
+from jax._src.ops.special import _softmax
 
 
 # activations
@@ -568,10 +572,11 @@ def logmeanexp(
   return lse - jnp.log(count)
 
 
-@api.jit(static_argnames=("axis",))
-def log_softmax(x: ArrayLike,
-                axis: Axis = -1,
-                where: ArrayLike | None = None) -> Array:
+@partial(custom_derivatives.custom_jvp, nondiff_argnums=(1, 3))
+def _log_softmax(x: ArrayLike,
+                 axis: Axis = -1,
+                 where: ArrayLike | None = None,
+                 posinf_as_selection: bool = False) -> Array:
   r"""Log-Softmax function.
 
   Computes the logarithm of the :code:`softmax` function, which rescales
@@ -587,30 +592,100 @@ def log_softmax(x: ArrayLike,
       computed. Either an integer, tuple of integers, or ``None`` (all axes).
     where: Elements to include in the :code:`log_softmax`. The output for any
       masked-out element is minus infinity.
+    posinf_as_selection: if ``True``, treat each unmasked ``+inf`` as an
+      explicit selection. Selected elements share the probability uniformly,
+      all other elements are minus infinity, and selected rows have zero input
+      gradient. If every element in a row is masked, the whole row is minus
+      infinity.
 
   Returns:
     An array.
 
   Note:
-    If any input values are ``+inf``, the result will be all ``NaN``: this reflects the
-    fact that ``inf / inf`` is not well-defined in the context of floating-point math.
+    Unless ``posinf_as_selection`` is ``True``, input values of ``+inf`` make
+    the result all ``NaN``: this reflects the fact that ``inf / inf`` is not
+    well-defined in the context of floating-point math.
 
   See also:
     :func:`softmax`
   """
   x_arr = numpy_util.ensure_arraylike("log_softmax", x)
-  x_max = jnp.max(x_arr, axis, where=where, initial=-np.inf, keepdims=True)
-  x_safe = x_arr if where is None else jnp.where(where, x_arr, -np.inf)
+  if not posinf_as_selection:
+    x_max = jnp.max(x_arr, axis, where=where, initial=-np.inf, keepdims=True)
+    x_safe = x_arr if where is None else jnp.where(where, x_arr, -np.inf)
+    shifted = x_safe - lax.stop_gradient(x_max)
+    shifted_logsumexp = jnp.log(
+        jnp.sum(jnp.exp(shifted), axis, where=where, keepdims=True))
+    result = shifted - shifted_logsumexp
+    if where is not None:
+      return jnp.where(where, result, -np.inf)
+    return result
+
+  selection, finite_where, tangent_where = _selection_masks(x_arr, where)
+  has_selection = jnp.any(selection, axis=axis, keepdims=True)
+  has_finite = jnp.any(tangent_where, axis=axis, keepdims=True)
+  active = has_selection | has_finite
+  x_max = jnp.max(
+      jnp.where(finite_where, x_arr, -np.inf), axis=axis,
+      initial=-np.inf, keepdims=True)
+  x_max = lax.stop_gradient(jnp.where(active, x_max, 0))
+  x_safe = jnp.where(
+      selection, 0, jnp.where(finite_where, x_arr, -np.inf))
   shifted = x_safe - lax.stop_gradient(x_max)
   shifted_logsumexp = jnp.log(
-      jnp.sum(jnp.exp(shifted), axis, where=where, keepdims=True))
-  result = shifted - shifted_logsumexp
+      jnp.sum(jnp.exp(shifted), axis, where=finite_where, keepdims=True))
+  shifted_logsumexp = jnp.where(has_finite, shifted_logsumexp, 0)
+  count = jnp.sum(selection, axis=axis, keepdims=True, dtype=x_arr.dtype)
+  count = lax.stop_gradient(count)
+  result = jnp.where(
+      has_selection,
+      jnp.where(selection, -jnp.log(jnp.where(count == 0, 1, count)),
+                -np.inf),
+      shifted - shifted_logsumexp)
+  result = jnp.where(active, result, -np.inf)
   if where is not None:
-    return jnp.where(where, result, -np.inf)
+    result = jnp.where(where, result, -np.inf)
   return result
 
 
-softmax = _softmax
+@_log_softmax.defjvp
+def _log_softmax_jvp(axis, posinf_as_selection, primals, tangents):
+  (x, where), (x_dot, _) = primals, tangents
+  y = _log_softmax(x, axis, where, posinf_as_selection)
+  probs = _softmax(x, axis, where, posinf_as_selection)
+  if posinf_as_selection:
+    selection, finite_where, tangent_where = _selection_masks(x, where)
+    has_selection = jnp.any(selection, axis=axis, keepdims=True)
+    active = has_selection | jnp.any(
+        tangent_where, axis=axis, keepdims=True)
+    x_dot = jnp.where(tangent_where & (~has_selection), x_dot, 0)
+  else:
+    finite_where = where
+    if where is not None:
+      x_dot = jnp.where(where, x_dot, 0)
+  y_dot = x_dot - (probs * x_dot).sum(
+      axis=axis, where=finite_where, keepdims=True)
+  if posinf_as_selection:
+    y_dot = jnp.where(active, y_dot, 0)
+  if where is not None:
+    y_dot = jnp.where(where, y_dot, 0)
+  return y, y_dot
+
+
+@api.jit(static_argnames=("axis", "posinf_as_selection"))
+def log_softmax(x: ArrayLike,
+                axis: Axis = -1,
+                where: ArrayLike | None = None,
+                *,
+                posinf_as_selection: bool = False) -> Array:
+  if posinf_as_selection:
+    return _log_softmax(x, axis, where, True)
+  return _log_softmax(x, axis, where, False)
+
+log_softmax.__doc__ = _log_softmax.__doc__
+
+
+softmax = _softmax_public
 
 
 @api.jit(static_argnames=("axis", "algorithm"))

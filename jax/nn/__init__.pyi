@@ -76,6 +76,8 @@ def log_softmax(
     x: ArrayLike,
     axis: Axis = ...,
     where: ArrayLike | None = ...,
+    *,
+    posinf_as_selection: bool = ...,
   ) -> Array: ...
 def logmeanexp(
     x: ArrayLike,
@@ -143,7 +145,9 @@ def soft_sign(x: ArrayLike) -> Array: ...
 def softmax(
     x: ArrayLike,
     axis: Axis = ...,
-    where: ArrayLike | None = ...
+    where: ArrayLike | None = ...,
+    *,
+    posinf_as_selection: bool = ...,
   ) -> Array: ...
 def softplus(x: ArrayLike) -> Array: ...
 def sparse_plus(x: ArrayLike) -> Array: ...
