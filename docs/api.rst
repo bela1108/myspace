@@ -17,6 +17,7 @@ Have A Question?
     stumpy.mass
     stumpy.scrump
     stumpy.stumpi
+    stumpy.active_stumpi
     stumpy.mstump
     stumpy.mstumped
     stumpy.subspace
@@ -68,6 +69,12 @@ stumpi
 ======
 
 .. autofunction:: stumpy.stumpi
+
+active_stumpi
+=============
+
+.. autoclass:: stumpy.active_stumpi
+   :members:
 
 mstump
 ======
@@ -171,4 +178,3 @@ gpu_stimp
 =========
 
 .. autofunction:: stumpy.gpu_stimp(T, min_m=3, max_m=None, step=1, device_id=0, normalize=True, p=2.0, T_subseq_isconstant_func=None)
-

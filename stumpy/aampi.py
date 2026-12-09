@@ -77,7 +77,19 @@ class aampi:
     Note that we have extended this algorithm for AB-joins as well.
     """
 
-    def __init__(self, T, m, egress=True, p=2.0, k=1, mp=None):
+    def __init__(
+        self,
+        T,
+        m,
+        egress=True,
+        p=2.0,
+        k=1,
+        mp=None,
+        active_window=None,
+        active_window_size=None,
+        window_size=None,
+        logical_indices=True,
+    ):
         """
         Initialize the `aampi` object
 
@@ -110,10 +122,31 @@ class aampi:
             and top-1 right matrix profile indices. When None (default), this array is
             computed internally using `stumpy.aamp`.
 
+        active_window : int or bool, default None
+            Accepted for interface compatibility; the active-window implementation
+            currently supports the normalized `stumpi` path only.
+
+        active_window_size : int, default None
+            Alias for `active_window`.
+
+        window_size : int, default None
+            Another alias for `active_window`.
+
+        logical_indices : bool, default True
+            Coordinate convention accepted for interface compatibility.
+
         Returns
         -------
         None
         """
+        if (
+            active_window is not None
+            or active_window_size is not None
+            or window_size is not None
+        ):
+            msg = "`active_window` is supported by the normalized `stumpi` path only"
+            raise ValueError(msg)
+
         self._T = core._preprocess(T)
         core.check_window_size(m, max_size=self._T.shape[0])
         self._m = m

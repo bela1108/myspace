@@ -27,6 +27,8 @@ _lazy_imports = {
     "aampdist_snippets": "aampdist_snippets",
     "aamped": "aamped",
     "aampi": "aampi",
+    "active_stumpi": "active_stumpi",
+    "ActiveWindowStumpi": "active_stumpi",
     "allc": "chains",
     "atsc": "chains",
     "mass": "core",

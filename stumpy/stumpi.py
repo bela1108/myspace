@@ -6,6 +6,7 @@ import numpy as np
 
 from . import config, core
 from .aampi import aampi
+from .active_stumpi import ActiveWindowStumpi
 from .stump import stump
 
 
@@ -13,6 +14,10 @@ from .stump import stump
     aampi,
     exclude=[
         "normalize",
+        "active_window",
+        "active_window_size",
+        "window_size",
+        "logical_indices",
         "T_subseq_isconstant_func",
     ],
 )
@@ -34,6 +39,17 @@ class stumpi:
     egress : bool, default True
         If set to ``True``, the oldest data point in the time series is removed and
         the time series length remains constant rather than forever increasing
+
+    active_window : int or bool, default None
+        Optional bounded active-window scope. When set to an integer (or ``True``
+        to use ``len(T)``), construction returns an
+        :class:`stumpy.active_stumpi.ActiveWindowStumpi` that removes neighbors
+        outside the current window and recomputes affected rows. ``None`` retains
+        the legacy streaming behavior.
+
+    logical_indices : bool, default True
+        For the active-window path, ``I_`` and ``left_I_`` use continuous logical
+        IDs across updates. Set to ``False`` to return indices local to ``T_``.
 
     normalize : bool, default True
         When set to ``True``, this z-normalizes subsequences prior to computing
@@ -119,6 +135,80 @@ class stumpi:
     array([-1,  0,  1,  2])
     """
 
+    def __new__(
+        cls,
+        T,
+        m,
+        egress=True,
+        normalize=True,
+        p=2.0,
+        k=1,
+        mp=None,
+        T_subseq_isconstant_func=None,
+        active_window=None,
+        active_window_size=None,
+        window_size=None,
+        logical_indices=True,
+    ):
+        """
+        Route active-window requests to :class:`ActiveWindowStumpi`.
+
+        Parameters
+        ----------
+        cls : type
+            The `stumpi` class.
+        T : numpy.ndarray
+            Initial time series.
+        m : int
+            Subsequence window size.
+        egress : bool
+            Legacy fixed-length egress flag.
+        normalize : bool
+            Whether to use z-normalized distances.
+        p : float
+            Minkowski norm for non-normalized routing.
+        k : int
+            Number of top neighbors.
+        mp : numpy.ndarray or None
+            Optional initial matrix profile.
+        T_subseq_isconstant_func : function or None
+            Custom constant-subsequence detector.
+        active_window : int, bool, or None
+            Optional active point-window capacity.
+        active_window_size : int or None
+            Alias for `active_window`.
+        window_size : int or None
+            Another alias for `active_window`.
+        logical_indices : bool
+            Coordinate convention for the active path.
+
+        Returns
+        -------
+        stream : stumpi or ActiveWindowStumpi
+            Legacy stream or the active-window implementation.
+        """
+        window = active_window
+        if window is None:
+            window = active_window_size
+        if window is None:
+            window = window_size
+
+        if window is not None:
+            return ActiveWindowStumpi(
+                T,
+                m,
+                active_window=window,
+                egress=egress,
+                k=k,
+                mp=mp,
+                T_subseq_isconstant_func=T_subseq_isconstant_func,
+                normalize=normalize,
+                p=p,
+                logical_indices=logical_indices,
+            )
+
+        return super().__new__(cls)
+
     def __init__(
         self,
         T,
@@ -129,6 +219,10 @@ class stumpi:
         k=1,
         mp=None,
         T_subseq_isconstant_func=None,
+        active_window=None,
+        active_window_size=None,
+        window_size=None,
+        logical_indices=True,
     ):
         """
         Initialize the `stumpi` object
@@ -178,6 +272,20 @@ class stumpi:
             `functools.partial`. Any subsequence with at least one np.nan/np.inf will
             automatically have its corresponding value set to False in this boolean
             array.
+
+        active_window : int or bool, default None
+            Optional bounded active-window scope handled by the class `__new__`
+            router and the `ActiveWindowStumpi` implementation.
+
+        active_window_size : int, default None
+            Alias for `active_window`.
+
+        window_size : int, default None
+            Another alias for `active_window`.
+
+        logical_indices : bool, default True
+            For the active-window path, retain continuous logical IDs in `I_` and
+            `left_I_`; when False, return current-window local indices.
 
         Returns
         -------
