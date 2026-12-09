@@ -1,6 +1,8 @@
 import re
+import sys
 from unittest.mock import patch
 
+import numpy as np
 import llama_cpp
 import pytest
 import transformers
@@ -8,6 +10,7 @@ from outlines_core import Index, Vocabulary
 
 import outlines
 from outlines.backends.outlines_core import (
+    GuideStateManager,
     OutlinesCoreBackend,
     OutlinesCoreLogitsProcessor,
 )
@@ -107,6 +110,266 @@ def test_outlines_core_processor_numpy(regex):
         )
         assert re.match(regex, tokenizer.decode(input_ids[0])[0])
         assert re.match(regex, tokenizer.decode(input_ids[1])[0])
+
+
+def test_guide_state_manager_tracks_beam_rows_by_history():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    manager = GuideStateManager(index)
+    baseline = 1
+
+    manager.synchronize([[0], [0]], baseline)
+    manager.advance_row(0, 1)
+    manager.advance_row(1, 3)
+    single_ab = Guide(index)
+    single_ab.advance(1, return_tokens=False)
+    single_cd = Guide(index)
+    single_cd.advance(3, return_tokens=False)
+
+    manager.synchronize([[0, 3], [0, 1]], baseline)
+
+    assert manager.guides[0].get_tokens() == single_cd.get_tokens()
+    assert manager.guides[1].get_tokens() == single_ab.get_tokens()
+
+
+def test_guide_state_manager_matches_single_prefix_after_all_transitions():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    manager = GuideStateManager(index)
+    baseline = 1
+    paths = [
+        ([1], [1, 2], [1], [1, 2, 5]),
+        ([3], [3, 4], [3], [3, 4, 5]),
+    ]
+
+    for histories in paths:
+        manager.synchronize(
+            [[0, *history] for history in histories],
+            baseline,
+        )
+        for row_index, history in enumerate(histories):
+            reference = Guide(index)
+            for token_id in history:
+                reference.advance(token_id, return_tokens=False)
+            assert manager.guides[row_index].get_state() == reference.get_state()
+            assert manager.guides[row_index].get_tokens() == reference.get_tokens()
+
+
+def test_guide_state_manager_duplicates_rolls_back_and_resizes():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    manager = GuideStateManager(index)
+    baseline = 1
+
+    manager.synchronize([[0], [0]], baseline)
+    manager.advance_row(0, 1)
+    manager.advance_row(1, 3)
+    manager.synchronize([[0, 1], [0, 1]], baseline)
+
+    assert manager.states[0].guide is not manager.states[1].guide
+    manager.advance_row(0, 2)
+    manager.advance_row(1, 2)
+
+    manager.synchronize([[0, 1], [0, 1]], baseline)
+    one_step_guide = Guide(index)
+    one_step_guide.advance(1, return_tokens=False)
+    assert manager.guides[0].get_state() == one_step_guide.get_state()
+    assert manager.guides[1].get_state() == one_step_guide.get_state()
+
+    pending = manager.synchronize(
+        [[0, 1], [0, 1], [0, 3], [0]],
+        baseline,
+    )
+    assert pending == [None, None, None, None]
+    assert len(manager.guides) == 4
+    assert manager.guides[2].get_tokens() == [4]
+    assert manager.guides[3].get_tokens() == [3, 1]
+
+    pending = manager.synchronize([[0, 1], [0]], baseline)
+    assert pending == [None, None]
+    assert len(manager.guides) == 2
+
+
+def test_guide_state_manager_copies_branch_after_continuation():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    manager = GuideStateManager(index)
+    baseline = 1
+
+    manager.synchronize([[0], [0]], baseline)
+    manager.advance_row(0, 1)
+    manager.advance_row(1, 3)
+    pending = manager.synchronize([[0, 1, 2], [0, 1]], baseline)
+
+    assert pending == [2, None]
+    manager.advance_row(0, 2)
+    assert manager.states[0].guide is not manager.states[1].guide
+    assert manager.guides[0].get_tokens() == [5]
+    assert manager.guides[1].get_tokens() == [2]
+
+
+def test_guide_state_manager_rebuilds_when_rollback_window_is_exhausted(monkeypatch):
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    monkeypatch.setattr(
+        "outlines.backends.outlines_core.Guide",
+        lambda guide_index: Guide(guide_index, max_rollback=1),
+    )
+    manager = GuideStateManager(index)
+    baseline = 1
+
+    manager.synchronize([[0]], baseline)
+    manager.advance_row(0, 1)
+    manager.advance_row(0, 2)
+    manager.synchronize([[0, 1]], baseline)
+
+    one_step_guide = Guide(index)
+    one_step_guide.advance(1, return_tokens=False)
+    assert manager.guides[0].get_state() == one_step_guide.get_state()
+
+
+def test_guide_state_manager_never_advances_finished_guides():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    manager = GuideStateManager(index)
+    baseline = 1
+
+    manager.synchronize([[0]], baseline)
+    for token_id in (1, 2, 5):
+        manager.advance_row(0, token_id)
+
+    assert manager.is_finished(0)
+    finished_state = manager.guides[0].get_state()
+    manager.advance_row(0, 5)
+
+    assert manager.guides[0].get_state() == finished_state
+
+
+def test_guide_state_manager_workspace_remains_compact_for_short_beams():
+    vocabulary = Vocabulary(10, {str(token_id): [token_id] for token_id in range(9)})
+    index = Index("[0-9]{3}", vocabulary)
+    manager = GuideStateManager(index)
+    candidate_count = 3_200
+    histories = [[0, row_index % 9] for row_index in range(candidate_count)]
+
+    manager.synchronize(histories, baseline_length=1)
+
+    metadata_size = sum(
+        sys.getsizeof(state) + state.history.buffer_info()[1]
+        for state in manager.states
+    )
+    assert metadata_size < 6 * 1024 * 1024
+
+
+def test_processor_restores_guides_after_beam_reorder():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    processor = OutlinesCoreLogitsProcessor(index, "numpy")
+
+    def allowed_tokens(input_ids):
+        logits = np.zeros((input_ids.shape[0], 6), dtype=np.float32)
+        processed = processor(input_ids, logits)
+        return [
+            np.flatnonzero(np.isfinite(row)).tolist() for row in processed
+        ]
+
+    first = np.array([[0], [0]], dtype=np.int64)
+    assert allowed_tokens(first) == [[1, 3], [1, 3]]
+
+    second = np.array([[0, 1], [0, 3]], dtype=np.int64)
+    assert allowed_tokens(second) == [[2], [4]]
+
+    reordered = np.array([[0, 3], [0, 1]], dtype=np.int64)
+    assert allowed_tokens(reordered) == [[4], [2]]
+
+
+def test_processor_does_not_advance_finished_candidate():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    processor = OutlinesCoreLogitsProcessor(index, "numpy")
+    input_ids = np.array([[0]], dtype=np.int64)
+    processor(input_ids, np.zeros((1, 6), dtype=np.float32))
+
+    for token_id in (1, 2, 5):
+        input_ids = np.concatenate(
+            [input_ids, np.array([[token_id]], dtype=np.int64)], axis=1
+        )
+        processor(input_ids, np.zeros((1, 6), dtype=np.float32))
+
+    finished_guide = processor._guide_manager.guides[0]
+    assert finished_guide.is_finished()
+    finished_state = finished_guide.get_state()
+
+    processor(input_ids, np.zeros((1, 6), dtype=np.float32))
+    assert finished_guide.get_state() == finished_state
+
+
+def test_processor_reset_uses_fresh_guide_manager():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    processor = OutlinesCoreLogitsProcessor(index, "numpy")
+    logits = np.zeros((1, 6), dtype=np.float32)
+
+    processor(np.array([[0]], dtype=np.int64), logits)
+    processor(np.array([[0, 1]], dtype=np.int64), logits)
+    assert processor._guide_manager.states[0].length == 1
+
+    processor.reset()
+    processor(np.array([[0]], dtype=np.int64), logits)
+
+    assert processor._guide_manager.states[0].length == 0
+
+
+def test_processor_keeps_finished_candidate_finished_after_reorder():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    processor = OutlinesCoreLogitsProcessor(index, "numpy")
+    input_ids = np.array([[0]], dtype=np.int64)
+    processor(input_ids, np.zeros((1, 6), dtype=np.float32))
+
+    for token_id in (1, 2, 5):
+        input_ids = np.concatenate(
+            [input_ids, np.array([[token_id]], dtype=np.int64)], axis=1
+        )
+        processor(input_ids, np.zeros((1, 6), dtype=np.float32))
+
+    finished_guide = processor._guide_manager.guides[0]
+    finished_state = finished_guide.get_state()
+    processor(input_ids.copy(), np.zeros((1, 6), dtype=np.float32))
+
+    assert finished_guide.is_finished()
+    assert finished_guide.get_state() == finished_state
+
+
+def test_finished_candidate_can_move_rows_without_advancing():
+    vocabulary = Vocabulary(6, {"a": [1], "b": [2], "c": [3], "d": [4], "e": [5]})
+    index = Index("(ab|cd)e", vocabulary)
+    processor = OutlinesCoreLogitsProcessor(index, "numpy")
+    logits = np.zeros((2, 6), dtype=np.float32)
+
+    processor(np.array([[0], [0]], dtype=np.int64), logits)
+    processor(np.array([[0, 1], [0, 3]], dtype=np.int64), logits)
+    processor(np.array([[0, 1, 2], [0, 3, 4]], dtype=np.int64), logits)
+    processor(
+        np.array([[0, 1, 2, 5], [0, 3, 4, 5]], dtype=np.int64),
+        logits,
+    )
+
+    finished_guides = list(processor._guide_manager.guides)
+    assert all(guide.is_finished() for guide in finished_guides)
+    finished_states = [guide.get_state() for guide in finished_guides]
+
+    processor(
+        np.array([[0, 3, 4, 5], [0, 1, 2, 5]], dtype=np.int64),
+        logits,
+    )
+
+    assert [
+        guide.get_state() for guide in processor._guide_manager.guides
+    ] == [finished_states[1], finished_states[0]]
+    assert all(
+        guide.is_finished() for guide in processor._guide_manager.guides
+    )
 
 
 @pytest.mark.skipif(not HAS_MLX, reason="MLX tests require Apple Silicon")
