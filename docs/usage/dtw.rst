@@ -235,6 +235,36 @@ The result will now be:
     [1.4142  0.0000  2.2360  1.7320  1.4142]
 
 
+Streaming distance blocks
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The compact array can also be consumed block by block without expanding it
+to a full matrix. This is useful when only a cross interval between two
+batches is compared, or when the rows of the block are processed
+incrementally:
+
+::
+
+    ds = dtw.distance_matrix_fast(timeseries, block=((1, 4), (3, 5), False),
+                                  compact=True)
+    for block in dtw.distance_matrix_blocks(
+            dists=ds, nb_series=len(timeseries),
+            block=((1, 4), (3, 5), False), block_rows=2, top_k=3):
+        print(block.rows, block.cols)
+        print(block.values)      # inf outside the visited cells
+        print(block.mask)        # True only for visited cells
+        print(block.topk_indices, block.topk_distances)
+
+The same entry point accepts the series directly (``dtw.distance_matrix_blocks(timeseries, ...)``)
+and computes the compact array once with the native implementation when it is available.  A third
+element ``False`` in the block selects the asymmetric layout; without it only the upper half is
+visited.  Cells that were not compared are always ``inf`` and ``mask`` is false, so they cannot be
+confused with a real distance.
+
+When only per-row best matches are needed, ``dtw.iter_distance_topk(...)`` yields one
+``DistanceTopK(row, indices, distances)`` record at a time.
+
+
 DTW based on shape
 ^^^^^^^^^^^^^^^^^^
 

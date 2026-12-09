@@ -220,6 +220,23 @@ The output in this case will be:
      [ inf   inf  inf     inf     inf  inf]]   # 5
 
 
+For large collections, or when only a cross interval between two batches is needed,
+the compact array can be consumed in row blocks instead of being expanded to a full
+matrix:
+
+    blocks = dtw.distance_matrix_blocks(
+        series, block=((1, 4), (3, 5), False), block_rows=16, top_k=5)
+    for block in blocks:
+        # block.values: dense chunk, inf outside visited cells
+        # block.mask: True for cells that were compared
+        # block.topk_indices / block.topk_distances: per-row best matches
+        ...
+
+If the native call has already produced a compact array, pass it as
+`dists=compact, nb_series=len(series)` to avoid recomputation.  Per-row Top-k can
+also be streamed directly with `dtw.iter_distance_topk(...)`.
+
+
 ### Clustering
 
 A distance matrix can be used for time series clustering. You can use existing methods such as
@@ -329,4 +346,3 @@ Development:
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
-

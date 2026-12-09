@@ -13,6 +13,7 @@ Dynamic Time Warping (DTW)
 import logging
 import array
 import math
+from collections import namedtuple
 
 from . import ed
 from . import util
@@ -78,6 +79,8 @@ def try_import_c(verbose=False):
 
 
 inf = float("inf")
+
+DistanceTopK = namedtuple('DistanceTopK', ['row', 'indices', 'distances'])
 
 
 def _check_library(include_omp=False, raise_exception=True):
@@ -933,6 +936,406 @@ def distances_array_to_matrix(dists, nb_series, block=None, only_triu=False):
     return dists_matrix
 
 
+class DistanceMatrixBlock:
+    """A row chunk of a blocked distance matrix.
+
+    The block contains a dense ``values`` array together with an explicit
+    ``mask``.  Only cells for which ``mask`` is true were actually compared;
+    all other cells are ``numpy.inf``.  Rows and columns are global series
+    indices, so a value can always be related back to a full distance matrix.
+
+    ``topk_indices`` and ``topk_distances`` are only available when the
+    generator was created with ``top_k`` (or ``k``) larger than zero.  Both
+    have shape ``(len(rows), top_k)`` and are padded with ``-1`` and ``inf``.
+    """
+
+    __slots__ = ('row_start', 'row_end', 'col_start', 'col_end',
+                 'rows', 'cols', 'values', 'mask',
+                 'topk_indices', 'topk_distances')
+
+    def __init__(self, row_start, row_end, col_start, col_end,
+                 rows, cols, values, mask, topk_indices=None, topk_distances=None):
+        self.row_start = row_start
+        self.row_end = row_end
+        self.col_start = col_start
+        self.col_end = col_end
+        self.rows = rows
+        self.cols = cols
+        self.values = values
+        self.mask = mask
+        self.topk_indices = topk_indices
+        self.topk_distances = topk_distances
+
+    @property
+    def row_range(self):
+        return self.row_start, self.row_end
+
+    @property
+    def col_range(self):
+        return self.col_start, self.col_end
+
+    @property
+    def visited(self):
+        """Boolean mask marking the cells that were actually compared."""
+        return self.mask
+
+    @property
+    def topk(self):
+        """Return ``(indices, distances)`` for the rows in this block."""
+        if self.topk_indices is None:
+            return None
+        return self.topk_indices, self.topk_distances
+
+    @property
+    def shape(self):
+        return self.values.shape
+
+    def keys(self):
+        keys = ['row_start', 'row_end', 'col_start', 'col_end',
+                'rows', 'cols', 'values', 'mask']
+        if self.topk_indices is not None:
+            keys.extend(['topk_indices', 'topk_distances'])
+        return keys
+
+    def to_dict(self):
+        return {key: getattr(self, key) for key in self.keys()}
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            return getattr(self, key)
+        return self.values[key]
+
+    def __array__(self, dtype=None, copy=None):
+        if np is None:
+            raise NumpyException("Numpy is required to convert a DistanceMatrixBlock")
+        if dtype is None:
+            return self.values
+        return self.values.astype(dtype, copy=copy if copy is not None else False)
+
+    def __len__(self):
+        return self.values.shape[0]
+
+    def __repr__(self):
+        return (f'DistanceMatrixBlock(rows={self.row_start}:{self.row_end}, '
+                f'cols={self.col_start}:{self.col_end}, shape={self.shape}, '
+                f'visited={int(self.mask.sum())})')
+
+
+def _normalize_distance_block(block, nb_series):
+    """Normalize a DTW block and return ``(block, triu)``.
+
+    This mirrors :func:`_complete_block`, but validates that the ranges fit the
+    series collection.  Keeping the validation here makes compact-array
+    decoding fail before it can silently associate values with wrong cells.
+    """
+    nb_series = int(nb_series)
+    if block is None or block == 0:
+        return ((0, nb_series), (0, nb_series)), True
+    row_range, col_range = block[0], block[1]
+    triu = not (len(block) > 2 and block[2] is False)
+    rb, re = int(row_range[0]), int(row_range[1])
+    cb, ce = int(col_range[0]), int(col_range[1])
+    if rb < 0 or re < 0 or cb < 0 or ce < 0:
+        raise ValueError(f'Block indices cannot be negative: {block}')
+    if rb > nb_series or re > nb_series or cb > nb_series or ce > nb_series:
+        raise ValueError(f'Block exceeds {nb_series} series: {block}')
+    if rb > re or cb > ce:
+        raise ValueError(f'Block ranges must be increasing: {block}')
+    return ((rb, re), (cb, ce)), triu
+
+
+def _compact_array_as_numpy(dists, dtype):
+    """Return a compact distance array as a zero-copy NumPy view when possible."""
+    if np is None:
+        raise NumpyException("Numpy is required for the distance_matrix_blocks method")
+    if isinstance(dists, np.ndarray):
+        return dists.astype(dtype, copy=False)
+    if isinstance(dists, array.array):
+        if dists.typecode != 'd':
+            raise ValueError(f"Expected an array with type code 'd', got {dists.typecode!r}")
+        if len(dists) == 0:
+            return np.empty(0, dtype=dtype)
+        return np.frombuffer(dists, dtype=dtype)
+    if isinstance(dists, memoryview):
+        return np.frombuffer(dists, dtype=dtype)
+    return np.asarray(dists, dtype=dtype)
+
+
+def _looks_like_compact_array(value):
+    """Distinguish a condensed distance array from a collection of series."""
+    if isinstance(value, (array.array, memoryview)):
+        return True
+    if np is not None and isinstance(value, np.ndarray):
+        return value.ndim == 1
+    if isinstance(value, (list, tuple)):
+        return len(value) > 0 and not hasattr(value[0], '__len__')
+    return False
+
+
+def _infer_nb_series_from_compact(dists):
+    """Infer n from a full upper-triangular compact array of length n(n-1)/2."""
+    length = len(dists)
+    nb_series = int((1 + math.sqrt(1 + 8 * length)) / 2)
+    if nb_series * (nb_series - 1) // 2 != length:
+        raise ValueError(
+            f'Cannot infer nb_series from {length} compact entries; pass nb_series explicitly')
+    return nb_series
+
+
+def _topk_from_block(values, mask, rows, cols, k, exclude_self=True):
+    """Compute stable per-row top-k entries for one dense distance block."""
+    nb_rows = values.shape[0]
+    k = min(int(k), values.shape[1])
+    idxs = np.full((nb_rows, k), -1, dtype=np.int64)
+    dists = np.full((nb_rows, k), inf, dtype=DTYPE)
+    for i in range(nb_rows):
+        valid = mask[i]
+        if exclude_self:
+            valid = valid & (cols != rows[i])
+        if not np.any(valid):
+            continue
+        local_cols = np.nonzero(valid)[0]
+        vals = values[i, local_cols]
+        # lexsort keeps equal distances ordered by ascending global column.
+        order = np.lexsort((cols[local_cols], vals))[:k]
+        idxs[i, :len(order)] = cols[local_cols][order]
+        dists[i, :len(order)] = vals[order]
+    return idxs, dists
+
+
+def distances_array_to_blocks(dists, nb_series, block=None, block_rows=64,
+                             top_k=None, k=None, only_triu=False,
+                             exclude_self=True):
+    """Yield dense row blocks from an already computed compact array.
+
+    This is the low-memory counterpart of :func:`distances_array_to_matrix`:
+    instead of expanding the condensed array to an ``nb_series x nb_series``
+    matrix, rows are decoded in chunks.  The compact array is produced by
+    :func:`distance_matrix` with ``compact=True`` (and by the native C
+    implementations), so no distance is recomputed here.
+
+    :param dists: Condensed distance array (``array.array``, NumPy array, or
+        any sequence accepted by ``numpy.asarray``).
+    :param nb_series: Number of series that were used to create ``dists``.
+    :param block: The same block that was passed to :func:`distance_matrix`.
+        A third element ``False`` selects the asymmetric (``triu=False``)
+        layout.  Without it only the upper half is visited.
+    :param block_rows: Maximum number of rows in one yielded block.  Memory is
+        ``O(block_rows * block_width)`` and independent of ``nb_series``.
+    :param top_k: Number of best columns to report for every row.  ``k`` is an
+        alias for this argument.
+    :param only_triu: Kept for API symmetry with :func:`distance_matrix`; it
+        does not change the visited cells of the compact array.
+    :param exclude_self: Do not include ``(row, row)`` in Top-k results.
+    :returns: Iterator of :class:`DistanceMatrixBlock` objects.
+    """
+    if np is None:
+        raise NumpyException("Numpy is required for the distances_array_to_blocks method")
+    if top_k is None:
+        top_k = k
+    elif k is not None and int(k) != int(top_k):
+        raise ValueError(f'Conflicting top_k={top_k} and k={k}')
+    nb_series = int(nb_series)
+    block, triu = _normalize_distance_block(block, nb_series)
+    (rb, re), (cb, ce) = block
+    if re <= rb or ce <= cb:
+        return
+    if block_rows is None:
+        block_rows = max(1, re - rb)
+    block_rows = int(block_rows)
+    if block_rows < 1:
+        raise ValueError(f'block_rows must be positive, got {block_rows}')
+    length_block = block if triu else (block[0], block[1], False)
+    total = _distance_matrix_length(length_block, nb_series)
+    if total == 0:
+        return
+    compact = _compact_array_as_numpy(dists, DTYPE)
+    if compact.ndim != 1:
+        raise ValueError(f'Compact distance array must be one-dimensional, got {compact.ndim} dimensions')
+    if compact.size != total:
+        raise ValueError(
+            f'Compact distance array has {compact.size} entries, expected {total} '
+            f'for block={block} and nb_series={nb_series}')
+
+    col_width = ce - cb
+    offset = 0
+    row_begin = rb
+    while row_begin < re:
+        row_end = min(re, row_begin + block_rows)
+        values = np.full((row_end - row_begin, col_width), inf, dtype=DTYPE)
+        mask = np.zeros((row_end - row_begin, col_width), dtype=bool)
+        for row in range(row_begin, row_end):
+            col_begin = max(row + 1, cb) if triu else cb
+            width = ce - col_begin
+            if width <= 0:
+                continue
+            local_col_begin = col_begin - cb
+            values[row - row_begin, local_col_begin:local_col_begin + width] = \
+                compact[offset:offset + width]
+            mask[row - row_begin, local_col_begin:local_col_begin + width] = True
+            offset += width
+        rows = np.arange(row_begin, row_end, dtype=np.int64)
+        cols = np.arange(cb, ce, dtype=np.int64)
+        if top_k is not None and int(top_k) > 0:
+            topk_indices, topk_distances = _topk_from_block(
+                values, mask, rows, cols, int(top_k), exclude_self=exclude_self)
+        else:
+            topk_indices, topk_distances = None, None
+        yield DistanceMatrixBlock(
+            row_start=row_begin, row_end=row_end,
+            col_start=cb, col_end=ce,
+            rows=rows, cols=cols,
+            values=values, mask=mask,
+            topk_indices=topk_indices, topk_distances=topk_distances)
+        row_begin = row_end
+
+
+def distance_matrix_blocks(s=None, block=None, block_rows=64, top_k=None, k=None,
+                           dists=None, nb_series=None, only_triu=False,
+                           exclude_self=True, parallel=False, show_progress=False,
+                           use_c=None,
+                           **kwargs):
+    """Yield distance-matrix blocks without expanding the full matrix.
+
+    Either pass a series collection in ``s`` (the compact array is computed
+    once with :func:`distance_matrix` using ``compact=True``) or pass the
+    compact array in ``dists`` together with ``nb_series``.  The latter is
+    useful when a native call has already produced the values.
+
+    Every yielded :class:`DistanceMatrixBlock` contains only ``block_rows``
+    rows, the visited-cell mask, and optionally per-row Top-k results.  Cells
+    outside the requested block (or the upper triangle for a ``triu`` block)
+    are marked with ``mask=False`` and stored as ``inf``.
+
+    :param s: Iterable of series.  Ignored when ``dists`` is given.
+    :param block: See :func:`distance_matrix`.
+    :param block_rows: Number of rows per yielded block.
+    :param top_k: Number of best columns to report for each row.  ``k`` is an
+        alias.
+    :param dists: Already computed compact distance array.
+    :param nb_series: Number of series used for ``dists``.  Required when
+        ``dists`` is passed.
+    :param only_triu: See :func:`distances_array_to_blocks`.
+    :param exclude_self: Do not include ``(row, row)`` in Top-k results.
+    :param parallel: Passed to the native/Python distance matrix computation.
+    :param show_progress: Passed to the pure-Python distance matrix computation.
+    :param use_c: Use the native implementation.  Defaults to the native
+        implementation when it is available, otherwise pure Python.
+    :param kwargs: See :class:`DTWSettings`.
+    :returns: Iterator of :class:`DistanceMatrixBlock` objects.
+    """
+    if dists is None and s is not None:
+        is_compact = isinstance(s, (array.array, memoryview)) or (
+            np is not None and isinstance(s, np.ndarray) and s.ndim == 1)
+        if is_compact or (nb_series is not None and _looks_like_compact_array(s)):
+            dists, s = s, None
+    if dists is not None:
+        if nb_series is None and block is None:
+            nb_series = _infer_nb_series_from_compact(dists)
+        if nb_series is None:
+            raise ValueError('nb_series is required when dists is passed')
+        yield from distances_array_to_blocks(
+            dists, nb_series, block=block, block_rows=block_rows,
+            top_k=top_k, k=k, only_triu=only_triu, exclude_self=exclude_self)
+        return
+    if s is None:
+        raise ValueError('Either s or dists must be given')
+    if use_c is None:
+        use_c = dtw_cc is not None
+    series = SeriesContainer.wrap(s)
+    compact = distance_matrix(
+        series, block=block, compact=True, parallel=parallel,
+        show_progress=show_progress, use_c=use_c, **kwargs)
+    if len(compact) == 0:
+        return
+    yield from distances_array_to_blocks(
+        compact, len(series), block=block, block_rows=block_rows,
+        top_k=top_k, k=k, only_triu=only_triu, exclude_self=exclude_self)
+
+
+def iter_distance_topk(s=None, block=None, k=1, dists=None, nb_series=None,
+                       only_triu=False, exclude_self=True, use_c=None,
+                       parallel=False, **kwargs):
+    """Yield per-row Top-k results directly from a compact distance array.
+
+    Unlike :func:`distance_matrix_blocks`, this keeps only one row's values at
+    a time (plus the compact array) and yields ``DistanceTopK`` records.  This
+    is useful when the caller only needs the best matches for the rows that
+    are currently being compared.
+
+    :param s: Iterable of series.  Ignored when ``dists`` is given.
+    :param block: See :func:`distance_matrix`.
+    :param k: Number of best columns per row.
+    :param dists: Already computed compact distance array.
+    :param nb_series: Number of series used for ``dists``.
+    :param only_triu: Kept for API symmetry; does not change visited cells.
+    :param exclude_self: Do not include ``(row, row)`` in Top-k results.
+    :param use_c: Use the native implementation when computing from ``s``.
+    :param parallel: Passed to the distance matrix computation.
+    :param kwargs: See :class:`DTWSettings`.
+    :returns: Iterator of ``DistanceTopK(row, indices, distances)``.
+    """
+    if np is None:
+        raise NumpyException("Numpy is required for iter_distance_topk")
+    if dists is None:
+        if s is None:
+            raise ValueError('Either s or dists must be given')
+        if use_c is None:
+            use_c = dtw_cc is not None
+        series = SeriesContainer.wrap(s)
+        dists = distance_matrix(
+            series, block=block, compact=True, parallel=parallel,
+            use_c=use_c, **kwargs)
+        nb_series = len(series)
+    elif nb_series is None:
+        raise ValueError('nb_series is required when dists is passed')
+    nb_series = int(nb_series)
+    block, triu = _normalize_distance_block(block, nb_series)
+    length_block = block if triu else (block[0], block[1], False)
+    total = _distance_matrix_length(length_block, nb_series)
+    if total == 0:
+        return
+    compact = _compact_array_as_numpy(dists, DTYPE)
+    if compact.size != total:
+        raise ValueError(
+            f'Compact distance array has {compact.size} entries, expected {total} '
+            f'for block={block} and nb_series={nb_series}')
+    k = int(k)
+    if k < 1:
+        raise ValueError(f'k must be positive, got {k}')
+    (rb, re), (cb, ce) = block
+    offset = 0
+    for row in range(rb, re):
+        col_begin = max(row + 1, cb) if triu else cb
+        width = ce - col_begin
+        if width <= 0:
+            yield DistanceTopK(row, np.empty(0, dtype=np.int64), np.empty(0, dtype=DTYPE))
+            continue
+        cols = np.arange(col_begin, ce, dtype=np.int64)
+        vals = compact[offset:offset + width]
+        offset += width
+        valid = np.ones(width, dtype=bool)
+        if exclude_self:
+            valid = cols != row
+        local_cols = np.nonzero(valid)[0]
+        if len(local_cols) == 0:
+            yield DistanceTopK(row, np.empty(0, dtype=np.int64), np.empty(0, dtype=DTYPE))
+            continue
+        sorted_cols = cols[local_cols]
+        sorted_vals = vals[local_cols]
+        order = np.lexsort((sorted_cols, sorted_vals))[:k]
+        yield DistanceTopK(row, sorted_cols[order], sorted_vals[order])
+
+
+# Descriptive aliases for callers that refer to this operation as streaming,
+# chunking, or block-wise traversal.
+distance_matrix_stream = distance_matrix_blocks
+distance_matrix_chunks = distance_matrix_blocks
+distance_matrix_blockwise = distance_matrix_blocks
+iter_distance_matrix_blocks = distance_matrix_blocks
+distances_array_blocks = distances_array_to_blocks
+
+
 def distance_array_index(a, b, nb_series):
     if a == b:
         raise ValueError("Distance between the same series is not available.")
@@ -1313,4 +1716,3 @@ def warping_path_args_to_c(s1, s2, **kwargs):
     settings_kwargs = {key: get(key) for key in
                        ['window', 'max_dist', 'max_step', 'max_length_diff', 'penalty', 'psi']}
     return s1, s2, settings_kwargs
-
