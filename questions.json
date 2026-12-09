@@ -1,0 +1,110 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-106",
+    "original_repo_url": "https://github.com/lark-parser/lark",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/ae928dfc47ccfdc17971e1aecade68a4c0ec4cd6",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "流式 Parser 任意切分状态机",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, Lark",
+    "prompt_sha256": "c1144a022a44d3437161620f8137d901680c7acdf0e0c35ecfc17c17df26aaba",
+    "user_prompt": "工具调用语言里 ask 既可以是指令，也可以是参数名。解析前缀时看见 ask 就认作指令，随后本来合法的冒号被拒绝。请给上下文词法入口补一种可延迟确定的行为，下一字符、箭头或结尾到来时能选中正确解释，也能报告哪些续写仍合法。混合 6,500 项，随机插入切点、同形词及真错分隔符，提交的命令或参数连同起止位置要与明确上下文的参考相同。对本就无歧义的输入，预热耗时最多增加 30%，歧义状态应在第一个决定边界释放。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-107",
+    "original_repo_url": "https://github.com/bmcfee/resampy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/4d065d753db162f257a947d188496b3c81657952",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, resampy, NumPy, Numba",
+    "prompt_sha256": "287f5409a146d1266a5467ad3b9cf6c68f9975f05a5f1edd6f1aa2d86a66d8be",
+    "user_prompt": "对齐模型的音频特征时，目标点会因为时钟校正略微偏离均匀网格。直接走不均匀接口，原本应该滤掉的成分又混到了输出里。请增加适合变速目标位置的抗混叠模式，检查位置突然变密、变疏及重复查询，通带内观测到的时间和相位仍能对上，缺少支撑的位置须有可识别结果。88,000 点合成测试中带外分量的 RMS 低于 0.005，通带相对能量误差小于 2%，正常均匀预热耗时不超过目前路径的 1.3 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-108",
+    "original_repo_url": "https://github.com/bmcfee/resampy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/4d065d753db162f257a947d188496b3c81657952",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, resampy, NumPy, Numba",
+    "prompt_sha256": "a236be7ca546c0a409567162357643984ad876645a36c9fb3f3186bad6430c19",
+    "user_prompt": "训练音频按 44.1k 转 16k，整条跑有 34,836 个样本，拆到三台进程里再拼只剩 34,827 个，后半段和标注也错开了。希望工具能按连续的样本编号接受短片，空片、反复重放最后收下的一片、暂停再接和结束冲刷都有固定语义。输出长度、时间坐标及波形与整段参考一致，误差在 2e-6 内。用这组约 9.6 万点测，首次可交付不能晚于滤波器要求的固定前看，额外工作内存低于 3 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-109",
+    "original_repo_url": "https://github.com/bmcfee/resampy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/4d065d753db162f257a947d188496b3c81657952",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, resampy, NumPy, Numba",
+    "prompt_sha256": "c9eaa53b393f388f7b7bccdb1cdf32fb1a7e0e7a9e7fb14f451f08d02b29f52c",
+    "user_prompt": "一条特征原始只缺六个点，转采样率以后下游收到 142 个 NaN。直接补零能消掉报错，但它在常值信号上也挖了坑。请提供有质量标记的缺测重采样，实际参与的有效支持、输出值和无法恢复的区间分别报告。短缺口在支持充足时应保住常值和低频形状，长缺口不能自报高质量。用 62,000 点和不同形状的缺口，完好窗结果与现有入口误差不超 1e-7，处理时间最多为普通路径的 1.7 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-110",
+    "original_repo_url": "https://github.com/pykalman/pykalman",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/37e6e3845b2479ba2c79812b4e4bfd927b1550d1",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, pykalman, NumPy, SciPy, scikit-base",
+    "prompt_sha256": "7ffa2585aab3cb1103aa8731aaa96d5485b3ff90fa4d6b433dd73c762c735c00",
+    "user_prompt": "一个批次的采集卡轮流丢左右两路读数，滤波器每次都把仍到货的那路也略过了。需要一种按观测分量判定是否可用的方式。噪声有相关项时，部分有效和全有效、全缺失三类输入都应给出正确的状态、后验和观测似然，平滑与连续更新按同一个约定。8,600 行交替缺失再混入非对角噪声，逐步误差小于 1e-8，完全有效的常规批预热耗时最多增长 25%。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-111",
+    "original_repo_url": "https://github.com/pykalman/pykalman",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/37e6e3845b2479ba2c79812b4e4bfd927b1550d1",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, pykalman, NumPy, SciPy, scikit-base",
+    "prompt_sha256": "287792261f551107705b26d872b2dc77c7d9744a1d81588ffc6864cf5f3b9583",
+    "user_prompt": "有个状态量由设备设置后固定不变，初始不确定性和过程噪声都是零。换到平方根滤波做长序列，刚开始就报矩阵问题。请让这一类受约束模型可正常滤波、按段延续和平滑，确定方向的值和方差不能被偷偷加噪，后续真的解开状态约束时又要能更新。2,800 条记录含相关观测、带约束和后来解除约束两种区段。可辨识状态及活动协方差对独立参照误差在 1e-8 内，正定输入的预热路径最多增加 30% 耗时。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-112",
+    "original_repo_url": "https://github.com/wannesm/dtaidistance",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7c0ada522b37dd7d97e58fb2dabe68dba7b67023",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, DTAIDistance, NumPy, Cython, C",
+    "prompt_sha256": "f7a296de9e0df654a7819e61672acbb6c8bba17842475ceb21df44a71eb520ae",
+    "user_prompt": "做两段设备轨迹的对齐，双方有几帧起停偏差，需要允许端点略过。Python 的低内存入口一开端点容忍就拒绝；即使关闭容忍，要求连距离一起返回也只给一条路径。请补齐原生入口，使一维和多通道序列在各自起点、终点有不同限额时，仍可重建合法最优路径并交回正确距离。2,900 点的测试和完整计算核对误差不超 1e-8，宽窗口输入的额外内存（含路径）低于 6 MiB，边界段不能分配完整距离矩阵。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-113",
+    "original_repo_url": "https://github.com/wannesm/dtaidistance",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7c0ada522b37dd7d97e58fb2dabe68dba7b67023",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, DTAIDistance, NumPy, Cython, C",
+    "prompt_sha256": "96282e55a2bee7b3d42ccec954a7fd72daf3b5e0c752cd84d730d0984fd0bdb1",
+    "user_prompt": "两批训练序列只比较指定的交叉区间，原生接口已经给了一条紧凑数组，装回候选表却先花 16 MB 把全域撑开。请补一个能流出结果块的 Python 入口，半边、非对称和部分交叠区间要逐项对齐全量参照，没访问的位置明确标出，正在比对的行也能直接取 Top-k。以 740 条变长序列测一组实际覆盖 18 万对的区间，峰值额外内存低于 8 MiB，每块处理时间不超过现有原生完整处理的 1.3 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-114",
+    "original_repo_url": "https://github.com/TDAmeritrade/stumpy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/d63aa1e9fe1e5fdc623f5138d6ea1758707dedf7",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, STUMPY, NumPy, SciPy, Numba",
+    "prompt_sha256": "237d47a4bdc08ac11ac530d9b3e8f62ecfdae185e08faf8aebaffc66e799d45b",
+    "user_prompt": "多通道模式搜索在某一路冷启动没数据时，另一组明明有很相似的片段，报告里还是一排 -1。需要可选的部分通道模式，候选窗口能拿来比较的维度、匹配距离及索引要一起返回。强制要求的维度缺失必须比普通维度缺失更严格，参与维数不同也要有明确可比较的规则。用三路共 380 个时间点及若干全缺窗口核对精确参考，非缺失时的组合和并列保持既有行为，预热计算额外内存限制在 3 MiB。"
+  }
+]
