@@ -1057,6 +1057,61 @@ def compute_mean_std(T, m):
     # "f8(i8, f8, f8, f8, f8, f8)",
     fastmath=config.STUMPY_FASTMATH_FLAGS
 )
+def _calculate_squared_distance_from_covariance(
+    m, covariance, σ_Q, Σ_T, Q_subseq_isconstant, T_subseq_isconstant
+):
+    """
+    Compute a single squared z-normalized distance from a centered covariance.
+    """
+    if not np.isfinite(covariance):
+        D_squared = np.inf
+    elif Q_subseq_isconstant and T_subseq_isconstant:
+        D_squared = 0
+    elif Q_subseq_isconstant or T_subseq_isconstant:
+        D_squared = m
+    else:
+        denom = (σ_Q * Σ_T) * m
+        denom = max(denom, config.STUMPY_DENOM_THRESHOLD)
+
+        ρ = covariance / denom
+        ρ = min(ρ, 1.0)
+
+        D_squared = np.abs(2 * m * (1.0 - ρ))
+
+    return D_squared
+
+
+@njit(
+    # "f8[:](i8, f8[:], f8, f8, f8[:], f8[:], b1, b1[:])",
+    fastmath=config.STUMPY_FASTMATH_FLAGS,
+)
+def _calculate_covariance_distance_profile(
+    m, covariance, σ_Q, Σ_T, Q_subseq_isconstant, T_subseq_isconstant
+):
+    """
+    Compute a z-normalized distance profile from centered covariances.
+    """
+    k = Σ_T.shape[0]
+    distance_profile = np.empty(k, dtype=np.float64)
+
+    for i in range(k):
+        D_squared = _calculate_squared_distance_from_covariance(
+            m,
+            covariance[i],
+            σ_Q,
+            Σ_T[i],
+            Q_subseq_isconstant,
+            T_subseq_isconstant[i],
+        )
+        distance_profile[i] = np.sqrt(D_squared)
+
+    return distance_profile
+
+
+@njit(
+    # "f8(i8, f8, f8, f8, f8, f8)",
+    fastmath=config.STUMPY_FASTMATH_FLAGS
+)
 def _calculate_squared_distance(
     m, QT, μ_Q, σ_Q, M_T, Σ_T, Q_subseq_isconstant, T_subseq_isconstant
 ):
@@ -1105,18 +1160,16 @@ def _calculate_squared_distance(
     """
     if np.isinf(M_T) or np.isinf(μ_Q):
         D_squared = np.inf
-    elif Q_subseq_isconstant and T_subseq_isconstant:
-        D_squared = 0
-    elif Q_subseq_isconstant or T_subseq_isconstant:
-        D_squared = m
     else:
-        denom = (σ_Q * Σ_T) * m
-        denom = max(denom, config.STUMPY_DENOM_THRESHOLD)
-
-        ρ = (QT - (μ_Q * M_T) * m) / denom
-        ρ = min(ρ, 1.0)
-
-        D_squared = np.abs(2 * m * (1.0 - ρ))
+        covariance = QT - (μ_Q * M_T) * m
+        D_squared = _calculate_squared_distance_from_covariance(
+            m,
+            covariance,
+            σ_Q,
+            Σ_T,
+            Q_subseq_isconstant,
+            T_subseq_isconstant,
+        )
 
     return D_squared
 
@@ -1288,6 +1341,27 @@ def _p_norm_distance_profile(Q, T, p=2.0):
             p_norm_profile[i] = np.sum(np.power(np.abs(Q - T[i : i + m]), p))
 
     return p_norm_profile
+
+
+@njit(
+    # "f8[:](f8[:], f8[:], f8, f8[:])",
+    fastmath=config.STUMPY_FASTMATH_FLAGS
+)
+def _sliding_covariance(Q, T, μ_Q, M_T):
+    """
+    Compute the sliding centered covariance between `Q` and each window of `T`.
+    """
+    m = Q.shape[0]
+    k = T.shape[0] - m + 1
+    covariance = np.empty(k, dtype=np.float64)
+
+    for i in range(k):
+        result = 0.0
+        for j in range(m):
+            result += (Q[j] - μ_Q) * (T[i + j] - M_T[i])
+        covariance[i] = result
+
+    return covariance
 
 
 def _mass_absolute(Q, T, p=2.0):
@@ -1760,7 +1834,6 @@ def mass(
             T_subseq_isconstant=T_subseq_isconstant,
         )
 
-        QT = sliding_dot_product(Q, T)
         Q, μ_Q, σ_Q, Q_subseq_isconstant = preprocess(
             Q,
             m,
@@ -1768,13 +1841,11 @@ def mass(
             T_subseq_isconstant=Q_subseq_isconstant,
         )
 
-        distance_profile[:] = _mass(
-            Q,
-            T,
-            QT,
-            μ_Q[0],
+        covariance = _sliding_covariance(Q, T, μ_Q[0], M_T)
+        distance_profile[:] = _calculate_covariance_distance_profile(
+            m,
+            covariance,
             σ_Q[0],
-            M_T,
             Σ_T,
             Q_subseq_isconstant[0],
             T_subseq_isconstant,
@@ -1782,6 +1853,11 @@ def mass(
 
         if query_idx is not None:
             distance_profile[query_idx] = 0
+        elif Q_isfinite.all() and m <= n:
+            matching_indices = np.flatnonzero(
+                np.all(rolling_window(T, m) == Q, axis=1)
+            )
+            distance_profile[matching_indices] = 0
 
     return distance_profile
 
@@ -1853,14 +1929,11 @@ def _mass_distance_matrix(
         if np.any(~np.isfinite(Q[i : i + m])):  # pragma: no cover
             distance_matrix[i, :] = np.inf
         else:
-            QT = sdp._njit_sliding_dot_product(Q[i : i + m], T)
-            distance_matrix[i, :] = _mass(
-                Q[i : i + m],
-                T,
-                QT,
-                μ_Q[i],
+            covariance = _sliding_covariance(Q[i : i + m], T, μ_Q[i], M_T)
+            distance_matrix[i, :] = _calculate_covariance_distance_profile(
+                m,
+                covariance,
                 σ_Q[i],
-                M_T,
                 Σ_T,
                 Q_subseq_isconstant[i],
                 T_subseq_isconstant,
@@ -1869,6 +1942,8 @@ def _mass_distance_matrix(
             # this is to fix slight loss-of-precision
             if query_idx is not None:
                 distance_matrix[i, query_idx + i] = 0.0
+            elif Q.shape[0] == T.shape[0]:
+                distance_matrix[i, i] = 0.0
 
 
 def mass_distance_matrix(

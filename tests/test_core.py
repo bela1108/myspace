@@ -534,6 +534,55 @@ def test_mass(Q, T):
     npt.assert_allclose(cmp_distances, ref_distances, atol=1.5e-07)
 
 
+def test_mass_translation_and_positive_scaling():
+    n = 20500
+    m = 50
+    T = rng.RNG.normal(size=n)
+    query_indices = np.linspace(0, n - m, 8, dtype=np.int64)
+
+    for shift in [1e6, 1e8]:
+        max_error = 0.0
+        for query_idx in query_indices:
+            Q = T[query_idx : query_idx + m]
+            distance_profile = core.mass(Q, T)
+            shifted_distance_profile = core.mass(Q + shift, T + shift)
+            max_error = max(
+                max_error,
+                np.max(np.abs(distance_profile - shifted_distance_profile)),
+            )
+
+        assert max_error < 1e-6
+
+    for scale in [0.01, 100.0]:
+        max_error = 0.0
+        for query_idx in query_indices[:4]:
+            Q = T[query_idx : query_idx + m]
+            distance_profile = core.mass(Q, T)
+            scaled_distance_profile = core.mass(scale * Q, scale * T)
+            max_error = max(
+                max_error,
+                np.max(np.abs(distance_profile - scaled_distance_profile)),
+            )
+
+        assert max_error < 1e-6
+
+
+def test_mass_distinguishes_near_constant_constant_and_missing_windows():
+    m = 20
+    T = rng.RNG.normal(size=100)
+    T[30:50] = 7.0
+    T[60:80] = 7.0 + np.linspace(0.0, 1e-12, m)
+    T[10:30] = np.r_[np.nan, T[11:30]]
+    Q = rng.RNG.normal(size=m)
+
+    distance_profile = core.mass(Q, T)
+
+    assert np.isinf(distance_profile[10])
+    npt.assert_allclose(distance_profile[30], np.sqrt(m))
+    assert np.isfinite(distance_profile[60])
+    assert distance_profile[60] != np.sqrt(m)
+
+
 @pytest.mark.parametrize("Q, T", test_data)
 def test_mass_Q_nan(Q, T):
     Q = Q.copy()

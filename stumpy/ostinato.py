@@ -58,14 +58,13 @@ def _across_series_nearest_neighbors(
     nns_subseq_idx = np.zeros(k, dtype=np.int64)
 
     for i in range(k):
-        QT = core.sliding_dot_product(Ts[Ts_idx][subseq_idx : subseq_idx + m], Ts[i])
-        distance_profile = core._mass(
-            Q,
-            Ts[i],
-            QT,
-            M_Ts[Ts_idx][subseq_idx],
+        covariance = core._sliding_covariance(
+            Q, Ts[i], M_Ts[Ts_idx][subseq_idx], M_Ts[i]
+        )
+        distance_profile = core._calculate_covariance_distance_profile(
+            m,
+            covariance,
             Σ_Ts[Ts_idx][subseq_idx],
-            M_Ts[i],
             Σ_Ts[i],
             Ts_subseq_isconstant[Ts_idx][subseq_idx],
             Ts_subseq_isconstant[i],
@@ -251,18 +250,17 @@ def _ostinato(
                 break
             for i in range(k):
                 if i != j and i != h:
-                    QT = core.sliding_dot_product(Ts[j][q : q + m], Ts[i])
+                    covariance = core._sliding_covariance(
+                        Ts[j][q : q + m], Ts[i], M_Ts[j][q], M_Ts[i]
+                    )
                     radius = np.max(
                         (
                             radius,
                             np.min(
-                                core._mass(
-                                    Ts[j][q : q + m],
-                                    Ts[i],
-                                    QT,
-                                    M_Ts[j][q],
+                                core._calculate_covariance_distance_profile(
+                                    m,
+                                    covariance,
                                     Σ_Ts[j][q],
-                                    M_Ts[i],
                                     Σ_Ts[i],
                                     Ts_subseq_isconstant[j][q],
                                     Ts_subseq_isconstant[i],
