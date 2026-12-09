@@ -15,7 +15,7 @@ import pytest
 from numpy.testing import assert_almost_equal
 from numpy.testing import assert_array_equal
 from numpy.testing import assert_array_almost_equal
-from scipy.stats import pearsonr, spearmanr
+from scipy.stats import pearsonr, rankdata, spearmanr
 from sklearn.datasets import load_diabetes, load_breast_cancer
 from sklearn.metrics import mean_absolute_error
 from sklearn.model_selection import GridSearchCV
@@ -74,6 +74,69 @@ def test_weighted_correlations():
     # Check with irregular weights (should be different)
     gplearn_spearman = weighted_pearson(x1, x2, w2)
     assert(abs(scipy_spearman - gplearn_spearman) > 0.01)
+
+
+def _reference_spearman(y, y_pred, w):
+    """Weighted Spearman computed on the valid (w > 0) samples only."""
+    valid = w > 0
+    if not np.any(valid):
+        return 0.
+    y, y_pred, w = y[valid], y_pred[valid], w[valid].astype(np.float64)
+    y_rank = rankdata(y)
+    y_pred_rank = rankdata(y_pred)
+    y_rank = y_rank - np.average(y_rank, weights=w)
+    y_pred_rank = y_pred_rank - np.average(y_pred_rank, weights=w)
+    denom = (np.sqrt(np.sum(w * y_rank ** 2)) *
+             np.sqrt(np.sum(w * y_pred_rank ** 2)))
+    if denom == 0:
+        return 0.
+    return abs(np.sum(w * y_rank * y_pred_rank) / denom)
+
+
+def test_weighted_spearman_zero_weight_padding():
+    """Check zero-weight (padding) samples do not affect Spearman"""
+
+    random_state = check_random_state(42)
+    n_valid = 200
+    y = random_state.uniform(size=n_valid)
+    y_pred = random_state.uniform(size=n_valid)
+    # Tied values, including ties that span candidate-block boundaries
+    y[10:20] = 0.5
+    y_pred[100:115] = 0.25
+    w = random_state.uniform(size=n_valid)
+
+    # Irregular valid weights must be respected
+    expected = _reference_spearman(y, y_pred, w)
+    assert_almost_equal(expected, weighted_spearman(y, y_pred, w))
+
+    # Interleave padding (zero-weight) samples at arbitrary positions
+    n_pad = 80
+    n_full = n_valid + n_pad
+    pad_idx = random_state.choice(n_full, size=n_pad, replace=False)
+    keep = np.ones(n_full, dtype=bool)
+    keep[pad_idx] = False
+    y_full = random_state.uniform(size=n_full)
+    y_pred_full = random_state.uniform(size=n_full)
+    w_full = np.zeros(n_full)
+    y_full[keep] = y
+    y_pred_full[keep] = y_pred
+    w_full[keep] = w
+
+    padded = weighted_spearman(y_full, y_pred_full, w_full)
+    assert(abs(padded - expected) < 1e-10)
+
+    # A block of candidates scored together must match per-candidate scores
+    y_pred_block = random_state.uniform(size=(n_full, 16))
+    y_pred_block[105:115, :] = 0.25
+    block = weighted_spearman(y_full, y_pred_block, w_full)
+    for j in range(y_pred_block.shape[1]):
+        single = weighted_spearman(y_full, y_pred_block[:, j], w_full)
+        expected = _reference_spearman(y_full, y_pred_block[:, j], w_full)
+        assert(abs(block[j] - single) < 1e-10)
+        assert(abs(block[j] - expected) < 1e-10)
+
+    # Empty slice (no valid samples) is well defined
+    assert(weighted_spearman(y_full, y_pred_full, np.zeros(n_full)) == 0.)
 
 
 def test_program_init_method():

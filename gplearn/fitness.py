@@ -117,8 +117,24 @@ def _weighted_pearson(y, y_pred, w):
 
 def _weighted_spearman(y, y_pred, w):
     """Calculate the weighted Spearman correlation coefficient."""
-    y_pred_ranked = np.apply_along_axis(rankdata, 0, y_pred)
-    y_ranked = np.apply_along_axis(rankdata, 0, y)
+    # Zero-weight samples (e.g. padding or out-of-bag indices) must not
+    # influence the ranks, so restrict every input to the valid positions
+    # before ranking.
+    w = np.asarray(w)
+    y_pred = np.asarray(y_pred)
+    if y_pred.ndim > 1:
+        # Score each candidate column independently so that a block of
+        # candidates gives exactly the per-candidate results.
+        return np.array([_weighted_spearman(y, y_pred[:, j], w)
+                         for j in range(y_pred.shape[1])])
+    valid = w > 0
+    if not valid.any():
+        return 0.
+    y = np.asarray(y)[valid]
+    y_pred = y_pred[valid]
+    w = w[valid].astype(np.float64)
+    y_pred_ranked = rankdata(y_pred)
+    y_ranked = rankdata(y)
     return _weighted_pearson(y_pred_ranked, y_ranked, w)
 
 
