@@ -191,6 +191,61 @@ def test_numpy_persistence(tmpdir, compress):
 
 
 @with_numpy
+@parametrize("mmap_mode", [None, "r", "r+"])
+@parametrize("base_first", [True, False])
+def test_numpy_persistence_array_views(tmpdir, mmap_mode, base_first):
+    base = np.arange(240, dtype=np.float64).reshape(12, 20)
+    batch = base[3:5]
+    reversed_view = base[::-1]
+    overlap_a = base[2:7]
+    overlap_b = base[4:9]
+    independent = base[...].copy()
+    views = [batch, reversed_view, overlap_a, overlap_b]
+
+    payload = {"base": base, "views": views, "independent": independent}
+    if not base_first:
+        payload = {"views": views, "base": base, "independent": independent}
+
+    filename = tmpdir.join("test.pkl").strpath
+    numpy_pickle.dump(payload, filename)
+    loaded = numpy_pickle.load(filename, mmap_mode=mmap_mode)
+
+    assert np.shares_memory(loaded["base"], loaded["views"][0])
+    assert np.shares_memory(loaded["base"], loaded["views"][1])
+    assert np.shares_memory(loaded["views"][2], loaded["views"][3])
+    assert not np.shares_memory(loaded["base"], loaded["independent"])
+    for view, loaded_view in zip(views, loaded["views"]):
+        assert loaded_view.strides == view.strides
+        np.testing.assert_array_equal(view, loaded_view)
+    np.testing.assert_array_equal(independent, loaded["independent"])
+
+    if mmap_mode != "r":
+        loaded["base"][3, 0] = -1
+        assert loaded["views"][0][0, 0] == -1
+        assert loaded["views"][1][8, 0] == -1
+
+        loaded["views"][2][3, 0] = -2
+        assert loaded["base"][5, 0] == -2
+        assert loaded["views"][3][1, 0] == -2
+        assert loaded["independent"][3, 0] == base[3, 0]
+
+
+@with_numpy
+def test_numpy_persistence_array_views_file_size(tmpdir):
+    base = np.arange(5_700_000, dtype=np.float32).reshape(5700, 1000)
+    views = [
+        base[100:200],
+        base[::-1],
+        base[::2, ::3],
+        base[200:400, 10:20],
+        base[300:500, 5:15],
+    ]
+    filename = tmpdir.join("test.pkl").strpath
+    numpy_pickle.dump({"base": base, "views": views}, filename)
+    assert os.path.getsize(filename) <= 1.03 * base.nbytes
+
+
+@with_numpy
 def test_numpy_persistence_bufferred_array_compression(tmpdir):
     big_array = np.ones((_IO_BUFFER_SIZE + 100), dtype=np.uint8)
     filename = tmpdir.join("test.pkl").strpath

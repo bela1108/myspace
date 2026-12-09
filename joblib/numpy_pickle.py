@@ -299,7 +299,83 @@ class NumpyArrayWrapper(object):
             new_array = _reconstruct(self.subclass, (0,), "b")
             return new_array.__array_prepare__(array)
         else:
+            # Keep a reference to the reconstructed array so that array views
+            # persisted later in the stream can use it as their backing buffer.
+            self._loaded_array = array
             return array
+
+
+def _array_byte_bounds(array):
+    """Return the inclusive bounds of the bytes addressed by an array."""
+    data_ptr = array.__array_interface__["data"][0]
+    low = data_ptr
+    high = data_ptr + array.dtype.itemsize
+    for length, stride in zip(array.shape, array.strides):
+        if length <= 1:
+            continue
+        offset = (length - 1) * stride
+        if offset < 0:
+            low += offset
+        else:
+            high += offset
+    return low, high
+
+
+class _ArrayBufferRecord(object):
+    """Track the byte range of an array whose bytes are in the file."""
+
+    __slots__ = (
+        "low",
+        "high",
+        "base_wrapper",
+        "base_data_ptr",
+        "base_low",
+        "base_high",
+    )
+
+    def __init__(self, low, high, base_wrapper, base_data_ptr, base_low, base_high):
+        self.low = low
+        self.high = high
+        self.base_wrapper = base_wrapper
+        self.base_data_ptr = base_data_ptr
+        self.base_low = base_low
+        self.base_high = base_high
+
+
+class NumpyArrayViewWrapper(NumpyArrayWrapper):
+    """Persist an array view without duplicating its backing bytes.
+
+    The bytes are already present in the file as part of ``base_wrapper``.
+    Only the offset, shape, strides and dtype needed to recreate the view are
+    pickled.  On load, the view is recreated on top of the array read for
+    ``base_wrapper`` so that writes through either object remain visible.
+    """
+
+    def __init__(self, base_wrapper, offset, shape, strides, dtype):
+        self.base_wrapper = base_wrapper
+        self.offset = offset
+        self.shape = shape
+        self.strides = strides
+        self.dtype = dtype
+
+    def write_array(self, array, pickler):
+        # The array bytes were already written for the backing array.
+        return
+
+    def read(self, unpickler, ensure_native_byte_order):
+        base = self.base_wrapper._loaded_array
+        dtype = self.dtype
+        if ensure_native_byte_order:
+            dtype = dtype.newbyteorder("=")
+        array = unpickler.np.ndarray(
+            shape=self.shape,
+            dtype=dtype,
+            buffer=base,
+            offset=self.offset,
+            strides=self.strides,
+        )
+        self._loaded_array = array
+        return array
 
 
 ###############################################################################
@@ -326,6 +402,9 @@ class NumpyPickler(Pickler):
     def __init__(self, fp, protocol=None):
         self.file_handle = fp
         self.buffered = isinstance(self.file_handle, BinaryZlibFile)
+        self._array_buffer_records = []
+        self._dump_root = None
+        self._reachable_array_candidates = None
 
         # By default we want a pickle protocol that only changes with
         # the major python version and not the minor one
@@ -340,11 +419,107 @@ class NumpyPickler(Pickler):
             np = None
         self.np = np
 
+    def dump(self, obj):
+        self._dump_root = obj
+        self._reachable_array_candidates = None
+        return Pickler.dump(self, obj)
+
+    def _iter_reachable_arrays(self, obj, seen):
+        """Yield ndarrays reachable through common containers."""
+        obj_id = id(obj)
+        if obj_id in seen:
+            return
+        seen.add(obj_id)
+
+        if isinstance(obj, self.np.ndarray):
+            yield obj
+            return
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                yield from self._iter_reachable_arrays(key, seen)
+                yield from self._iter_reachable_arrays(value, seen)
+            return
+        if isinstance(obj, (list, tuple, set, frozenset)):
+            for value in obj:
+                yield from self._iter_reachable_arrays(value, seen)
+            return
+
+        obj_dict = getattr(obj, "__dict__", None)
+        if isinstance(obj_dict, dict):
+            for value in obj_dict.values():
+                yield from self._iter_reachable_arrays(value, seen)
+
+    def _find_reachable_array_buffer(self, array):
+        """Find a reachable array able to back ``array`` before it is saved.
+
+        This handles checkpoints where a view is serialized before the array
+        it points into.  The search is lazy: it only runs when a view has no
+        already-written backing array.
+        """
+        if self._dump_root is None or self.np is None:
+            return None
+        if array.size == 0:
+            return None
+
+        if self._reachable_array_candidates is None:
+            self._reachable_array_candidates = list(
+                self._iter_reachable_arrays(self._dump_root, set())
+            )
+
+        low, high = _array_byte_bounds(array)
+        array_nbytes = high - low
+        array_rank = self._array_backing_rank(array)
+        candidates = []
+        for candidate in self._reachable_array_candidates:
+            if candidate is array or candidate.dtype.hasobject:
+                continue
+            if type(candidate) not in (self.np.ndarray, self.np.memmap):
+                continue
+            order = self._array_order(candidate)
+            if not (
+                (order == "C" and candidate.flags.c_contiguous)
+                or (order == "F" and candidate.flags.f_contiguous)
+            ):
+                continue
+            candidate_low, candidate_high = _array_byte_bounds(candidate)
+            candidate_nbytes = candidate_high - candidate_low
+            if (
+                candidate_low <= low
+                and high <= candidate_high
+                and candidate.__array_interface__["data"][0] == candidate_low
+            ):
+                if candidate_nbytes > array_nbytes:
+                    candidates.append(candidate)
+                elif candidate_nbytes == array_nbytes:
+                    candidate_is_view = isinstance(
+                        getattr(candidate, "base", None), self.np.ndarray
+                    )
+                    array_is_view = isinstance(
+                        getattr(array, "base", None), self.np.ndarray
+                    )
+                    if not array_is_view:
+                        # Do not let a view of the current array replace it as
+                        # the backing array when serializing the owner first.
+                        if not candidate_is_view:
+                            candidates.append(candidate)
+                    elif not candidate_is_view or (
+                        self._array_backing_rank(candidate) > array_rank
+                    ):
+                        candidates.append(candidate)
+
+        if not candidates:
+            return None
+        return max(
+            candidates,
+            key=lambda candidate: (
+                candidate.nbytes,
+                self._array_backing_rank(candidate),
+            ),
+        )
+
     def _create_array_wrapper(self, array):
         """Create and returns a numpy array wrapper from a numpy array."""
-        order = (
-            "F" if (array.flags.f_contiguous and not array.flags.c_contiguous) else "C"
-        )
+        order = self._array_order(array)
         allow_mmap = not self.buffered and not array.dtype.hasobject
 
         kwargs = {}
@@ -364,6 +539,140 @@ class NumpyPickler(Pickler):
 
         return wrapper
 
+    @staticmethod
+    def _array_order(array):
+        return (
+            "F" if (array.flags.f_contiguous and not array.flags.c_contiguous) else "C"
+        )
+
+    @staticmethod
+    def _array_backing_rank(array):
+        """Rank how likely an array is the backing array rather than a view."""
+        return (
+            array.dtype.itemsize,
+            -sum(1 for stride in array.strides if stride == 0),
+            sum(abs(stride) for stride in array.strides),
+            all(stride >= 0 for stride in array.strides),
+        )
+
+    def _find_array_buffer(self, array):
+        """Find an already-written array whose bytes cover ``array``.
+
+        A stored array can only be used as a backing buffer when its bytes in
+        the file preserve its original memory layout.
+        """
+        if array.dtype.hasobject or array.size == 0:
+            return None
+
+        low, high = _array_byte_bounds(array)
+        data_ptr = array.__array_interface__["data"][0]
+        for record in self._array_buffer_records:
+            if (
+                record.low <= low
+                and high <= record.high
+                and record.base_low <= low
+                and high <= record.base_high
+            ):
+                offset = data_ptr - record.base_data_ptr
+                if offset < 0 or offset >= record.base_high - record.base_low:
+                    continue
+                return record, offset
+        return None
+
+    def _register_array_buffer(self, array, wrapper):
+        """Remember a written array so later views can reference it."""
+        if array.dtype.hasobject or type(array) not in (
+            self.np.ndarray,
+            self.np.memmap,
+        ):
+            return
+
+        order = self._array_order(array)
+        # ``write_array`` serializes the array in logical iteration order. The
+        # original byte layout is preserved when the array is contiguous in
+        # that order, which makes it possible to map views onto it directly.
+        if not (
+            (order == "C" and array.flags.c_contiguous)
+            or (order == "F" and array.flags.f_contiguous)
+        ):
+            return
+
+        low, high = _array_byte_bounds(array)
+        data_ptr = array.__array_interface__["data"][0]
+        if data_ptr != low or high - low != array.nbytes:
+            return
+
+        self._array_buffer_records.append(
+            _ArrayBufferRecord(low, high, wrapper, data_ptr, low, high)
+        )
+
+    def _create_array_view_wrapper(self, array, record, offset):
+        return NumpyArrayViewWrapper(
+            record.base_wrapper,
+            offset,
+            array.shape,
+            array.strides,
+            array.dtype,
+        )
+
+    def _save_array_view(self, array, record, offset):
+        wrapper = self._create_array_view_wrapper(array, record, offset)
+        Pickler.save(self, wrapper)
+        if self.proto >= 4:
+            self.framer.commit_frame(force=True)
+        low, high = _array_byte_bounds(array)
+        self._array_buffer_records.append(
+            _ArrayBufferRecord(
+                low,
+                high,
+                record.base_wrapper,
+                record.base_data_ptr,
+                record.base_low,
+                record.base_high,
+            )
+        )
+
+    def _save_array(self, obj, allow_view=True):
+        if type(obj) is self.np.memmap:
+            # Pickling doesn't work with memmapped arrays
+            obj = self.np.asanyarray(obj)
+
+        if allow_view and type(obj) is self.np.ndarray:
+            buffer_match = self._find_array_buffer(obj)
+            if buffer_match is None:
+                # The view may be pickled before its backing array. In that
+                # case, write the reachable backing array first so the view
+                # can be stored as a reference instead of duplicate bytes.
+                backing_array = self._find_reachable_array_buffer(obj)
+                if backing_array is not None:
+                    self._save_array(backing_array, allow_view=False)
+                    # The backing array had to be written before this view,
+                    # but it is an implementation detail here: drop its
+                    # unpickled result from the stack. Its wrapper stays in
+                    # the pickle memo so the view can reference it.
+                    self.write(pickle.POP)
+                    buffer_match = self._find_array_buffer(obj)
+            if buffer_match is not None:
+                record, offset = buffer_match
+                self._save_array_view(obj, record, offset)
+                return
+
+        # The array wrapper is pickled instead of the real array.
+        wrapper = self._create_array_wrapper(obj)
+        Pickler.save(self, wrapper)
+
+        # A framer was introduced with pickle protocol 4 and we want to
+        # ensure the wrapper object is written before the numpy array
+        # buffer in the pickle file.
+        # See https://www.python.org/dev/peps/pep-3154/#framing to get
+        # more information on the framer behavior.
+        if self.proto >= 4:
+            self.framer.commit_frame(force=True)
+
+        # And then array bytes are written right after the wrapper.
+        wrapper.write_array(obj, self)
+        self._register_array_buffer(obj, wrapper)
+
     def save(self, obj):
         """Subclass the Pickler `save` method.
 
@@ -379,24 +688,7 @@ class NumpyPickler(Pickler):
             self.np.matrix,
             self.np.memmap,
         ):
-            if type(obj) is self.np.memmap:
-                # Pickling doesn't work with memmapped arrays
-                obj = self.np.asanyarray(obj)
-
-            # The array wrapper is pickled instead of the real array.
-            wrapper = self._create_array_wrapper(obj)
-            Pickler.save(self, wrapper)
-
-            # A framer was introduced with pickle protocol 4 and we want to
-            # ensure the wrapper object is written before the numpy array
-            # buffer in the pickle file.
-            # See https://www.python.org/dev/peps/pep-3154/#framing to get
-            # more information on the framer behavior.
-            if self.proto >= 4:
-                self.framer.commit_frame(force=True)
-
-            # And then array bytes are written right after the wrapper.
-            wrapper.write_array(obj, self)
+            self._save_array(obj)
             return
 
         return Pickler.save(self, obj)
