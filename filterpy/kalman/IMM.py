@@ -11,6 +11,36 @@ from numpy import dot, asarray, zeros, outer
 from filterpy.common import pretty_str
 
 
+def _stable_normalize_log_weights(log_weights):
+    """Normalize unnormalized log probabilities without underflow."""
+    log_weights = asarray(log_weights, dtype=float)
+    largest_log_weight = np.max(log_weights)
+    if not np.isfinite(largest_log_weight):
+        raise ValueError('At least one IMM mode must have finite log evidence')
+
+    weights = np.exp(log_weights - largest_log_weight)
+    total = weights.sum()
+    if not np.isfinite(total) or total <= 0.0:
+        raise FloatingPointError('Unable to normalize IMM mode weights')
+    return weights / total
+
+
+def _is_missing_measurement(z):
+    """Return True for an explicit missing or empty measurement."""
+    if z is None:
+        return True
+
+    try:
+        z_array = asarray(z)
+    except (TypeError, ValueError):
+        return False
+
+    if z_array.size == 0:
+        return True
+
+    return z_array.dtype.kind == 'f' and bool(np.all(np.isnan(z_array)))
+
+
 class IMMEstimator(object):
     """ Implements an Interacting Multiple-Model (IMM) estimator.
 
@@ -147,6 +177,7 @@ class IMMEstimator(object):
         self.P = zeros(filters[0].P.shape)
         self.N = len(filters)  # number of filters
         self.likelihood = zeros(self.N)
+        self.log_likelihood = zeros(self.N)
         self.omega = zeros((self.N, self.N))
         self._compute_mixing_probabilities()
 
@@ -167,16 +198,29 @@ class IMMEstimator(object):
 
         z : np.array
             measurement for this update.
+
+            ``None``, an empty array, or an all-NaN measurement represents
+            missing evidence. The estimator state is left unchanged; call
+            :meth:`predict` separately to propagate dynamics.
         """
 
+        if _is_missing_measurement(z):
+            return
+
         # run update on each filter, and save the likelihood
+        log_likelihoods = zeros(self.N)
         for i, f in enumerate(self.filters):
             f.update(z)
             self.likelihood[i] = f.likelihood
+            log_likelihoods[i] = f.log_likelihood
+
+        self.log_likelihood = log_likelihoods
 
         # update mode probabilities from total probability * likelihood
-        self.mu = self.cbar * self.likelihood
-        self.mu /= np.sum(self.mu)  # normalize
+        # Log-space normalization preserves relative evidence when both
+        # ordinary likelihoods underflow to the floating-point floor.
+        log_mode_weights = np.log(self.cbar) + self.log_likelihood
+        self.mu = _stable_normalize_log_weights(log_mode_weights)
 
         self._compute_mixing_probabilities()
 
