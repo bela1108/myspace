@@ -153,13 +153,24 @@ def disjoint_union_all(graphs):
     from the last graph in the list with that attribute is used.
     """
 
+    ownership = []
+
     def yield_relabeled(graphs):
         first_label = 0
         for G in graphs:
+            nested = getattr(G, "_nx_disjoint_union_owners", None)
+            if nested is None:
+                ownership.append((first_label, first_label + len(G)))
+            else:
+                for start, stop in nested:
+                    ownership.append((first_label + start, first_label + stop))
             yield nx.convert_node_labels_to_integers(G, first_label=first_label)
             first_label += len(G)
 
     R = union_all(yield_relabeled(graphs))
+
+    if len(ownership) > 1:
+        R._nx_disjoint_union_owners = tuple(ownership)
 
     return R
 

@@ -1,6 +1,6 @@
 """Algorithms to characterize the number of triangles in a graph."""
 
-from collections import Counter
+from collections import Counter, OrderedDict
 from itertools import chain
 
 import networkx as nx
@@ -15,6 +15,165 @@ __all__ = [
     "square_clustering",
     "generalized_degree",
 ]
+
+
+# Weighted clustering is normalized by the largest edge weight in the graph
+# (Onnela et al.).  When graphs are collated into a batch, each original graph
+# must use its own normalization, even if the sample itself is disconnected.
+# Cache results by their exact node/edge content: this makes repeated updates
+# of a batch cheap while still invalidating a sample whose weights or topology
+# changed.
+_CLUSTERING_CACHE_LIMIT = 256
+_clustering_cache = OrderedDict()
+
+
+def _clustering_cache_get(key):
+    if key is None:
+        return None
+    try:
+        value = _clustering_cache.pop(key)
+    except (KeyError, TypeError):
+        return None
+    _clustering_cache[key] = value
+    return value
+
+
+def _clustering_cache_put(key, value):
+    if key is None:
+        return
+    try:
+        _clustering_cache[key] = value
+    except TypeError:
+        return
+    while len(_clustering_cache) > _CLUSTERING_CACHE_LIMIT:
+        _clustering_cache.popitem(last=False)
+
+
+def _weighted_component_cache_key(G, component, target, weight, edge_signature):
+    try:
+        return (
+            G.is_directed(),
+            weight,
+            frozenset(component),
+            None if target is None else frozenset(target),
+            edge_signature,
+        )
+    except TypeError:
+        # Some exotic user-defined weights are unhashable.  They still work,
+        # they just do not benefit from the incremental cache.
+        return None
+
+
+def _weighted_component_clustering(G, component, target, weight, use_cache=True):
+    """Weighted clustering for one component of a possibly batched graph."""
+    if use_cache:
+        edge_signature = tuple(
+            (u, v, d.get(weight, 1)) for u, v, d in G.edges(component, data=True)
+        )
+        key = _weighted_component_cache_key(
+            G, component, target, weight, edge_signature
+        )
+        if (clusterc := _clustering_cache_get(key)) is not None:
+            return clusterc
+        max_weight = max((w for _, _, w in edge_signature), default=1)
+        if max_weight == 0:
+            max_weight = 1
+    else:
+        key = None
+        max_weight = max(
+            (d.get(weight, 1) for _, _, d in G.edges(component, data=True)),
+            default=1,
+        )
+        if max_weight == 0:
+            max_weight = 1
+    if G.is_directed():
+        td_iter = _directed_weighted_triangles_and_degree_iter(
+            G, target, weight, max_weight=max_weight
+        )
+        clusterc = {
+            v: 0 if t == 0 else t / ((dt * (dt - 1) - 2 * db) * 2)
+            for v, dt, db, t in td_iter
+        }
+    else:
+        td_iter = _weighted_triangles_and_degree_iter(
+            G, target, weight, max_weight=max_weight
+        )
+        clusterc = {v: 0 if t == 0 else t / (d * (d - 1)) for v, d, t in td_iter}
+
+    if use_cache:
+        _clustering_cache_put(key, clusterc)
+    return clusterc
+
+
+def _groups_from_node_attribute(G):
+    """Return sample groups from a conventional node ownership attribute."""
+    for attr in ("graph_id", "sample_id", "batch_id", "batch", "graph", "owner"):
+        groups = {}
+        for node, data in G.nodes(data=True):
+            try:
+                owner = data[attr]
+            except KeyError:
+                break
+            try:
+                groups.setdefault(owner, set()).add(node)
+            except TypeError:
+                break
+        else:
+            if len(groups) > 1:
+                return list(groups.values())
+    return None
+
+
+def _weighted_clustering_by_component(G, nodes, weight):
+    """Compute weighted clustering with one normalization per input graph."""
+    if nodes is None:
+        requested = None
+    else:
+        requested = set(G.nbunch_iter(nodes))
+        if not requested:
+            return {}
+
+    owner_ranges = getattr(G, "_nx_disjoint_union_owners", None)
+    if owner_ranges is not None:
+        # ``disjoint_union[_all]`` relabels nodes to consecutive integers and
+        # records the original graph boundaries.  Prefer those boundaries so
+        # that a disconnected sample is still normalized as one graph.
+        owner_nodes = set()
+        for start, stop in owner_ranges:
+            owner_nodes.update(range(start, stop))
+        if owner_nodes == set(G):
+            components = [set(range(start, stop)) for start, stop in owner_ranges]
+        else:
+            owner_ranges = None
+
+    if owner_ranges is None:
+        components = _groups_from_node_attribute(G)
+        if components is None:
+            # A plain graph is one sample even when it is disconnected
+            # (matching the documented "maximum weight in the network"
+            # behavior).
+            components = [set(G)]
+
+    # Per-graph calls should recompute normally.  The cache is for batches
+    # containing more than one graph/component.
+    use_cache = len(components) > 1
+
+    clusterc = {}
+    for component in components:
+        if requested is None:
+            target = component
+        else:
+            target = component & requested
+            if not target:
+                continue
+        values = _weighted_component_clustering(
+            G, component, target, weight, use_cache=use_cache
+        )
+        if requested is None:
+            clusterc.update(values)
+        else:
+            clusterc.update({v: values[v] for v in target})
+    return clusterc
 
 
 @not_implemented_for("directed")
@@ -116,7 +275,9 @@ def _triangles_and_degree_iter(G, nodes=None):
 
 
 @not_implemented_for("multigraph")
-def _weighted_triangles_and_degree_iter(G, nodes=None, weight="weight"):
+def _weighted_triangles_and_degree_iter(
+    G, nodes=None, weight="weight", max_weight=None
+):
     """Return an iterator of (node, degree, weighted_triangles).
 
     Used for weighted clustering.
@@ -127,10 +288,13 @@ def _weighted_triangles_and_degree_iter(G, nodes=None, weight="weight"):
     """
     import numpy as np
 
-    if weight is None or G.number_of_edges() == 0:
-        max_weight = 1
-    else:
-        max_weight = max(d.get(weight, 1) for u, v, d in G.edges(data=True))
+    if max_weight is None:
+        if weight is None or G.number_of_edges() == 0:
+            max_weight = 1
+        else:
+            max_weight = max(d.get(weight, 1) for u, v, d in G.edges(data=True))
+        if max_weight == 0:
+            max_weight = 1
     if nodes is None:
         nodes_nbrs = G.adj.items()
     else:
@@ -191,7 +355,9 @@ def _directed_triangles_and_degree_iter(G, nodes=None):
 
 
 @not_implemented_for("multigraph")
-def _directed_weighted_triangles_and_degree_iter(G, nodes=None, weight="weight"):
+def _directed_weighted_triangles_and_degree_iter(
+    G, nodes=None, weight="weight", max_weight=None
+):
     """Return an iterator of
     (node, total_degree, reciprocal_degree, directed_weighted_triangles).
 
@@ -202,10 +368,13 @@ def _directed_weighted_triangles_and_degree_iter(G, nodes=None, weight="weight")
     """
     import numpy as np
 
-    if weight is None or G.number_of_edges() == 0:
-        max_weight = 1
-    else:
-        max_weight = max(d.get(weight, 1) for u, v, d in G.edges(data=True))
+    if max_weight is None:
+        if weight is None or G.number_of_edges() == 0:
+            max_weight = 1
+        else:
+            max_weight = max(d.get(weight, 1) for u, v, d in G.edges(data=True))
+        if max_weight == 0:
+            max_weight = 1
 
     nodes_nbrs = ((n, G._pred[n], G._succ[n]) for n in G.nbunch_iter(nodes))
 
@@ -454,6 +623,12 @@ def clustering(G, nodes=None, weight=None):
     -----
     Self loops are ignored.
 
+    For graphs combined with
+    :func:`~networkx.algorithms.operators.binary.disjoint_union` or
+    :func:`~networkx.algorithms.operators.all.disjoint_union_all`, weighted
+    clustering uses the maximum edge weight of each original graph rather
+    than the maximum over the whole combined graph.
+
     References
     ----------
     .. [1] Generalizations of the clustering coefficient to weighted
@@ -470,11 +645,7 @@ def clustering(G, nodes=None, weight=None):
     """
     if G.is_directed():
         if weight is not None:
-            td_iter = _directed_weighted_triangles_and_degree_iter(G, nodes, weight)
-            clusterc = {
-                v: 0 if t == 0 else t / ((dt * (dt - 1) - 2 * db) * 2)
-                for v, dt, db, t in td_iter
-            }
+            clusterc = _weighted_clustering_by_component(G, nodes, weight)
         else:
             td_iter = _directed_triangles_and_degree_iter(G, nodes)
             clusterc = {
@@ -484,8 +655,7 @@ def clustering(G, nodes=None, weight=None):
     else:
         # The formula 2*T/(d*(d-1)) from docs is t/(d*(d-1)) here b/c t==2*T
         if weight is not None:
-            td_iter = _weighted_triangles_and_degree_iter(G, nodes, weight)
-            clusterc = {v: 0 if t == 0 else t / (d * (d - 1)) for v, d, t in td_iter}
+            clusterc = _weighted_clustering_by_component(G, nodes, weight)
         else:
             td_iter = _triangles_and_degree_iter(G, nodes)
             clusterc = {v: 0 if t == 0 else t / (d * (d - 1)) for v, d, t, _ in td_iter}

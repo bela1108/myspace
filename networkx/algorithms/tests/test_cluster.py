@@ -676,3 +676,65 @@ class TestGeneralizedDegree:
             3: {2: 2, 3: 2},
             4: {2: 2, 3: 2},
         }
+
+
+def test_weighted_clustering_uses_per_graph_max_weight():
+    triangle = nx.Graph([(0, 1), (1, 2), (2, 0)])
+    path = nx.path_graph(4)
+    nx.set_edge_attributes(path, 1_000_000, "weight")
+
+    batched = nx.disjoint_union_all([triangle, path])
+    batched_clustering = nx.clustering(batched, weight="weight")
+
+    for graph, offset in ((triangle, 0), (path, 3)):
+        expected = nx.clustering(graph, weight="weight")
+        for node, value in expected.items():
+            assert batched_clustering[offset + node] == pytest.approx(value, abs=1e-12)
+    assert batched_clustering[0] == pytest.approx(1.0, abs=1e-12)
+
+
+def test_weighted_directed_clustering_per_graph_with_negative_and_default_weights():
+    graphs = []
+    for sample in range(4):
+        G = nx.DiGraph()
+        for u in range(4):
+            G.add_edge(u, (u + 1) % 4, weight=-sample - u)
+            G.add_edge(u, (u + 2) % 4)
+        graphs.append(G)
+
+    batched = nx.disjoint_union_all(graphs)
+    batched_clustering = nx.clustering(batched, weight="weight")
+
+    offset = 0
+    for graph in graphs:
+        expected = nx.clustering(graph, weight="weight")
+        for node, value in expected.items():
+            assert batched_clustering[offset + node] == pytest.approx(
+                value, abs=1e-12
+            )
+        offset += len(graph)
+
+
+def test_weighted_clustering_batch_tracks_changed_max_weight():
+    G1 = nx.Graph()
+    G1.add_weighted_edges_from([(0, 1, 3), (1, 2, 4), (2, 0, 5)])
+    G2 = nx.Graph()
+    G2.add_weighted_edges_from([(0, 1, -2), (1, 2, 1), (2, 0, 2)])
+
+    batched = nx.disjoint_union_all([G1, G2])
+    nx.clustering(batched, weight="weight")  # populate the incremental cache
+
+    # One sample changes through the graph API and the other by direct
+    # attribute mutation, which must still invalidate its cached result.
+    batched.add_edge(0, 1, weight=1_000_000)
+    G1.add_edge(0, 1, weight=1_000_000)
+    batched[3][4]["weight"] = 7
+    G2[0][1]["weight"] = 7
+
+    batched_clustering = nx.clustering(batched, weight="weight")
+    for graph, offset in ((G1, 0), (G2, 3)):
+        expected = nx.clustering(graph, weight="weight")
+        for node, value in expected.items():
+            assert batched_clustering[offset + node] == pytest.approx(
+                value, abs=1e-12
+            )
