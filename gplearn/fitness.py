@@ -102,17 +102,70 @@ def make_fitness(*, function, greater_is_better, wrap=True):
 
 
 def _weighted_pearson(y, y_pred, w):
-    """Calculate the weighted Pearson correlation coefficient."""
-    with np.errstate(divide='ignore', invalid='ignore'):
-        y_pred_demean = y_pred - np.average(y_pred, weights=w)
-        y_demean = y - np.average(y, weights=w)
-        corr = ((np.sum(w * y_pred_demean * y_demean) / np.sum(w)) /
-                np.sqrt((np.sum(w * y_pred_demean ** 2) *
-                         np.sum(w * y_demean ** 2)) /
-                        (np.sum(w) ** 2)))
+    """Calculate the weighted Pearson correlation coefficient.
+
+    The calculation is performed on independently normalised vectors. This
+    keeps the result invariant to affine changes of either input without
+    overflowing or underflowing the weighted sums of squares.
+    """
+    corr, _ = _weighted_pearson_with_status(y, y_pred, w)
     if np.isfinite(corr):
         return np.abs(corr)
     return 0.
+
+
+def _weighted_pearson_with_status(y, y_pred, w):
+    """Return the weighted correlation and why it may be undefined."""
+    y = np.asarray(y, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    w = np.asarray(w, dtype=float)
+    if y.shape != y_pred.shape or y.shape != w.shape:
+        raise ValueError('y, y_pred and w must have the same shape.')
+
+    valid = np.isfinite(y) & np.isfinite(y_pred) & np.isfinite(w) & (w > 0)
+    if not np.any(valid):
+        return np.nan, 'no_valid_samples'
+
+    y = y[valid]
+    y_pred = y_pred[valid]
+    w = w[valid]
+    w = w / np.max(w)
+    weight_sum = np.sum(w)
+
+    if y.size < 2:
+        return np.nan, 'no_valid_samples'
+
+    y_scale = np.max(np.abs(y))
+    pred_scale = np.max(np.abs(y_pred))
+    if y_scale == 0:
+        return np.nan, 'constant_target'
+    if pred_scale == 0:
+        return np.nan, 'constant_prediction'
+
+    # Subtracting an anchor value before the weighted mean keeps the loss of
+    # precision small when the data have a large common offset.
+    y = y / y_scale
+    y -= y[0]
+    pred = y_pred / pred_scale
+    pred -= pred[0]
+
+    y_mean = np.sum(w * y) / weight_sum
+    pred_mean = np.sum(w * pred) / weight_sum
+    y = y - y_mean
+    pred = pred - pred_mean
+
+    y_var = np.sum(w * y * y)
+    pred_var = np.sum(w * pred * pred)
+    if y_var <= 0:
+        return np.nan, 'constant_target'
+    if pred_var <= 0:
+        return np.nan, 'constant_prediction'
+
+    covariance = np.sum(w * y * pred)
+    correlation = covariance / np.sqrt(y_var * pred_var)
+    if not np.isfinite(correlation):
+        return np.nan, 'undefined'
+    return np.clip(np.abs(correlation), 0., 1.), 'ok'
 
 
 def _weighted_spearman(y, y_pred, w):
