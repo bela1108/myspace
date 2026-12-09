@@ -52,6 +52,32 @@ if TYPE_CHECKING:
 CODEC_PREFIX = "numcodecs."
 
 
+def _quantized_reserved_codes(
+    astype: np.dtype[Any],
+) -> tuple[int, int | None, int, int, int]:
+    """Return ``(missing, end_lo, end_hi, valid_lo, valid_hi)`` codes.
+
+    Three codes are reserved at the ends of the integer range: one for missing values and
+    one at each end for the two infinities. The reserved end for missing is the minimum for
+    signed integers and the maximum for unsigned integers, because those are the codes least
+    likely to collide with ordinary quantized data. ``end_lo``/``end_hi`` reserve the two
+    infinity markers. Unsigned types only reserve the top end: code zero is an ordinary,
+    frequently occurring quantized value and must stay available to finite data. The
+    remaining codes form the interval available to finite values, so a normal value can
+    never be decoded as missing merely because it rounded to the edge of the range.
+    """
+    info = np.iinfo(astype)
+    if info.min < 0:
+        return (
+            int(info.min),
+            int(info.min) + 1,
+            int(info.max),
+            int(info.min) + 2,
+            int(info.max) - 1,
+        )
+    return int(info.max), None, int(info.max) - 1, int(info.min), int(info.max) - 2
+
+
 def _expect_name_prefix(codec_name: str) -> str:
     if not codec_name.startswith(CODEC_PREFIX):
         raise ValueError(
@@ -252,11 +278,116 @@ class BitRound(_NumcodecsArrayArrayCodec, codec_name="bitround"):
 
 
 class FixedScaleOffset(_NumcodecsArrayArrayCodec, codec_name="fixedscaleoffset"):
+    def _native_dtypes(self, chunk_spec: ArraySpec) -> tuple[np.dtype[Any], np.dtype[Any]]:
+        """Resolve the physical and stored dtypes for this chunk.
+
+        ``dtype`` comes from the codec configuration when present and otherwise from
+        the array being encoded. ``astype`` defaults to ``dtype``, matching numcodecs.
+        """
+        dtype = np.dtype(self.codec_config.get("dtype", chunk_spec.dtype.to_native_dtype()))
+        astype = np.dtype(self.codec_config.get("astype", dtype))
+        return dtype, astype
+
+    def _is_lossy_integer_quantization(self, chunk_spec: ArraySpec) -> bool:
+        dtype, astype = self._native_dtypes(chunk_spec)
+        return np.issubdtype(dtype, np.floating) and np.issubdtype(astype, np.integer)
+
+    def _encode_quantized(
+        self, arr: np.ndarray[tuple[Any, ...], np.dtype[Any]], astype: np.dtype[Any]
+    ) -> np.ndarray[tuple[Any, ...], np.dtype[Any]]:
+        """Quantize floats to integers without wrapping or losing non-finite values.
+
+        ``numcodecs.FixedScaleOffset`` rounds with ``astype`` after computing
+        ``(x - offset) * scale``. Two things go wrong at the edges: casting ``NaN`` to an
+        integer produces ``0`` (which decodes to ``offset``), and values outside the
+        integer range wrap to the opposite end. We instead reserve one code for missing
+        values and clamp finite values to the remaining code interval, so an overflow is
+        a representable extreme rather than a sign flip.
+        """
+        offset = float(self.codec_config["offset"])
+        scale = float(self.codec_config["scale"])
+        missing_code, end_lo, end_hi, code_lo, code_hi = _quantized_reserved_codes(astype)
+
+        # Compute in float64 so the distance to the nearest code is not itself rounded
+        # by a narrow physical dtype. This is only used for the encoding decision.
+        scaled = np.asarray(arr.astype(np.float64, copy=False) - offset, dtype=np.float64)
+        scaled = (scaled * scale).reshape(-1)
+        quantized = np.rint(scaled)
+        quantized = np.clip(quantized, code_lo, code_hi)
+
+        # Clipping cannot move NaN, so map it explicitly to the reserved code. Infinities
+        # are valid extremes with their own reserved codes; finite values beyond the code
+        # interval saturate at the near end instead of wrapping across zero.
+        nan_mask = np.isnan(scaled)
+        posinf_mask = np.isposinf(scaled)
+        neginf_mask = np.isneginf(scaled)
+        quantized[nan_mask] = missing_code
+        if scale >= 0:
+            quantized[posinf_mask] = end_hi
+            quantized[neginf_mask] = code_lo if end_lo is None else end_lo
+        else:
+            quantized[posinf_mask] = code_lo if end_lo is None else end_lo
+            quantized[neginf_mask] = end_hi
+        return quantized.reshape(arr.shape).astype(astype, copy=False)
+
+    def _decode_quantized(
+        self, arr: np.ndarray[tuple[Any, ...], np.dtype[Any]], dtype: np.dtype[Any]
+    ) -> np.ndarray[tuple[Any, ...], np.dtype[Any]]:
+        """Invert :meth:`_encode_quantized`, restoring missing and infinite values."""
+        offset = float(self.codec_config["offset"])
+        scale = float(self.codec_config["scale"])
+        missing_code, end_lo, end_hi, _, _ = _quantized_reserved_codes(np.dtype(arr.dtype))
+
+        codes = np.asarray(arr).reshape(-1)
+        decoded = codes.astype(np.float64, copy=False) / scale + offset
+        decoded[codes == missing_code] = np.nan
+        if scale >= 0:
+            decoded[codes == end_hi] = np.inf
+            if end_lo is not None:
+                decoded[codes == end_lo] = -np.inf
+        else:
+            decoded[codes == end_hi] = -np.inf
+            if end_lo is not None:
+                decoded[codes == end_lo] = np.inf
+        return decoded.reshape(arr.shape).astype(dtype, copy=False)
+
     def resolve_metadata(self, chunk_spec: ArraySpec) -> ArraySpec:
-        if astype := self.codec_config.get("astype"):
-            dtype = parse_dtype(np.dtype(astype), zarr_format=3)  # type: ignore[call-overload]
-            return replace(chunk_spec, dtype=dtype)
+        original_dtype = chunk_spec.dtype.to_native_dtype()
+        physical_dtype, stored_dtype = self._native_dtypes(chunk_spec)
+        is_quantized = np.issubdtype(physical_dtype, np.floating) and np.issubdtype(
+            stored_dtype, np.integer
+        )
+        if astype_config := self.codec_config.get("astype"):
+            dtype = parse_dtype(np.dtype(astype_config), zarr_format=3)  # type: ignore[call-overload]
+            chunk_spec = replace(chunk_spec, dtype=dtype)
+        if is_quantized and np.issubdtype(original_dtype, np.floating):
+            # Downstream codecs see the stored (integer) fill value. Without this step a
+            # missing shard/subchunk would be filled with the physical value ``0`` in the
+            # encoded domain and decode to ``offset`` instead of ``NaN``.
+            fill = np.asarray(chunk_spec.fill_value, dtype=physical_dtype)
+            encoded_fill = self._encode_quantized(fill, stored_dtype)
+            chunk_spec = replace(chunk_spec, fill_value=encoded_fill.reshape(()).item())
         return chunk_spec
+
+    def _encode_sync(self, chunk_data: NDBuffer, chunk_spec: ArraySpec) -> NDBuffer:
+        if not self._is_lossy_integer_quantization(chunk_spec):
+            return super()._encode_sync(chunk_data, chunk_spec)
+
+        chunk_ndarray = np.ascontiguousarray(chunk_data.as_ndarray_like())
+        _, astype = self._native_dtypes(chunk_spec)
+        out = self._encode_quantized(chunk_ndarray, astype)
+        return chunk_spec.prototype.nd_buffer.from_ndarray_like(
+            out.reshape(self.resolve_metadata(chunk_spec).shape)
+        )
+
+    def _decode_sync(self, chunk_data: NDBuffer, chunk_spec: ArraySpec) -> NDBuffer:
+        if not self._is_lossy_integer_quantization(chunk_spec):
+            return super()._decode_sync(chunk_data, chunk_spec)
+
+        chunk_ndarray = np.ascontiguousarray(chunk_data.as_ndarray_like())
+        dtype, _ = self._native_dtypes(chunk_spec)
+        out = self._decode_quantized(chunk_ndarray, dtype)
+        return chunk_spec.prototype.nd_buffer.from_ndarray_like(out.reshape(chunk_spec.shape))
 
     def evolve_from_array_spec(self, array_spec: ArraySpec) -> FixedScaleOffset:
         if self.codec_config.get("dtype") is None:
