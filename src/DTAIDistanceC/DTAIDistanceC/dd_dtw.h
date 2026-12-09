@@ -168,6 +168,8 @@ struct DTWHSettings_s {
     seq_t penalty;
     seq_t max_cost;
     seq_t switch_to_full;
+    idx_t psi_1b;
+    idx_t psi_2b;
 };
 typedef struct DTWHSettings_s DTWHSettings;
 

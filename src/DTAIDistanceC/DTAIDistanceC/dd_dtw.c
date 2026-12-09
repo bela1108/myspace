@@ -4356,23 +4356,176 @@ seq_t dtw_warping_paths_full_ndim_twice(seq_t *wps,
 
 
 /*!
+ Compute the last row and last column of the cumulative cost matrix using
+ only two rows. The start boundary honours the psi begin relaxation (free top
+ row and left column).
+ */
+static void dtw_wph_boundary_sqeuc_typei(seq_t *lastrow, seq_t *lastcol,
+                                         seq_t *f_s, idx_t f_l,
+                                         seq_t* t_s, idx_t t_l,
+                                         const DTWHSettings * settings) {
+    const idx_t width = t_l + 1;
+    seq_t *line0 = (seq_t *)malloc(sizeof(seq_t) * width);
+    seq_t *line1 = (seq_t *)malloc(sizeof(seq_t) * width);
+    if (line0 == NULL || line1 == NULL) {
+        printf("ERROR: cannot allocate memory for DTWH");
+        exit(1);
+    }
+
+    idx_t psi_2b = MIN(settings->psi_2b, t_l);
+    idx_t psi_1b = MIN(settings->psi_1b, f_l);
+    for (idx_t j=0; j<=t_l; j++) {
+        line0[j] = j <= psi_2b ? 0 : INFINITY;
+    }
+    lastcol[0] = INFINITY;
+
+    for (idx_t i=0; i<f_l; i++) {
+        idx_t row = i + 1;
+        for (idx_t j=0; j<=t_l; j++) {
+            line1[j] = INFINITY;
+        }
+        line1[0] = row <= psi_1b ? 0 : INFINITY;
+
+        DDRange j_r = dtw_get_range_row(i, 0, 0, t_l, 0, t_l, f_l, t_l,
+                                        settings->window, settings->window_type);
+        for (idx_t j=j_r.b; j<j_r.e; j++) {
+            seq_t d = 0;
+            for (int d_i=0; d_i<settings->ndim; d_i++) {
+                d += SEDIST(f_s[i*settings->ndim+d_i],
+                            t_s[j*settings->ndim+d_i]);
+            }
+            seq_t minv = line0[j];
+            seq_t tempv = line0[j+1] + settings->penalty;
+            if (tempv < minv) { minv = tempv; }
+            tempv = line1[j] + settings->penalty;
+            if (tempv < minv) { minv = tempv; }
+            line1[j+1] = d + minv;
+        }
+        lastcol[row] = line1[t_l];
+
+        seq_t *templine = line0;
+        line0 = line1;
+        line1 = templine;
+    }
+    memcpy(lastrow, line0, sizeof(seq_t) * width);
+    free(line0);
+    free(line1);
+}
+
+/*!
+ Compute the reverse cumulative costs from a fixed end cell to all cells on
+ the free start boundary (top row and left column) using only two rows.
+ */
+static void dtw_wph_start_sqeuc_typei(seq_t *startrow, seq_t *startcol,
+                                      idx_t er, idx_t ec,
+                                      seq_t *f_s, idx_t f_l,
+                                      seq_t* t_s, idx_t t_l,
+                                      const DTWHSettings * settings) {
+    const idx_t width = ec + 1;
+    seq_t *line0 = (seq_t *)malloc(sizeof(seq_t) * width);
+    seq_t *line1 = (seq_t *)malloc(sizeof(seq_t) * width);
+    if (line0 == NULL || line1 == NULL) {
+        printf("ERROR: cannot allocate memory for DTWH");
+        exit(1);
+    }
+
+    for (idx_t c=0; c<=ec; c++) {
+        line0[c] = INFINITY;
+    }
+    line0[ec] = 0;
+    if (er > 0) {
+        for (idx_t c=ec; c>0; c--) {
+            idx_t c_i = c - 1;
+            seq_t d = 0;
+            for (int d_i=0; d_i<settings->ndim; d_i++) {
+                d += SEDIST(f_s[(er-1)*settings->ndim+d_i],
+                            t_s[c_i*settings->ndim+d_i]);
+            }
+            line0[c_i] = line0[c_i+1] + d + settings->penalty;
+        }
+    }
+    startcol[er] = line0[0];
+
+    for (idx_t r=er; r>0; r--) {
+        idx_t rr = r - 1;
+        seq_t *templine = line0;
+        line0 = line1;
+        line1 = templine;
+        for (idx_t c=0; c<=ec; c++) {
+            line0[c] = INFINITY;
+        }
+
+        DDRange j_r = dtw_get_range_row(rr-1, 0, 0, t_l, 0, t_l, f_l, t_l,
+                                        settings->window, settings->window_type);
+
+        for (idx_t c=ec+1; c>0; c--) {
+            idx_t c_i = c - 1;
+            seq_t best = INFINITY;
+            seq_t d;
+            if (c_i < ec) {
+                d = 0;
+                for (int d_i=0; d_i<settings->ndim; d_i++) {
+                    d += SEDIST(f_s[rr*settings->ndim+d_i],
+                                t_s[c_i*settings->ndim+d_i]);
+                }
+                if (line1[c_i+1] + d < best) { best = line1[c_i+1] + d; }
+            }
+            if (c_i >= 1) {
+                d = 0;
+                for (int d_i=0; d_i<settings->ndim; d_i++) {
+                    d += SEDIST(f_s[rr*settings->ndim+d_i],
+                                t_s[(c_i-1)*settings->ndim+d_i]);
+                }
+                if (line1[c_i] + d + settings->penalty < best) {
+                    best = line1[c_i] + d + settings->penalty;
+                }
+            }
+            if (rr >= 1 && c_i < ec) {
+                d = 0;
+                for (int d_i=0; d_i<settings->ndim; d_i++) {
+                    d += SEDIST(f_s[(rr-1)*settings->ndim+d_i],
+                                t_s[c_i*settings->ndim+d_i]);
+                }
+                if (line0[c_i+1] + d + settings->penalty < best) {
+                    best = line0[c_i+1] + d + settings->penalty;
+                }
+            }
+            line0[c_i] = best;
+
+            // The left column is a free start boundary, also outside the band.
+            if (rr > 0 && c_i > 0) {
+                if (c_i < j_r.b + 1 || c_i > j_r.e) {
+                    line0[c_i] = INFINITY;
+                }
+            }
+        }
+        startcol[rr] = line0[0];
+        if (rr == 0) {
+            memcpy(startrow, line0, sizeof(seq_t) * width);
+        }
+    }
+    free(line0);
+    free(line1);
+}
+
+
+/*!
  Compute warping path using Hirschberg's method.
 
  The memory complexity is reduced to O(max(m,n)) instead of O(mn).
  Use the Squared Euclidean inner distance.
  Use the Type I steps.
  
- Psi-relaxation is not supported.
+ Psi-relaxation is supported for both begin and end points.
  Setting pruning has no effect.
 
  @param f_s From array
  @param f_l Length of from array
  @param t_s To array
  @param t_l Length of to array
- @param switch_to_full When to use the full reprensentation for warping paths
-    Memory will by O(switch_to_full*switch_to_full) for these calls. This needs to be
-    minimally 2 and can be as large as there is memory available (e.g. 1000 woud be
-    around 7.6MiB for 64 bit representations).
+ @param switch_to_full When to use the full reprensentation for warping paths.
+    The temporary block area is capped so that boundary blocks never allocate
+    the complete distance matrix.
  @param ndim Number of dimensions
  @param settings for Dynamic Time Warping.
  @return DDPath structure
@@ -4381,43 +4534,97 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
                            seq_t* t_s, idx_t t_l,
                            idx_t switch_to_full,
                            int ndim, DTWSettings * settings) {
-    // No support for psi relaxation
-    assert(settings->psi_1b == 0 && settings->psi_1e == 0);
-    assert(settings->psi_2b == 0 && settings->psi_2e == 0);
+    // Start points can be relaxed through the free top row and left column.
     assert(settings->max_step == 0);
     assert(settings->max_length_diff == 0);
     
     const idx_t inf_cols = 1;
     const idx_t inf_rows = 1;
     const idx_t width = t_l + inf_cols;
-    seq_t max_cost = settings->max_dist;
     
     if (switch_to_full < 2) {
         switch_to_full = 2;
     }
-    // Set max_cost
-    if (settings->use_pruning) {
-        max_cost = ub_euclidean(f_s, f_l, t_s, t_l);
-        if (settings->max_dist != 0 && max_cost >= settings->max_dist) {
-            max_cost = settings->max_dist;
-        }
-        max_cost *= max_cost;
-    } else {
-        if (settings->max_dist == 0) {
-            max_cost = INFINITY;
-        } else {
-            max_cost = settings->max_dist*settings->max_dist;
-        }
-    }
-    const DTWHSettings hsettings = {
+    DTWHSettings hsettings = {
         .ndim = ndim,
         .window =settings->window == 0 ? MAX(f_l, t_l): settings->window,
         .window_type = settings->window_type,
         .penalty = settings->penalty*settings->penalty,
-        .max_cost = max_cost,
-        .switch_to_full = switch_to_full // 1000 would be 7.6MiB for 64bit
+        .max_cost = INFINITY,  // pruning is not used for path reconstruction
+        .switch_to_full = switch_to_full, // area based, see the recursion below
+        .psi_1b = settings->psi_1b,
+        .psi_2b = settings->psi_2b
     };
-    
+
+    // Find the best allowed end point without materializing the complete
+    // distance matrix. Only the last row and last column are needed.
+    seq_t *lastrow = (seq_t *)malloc(sizeof(seq_t) * (t_l + 1));
+    seq_t *lastcol = (seq_t *)malloc(sizeof(seq_t) * (f_l + 1));
+    if (lastrow == NULL || lastcol == NULL) {
+        printf("ERROR: cannot allocate memory for DTWH");
+        exit(1);
+    }
+    dtw_wph_boundary_sqeuc_typei(lastrow, lastcol, f_s, f_l, t_s, t_l, &hsettings);
+
+    seq_t best_dist = INFINITY;
+    idx_t best_r = f_l;
+    idx_t best_c = t_l;
+    idx_t psi_1e = MIN(settings->psi_1e, f_l);
+    idx_t psi_2e = MIN(settings->psi_2e, t_l);
+    for (idx_t ri=f_l-psi_1e; ri<=f_l; ri++) {
+        if (lastcol[ri] < best_dist) {
+            best_dist = lastcol[ri];
+            best_r = ri;
+            best_c = t_l;
+        }
+    }
+    // Tie breaking mirrors dtw_best_path: prefer the last row.
+    for (idx_t ci=t_l-psi_2e; ci<=t_l; ci++) {
+        if (lastrow[ci] <= best_dist) {
+            best_dist = lastrow[ci];
+            best_r = f_l;
+            best_c = ci;
+        }
+    }
+    free(lastrow);
+    free(lastcol);
+
+    // A relaxed start point can lie below the first Hirschberg split. Find it
+    // explicitly and reconstruct from that fixed start point.
+    seq_t *startrow = (seq_t *)malloc(sizeof(seq_t) * (best_c + 1));
+    seq_t *startcol = (seq_t *)malloc(sizeof(seq_t) * (best_r + 1));
+    if (startrow == NULL || startcol == NULL) {
+        printf("ERROR: cannot allocate memory for DTWH");
+        exit(1);
+    }
+    dtw_wph_start_sqeuc_typei(startrow, startcol, best_r, best_c,
+                              f_s, f_l, t_s, t_l, &hsettings);
+    seq_t best_start = INFINITY;
+    idx_t start_r = 0;
+    idx_t start_c = 0;
+    idx_t psi_2b = MIN(settings->psi_2b, best_c);
+    idx_t psi_1b = MIN(settings->psi_1b, best_r);
+    for (idx_t ci=0; ci<=psi_2b; ci++) {
+        if (startrow[ci] < best_start) {
+            best_start = startrow[ci];
+            start_r = 0;
+            start_c = ci;
+        }
+    }
+    for (idx_t ri=0; ri<=psi_1b; ri++) {
+        if (startcol[ri] < best_start) {
+            best_start = startcol[ri];
+            start_r = ri;
+            start_c = 0;
+        }
+    }
+    free(startrow);
+    free(startcol);
+
+    // Use fixed begin and end cells from here on.
+    hsettings.psi_1b = 0;
+    hsettings.psi_2b = 0;
+
     DDPath path;
     seq_t* lines[2];  // temporary lines (size = inf_rows + 1)
     for (int i=0; i<(inf_rows + 1); i++) {
@@ -4447,11 +4654,17 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
     // idx_t stack[stack_size];  // Not supported in MSVC
     idx_t* stack = malloc(stack_size * sizeof(idx_t));
     dd_path_init(&path, round(f_l*1.2));
+    // Keep the temporary full block around 3 MiB for 8-byte seq_t values.
+    idx_t area_limit = MIN(hsettings.switch_to_full * hsettings.switch_to_full,
+                           (idx_t)400000);
+
+    if (best_r > 0 && start_r >= best_r) { start_r = best_r - 1; }
+    if (best_c > 0 && start_c >= best_c) { start_c = best_c - 1; }
     
-    stack[stack_i++] = t_l;
-    stack[stack_i++] = 0;
-    stack[stack_i++] = f_l;
-    stack[stack_i++] = 0;
+    stack[stack_i++] = best_c;
+    stack[stack_i++] = start_c;
+    stack[stack_i++] = best_r;
+    stack[stack_i++] = start_r;
     while (stack_i > 0) {
         f_i0 = stack[--stack_i];
         f_il = stack[--stack_i];
@@ -4473,25 +4686,11 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
             dd_path_insert_wo_doubles(&path, f_i0, t_i0);
             continue;
         }
-        if (f_ll == 1) {
-            dd_path_insert_wo_doubles(&path, f_i0, t_i0);
-            for (idx_t t_i=t_i0+1; t_i<t_il; t_i++) {
-                dd_path_insert(&path, f_i0, t_i);
-            }
-            continue;
-        }
-        if (t_ll == 1) {
-            dd_path_insert_wo_doubles(&path, f_i0, t_i0);
-            for (idx_t f_i=f_i0+1; f_i<f_il; f_i++) {
-                dd_path_insert(&path, f_i, t_i0);
-            }
-            continue;
-        }
-        if (t_ll <= hsettings.switch_to_full || f_ll <= hsettings.switch_to_full) {
+        if (f_ll <= 2 || t_ll <= 2 || f_ll * t_ll <= area_limit) {
             temppath = dtw_wph_wp_sqeuc_typei(f_i0, f_il, t_i0, t_il,
                                               f_s, f_l, t_s, t_l, &hsettings);
             #ifdef DTWHDEBUG
-            printf("t_len == %zu || f_len == %zu\n", t_ll, f_ll);
+            printf("full block: %zu x %zu\n", f_ll, t_ll);
             dd_path_print(&temppath);
             #endif
             path.distance = MAX(path.distance, temppath.distance);
@@ -4564,6 +4763,9 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
     free(lastline_b);
     free(stack);
     path.distance = sqrt(path.distance);
+    if (settings->max_dist != 0 && path.distance > settings->max_dist) {
+        path.distance = INFINITY;
+    }
     return path;
 }
 
@@ -4612,11 +4814,19 @@ void dtw_wph_llf_sqeuc_typei(seq_t** lines, seq_t* lastline,
         }
         return;
     }
-    for (idx_t j=0; j<inf_cols; j++) {
-        lines[0][j] = 0;
-    }
-    for (idx_t j=inf_cols; j<inf_cols+t_ll; j++) {
-        lines[0][j] = INFINITY;
+    bool free_start = (f_i0 == 0 && t_i0 == 0);
+    if (free_start) {
+        idx_t psi_2b = MIN(settings->psi_2b, t_ll);
+        for (idx_t j=0; j<inf_cols+t_ll; j++) {
+            lines[0][j] = j <= psi_2b ? 0 : INFINITY;
+        }
+    } else {
+        for (idx_t j=0; j<inf_cols; j++) {
+            lines[0][j] = 0;
+        }
+        for (idx_t j=inf_cols; j<inf_cols+t_ll; j++) {
+            lines[0][j] = INFINITY;
+        }
     }
     
     for (i=0; i<f_ll; i++) {
@@ -4637,6 +4847,9 @@ void dtw_wph_llf_sqeuc_typei(seq_t** lines, seq_t* lastline,
         // Set first columns to infinity + columns outside of window
         for (j=0; j<(inf_cols+j_r.b); j++) {
             lines[1][j] = INFINITY;
+        }
+        if (free_start && (f_i0+i+1) <= settings->psi_1b) {
+            lines[1][0] = 0;
         }
         // Fill up line with cumulative distance
         for (j=j_r.b; j<j_r.e; j++) {
@@ -4879,6 +5092,16 @@ DDPath dtw_wph_wp_sqeuc_typei(idx_t f_i0, idx_t f_il,
     for (i=inf_rows; i<(inf_rows+f_ll); i++) {
         for (j=0; j<inf_cols; j++) {
             rows[i][j] = INFINITY;
+        }
+    }
+    if (f_i0 == 0 && t_i0 == 0) {
+        idx_t psi_2b = MIN(settings->psi_2b, t_ll);
+        idx_t psi_1b = MIN(settings->psi_1b, f_ll);
+        for (j=0; j<=t_ll; j++) {
+            rows[0][j] = j <= psi_2b ? 0 : INFINITY;
+        }
+        for (i=1; i<=f_ll; i++) {
+            rows[i][0] = i <= psi_1b ? 0 : INFINITY;
         }
     }
     

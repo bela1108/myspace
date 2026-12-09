@@ -1086,7 +1086,7 @@ def warping_path_fast(from_s, to_s, include_distance=False, use_lowmem=False,
         If, instead of a boolean, an int value is given then this will be
         used to set the largest block that can be computed at maximal
         memory usage (i.e, O(value*value)).
-        This option is not compatible with the Psi-relaxiation.
+        Psi-relaxation is supported for both begin and end points.
     """
     if len(from_s.shape) > 1:
         ndim = from_s.shape[1]
@@ -1097,8 +1097,6 @@ def warping_path_fast(from_s, to_s, include_distance=False, use_lowmem=False,
         switch_to_full = use_lowmem
     from_s, to_s, settings_kwargs = warping_path_args_to_c(from_s, to_s, **kwargs)
     if use_lowmem:
-        if "psi" in kwargs:
-            raise ValueError("The argument psi is not supported when use_lowmem=True")
         if "max_step" in kwargs:
             raise ValueError("The argument max_step is not supported when use_lowmem=True")
         if "max_length_diff" in kwargs:
@@ -1112,8 +1110,8 @@ def warping_path_fast(from_s, to_s, include_distance=False, use_lowmem=False,
                 from_s, to_s, switch_to_full=switch_to_full,
                 ndim=ndim, **settings_kwargs)
         if include_distance:
-            result = path, d
-        result = path
+            return path, d
+        return path
     elif ndim > 1:
         result = dtw_cc.warping_path_ndim(
             from_s, to_s, ndim=ndim, include_distance=include_distance,
@@ -1313,4 +1311,3 @@ def warping_path_args_to_c(s1, s2, **kwargs):
     settings_kwargs = {key: get(key) for key in
                        ['window', 'max_dist', 'max_step', 'max_length_diff', 'penalty', 'psi']}
     return s1, s2, settings_kwargs
-
