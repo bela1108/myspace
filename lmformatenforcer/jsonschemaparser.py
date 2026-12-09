@@ -1,18 +1,41 @@
 from copy import deepcopy
 import enum
 import json
+import re
 import sys
-from typing import Dict, Hashable, List, Optional, Union, cast
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, Hashable, List, Optional, Tuple, Union, cast
 
 
 from .external.jsonschemaobject import JsonSchemaObject, json_schema_data_formats
 from .exceptions import LMFormatEnforcerException
-from .characterlevelparser import CharacterLevelParser, CharacterLevelParserConfig, ForceStopParser, SequenceParser, StringParser, UnionParser
+from .characterlevelparser import CharacterLevelParser, CharacterLevelParserConfig, ForceStopParser, IntersectionParser, SequenceParser, StringParser, UnionParser
 from .consts import BACKSLASH, BACKSLASH_ESCAPING_CHARACTERS, WHITESPACE_CHARACTERS
 from .regexparser import RegexParser
 
 # No need to include the 'integer' option in the anyOf, as it is a subset of 'number'
 _ANY_JSON_SCHEMA_DICT = {'anyOf': [{'type': type} for type in json_schema_data_formats.keys() if type != 'integer']}
+
+
+def _decimal_schema_value(value: Any) -> Optional[Decimal]:
+    if value is None:
+        return None
+    raw_value = getattr(value, 'value', value)
+    if isinstance(raw_value, Decimal):
+        return raw_value
+    try:
+        return Decimal(str(raw_value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def _strip_regex_anchors(pattern: str) -> str:
+    if pattern.startswith('^'):
+        pattern = pattern[1:]
+    if pattern.endswith('$') and not pattern.endswith('\\$'):
+        pattern = pattern[:-1]
+    return pattern
+
 
 class JsonSchemaParser(CharacterLevelParser):
     ANY_JSON_OBJECT_SCHEMA: JsonSchemaObject = JsonSchemaObject(**_ANY_JSON_SCHEMA_DICT)
@@ -141,7 +164,9 @@ class JsonSchemaParser(CharacterLevelParser):
     def shortcut_key(self) -> Optional[Hashable]:
         if self.object_stack:
             current_parser = self.object_stack[-1]
-            if isinstance(current_parser, StringParsingState):
+            if isinstance(current_parser, StringParsingState) and not isinstance(
+                current_parser, PatternKeyParsingState
+            ):
                 if not current_parser.allowed_strings and current_parser.seen_opening_quote and not current_parser.seen_closing_quote and not current_parser.regex_parser:
                     # Performance optimization: When we are parsing a string that is not from a list of allowed strings, most tokens
                     # are legal. The exploration can be more costly than the LM itself for large tokenizers (because this is pure python),
@@ -245,7 +270,15 @@ def get_parser(
         else:
             raise Exception("Unsupported enum type " + str(value_schema.enum))
     elif value_schema.type == "integer":
-        return NumberParsingState(parsing_state, False)
+        return NumberParsingState(
+            parsing_state,
+            False,
+            minimum=value_schema.minimum,
+            maximum=value_schema.maximum,
+            exclusive_minimum=value_schema.exclusiveMinimum,
+            exclusive_maximum=value_schema.exclusiveMaximum,
+            multiple_of=value_schema.multipleOf,
+        )
     elif value_schema.type == "boolean":
         return StringParsingState(
             parsing_state,
@@ -261,7 +294,15 @@ def get_parser(
             require_closing_quote=False,
         )
     elif value_schema.type == "number":
-        return NumberParsingState(parsing_state, True)
+        return NumberParsingState(
+            parsing_state,
+            True,
+            minimum=value_schema.minimum,
+            maximum=value_schema.maximum,
+            exclusive_minimum=value_schema.exclusiveMinimum,
+            exclusive_maximum=value_schema.exclusiveMaximum,
+            multiple_of=value_schema.multipleOf,
+        )
     elif value_schema.type == "array":
         item_schema = value_schema.items or JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
         return ListParsingState(parsing_state, item_schema, value_schema.minItems, value_schema.maxItems)
@@ -287,8 +328,16 @@ class ObjectParsingState(BaseParsingState):
     existing_keys: List[str]
     current_key: Optional[str]
     is_dictionary: bool
+    pattern_matchers: List[Tuple[re.Pattern, JsonSchemaObject]]
+    pattern_prefix_states: List[Optional[RegexParser]]
 
-    def __init__(self, schema_object: JsonSchemaObject, root: JsonSchemaParser):
+    def __init__(
+        self,
+        schema_object: JsonSchemaObject,
+        root: JsonSchemaParser,
+        pattern_matchers: Optional[List[Tuple[re.Pattern, JsonSchemaObject]]] = None,
+        pattern_prefix_states: Optional[List[Optional[RegexParser]]] = None,
+    ):
         super().__init__(root)
         self.schema_object = schema_object
         self.current_stage = ObjectParsingStage.START_OBJECT
@@ -297,14 +346,91 @@ class ObjectParsingState(BaseParsingState):
         self.current_key = None
         # Javascript objects represent both classes and dictionaries, so we need to know which one we are parsing
         self.is_dictionary = self.schema_object.properties is None
+        if pattern_matchers is None:
+            pattern_matchers = [
+                (re.compile(pattern), value_schema)
+                for pattern, value_schema in (self.schema_object.patternProperties or {}).items()
+            ]
+        self.pattern_matchers = pattern_matchers
+        if pattern_prefix_states is None:
+            pattern_prefix_states = []
+            for pattern, _ in self.pattern_matchers:
+                try:
+                    pattern_prefix_states.append(
+                        RegexParser(_strip_regex_anchors(pattern.pattern), root.config)
+                    )
+                except Exception:
+                    pattern_prefix_states.append(None)
+        self.pattern_prefix_states = pattern_prefix_states
 
     def clone(self) -> 'ObjectParsingState':
-        clone = ObjectParsingState(self.schema_object, self.root)
+        clone = ObjectParsingState(
+            self.schema_object,
+            self.root,
+            self.pattern_matchers,
+            self.pattern_prefix_states,
+        )
         clone.current_stage = self.current_stage
         clone.existing_keys = self.existing_keys[:]
         clone.current_key = self.current_key
         clone.is_dictionary = self.is_dictionary
         return clone
+
+    def _static_key_candidates(self) -> List[str]:
+        properties = self.schema_object.properties or {}
+        required_keys = self.schema_object.required or []
+        next_required_key = next((key for key in required_keys if key not in self.existing_keys), None)
+        if self.root.config.force_json_field_order and next_required_key:
+            return [next_required_key]
+        return [key for key in properties.keys() if key not in self.existing_keys]
+
+    def _allows_unmatched_keys(self) -> bool:
+        additional_properties = self.schema_object.additionalProperties
+        return (
+            additional_properties is True
+            or isinstance(additional_properties, JsonSchemaObject)
+        )
+
+    def _has_open_key_candidates(self) -> bool:
+        return (
+            self.is_dictionary
+            or bool(self.pattern_matchers)
+            or self._allows_unmatched_keys()
+            or bool(self._static_key_candidates())
+        )
+
+    def _build_value_parser(self, key: str) -> CharacterLevelParser:
+        if not self.pattern_matchers:
+            if self.is_dictionary:
+                additional_properties = self.schema_object.additionalProperties
+                if isinstance(additional_properties, JsonSchemaObject):
+                    return get_parser(self.root, additional_properties)
+                return get_parser(self.root, JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA)
+            return get_parser(self.root, self.schema_object.properties[key])
+
+        applicable_schemas: List[JsonSchemaObject] = []
+        properties = self.schema_object.properties or {}
+        if key in properties:
+            property_schema = properties[key]
+            if property_schema is True:
+                applicable_schemas.append(JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA)
+            elif isinstance(property_schema, JsonSchemaObject):
+                applicable_schemas.append(property_schema)
+        for pattern, value_schema in self.pattern_matchers:
+            if pattern.search(key):
+                applicable_schemas.append(value_schema)
+        if not applicable_schemas:
+            additional_properties = self.schema_object.additionalProperties
+            if isinstance(additional_properties, JsonSchemaObject):
+                applicable_schemas.append(additional_properties)
+            elif additional_properties is True or additional_properties is None:
+                applicable_schemas.append(JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA)
+            else:
+                raise LMFormatEnforcerException(f"Key {key!r} is not allowed by the JSON schema")
+        parsers = [get_parser(self.root, schema) for schema in applicable_schemas]
+        if len(parsers) == 1:
+            return parsers[0]
+        return IntersectionParser(parsers)
 
     def add_character(self, new_character: str) -> CharacterLevelParser:
         if new_character.strip() == "":
@@ -320,42 +446,38 @@ class ObjectParsingState(BaseParsingState):
             if new_character == "}":
                 self.current_stage = ObjectParsingStage.END_OBJECT
             if new_character == '"':
-                possible_keys = None
-                if not self.is_dictionary:
-                    required_keys = self.schema_object.required or []
-                    next_required_key = next((key for key in required_keys if key not in self.existing_keys), None)
-                    if self.root.config.force_json_field_order and next_required_key:
-                        possible_keys = [next_required_key]
-                    else:
-                        possible_keys = list(self.schema_object.properties.keys())
-                        possible_keys = list(
-                            set(possible_keys).difference(self.existing_keys)
-                        )
+                if self.pattern_matchers:
+                    key_parser = PatternKeyParsingState(
+                        self.root,
+                        self._static_key_candidates(),
+                        self.pattern_matchers,
+                        self._allows_unmatched_keys(),
+                        self.pattern_prefix_states,
+                    )
+                elif not self.is_dictionary:
+                    possible_keys = self._static_key_candidates()
+                    key_parser = StringParsingState(
+                        self.root, possible_keys, require_opening_quote=True, require_closing_quote=True
+                    )
+                else:
+                    possible_keys = None
+                    key_parser = StringParsingState(
+                        self.root, possible_keys, require_opening_quote=True, require_closing_quote=True
+                    )
                 # We send require_opening_quote=True and then add_character('"') instead of require_opening_quote=False
                 # Because there is a difference between "don't need a quote" and "received it before creating the parser"
-                key_parser = StringParsingState(
-                    self.root, possible_keys, require_opening_quote=True, require_closing_quote=True
-                )
                 key_parser = key_parser.add_character('"')
                 self.root.context.active_parser.object_stack.append(key_parser)
                 self.current_stage = ObjectParsingStage.PARSING_KEY_VALUE_SEPARATOR
         elif self.current_stage == ObjectParsingStage.PARSING_KEY_VALUE_SEPARATOR:
             if new_character == ":":
                 self.current_stage = ObjectParsingStage.PARSING_VALUE
-                self.current_key = self.root.context.active_parser.last_parsed_string
-                self.existing_keys.append(self.current_key)
-                if self.is_dictionary:
-                    if isinstance(self.schema_object.additionalProperties, JsonSchemaObject):
-                        value_schema = self.schema_object.additionalProperties
-                    else:
-                        value_schema = JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
-                else:
-                    value_schema = self.schema_object.properties[self.current_key]
-                self.current_key_parser = get_parser(
-                    self.root, value_schema
-                )
-                self.root.context.active_parser.object_stack.append(self.current_key_parser)
-                self.current_key_parser = None
+                key = self.root.context.active_parser.last_parsed_string
+                self.current_key = key
+                self.existing_keys.append(key)
+                value_parser = self._build_value_parser(key)
+                self.root.context.active_parser.object_stack.append(value_parser)
+                self.current_key = None
         elif self.current_stage == ObjectParsingStage.PARSING_VALUE:
             # If we recieve a character during parsing value, it means that its the finishing character
             # of the value parser
@@ -373,16 +495,9 @@ class ObjectParsingState(BaseParsingState):
         return self
 
     def get_allowed_characters(self) -> str:
-        possible_keys = (
-            list(self.schema_object.properties.keys())
-            if not self.is_dictionary
-            else None
-        )
         required_keys = self.schema_object.required or []
         can_end = set(self.existing_keys).issuperset(required_keys)
-        can_parse_key = self.is_dictionary or set(possible_keys).difference(
-            self.existing_keys
-        )
+        can_parse_key = self._has_open_key_candidates()
 
         possible_characters = [c for c in WHITESPACE_CHARACTERS]
         if self.current_stage == ObjectParsingStage.START_OBJECT:
@@ -440,22 +555,67 @@ class NumberParsingState(PrimitiveParsingState):
         self,
         root: JsonSchemaParser,
         allow_floating_point: bool,
+        minimum: Any = None,
+        maximum: Any = None,
+        exclusive_minimum: Any = None,
+        exclusive_maximum: Any = None,
+        multiple_of: Any = None,
     ):
         super().__init__(root)
         self.allow_floating_point = allow_floating_point
+        self.minimum = _decimal_schema_value(minimum)
+        self.maximum = _decimal_schema_value(maximum)
+        self.exclusive_minimum = _decimal_schema_value(exclusive_minimum)
+        self.exclusive_maximum = _decimal_schema_value(exclusive_maximum)
+        self.multiple_of = _decimal_schema_value(multiple_of)
         self.seen_decimal_point = False
         self.seen_whitespace_after_digits = False
         self.seen_exponent = False
         self.seen_digit = False
 
     def _clone(self) -> "NumberParsingState":
-        clone = NumberParsingState(self.root, self.allow_floating_point)
+        clone = NumberParsingState(
+            self.root,
+            self.allow_floating_point,
+            minimum=self.minimum,
+            maximum=self.maximum,
+            exclusive_minimum=self.exclusive_minimum,
+            exclusive_maximum=self.exclusive_maximum,
+            multiple_of=self.multiple_of,
+        )
         clone.parsed_string = self.parsed_string
         clone.seen_decimal_point = self.seen_decimal_point
         clone.seen_whitespace_after_digits = self.seen_whitespace_after_digits
         clone.seen_exponent = self.seen_exponent
         clone.seen_digit = self.seen_digit
         return clone
+
+    def _parsed_decimal(self) -> Optional[Decimal]:
+        parsed_text = self.parsed_string.strip()
+        if not parsed_text:
+            return None
+        try:
+            return Decimal(parsed_text)
+        except InvalidOperation:
+            return None
+
+    def _matches_schema_constraints(self) -> bool:
+        value = self._parsed_decimal()
+        if value is None:
+            return False
+        if not self.allow_floating_point and value != value.to_integral_value():
+            return False
+        if self.minimum is not None and value < self.minimum:
+            return False
+        if self.maximum is not None and value > self.maximum:
+            return False
+        if self.exclusive_minimum is not None and value <= self.exclusive_minimum:
+            return False
+        if self.exclusive_maximum is not None and value >= self.exclusive_maximum:
+            return False
+        if self.multiple_of is not None and self.multiple_of != 0 and value % self.multiple_of != 0:
+            return False
+        return True
     
     def add_character(self, new_character: str) -> CharacterLevelParser:
         if not self.parsed_string and new_character in WHITESPACE_CHARACTERS:
@@ -493,7 +653,7 @@ class NumberParsingState(PrimitiveParsingState):
             allowed_characters += "-+"
         if self.seen_digit and not self.seen_exponent and self.parsed_string[-1].isdigit():
             allowed_characters += "eE"
-        if self.allow_floating_point and not self.seen_decimal_point and self.seen_digit and not self.seen_exponent:
+        if not self.seen_decimal_point and self.seen_digit and not self.seen_exponent:
             allowed_characters += "."
         if self.parsed_string and self.parsed_string[-1].isdigit():
             allowed_characters += WHITESPACE_CHARACTERS
@@ -502,7 +662,10 @@ class NumberParsingState(PrimitiveParsingState):
     def can_end(self) -> bool:
         if self.seen_exponent and self.parsed_string[-1] in "eE+-":
             return False
-        return bool(self.parsed_string) and (self.parsed_string[-1].isdigit() or self.seen_whitespace_after_digits)
+        syntactically_complete = bool(self.parsed_string) and (
+            self.parsed_string[-1].isdigit() or self.seen_whitespace_after_digits
+        )
+        return syntactically_complete and self._matches_schema_constraints()
 
 
 class StringParsingState(PrimitiveParsingState):
@@ -628,6 +791,176 @@ class StringParsingState(PrimitiveParsingState):
                 return self.parsed_string in self.allowed_strings
             else:
                 return bool(self.parsed_string)
+
+
+class PatternKeyParsingState(StringParsingState):
+    """Object-key state that tracks semantic prefixes through JSON escapes."""
+
+    _SIMPLE_ESCAPES = {
+        '"': '"',
+        BACKSLASH: BACKSLASH,
+        '/': '/',
+        'b': chr(8),
+        'f': chr(12),
+        'n': chr(10),
+        'r': chr(13),
+        't': chr(9),
+    }
+    _HEX_DIGITS = "0123456789abcdefABCDEF"
+
+    def __init__(
+        self,
+        root: JsonSchemaParser,
+        static_keys: List[str],
+        pattern_matchers: List[Tuple[re.Pattern, JsonSchemaObject]],
+        allow_unmatched: bool = False,
+        pattern_states: Optional[List[Optional[RegexParser]]] = None,
+    ):
+        super().__init__(root, [], require_opening_quote=True, require_closing_quote=True)
+        self.static_keys = list(static_keys)
+        self.pattern_matchers = list(pattern_matchers)
+        self.allow_unmatched = allow_unmatched
+        self.semantic_string = ""
+        self._escape_state: Optional[str] = None
+        self._unicode_hex = ""
+        if pattern_states is None:
+            pattern_states = []
+            for pattern, _ in self.pattern_matchers:
+                try:
+                    pattern_states.append(
+                        RegexParser(_strip_regex_anchors(pattern.pattern), root.config)
+                    )
+                except Exception:
+                    pattern_states.append(None)
+        self._pattern_states: List[Optional[RegexParser]] = list(pattern_states)
+
+    def _clone(self) -> "PatternKeyParsingState":
+        clone = PatternKeyParsingState(
+            self.root,
+            self.static_keys,
+            self.pattern_matchers,
+            self.allow_unmatched,
+            self._pattern_states,
+        )
+        clone.parsed_string = self.parsed_string
+        clone.seen_opening_quote = self.seen_opening_quote
+        clone.seen_closing_quote = self.seen_closing_quote
+        clone.semantic_string = self.semantic_string
+        clone._escape_state = self._escape_state
+        clone._unicode_hex = self._unicode_hex
+        return clone
+
+    def add_character(self, new_character: str) -> CharacterLevelParser:
+        if self.seen_closing_quote and new_character in WHITESPACE_CHARACTERS:
+            return self
+        clone = self._clone()
+        clone._accept_character(new_character)
+        return clone
+
+    def _append_semantic_character(self, character: str) -> None:
+        self.semantic_string += character
+        self.parsed_string = self.semantic_string
+        advanced_states: List[Optional[RegexParser]] = []
+        for pattern_state in self._pattern_states:
+            if pattern_state is None:
+                advanced_states.append(None)
+                continue
+            try:
+                advanced_states.append(pattern_state.add_character(character))
+            except Exception:
+                advanced_states.append(pattern_state)
+        self._pattern_states = advanced_states
+
+    def _is_complete_key(self) -> bool:
+        if self.allow_unmatched:
+            return True
+        if self.semantic_string in self.static_keys:
+            return True
+        return any(pattern.search(self.semantic_string) for pattern, _ in self.pattern_matchers)
+
+    def _accept_character(self, new_character: str) -> None:
+        if not self.seen_opening_quote:
+            if new_character != '"':
+                raise LMFormatEnforcerException("Object key must start with a quote")
+            self.seen_opening_quote = True
+            self.parsed_string = ""
+            self.semantic_string = ""
+            return
+
+        if self.seen_closing_quote:
+            return
+
+        if self._escape_state == "escape":
+            if new_character == "u":
+                self._escape_state = "unicode"
+                self._unicode_hex = ""
+            elif new_character in self._SIMPLE_ESCAPES:
+                self._append_semantic_character(self._SIMPLE_ESCAPES[new_character])
+                self._escape_state = None
+            else:
+                raise LMFormatEnforcerException("Invalid JSON string escape")
+            return
+
+        if self._escape_state == "unicode":
+            if new_character not in self._HEX_DIGITS:
+                raise LMFormatEnforcerException("Invalid Unicode escape")
+            self._unicode_hex += new_character
+            if len(self._unicode_hex) == 4:
+                self._append_semantic_character(chr(int(self._unicode_hex, 16)))
+                self._escape_state = None
+                self._unicode_hex = ""
+            return
+
+        if new_character == BACKSLASH:
+            self._escape_state = "escape"
+            return
+
+        if new_character == '"':
+            if not self._is_complete_key():
+                raise LMFormatEnforcerException("Object key does not match the schema")
+            self.seen_closing_quote = True
+            self.parsed_string = self.semantic_string
+            return
+
+        if ord(new_character) < 0x20:
+            raise LMFormatEnforcerException("Unescaped control character in JSON string")
+
+        self._append_semantic_character(new_character)
+
+    def get_allowed_characters(self) -> str:
+        if not self.seen_opening_quote:
+            return '"' + WHITESPACE_CHARACTERS
+        if self.seen_closing_quote:
+            return WHITESPACE_CHARACTERS
+        if self._escape_state == "escape":
+            return '"' + BACKSLASH + '/bfnrtu'
+        if self._escape_state == "unicode":
+            return self._HEX_DIGITS
+
+        candidate_semantic_characters = set()
+        for static_key in self.static_keys:
+            if static_key.startswith(self.semantic_string):
+                remaining = static_key[len(self.semantic_string):]
+                if remaining:
+                    candidate_semantic_characters.add(remaining[0])
+
+        for pattern_state in self._pattern_states:
+            if pattern_state is not None and pattern_state.current_state != RegexParser.INVALID_STATE:
+                candidate_semantic_characters.update(pattern_state.get_allowed_characters())
+
+        if self.allow_unmatched:
+            candidate_semantic_characters.update(self.root.config.alphabet)
+
+        allowed_characters = set()
+        for character in candidate_semantic_characters:
+            if character == '"' or character == BACKSLASH or ord(character) < 0x20:
+                continue
+            allowed_characters.add(character)
+        if candidate_semantic_characters:
+            allowed_characters.add(BACKSLASH)
+        if self._is_complete_key():
+            allowed_characters.add('"')
+        return "".join(allowed_characters)
 
 
 class ListParsingState(PrimitiveParsingState):

@@ -144,6 +144,41 @@ class UnionParser(CharacterLevelParser):
         return None
 
 
+class IntersectionParser(CharacterLevelParser):
+    """A parser that only accepts continuations accepted by every child parser."""
+
+    def __init__(self, parsers: List[CharacterLevelParser]):
+        super().__init__()
+        self.parsers = parsers
+
+    def add_character(self, new_character: str) -> CharacterLevelParser:
+        next_parsers = []
+        for parser in self.parsers:
+            if new_character not in parser.get_allowed_characters():
+                raise ValueError(f"Character {new_character!r} is not accepted by all intersection parsers")
+            next_parsers.append(parser.add_character(new_character))
+        if len(next_parsers) == 1:
+            return next_parsers[0]
+        return IntersectionParser(next_parsers)
+
+    def get_allowed_characters(self) -> str:
+        if not self.parsers:
+            return ""
+        allowed_characters = set(self.parsers[0].get_allowed_characters())
+        for parser in self.parsers[1:]:
+            allowed_characters.intersection_update(parser.get_allowed_characters())
+        return "".join(allowed_characters)
+
+    def can_end(self) -> bool:
+        return all(parser.can_end() for parser in self.parsers)
+
+    def cache_key(self) -> Optional[Hashable]:
+        all_cache_keys = tuple(parser.cache_key() for parser in self.parsers)
+        if all(key is not None for key in all_cache_keys):
+            return ('intersection', all_cache_keys)
+        return None
+
+
 class SequenceParser(CharacterLevelParser):
     """A parser that is a sequence of multiple parsers."""
     def __init__(self, parsers: List[CharacterLevelParser]):
@@ -188,5 +223,4 @@ class SequenceParser(CharacterLevelParser):
         if all(key is not None for key in all_cache_keys):
             return ('sequence', all_cache_keys)
         return None
-
 
