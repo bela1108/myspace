@@ -263,6 +263,261 @@ class SquareLoss:
         return max_squared_sum + self.alpha
 
 
+def _as_2d_float64(values, name):
+    array = np.asarray(values)
+    if array.ndim != 2:
+        raise ValueError("%s must be a 2-dimensional array" % name)
+    if not np.issubdtype(array.dtype, np.floating) or array.dtype != np.float64:
+        array = array.astype(np.float64)
+    return array
+
+
+def _prepare_distillation_inputs(logits, targets, sample_weight=None):
+    logit_array = np.asarray(logits)
+    if logit_array.ndim == 1:
+        logit_array = logit_array[:, np.newaxis]
+    if logit_array.ndim != 2:
+        raise ValueError("logits must be a 1- or 2-dimensional array")
+    if (
+        not np.issubdtype(logit_array.dtype, np.floating)
+        or logit_array.dtype != np.float64
+    ):
+        logit_array = logit_array.astype(np.float64)
+
+    n_samples, n_classes = logit_array.shape
+    target_array = np.asarray(targets)
+    if target_array.ndim == 1:
+        if target_array.shape[0] != n_samples:
+            raise ValueError(
+                "targets and logits must contain the same number of samples"
+            )
+        if np.issubdtype(target_array.dtype, np.integer):
+            if np.any(target_array < 0) or np.any(target_array >= n_classes):
+                raise ValueError("integer targets must be valid class indices")
+            one_hot = np.zeros_like(logit_array)
+            one_hot[np.arange(n_samples), target_array] = 1.0
+            target_array = one_hot
+        else:
+            target_array = np.column_stack((1.0 - target_array, target_array))
+    target_array = _as_2d_float64(target_array, "targets")
+    if target_array.shape != logit_array.shape:
+        raise ValueError("targets and logits must have the same shape")
+    if np.any(target_array < 0):
+        raise ValueError("targets cannot contain negative values")
+
+    if sample_weight is None:
+        weight_array = np.ones(n_samples, dtype=np.float64)
+    else:
+        weight_array = np.asarray(sample_weight, dtype=np.float64).ravel()
+        if weight_array.shape != (n_samples,):
+            raise ValueError("sample_weight must have one entry per sample")
+        if np.any(weight_array < 0):
+            raise ValueError("sample_weight cannot contain negative values")
+
+    return logit_array, target_array, weight_array
+
+
+def _softmax_cross_entropy_sums(logits, targets, sample_weight=None):
+    logit_array, target_array, weight_array = _prepare_distillation_inputs(
+        logits, targets, sample_weight
+    )
+    n_samples, n_classes = logit_array.shape
+    if (
+        np.isfinite(logit_array).all()
+        and np.isfinite(target_array).all()
+        and np.isfinite(weight_array).all()
+        and np.all(weight_array > 0)
+        and np.all(target_array > 0)
+    ):
+        target_mass = target_array.sum(axis=1, keepdims=True)
+        normalized_targets = target_array / target_mass
+        shifted = logit_array - logit_array.max(axis=1, keepdims=True)
+        exp_shifted = np.exp(shifted)
+        normalizer = exp_shifted.sum(axis=1, keepdims=True)
+        log_probabilities = shifted - np.log(normalizer)
+        probabilities = exp_shifted / normalizer
+        row_loss = -np.sum(normalized_targets * log_probabilities, axis=1)
+        residual = probabilities - normalized_targets
+        mass = np.longdouble(weight_array).sum()
+        weighted_residual = residual * weight_array[:, np.newaxis]
+        loss_sum = np.longdouble(row_loss * weight_array).sum()
+        gradient_sum = weighted_residual.sum(axis=0)
+        return (
+            loss_sum,
+            gradient_sum,
+            mass,
+            np.ones(n_samples, dtype=bool),
+            residual,
+        )
+
+    valid = (
+        np.isfinite(logit_array).all(axis=1)
+        & np.isfinite(target_array).all(axis=1)
+        & np.isfinite(weight_array)
+        & (target_array.sum(axis=1) > 0)
+    )
+    valid_logits = logit_array[valid]
+    valid_targets = target_array[valid].copy()
+    valid_weights = weight_array[valid]
+    valid_targets /= valid_targets.sum(axis=1, keepdims=True)
+
+    if valid_logits.shape[0] == 0:
+        return (
+            np.longdouble(0.0),
+            np.zeros(n_classes, dtype=np.float64),
+            np.longdouble(0.0),
+            valid,
+            np.zeros((n_samples, n_classes), dtype=np.float64),
+        )
+
+    shifted = valid_logits - valid_logits.max(axis=1, keepdims=True)
+    log_normalizer = np.log(np.exp(shifted).sum(axis=1, keepdims=True))
+    log_probabilities = shifted - log_normalizer
+    probabilities = np.exp(log_probabilities)
+    row_loss = -np.sum(valid_targets * log_probabilities, axis=1)
+    residual = probabilities - valid_targets
+
+    mass = np.longdouble(valid_weights).sum()
+    loss_sum = np.longdouble(row_loss * valid_weights).sum()
+    gradient_sum = (residual * valid_weights[:, np.newaxis]).sum(axis=0)
+    sample_residual = np.zeros((n_samples, n_classes), dtype=np.float64)
+    sample_residual[valid] = residual
+    return loss_sum, gradient_sum, mass, valid, sample_residual
+
+
+def softmax_cross_entropy(
+    logits, targets, sample_weight=None, reduction="mean", return_gradient=False
+):
+    """Compute stable weighted soft-label softmax cross-entropy."""
+    if reduction not in ("none", "sum", "mean"):
+        raise ValueError("reduction must be 'none', 'sum' or 'mean'")
+    logit_array, target_array, weight_array = _prepare_distillation_inputs(
+        logits, targets, sample_weight
+    )
+
+    if reduction == "none":
+        shifted = logit_array - logit_array.max(axis=1, keepdims=True)
+        log_probabilities = shifted - np.log(
+            np.exp(shifted).sum(axis=1, keepdims=True)
+        )
+        row_loss = -np.sum(target_array * log_probabilities, axis=1)
+        if not return_gradient:
+            return row_loss
+        return row_loss, np.exp(log_probabilities) - target_array
+
+    loss_sum, gradient_sum, mass, _, _ = _softmax_cross_entropy_sums(
+        logit_array, target_array, weight_array
+    )
+    if reduction == "sum":
+        loss = loss_sum
+        gradient = gradient_sum
+    elif mass == 0:
+        loss = np.longdouble(0.0)
+        gradient = np.zeros(gradient_sum.shape[0], dtype=np.float64)
+    else:
+        loss = loss_sum / mass
+        gradient = gradient_sum / mass
+
+    if not return_gradient:
+        return loss
+    return loss, gradient
+
+
+class DistillationLoss:
+    r"""Soft-label softmax cross-entropy with optional sample weights.
+
+    ``A`` has shape ``(n_samples, n_classes, n_features)`` and maps a
+    coefficient vector to one logit per sample and class. Rows of ``targets``
+    are soft-label probability vectors and are normalized when their positive
+    mass is not one.
+    """
+
+    def __init__(self, A, targets, sample_weight=None, alpha=0.0):
+        target_array = _as_2d_float64(targets, "targets")
+        n_samples, n_classes = target_array.shape
+        placeholder_logits = np.zeros((n_samples, n_classes), dtype=np.float64)
+        _, target_array, weight_array = _prepare_distillation_inputs(
+            placeholder_logits, target_array, sample_weight
+        )
+        if A.ndim != 3 or A.shape[:2] != (n_samples, n_classes):
+            raise ValueError("A and targets must contain the same number of samples")
+        if alpha < 0:
+            raise ValueError("alpha cannot be negative")
+        self.A = A
+        self.targets = target_array
+        self.sample_weight = weight_array
+        self.alpha = alpha
+        self.n_classes = n_classes
+        self.intercept = False
+
+    def __call__(self, x):
+        return self.f_grad(x, return_gradient=False)
+
+    def f_grad(self, x, return_gradient=True):
+        x = np.asarray(x, dtype=np.float64).ravel()
+        n_samples, n_classes, n_features = self.A.shape
+        if x.shape[0] != n_features:
+            raise ValueError("x must have one entry per feature")
+        logits = np.einsum("ncf,f->nc", self.A, x)
+        (
+            loss_sum,
+            gradient_sum,
+            mass,
+            valid,
+            sample_residual,
+        ) = _softmax_cross_entropy_sums(
+            logits, self.targets, self.sample_weight
+        )
+        penalty = x.dot(x)
+        loss = np.float64(loss_sum / mass if mass > 0 else 0.0)
+        loss += 0.5 * self.alpha * penalty
+
+        if not return_gradient:
+            return loss
+
+        if mass == 0:
+            sample_gradient = np.zeros((n_samples, n_classes), dtype=np.float64)
+        else:
+            sample_gradient = np.zeros((n_samples, n_classes), dtype=np.float64)
+            sample_gradient[valid] = sample_residual[valid] * (
+                self.sample_weight[valid, np.newaxis] / np.float64(mass)
+            )
+        grad = np.einsum("ncf,nc->f", self.A, sample_gradient)
+        grad += self.alpha * x
+        return loss, grad
+
+
+class DistillationAccumulator:
+    """Accumulate weighted distillation batches using total effective mass."""
+
+    def __init__(self, n_classes):
+        self.n_classes = n_classes
+        self.loss_sum = np.longdouble(0.0)
+        self.gradient_sum = np.zeros(n_classes, dtype=np.float64)
+        self.mass = np.longdouble(0.0)
+
+    def update(self, logits, targets, sample_weight=None):
+        loss_sum, gradient_sum, mass, _, _ = _softmax_cross_entropy_sums(
+            logits, targets, sample_weight
+        )
+        self.loss_sum += loss_sum
+        self.gradient_sum += gradient_sum
+        self.mass += mass
+        return self
+
+    def aggregate(self, return_gradient=True):
+        if not return_gradient:
+            if self.mass == 0:
+                return np.float64(0.0)
+            return np.float64(self.loss_sum / self.mass)
+        if self.mass == 0:
+            return np.float64(0.0), np.zeros(self.n_classes, dtype=np.float64)
+        return (
+            np.float64(self.loss_sum / self.mass),
+            np.asarray(self.gradient_sum / self.mass, dtype=np.float64),
+        )
+
+
 class HuberLoss:
     """Huber loss"""
 

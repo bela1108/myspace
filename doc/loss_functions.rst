@@ -13,6 +13,9 @@ Smooth loss functions:
     copt.loss.LogLoss
     copt.loss.SquareLoss
     copt.loss.HuberLoss
+    copt.loss.DistillationLoss
+    copt.loss.DistillationAccumulator
+    copt.loss.softmax_cross_entropy
 
 Non-smooth terms accessed through their proximal operator
 
