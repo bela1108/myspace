@@ -12,3 +12,7 @@ Filters
 .. automodule:: resampy.filters
     :members:
 
+Streaming
+---------
+.. automodule:: resampy.stream
+    :members:

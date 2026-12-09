@@ -97,6 +97,32 @@ output array as demonstrated below.
     y_int = y.astype(x.dtype)
 
 
+Streaming resampling
+====================
+
+Use `StreamResampler` when input arrives in chunks. Each chunk carries its
+first input sample number, so empty chunks, paused streams, and replaying an
+already accepted chunk have no effect. `flush` emits the samples delayed by
+the filter's fixed lookahead.
+
+.. code-block:: python
+    :linenos:
+
+    import numpy as np
+    import resampy
+
+    stream = resampy.StreamResampler(44100, 16000, filter='kaiser_fast')
+    outputs = []
+
+    for start in range(0, len(x), 1024):
+        chunk = x[start:start + 1024]
+        outputs.append(stream.process(chunk, start=start))
+        outputs.append(stream.process(np.empty(0), start=start + len(chunk)))
+
+    outputs.append(stream.flush())
+    y = np.concatenate(outputs)
+
+
 Advanced filtering
 ==================
 resampy allows you to control the design of the filters used in resampling operations.
@@ -123,5 +149,4 @@ resampy allows you to control the design of the filters used in resampling opera
 
     # Or use the pre-built fast filter
     y = resampy.resample(x, sr_orig, sr_new, filter='kaiser_fast')
-
 

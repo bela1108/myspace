@@ -5,3 +5,4 @@
 from .version import version as __version__
 from . import filters
 from .core import *
+from .stream import *
