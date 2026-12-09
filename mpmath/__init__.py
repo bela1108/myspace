@@ -99,6 +99,19 @@ mpc = mp.mpc
 
 mpi = iv._mpi
 
+from .interval_evidence import (
+    BatchReport,
+    CorrelatedInterval,
+    CorrelationLedger,
+    EvidenceSource,
+    RiskRecord,
+    Status,
+    VerificationDecision,
+    verify_risk_batch,
+    verify_risk_blocks,
+    verify_risk_interval,
+)
+
 nstr = mp.nstr
 nprint = mp.nprint
 chop = mp.chop

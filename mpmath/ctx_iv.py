@@ -3,6 +3,15 @@ import numbers
 import sys
 
 from . import function_docs, libmp
+from .interval_evidence import (
+    CorrelatedInterval,
+    CorrelationLedger,
+    RiskRecord,
+    VerificationDecision,
+    verify_risk_batch,
+    verify_risk_blocks,
+    verify_risk_interval,
+)
 from .libmp import (MPZ_ONE, ComplexResult, dps_to_prec, finf, fnan, fninf,
                     from_float, from_int, from_str, fzero, int_types, mpf_le,
                     mpf_neg, prec_to_dps, repr_dps, round_ceiling, round_floor,
@@ -306,6 +315,11 @@ class ivmpf_constant(ivmpf):
 
 class MPIntervalContext(StandardBaseContext):
 
+    CorrelatedInterval = CorrelatedInterval
+    CorrelationLedger = CorrelationLedger
+    RiskRecord = RiskRecord
+    VerificationDecision = VerificationDecision
+
     def __init__(ctx):
         ctx.mpf = type('ivmpf', (ivmpf,), {})
         ctx.mpc = type('ivmpc', (ivmpc,), {})
@@ -442,6 +456,22 @@ class MPIntervalContext(StandardBaseContext):
             b = finf
         assert mpf_le(a, b), "endpoints must be properly ordered"
         return ctx.make_mpf((a, b))
+
+    def correlation_ledger(ctx, sources=None):
+        """Create a source-aware affine interval ledger."""
+        return CorrelationLedger(sources)
+
+    def verify_risk_interval(ctx, record, limit=None, item_id="interval", **kwargs):
+        """Verify one dependency-aware risk interval against a limit."""
+        return verify_risk_interval(record, limit, item_id=item_id, **kwargs)
+
+    def verify_risk_batch(ctx, records, **kwargs):
+        """Verify a batch of dependency-aware risk intervals."""
+        return verify_risk_batch(records, **kwargs)
+
+    def verify_risk_blocks(ctx, blocks, **kwargs):
+        """Verify explicitly packed adjacent blocks."""
+        return verify_risk_blocks(blocks, **kwargs)
 
     def nstr(ctx, x, n=5, *, strip_zeros=True, min_fixed=None, max_fixed=None,
              show_zero_exponent=False, base=10, binary_exp=False,
