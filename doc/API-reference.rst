@@ -23,6 +23,38 @@ Basic API
 .. autoexception:: PatsyError
    :members:
 
+Row-aligned training windows
+----------------------------
+
+These helpers align separately read design matrices, responses, and weights
+by unique sample row IDs rather than repeated business indexes.  Windows are
+consumed one at a time, and missing values created by formula transforms
+remove only the affected row.
+
+.. autoclass:: RowSource
+   :members:
+
+.. autofunction:: iter_aligned_batches
+
+.. autofunction:: align_training_data
+
+.. autofunction:: align_row_sources
+
+.. autoclass:: AlignedBatch
+   :members:
+
+.. autoclass:: AlignedTrainingData
+   :members:
+
+.. autoclass:: RowIssue
+   :members:
+
+.. autoclass:: RowAlignmentAudit
+   :members:
+
+.. autoexception:: RowAlignmentError
+   :members:
+
 Convenience utilities
 ---------------------
 

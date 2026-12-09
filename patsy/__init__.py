@@ -128,6 +128,10 @@ import patsy.missing
 
 _reexport(patsy.missing)
 
+import patsy.row_alignment
+
+_reexport(patsy.row_alignment)
+
 import patsy.splines
 
 _reexport(patsy.splines)
