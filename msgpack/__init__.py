@@ -3,6 +3,21 @@ import os
 
 from .exceptions import *  # noqa: F403
 from .ext import ExtType, Timestamp
+from .streaming_float import (
+    DEFAULT_BATCH_SIZE,
+    MAX_BATCH_SIZE,
+    DecodeResult,
+    Float32BatchReader,
+    Float32ExtStreamDecoder,
+    Float32StreamDecoder,
+    FloatBatch,
+    StreamingFloat32Decoder,
+    StreamingIncompleteError,
+    StreamState,
+    StreamStatus,
+    decode_float32_stream,
+    iter_float32_batches,
+)
 
 version = (1, 2, 4)
 __version__ = "1.2.4"

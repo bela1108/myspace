@@ -31,6 +31,28 @@ API reference
     :members:
     :special-members: __init__
 
+Streaming float32 extensions
+------------------------------
+
+These helpers decode MessagePack extension payloads containing ordered
+big-endian ``float32`` values without buffering a whole large extension.
+
+.. autoclass:: Float32ExtStreamDecoder
+    :members:
+
+.. autoclass:: Float32BatchReader
+    :members:
+
+.. autoclass:: FloatBatch
+    :members:
+
+.. autoclass:: StreamState
+    :members:
+
+.. autofunction:: iter_float32_batches
+
+.. autofunction:: decode_float32_stream
+
 exceptions
 ----------
 
