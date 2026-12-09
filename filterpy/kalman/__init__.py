@@ -31,3 +31,9 @@ from .sigma_points import *
 from .square_root import *
 from .UKF import *
 from .CubatureKalmanFilter import *
+from .angle_smoother import (
+    AngleReplayResult,
+    AngleSequenceSmoother,
+    configure_angle_ukf,
+    replay_angle_sequence,
+)

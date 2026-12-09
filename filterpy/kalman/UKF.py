@@ -27,6 +27,10 @@ from scipy.linalg import cholesky
 from filterpy.kalman import unscented_transform
 from filterpy.stats import logpdf
 from filterpy.common import pretty_str, reshape_z
+from filterpy.common.angles import (
+    TWO_PI,
+    canonicalize_angle_measurements,
+)
 
 
 class UnscentedKalmanFilter(object):
@@ -141,6 +145,16 @@ class UnscentedKalmanFilter(object):
         state vector. Used during update to compute `x + K@y`
         You will have to supply this if your state variable does not
         suport addition, such as it contains angles.
+
+    angle_z_indices : sequence of int, optional
+        Measurement component indices that contain periodic angles.  Before the
+        residual is computed, each raw angle is shifted by whole periods to
+        the equivalent representation nearest the unscented predicted
+        measurement.  Other measurement components keep the ordinary linear
+        update path.
+
+    angle_period : float, default=2*pi
+        Period of the angle coordinates in the same units as the measurements.
 
     Attributes
     ----------
@@ -285,7 +299,8 @@ class UnscentedKalmanFilter(object):
                  sqrt_fn=None, x_mean_fn=None, z_mean_fn=None,
                  residual_x=None,
                  residual_z=None,
-                 state_add=None):
+                 state_add=None,
+                 angle_z_indices=None, angle_period=TWO_PI):
         """
         Create a Kalman filter. You are responsible for setting the
         various state variables to reasonable values; the defaults below will
@@ -338,6 +353,12 @@ class UnscentedKalmanFilter(object):
             self.state_add = np.add
         else:
             self.state_add = state_add
+
+        self.angle_z_indices = (
+            None if angle_z_indices is None
+            else tuple(int(index) for index in angle_z_indices)
+        )
+        self.angle_period = float(angle_period)
 
         # sigma points transformed through f(x) and h(x)
         # variables for efficiency so we don't recreate every update
@@ -475,6 +496,11 @@ class UnscentedKalmanFilter(object):
         # mean and covariance of prediction passed through unscented transform
         zp, self.S = UT(self.sigmas_h, self.Wm, self.Wc, R, self.z_mean, self.residual_z)
         self.SI = self.inv(self.S)
+
+        if self.angle_z_indices is not None:
+            z = canonicalize_angle_measurements(
+                z, zp, self.angle_z_indices, self.angle_period
+            )
 
         # compute cross variance of the state and the measurements
         Pxz = self.cross_variance(self.x, zp, self.sigmas_f, self.sigmas_h)
