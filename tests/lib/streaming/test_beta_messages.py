@@ -26,7 +26,14 @@ from anthropic.lib.streaming._beta_messages import TRACKS_TOOL_INPUT, BetaMessag
 from anthropic.types.beta.beta_message_delta_usage import BetaMessageDeltaUsage
 from anthropic.types.beta.beta_raw_message_delta_event import Delta as BetaRawMessageDelta, BetaRawMessageDeltaEvent
 
-from .helpers import get_response, to_async_iter
+from .helpers import (
+    encode_sse,
+    get_response,
+    to_async_iter,
+    split_into_fragments,
+    legal_base64_signature,
+    signature_stream_events,
+)
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 api_key = "my-anthropic-api-key"
@@ -1137,3 +1144,60 @@ def test_tracks_tool_input_type_alias_is_up_to_date() -> None:
             f"ContentBlock type {block_type.__name__} has an input property, "
             f"but is not included in TRACKS_TOOL_INPUT. You probably need to update the TRACKS_TOOL_INPUT type alias."
         )
+
+
+BETA_SIGNATURE_FRAGMENT_COUNT = 730
+BETA_SIGNATURE_BODY_PARTS = [f"beta正文-{index:04d}-" for index in range(BETA_SIGNATURE_FRAGMENT_COUNT)]
+
+
+def build_beta_signature_fragments() -> tuple[str, list[str]]:
+    signature = legal_base64_signature(payload_bytes=12_000, seed=730)
+    fragments = split_into_fragments(signature, BETA_SIGNATURE_FRAGMENT_COUNT, seed=731)
+    return signature, fragments
+
+
+@pytest.mark.respx(base_url=base_url)
+def test_beta_sync_stream_keeps_all_signature_fragments(respx_mock: MockRouter) -> None:
+    signature, fragments = build_beta_signature_fragments()
+    raw = encode_sse(signature_stream_events(fragments, body_prefix="beta正文"))
+    respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, content=raw))
+
+    with sync_client.beta.messages.stream(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Return a fragmented thinking signature."}],
+        model="claude-sonnet-5-5",
+    ) as stream:
+        events = list(stream)
+        message = stream.get_final_message()
+
+    signature_events = [event for event in events if event.type == "signature"]
+    text_events = [event for event in events if event.type == "text"]
+    assert message.content[0].type == "thinking"
+    assert message.content[0].signature == signature
+    assert message.content[1].text == "".join(BETA_SIGNATURE_BODY_PARTS)
+    assert len(signature_events) == BETA_SIGNATURE_FRAGMENT_COUNT
+    assert signature_events[-1].signature == signature
+    assert [event.text for event in text_events] == BETA_SIGNATURE_BODY_PARTS
+
+
+@pytest.mark.respx(base_url=base_url)
+async def test_beta_async_stream_keeps_all_signature_fragments(respx_mock: MockRouter) -> None:
+    signature, fragments = build_beta_signature_fragments()
+    raw = encode_sse(signature_stream_events(fragments, body_prefix="beta正文"))
+    respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, content=raw))
+
+    async with async_client.beta.messages.stream(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Return a fragmented thinking signature."}],
+        model="claude-sonnet-5-5",
+    ) as stream:
+        events = [event async for event in stream]
+        message = await stream.get_final_message()
+
+    signature_events = [event for event in events if event.type == "signature"]
+    text_events = [event for event in events if event.type == "text"]
+    assert message.content[0].signature == signature
+    assert message.content[1].text == "".join(BETA_SIGNATURE_BODY_PARTS)
+    assert len(signature_events) == BETA_SIGNATURE_FRAGMENT_COUNT
+    assert signature_events[-1].signature == signature
+    assert [event.text for event in text_events] == BETA_SIGNATURE_BODY_PARTS

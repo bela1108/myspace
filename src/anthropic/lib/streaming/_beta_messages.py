@@ -33,6 +33,7 @@ from ..._streaming import Stream, AsyncStream
 from ...types.beta import BetaRawMessageStreamEvent
 from ..._utils._utils import is_given
 from .._parse._response import ResponseFormatT, parse_text
+from ._signature_fragments import SignatureFragmentAssembler, signature_fragment_metadata
 from ...types.beta.parsed_beta_message import ParsedBetaMessage, ParsedBetaContentBlock
 
 
@@ -61,6 +62,7 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         self._completed_blocks = 0
         self.__final_message_snapshot: ParsedBetaMessage[ResponseFormatT] | None = None
         self.__json_bufs: dict[int, bytes] = {}
+        self.__signature_bufs: dict[int, SignatureFragmentAssembler] = {}
         self.__output_format = output_format
         share_message_snapshot(raw_stream, self._current_snapshot_or_none)
 
@@ -155,6 +157,7 @@ class BetaMessageStream(Generic[ResponseFormatT]):
                     current_snapshot=self.__final_message_snapshot,
                     json_bufs=self.__json_bufs,
                     request_headers=self.response.request.headers,
+                    signature_bufs=self.__signature_bufs,
                     output_format=self.__output_format,
                 )
             except Exception:
@@ -235,6 +238,7 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         self._completed_blocks = 0
         self.__final_message_snapshot: ParsedBetaMessage[ResponseFormatT] | None = None
         self.__json_bufs: dict[int, bytes] = {}
+        self.__signature_bufs: dict[int, SignatureFragmentAssembler] = {}
         self.__output_format = output_format
         share_message_snapshot(raw_stream, self._current_snapshot_or_none)
 
@@ -329,6 +333,7 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
                     current_snapshot=self.__final_message_snapshot,
                     json_bufs=self.__json_bufs,
                     request_headers=self.response.request.headers,
+                    signature_bufs=self.__signature_bufs,
                     output_format=self.__output_format,
                 )
             except Exception:
@@ -503,6 +508,7 @@ def accumulate_event(
     json_bufs: dict[int, bytes],
     request_headers: httpx2.Headers,
     output_format: ResponseFormatT | NotGiven = not_given,
+    signature_bufs: dict[int, SignatureFragmentAssembler] | None = None,
 ) -> ParsedBetaMessage[ResponseFormatT]:
     if not isinstance(cast(Any, event), BaseModel):
         event = cast(  # pyright: ignore[reportUnnecessaryCast]
@@ -573,7 +579,19 @@ def accumulate_event(
                 content.thinking += event.delta.thinking
         elif event.delta.type == "signature_delta":
             if content.type == "thinking":
-                content.signature = event.delta.signature
+                if signature_bufs is None:
+                    content.signature += event.delta.signature
+                else:
+                    assembler = signature_bufs.get(event.index)
+                    if assembler is None:
+                        assembler = SignatureFragmentAssembler(block_index=event.index)
+                        signature_bufs[event.index] = assembler
+                    metadata = signature_fragment_metadata(event.delta)
+                    if metadata is None:
+                        content.signature = assembler.append_ordered(event.delta.signature)
+                    else:
+                        sequence, options = metadata
+                        content.signature = assembler.receive(sequence, event.delta.signature, **options)
         elif event.delta.type == "compaction_delta":
             if content.type == "compaction":
                 content.content = event.delta.content
@@ -584,6 +602,10 @@ def accumulate_event(
                 assert_never(event.delta)
     elif event.type == "content_block_stop":
         content_block = current_snapshot.content[event.index]
+        if signature_bufs is not None and content_block.type == "thinking":
+            assembler = signature_bufs.pop(event.index, None)
+            if assembler is not None:
+                content_block.signature = assembler.finish_text()
         if content_block.type == "text" and is_given(output_format):
             content_block.parsed_output = parse_text(content_block.text, output_format)
     elif event.type == "message_delta":

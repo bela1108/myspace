@@ -4,9 +4,11 @@ import gc
 import os
 import json
 import base64
+import random
 import pathlib
 import weakref
 import threading
+import tracemalloc
 from typing import Any, Set, TypeVar, Iterator, cast
 
 import httpx2
@@ -17,14 +19,26 @@ from opentelemetry.sdk.trace import TracerProvider
 from anthropic import Stream, Anthropic, AsyncStream, AsyncAnthropic
 from anthropic._utils import assert_signatures_in_sync
 from anthropic._compat import PYDANTIC_V1, get_model_fields
+from anthropic._streaming import SSEDecoder
 from anthropic.lib.streaming import InputJsonEvent, ParsedMessageStreamEvent
 from anthropic.types.message import Message
 from anthropic.resources.messages import DEPRECATED_MODELS
-from anthropic.lib.streaming._messages import TRACKS_TOOL_INPUT
+from anthropic.lib.streaming._messages import TRACKS_TOOL_INPUT, accumulate_event
 from anthropic.types.message_delta_usage import MessageDeltaUsage
 from anthropic.types.raw_message_delta_event import Delta as RawMessageDelta, RawMessageDeltaEvent
+from anthropic.lib.streaming._signature_fragments import (
+    SignatureFragmentAssembler,
+    SignatureFragmentAssemblyError,
+)
 
-from .helpers import get_response, to_async_iter
+from .helpers import (
+    encode_sse,
+    get_response,
+    to_async_iter,
+    split_into_fragments,
+    legal_base64_signature,
+    signature_stream_events,
+)
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 api_key = "my-anthropic-api-key"
@@ -976,3 +990,263 @@ def test_tracks_tool_input_type_alias_is_up_to_date() -> None:
             f"ContentBlock type {block_type.__name__} has an input property, "
             f"but is not included in TRACKS_TOOL_INPUT. You probably need to update the TRACKS_TOOL_INPUT type alias."
         )
+
+
+SIGNATURE_FRAGMENT_COUNT = 730
+SIGNATURE_BODY_PARTS = [f"正文-{index:04d}-" for index in range(SIGNATURE_FRAGMENT_COUNT)]
+
+
+def build_signature_fragments(*, payload_bytes: int = 12_000, seed: int = 20261210) -> tuple[str, list[str]]:
+    signature = legal_base64_signature(payload_bytes=payload_bytes, seed=seed)
+    fragments = split_into_fragments(signature, SIGNATURE_FRAGMENT_COUNT, seed=seed + 1)
+    return signature, fragments
+
+
+def drain_signature_sse(raw: bytes, chunk_size: int) -> Any:
+    snapshot: Any = None
+    json_bufs: dict[int, bytes] = {}
+    signature_bufs: dict[int, SignatureFragmentAssembler] = {}
+    byte_chunks = (raw[start : start + chunk_size] for start in range(0, len(raw), chunk_size))
+    for sse_event in SSEDecoder().iter_bytes(byte_chunks):
+        snapshot = accumulate_event(
+            event=json.loads(sse_event.data),
+            current_snapshot=snapshot,
+            json_bufs=json_bufs,
+            signature_bufs=signature_bufs,
+        )
+    assert snapshot is not None
+    return snapshot
+
+
+def test_signature_fragments_match_complete_encoding_across_sse_widths() -> None:
+    signature, fragments = build_signature_fragments()
+    raw = encode_sse(signature_stream_events(fragments))
+    expected_body = "".join(SIGNATURE_BODY_PARTS)
+
+    byte_snapshot = drain_signature_sse(raw, 1)
+    mixed_snapshot = drain_signature_sse(raw, 107)
+
+    assert byte_snapshot.content[0].type == "thinking"
+    assert mixed_snapshot.content[0].type == "thinking"
+    assert byte_snapshot.content[0].signature == signature
+    assert mixed_snapshot.content[0].signature == signature
+    assert byte_snapshot.content[1].text == expected_body
+    assert mixed_snapshot.content[1].text == expected_body
+    assert byte_snapshot.to_dict() == mixed_snapshot.to_dict()
+
+
+@pytest.mark.respx(base_url=base_url)
+def test_sync_stream_keeps_all_signature_fragments_and_interleaved_text(respx_mock: MockRouter) -> None:
+    signature, fragments = build_signature_fragments()
+    raw = encode_sse(signature_stream_events(fragments))
+    respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, content=raw))
+
+    event_types: list[str] = []
+    signature_snapshots: list[str] = []
+    text_chunks: list[str] = []
+    with sync_client.messages.stream(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Return a fragmented thinking signature."}],
+        model="claude-sonnet-5-5",
+    ) as stream:
+        for event in stream:
+            event_types.append(event.type)
+            if event.type == "signature":
+                signature_snapshots.append(event.signature)
+            elif event.type == "text":
+                text_chunks.append(event.text)
+        message = stream.get_final_message()
+
+    expected_prefixes: list[str] = []
+    accumulated = ""
+    for fragment in fragments:
+        accumulated += fragment
+        expected_prefixes.append(accumulated)
+
+    assert message.content[0].signature == signature
+    assert message.content[1].text == "".join(SIGNATURE_BODY_PARTS)
+    assert text_chunks == SIGNATURE_BODY_PARTS
+    assert signature_snapshots == expected_prefixes
+    assert event_types.count("signature") == SIGNATURE_FRAGMENT_COUNT
+    assert event_types.count("text") == SIGNATURE_FRAGMENT_COUNT
+    last_signature_position = len(event_types) - 1 - event_types[::-1].index("signature")
+    assert event_types.index("text") < last_signature_position
+    assert event_types[-1] == "message_stop"
+
+
+@pytest.mark.respx(base_url=base_url)
+async def test_async_stream_keeps_all_signature_fragments(respx_mock: MockRouter) -> None:
+    signature, fragments = build_signature_fragments()
+    raw = encode_sse(signature_stream_events(fragments))
+    respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, content=raw))
+
+    async with async_client.messages.stream(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Return a fragmented thinking signature."}],
+        model="claude-sonnet-5-5",
+    ) as stream:
+        events = [event async for event in stream]
+        message = await stream.get_final_message()
+
+    signature_events = [event for event in events if event.type == "signature"]
+    text_events = [event for event in events if event.type == "text"]
+    assert message.content[0].signature == signature
+    assert message.content[1].text == "".join(SIGNATURE_BODY_PARTS)
+    assert len(signature_events) == SIGNATURE_FRAGMENT_COUNT
+    assert signature_events[-1].signature == signature
+    assert [event.text for event in text_events] == SIGNATURE_BODY_PARTS
+
+
+def test_signature_assembler_reorders_numbered_fragments_and_ignores_replays() -> None:
+    signature, fragments = build_signature_fragments(payload_bytes=90_000, seed=730)
+    order = list(range(SIGNATURE_FRAGMENT_COUNT))
+    random.Random(53).shuffle(order)
+    assembler = SignatureFragmentAssembler(expected_fragments=SIGNATURE_FRAGMENT_COUNT)
+
+    for sequence in order:
+        assert assembler.receive(sequence, fragments[sequence]) == assembler.signature
+    for sequence in order[:30]:
+        assembler.receive(sequence, fragments[sequence])
+
+    report = assembler.report()
+    assert report.complete is True
+    assert report.missing_sequences == ()
+    assert report.duplicate_sequences == tuple(order[:30])
+    assert assembler.finish_text() == signature
+
+
+def test_signature_assembler_reports_a_missing_middle_fragment() -> None:
+    fragments = ["seg-0", "seg-1", "seg-2", "seg-3"]
+    assembler = SignatureFragmentAssembler(block_index=0, expected_fragments=4)
+
+    assembler.receive(3, fragments[3])
+    assembler.receive(0, fragments[0])
+    assembler.receive(1, fragments[1])
+
+    report = assembler.report()
+    assert report.complete is False
+    assert report.missing_sequences == (2,)
+    assert assembler.signature == "seg-0seg-1"
+
+    with pytest.raises(SignatureFragmentAssemblyError) as exc_info:
+        assembler.finish()
+    assert exc_info.value.missing_sequences == (2,)
+    assert "missing sequences: 2" in str(exc_info.value)
+
+    pending_conflict = SignatureFragmentAssembler(expected_fragments=2)
+    pending_conflict.receive(1, "first")
+    with pytest.raises(SignatureFragmentAssemblyError, match="different bytes"):
+        pending_conflict.receive(1, "different")
+    assert pending_conflict.report().pending_bytes == len(b"first")
+
+
+def test_signature_fragments_stay_attached_to_their_content_block() -> None:
+    base_events = signature_stream_events(["placeholder"])
+    events: list[dict[str, Any]] = [*base_events[:3]]
+    events.append(
+        {
+            "type": "content_block_start",
+            "index": 2,
+            "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+        }
+    )
+    events.extend(
+        [
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "A0"}},
+            {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "正文"}},
+            {"type": "content_block_delta", "index": 2, "delta": {"type": "signature_delta", "signature": "B0"}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "A1"}},
+            {"type": "content_block_delta", "index": 2, "delta": {"type": "signature_delta", "signature": "B1"}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "content_block_stop", "index": 1},
+            {"type": "content_block_stop", "index": 2},
+        ]
+    )
+
+    snapshot = drain_signature_sse(encode_sse(events), 3)
+    assert snapshot.content[0].signature == "A0A1"
+    assert snapshot.content[1].text == "正文"
+    assert snapshot.content[2].signature == "B0B1"
+
+
+def test_byte_wise_and_mixed_width_inputs_have_same_raw_signature() -> None:
+    encoding = legal_base64_signature(payload_bytes=3_072, seed=404).encode("ascii")
+    byte_wise = SignatureFragmentAssembler()
+    for byte_value in encoding:
+        byte_wise.append_ordered(bytes((byte_value,)))
+
+    mixed_widths = (1, 3, 5, 13, 31, 64, 107)
+    mixed = SignatureFragmentAssembler()
+    offset = 0
+    width_index = 0
+    while offset < len(encoding):
+        width = mixed_widths[width_index % len(mixed_widths)]
+        mixed.append_ordered(encoding[offset : offset + width])
+        offset += width
+        width_index += 1
+
+    assert byte_wise.raw_bytes == encoding
+    assert mixed.raw_bytes == encoding
+
+
+def test_numbered_signature_events_are_reordered_by_block_state() -> None:
+    fragments = ["encoding-0", "encoding-1", "encoding-2", "encoding-3"]
+    base_events = signature_stream_events(fragments[:1])
+    events: list[dict[str, Any]] = [*base_events[:3]]
+    for sequence in (2, 0, 3, 1):
+        events.append(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                    "type": "signature_delta",
+                    "signature": fragments[sequence],
+                    "sequence": sequence,
+                    "fragment_count": len(fragments),
+                },
+            }
+        )
+    events.append({"type": "content_block_stop", "index": 0})
+
+    snapshot = drain_signature_sse(encode_sse(events), 1)
+    assert snapshot.content[0].signature == "".join(fragments)
+
+    incomplete_events: list[dict[str, Any]] = [*base_events[:3]]
+    for sequence in (0, 2):
+        incomplete_events.append(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                    "type": "signature_delta",
+                    "signature": fragments[sequence],
+                    "sequence": sequence,
+                    "fragment_count": 3,
+                },
+            }
+        )
+    incomplete_events.append({"type": "content_block_stop", "index": 0})
+
+    with pytest.raises(SignatureFragmentAssemblyError, match="missing sequences: 1"):
+        drain_signature_sse(encode_sse(incomplete_events), 1)
+
+
+def test_730_fragment_reassembly_peak_stays_within_512_kib() -> None:
+    signature, fragments = build_signature_fragments(payload_bytes=90_000, seed=91)
+    order = list(range(SIGNATURE_FRAGMENT_COUNT))
+    random.Random(130).shuffle(order)
+    assembler = SignatureFragmentAssembler(expected_fragments=SIGNATURE_FRAGMENT_COUNT)
+
+    tracing_started = not tracemalloc.is_tracing()
+    if tracing_started:
+        tracemalloc.start()
+    try:
+        for sequence in order:
+            assembler.receive(sequence, fragments[sequence])
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        if tracing_started:
+            tracemalloc.stop()
+
+    assert peak_bytes < 512 * 1024
+    assert assembler.finish_text() == signature
