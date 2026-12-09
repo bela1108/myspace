@@ -1,0 +1,98 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-037",
+    "original_repo_url": "https://github.com/holgern/scikit-optimize",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/15ff6551daabcf63cd804c189f95311206950dc8",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, scikit-optimize, scikit-learn, NumPy, SciPy",
+    "prompt_sha256": "f29ff4d214b418961d20447219551da1e496b456b0114349a6e1c3d3d5a485c2",
+    "user_prompt": "多个团队把同一预测改进值按各自的长周期基线发来，合批后最好的那个分数从 0.600 变成了 0.625，本来接近零的低方差项也往上漂。输入能给出精确的组内差值和独立记录的大基线，期望改进、不同方差的极限行为和候选次序都要与原小尺度参考一致，误差小于 1e-10，整批或一半一半发送也一样。24 万候选连续打分，普通尺度吞吐至少保持已有实现的 80%，低方差下不得默认当成无改进。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-038",
+    "original_repo_url": "https://github.com/holgern/scikit-optimize",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/15ff6551daabcf63cd804c189f95311206950dc8",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, scikit-optimize, scikit-learn, NumPy, SciPy",
+    "prompt_sha256": "e9c2a868cd76bb25b86441f675ff4247b831cc50c916ac662493b60b7d8d5295",
+    "user_prompt": "调参代理一次估 2,600 个点，进程分配了 54 MB，输出其实只要每点的均值和不确定性。几对近乎重合的观察点显示方差为 0。请给这个批量预测提供稳定的一致输出，训练观测和查询点的身份有明确对应，均值、边缘方差以及需要的少量交叉协方差都和同一个模型的独立参考对照。用 650 条训练观测和乱序的 2,600 个查询，预热工作内存低于 15 MiB，吞吐不低于当前逐点调用的 2 倍。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-039",
+    "original_repo_url": "https://github.com/holgern/scikit-optimize",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/15ff6551daabcf63cd804c189f95311206950dc8",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, scikit-optimize, scikit-learn, NumPy, SciPy",
+    "prompt_sha256": "10c00ffc304ddf1f07556c477c320146fd0fe8c4e8db41e5c7c14433f89878df",
+    "user_prompt": "调参任务排了 90 次试验，候选过滤器被叫了 26,190 次。例子里一维实数落在窄区间，另外两列整数必须相等且为偶数，它们各自还带先验权重。希望抽到有约束下的实际联合分布，不能因为重试、拆分候选批或反转整数列，就偏好某个偶数。固定种子生成 90 个候选时谓词调用少于 2,000 次，再用多个种子核对频率，与可枚举独立参考的总变差小于 0.03。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-040",
+    "original_repo_url": "https://github.com/veeresht/CommPy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/5b7a8d414914899d07938e34fed6d187f9df9168",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, CommPy, NumPy, SciPy",
+    "prompt_sha256": "7c6d3bc2a1d07b3c0eaffda543422e675aa95106f38a2f7b1bf368c1f22ce57f",
+    "user_prompt": "离线信号特征用的是软 bit 分数，低噪对照的一批几乎全成了 inf 或 NaN，硬判决能走下来却丢了置信度。请让低噪、接近判决线和正常噪声都回有限软值，复数输入换单位、按不同批提交后每个 bit 的置信次序和有符号分数要与高精度参考相同，误差以相对 1e-8 核对。16 点星座和 6,100 个符号的负载跑同一批，耗时小于目前路径的一半，峰值工作内存控制在 5 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-041",
+    "original_repo_url": "https://github.com/veeresht/CommPy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/5b7a8d414914899d07938e34fed6d187f9df9168",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, CommPy, NumPy, SciPy",
+    "prompt_sha256": "c55b271d49c1e5af71159d90f1a46279b1f03088673aaafb3056f257b8f7b808",
+    "user_prompt": "训练样本生成里有一步按周期删编码位，45 位的例子直接算是 26 位，切成五段之后成了 30 位，后端的填空位置跟着错了。要求按一条序列的口径处理，任意边界切开，输出位及回读留下的空位要和参考逐位一致，空批、暂停后继续、最后一段短余数也要可复核。给 160 万位和短周期规则，消费端按最多 4,096 位取结果，额外常驻内存小于 512 KiB，原来的整段调用仍可使用。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-042",
+    "original_repo_url": "https://github.com/veeresht/CommPy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/5b7a8d414914899d07938e34fed6d187f9df9168",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "difficulty": "地狱",
+    "task_type": "功能优化",
+    "language_framework": "Python, CommPy, NumPy, SciPy",
+    "prompt_sha256": "4f073ab44dba345d710ff55484a9a320ba1647e9826b00f862e505de01704e84",
+    "user_prompt": "模拟器把信道检测残差交给下游模型。近相关通道的四维样本，把候选规模卡低后，残差从约 0.095 变成了 22.6，放开以后八维那个又分配了 26 MB。希望对分组的复矩阵请求保持精确参考的最优残差和候选身份，真正并列要稳定；同一组输入下切换批大小不改变结果。8×8、每维四种候选的负载，预热后额外峰值低于 6 MiB，吞吐至少是现有全候选路径的 80%。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-043",
+    "original_repo_url": "https://github.com/dask/partd",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/57eb6d58c29576ed8fe26467bd040db1d3c487af",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, partd, NumPy",
+    "prompt_sha256": "c390206e33652e6e8c2c85e8defb26c4db43de618652b585fc9f1f99ad29f993",
+    "user_prompt": "进训练重分区的同一个键，一边追加 11 条 int32，另一边追加 11 条 float64，读方却看到了 33 行。需要让各片自己的数值和逻辑行数在批量恢复后对得住，能安全合并时给统一结果，超出浮点精确范围的大整型 ID 和真实浮点值还能各自读取，已有只含一种类型的分区也要照读。每源 160 万条、读方一次取 2,048 条，预热后额外峰值小于 512 KiB，消费端不必等整个键反序列化。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-044",
+    "original_repo_url": "https://github.com/CamDavidsonPilon/tdigest",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/1677e04b46cc04530b03636ae9417ec0e2d00336",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, t-digest, accumulation-tree",
+    "prompt_sha256": "060e850b52af20af5dcc207973006488722d2c5ee48665515a4d083d24566aeb",
+    "user_prompt": "监控把最慢和最快两头单独算均值，有一批相同的加权样本按另一顺序进入摘要以后，低尾区间从 0.00359 变到 0.00455，原始对照只有 0.00260。现在要拿它作自动调参，返回估计和它能保证的范围，给定带权离线对照必须落在范围内，合并顺序不能改变能否确认越过阈值。测试重尾、同值大权重和窗口刚跨中心簇的三类样本，当前摘要与补充状态每个分片合计上限 64 KiB，明确区间才允许推动阈值。"
+  }
+]
