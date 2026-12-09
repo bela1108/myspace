@@ -133,3 +133,72 @@ We also note that even if there are *no* constant contractions to perform, it
 can be very advantageous to specify constant tensors for particular backends.
 For instance, if a GPU backend is used, the constant tensors will be kept on
 the device rather than being transferred each time.
+
+## Updating approved constant versions
+
+Constant contractions are prepared lazily and cached per backend. Replacing
+the values of a constant array in place does not automatically invalidate the
+already prepared constant intermediates; rebuild the expression only when the
+contraction shape or path changes. For approved parameter versions that share
+the same shapes and path, `ContractExpression` can keep one reusable task
+entry while switching between immutable constant versions.
+
+Enable version management with the constants supplied to
+`contract_expression`:
+
+```python
+import numpy as np
+import opt_einsum as oe
+
+calibration_a = np.eye(8)
+calibration_b = np.eye(8)
+request = np.ones((8, 8))
+
+scorer = oe.contract_expression(
+    "ab,bc,cd->ad",
+    calibration_a,
+    calibration_b,
+    request.shape,
+    constants=[0, 1],
+)
+scorer.enable_constant_versions("calibration-2026-01")
+
+print(scorer(request)[0, 0])
+#> 1.0
+
+approved_a = 2.0 * np.eye(8)
+approved_b = np.eye(8)
+scorer.register_constant_version(
+    "calibration-2026-02", [approved_a, approved_b], activate=True
+)
+
+# The first request after the switch prepares the new version and matches a
+# freshly constructed expression for that version.
+print(scorer(request)[0, 0])
+#> 2.0
+
+# The immediately previous approved version remains available for one rollback.
+scorer.rollback_constant_version()
+print(scorer(request)[0, 0])
+#> 1.0
+```
+
+Version IDs must be unique for different payloads. Registering the same ID with
+equal arrays is idempotent and does not create another cache generation;
+registering the same ID with different arrays, or arrays with the wrong shape,
+raises before the active version changes. Only the active and immediately
+previous versions retain prepared backend-specific constant state, so repeated
+switches do not accumulate intermediate caches. Calls that never use the
+version API continue through the original constant-cache path.
+
+The repository includes a deterministic acceptance replay at
+`scripts/calibration_version_replay.py`. It runs 256 same-shaped requests
+with eight interleaved switches, checks the first request of every switch
+against a fresh expression, exercises NumPy, PyTorch when installed, and the
+`object` backend, and asserts the no-switch hot path remains at least
+90% of the original reused-expression throughput while rollback state stays
+below 6 MiB:
+
+```bash
+python scripts/calibration_version_replay.py
+```

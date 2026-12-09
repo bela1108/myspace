@@ -1,6 +1,7 @@
 """Contains the primary optimization and contraction routines."""
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any, Literal, overload
@@ -16,18 +17,25 @@ from opt_einsum.typing import (
     PathType,
     TensorShapeType,
 )
+from opt_einsum.versioning import ConstantVersion, ConstantVersionRegistry
 
 __all__ = [
     "contract_path",
     "contract",
     "format_const_einsum_str",
     "ContractExpression",
+    "ConstantVersion",
+    "ConstantVersionRegistry",
     "shape_only",
 ]
 
 ## Common types
 
 _MemoryLimit = None | int | Decimal | Literal["max_input"]
+
+_active_contraction_list: ContextVar[ContractionListType | None] = ContextVar(
+    "opt_einsum_active_contraction_list", default=None
+)
 
 
 class PathInfo:
@@ -766,6 +774,8 @@ class ContractExpression:
         self._constants_dict = constants_dict
         self._evaluated_constants: dict[str, Any] = {}
         self._backend_expressions: dict[str, Any] = {}
+        self._constant_versions: ConstantVersionRegistry | None = None
+        self._version_preparations: dict[Any, dict[str, tuple[list[ArrayType | None], ContractionListType]]] = {}
 
     def evaluate_constants(self, backend: str | None = "auto") -> None:
         """Convert any constant operands to the correct backend form, and
@@ -806,15 +816,137 @@ class ContractExpression:
             self._backend_expressions[backend] = fn
             return fn
 
+    def enable_constant_versions(self, initial_version_id: Any = "initial") -> ConstantVersionRegistry:
+        """Enable versioned constants and register the current constants as one version."""
+        if self._constant_versions is None:
+            expected_shapes = {position: parser.get_shape(array) for position, array in self._constants_dict.items()}
+            registry = ConstantVersionRegistry(tuple(self._constants_dict), expected_shapes)
+            registry.register(initial_version_id, self._constants_dict, activate=True)
+            self._constant_versions = registry
+        return self._constant_versions
+
+    def _get_constant_version_registry(self) -> ConstantVersionRegistry:
+        """Return the registry, creating the default history on first version use."""
+        return self.enable_constant_versions()
+
+    @property
+    def constant_version_registry(self) -> ConstantVersionRegistry | None:
+        """The version registry used by this expression, if versioning is enabled."""
+        return self._constant_versions
+
+    @property
+    def active_constant_version_id(self) -> Any:
+        """ID of the constant version currently used by calls."""
+        return None if self._constant_versions is None else self._constant_versions.active_id
+
+    def register_constant_version(
+        self,
+        version_id: Any,
+        constants: Any,
+        *,
+        activate: bool = True,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> ConstantVersion:
+        """Register an approved replacement for the expression's constants."""
+        registry = self._get_constant_version_registry()
+        version = registry.register(version_id, constants, activate=activate, metadata=metadata)
+        self._evict_inactive_version_preparations()
+        return version
+
+    def activate_constant_version(self, version_id: Any) -> ConstantVersion:
+        """Switch subsequent calls to an already registered constant version."""
+        registry = self._get_constant_version_registry()
+        version = registry.activate(version_id)
+        self._evict_inactive_version_preparations()
+        return version
+
+    def rollback_constant_version(self) -> ConstantVersion:
+        """Switch to the one retained previous constant version."""
+        registry = self._get_constant_version_registry()
+        version = registry.rollback()
+        self._evict_inactive_version_preparations()
+        return version
+
+    def _evict_inactive_version_preparations(self) -> None:
+        if self._constant_versions is None:
+            return
+        keep_ids = {self._constant_versions.active_id, self._constant_versions.previous_id}
+        for version_id in tuple(self._version_preparations):
+            if version_id not in keep_ids:
+                del self._version_preparations[version_id]
+
+    def _prepare_version_constants(
+        self, version: ConstantVersion, backend: str
+    ) -> tuple[list[ArrayType | None], ContractionListType]:
+        """Prepare one version's backend-specific constant prefix."""
+        constants = version.as_dict()
+        tmp_const_ops = [constants.get(position) for position in range(self._full_num_args)]
+        backend = parse_backend(tmp_const_ops, backend)
+
+        try:
+            prepared_ops, remaining_list = backends.evaluate_constants(backend, tmp_const_ops, self)
+        except KeyError:
+            prepared_ops, remaining_list = self._contract(
+                tmp_const_ops,
+                backend=backend,
+                evaluate_constants=True,
+                contraction_list=self._full_contraction_list,
+            )
+        return list(prepared_ops), list(remaining_list)
+
+    def _get_version_preparation(
+        self, version: ConstantVersion, backend: str
+    ) -> tuple[list[ArrayType | None], ContractionListType]:
+        """Return cached prepared constants for one version and backend."""
+        by_backend = self._version_preparations.setdefault(version.version_id, {})
+        if backend not in by_backend:
+            by_backend[backend] = self._prepare_version_constants(version, backend)
+        return by_backend[backend]
+
+    def _call_with_active_constant_version(
+        self,
+        arrays: Sequence[ArrayType],
+        out: ArrayType | None,
+        backend: str,
+    ) -> ArrayType:
+        """Call the expression using the active version's prepared constants."""
+        registry = self._constant_versions
+        if registry is None:
+            raise RuntimeError("Constant versioning is not enabled")
+
+        version = registry.active
+        prepared_ops, remaining_list = self._get_version_preparation(version, backend)
+        dynamic_arrays = iter(arrays)
+        ops: list[ArrayType] = []
+        for prepared_op in prepared_ops:
+            if prepared_op is None:
+                ops.append(next(dynamic_arrays))
+            else:
+                ops.append(prepared_op)
+
+        if backends.has_backend(backend) and all(infer_backend(array) == "numpy" for array in arrays):
+            return self._contract_with_conversion(ops, out, backend, contraction_list=remaining_list)
+        return self._contract(
+            ops,
+            out=out,
+            backend=backend,
+            contraction_list=remaining_list,
+        )
+
     def _contract(
         self,
         arrays: Sequence[ArrayType],
         out: ArrayType | None = None,
         backend: str | None = "auto",
         evaluate_constants: bool = False,
+        contraction_list: ContractionListType | None = None,
     ) -> ArrayType:
         """The normal, core contraction."""
-        contraction_list = self._full_contraction_list if evaluate_constants else self.contraction_list
+        if contraction_list is None:
+            if evaluate_constants:
+                contraction_list = self._full_contraction_list
+            else:
+                contraction_list = _active_contraction_list.get() or self.contraction_list
 
         return _core_contract(
             list(arrays),
@@ -831,6 +963,7 @@ class ContractExpression:
         out: ArrayType | None,
         backend: str,
         evaluate_constants: bool = False,
+        contraction_list: ContractionListType | None = None,
     ) -> ArrayType:
         """Special contraction, i.e., contraction with a different backend
         but converting to and from that backend. Retrieves or generates a
@@ -844,7 +977,14 @@ class ContractExpression:
         if evaluate_constants:
             return backends.evaluate_constants(backend, arrays, self)
 
-        result = self._get_backend_expression(arrays, backend)(*arrays)
+        token = None
+        if contraction_list is not None:
+            token = _active_contraction_list.set(contraction_list)
+        try:
+            result = self._get_backend_expression(arrays, backend)(*arrays)
+        finally:
+            if token is not None:
+                _active_contraction_list.reset(token)
 
         if out is not None:
             out[()] = result
@@ -880,6 +1020,18 @@ class ContractExpression:
             raise ValueError(
                 f"This `ContractExpression` takes exactly {self.num_args} array arguments but received {len(arrays)}."
             )
+
+        try:
+            if self._constant_versions is not None and not evaluate_constants:
+                return self._call_with_active_constant_version(arrays, out, backend)
+        except ValueError as err:
+            original_msg = str(err.args) if err.args else ""
+            err.args = (
+                "Internal error while evaluating `ContractExpression`. Note that few checks are performed"
+                " - the number and rank of the array arguments must match the original expression. "
+                f"The internal error was: '{original_msg}'",
+            )
+            raise
 
         if self._constants_dict and not evaluate_constants:
             # fill in the missing non-constant terms with newly supplied arrays

@@ -2,7 +2,13 @@
 
 from opt_einsum import blas, helpers, path_random, paths
 from opt_einsum._version import __version__
-from opt_einsum.contract import contract, contract_expression, contract_path
+from opt_einsum.contract import (
+    ConstantVersion,
+    ConstantVersionRegistry,
+    contract,
+    contract_expression,
+    contract_path,
+)
 from opt_einsum.parser import get_symbol
 from opt_einsum.path_random import RandomGreedy
 from opt_einsum.paths import BranchBound, DynamicProgramming
@@ -17,6 +23,8 @@ __all__ = [
     "contract",
     "contract_expression",
     "contract_path",
+    "ConstantVersion",
+    "ConstantVersionRegistry",
     "get_symbol",
     "RandomGreedy",
     "BranchBound",

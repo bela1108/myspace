@@ -26,6 +26,18 @@ toc_depth: 1
     <!-- :docstring:
     :members: -->
 
+### `opt_einsum.versioning.ConstantVersionRegistry`
+
+::: opt_einsum.versioning.ConstantVersionRegistry
+    <!-- :docstring:
+    :members: -->
+
+### `opt_einsum.versioning.ConstantVersion`
+
+::: opt_einsum.versioning.ConstantVersion
+    <!-- :docstring:
+    :members: -->
+
 ### `opt_einsum.contract.PathInfo`
 
 ::: opt_einsum.contract.PathInfo

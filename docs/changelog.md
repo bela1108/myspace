@@ -11,6 +11,15 @@ Changelog
   feature release after May 1, 2027. Direct contractions on native Theano and
   TensorFlow tensors and TensorFlow 2 conversion are unaffected.
 
+**New Features**
+
+- `ContractExpression` can now manage approved constant versions without rebuilding
+  the contraction entry point. `enable_constant_versions`,
+  `register_constant_version`, `activate_constant_version`, and
+  `rollback_constant_version` provide atomic switching, idempotent repeated
+  registration, isolation of failed updates, and bounded retention of one previous
+  version's backend-specific constant cache.
+
 ## 3.4.0 / 2024-09-26
 
 NumPy has been removed from `opt_einsum` as a dependency allowing for more flexible installs.
