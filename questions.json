@@ -1,0 +1,86 @@
+[
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-057",
+    "original_repo_url": "https://github.com/joshspeagle/dynesty",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/0aa68de7974ae08e985b6509f0e47df7a3791f44",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, dynesty, NumPy, SciPy",
+    "prompt_sha256": "40410968b7889173230782c6b311b8b4aa52d63bdc297ba0eb337940b3fe7fc0",
+    "user_prompt": "后验汇报出了两种结论，权重按另一套单位写入后均值没变，误差条却都成了无穷。请核对协方差、有效样本数和自由度结论，统一放缩权重、调换批顺序或给同批补零权都要产生同样结果；只有一条有效样本时要明确标出方差证据不足。23 万二维样本按 1,024 条以内读取，额外空间小于 4 MiB，协方差与独立高精度参考绝对误差小于 1e-9。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-058",
+    "original_repo_url": "https://github.com/joshspeagle/dynesty",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/0aa68de7974ae08e985b6509f0e47df7a3791f44",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, dynesty, NumPy, SciPy",
+    "prompt_sha256": "175a470a9d2f66d520ddf6b28b2c02789172f643d94e69743fff69c36f2f25c2",
+    "user_prompt": "后验样本要重采成等权交给下游。一次用全表、另一次拆成 11 片，180 个样本里有 60 个的重复次数不同。希望同一逻辑输入用同一种子时，能按既有样本 ID 一项项对照整表参考，零质量候选不会被取到，同一 ID 来自真的多份观测时也不能混成传输重试。输入 7 万点、权重大小跨多个量级，每个样本还带 64 维参数，只需逐批交出抽中的原样本和身份。复核各片边界和断点续传，额外内存上限 2 MiB。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-059",
+    "original_repo_url": "https://github.com/dfm/emcee",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/5949db108aa6bdbdabb190918725a0c0b11f8522",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, emcee, NumPy",
+    "prompt_sha256": "970ac9665819a4f19b02994fa0ffcf4dfefa614f6418bfe48fb7c611ceb6823a",
+    "user_prompt": "上游的采样器有一条链从头到尾卡在一个值，整份相关时间报告跟着全是 NaN，单看另外三条却能算。需要把停滞或未混合的链明确指出，健康链的相关时间和有效样本数仍按独立对照结算，同一条链分批恢复也不能把切口当成新启动。8.6 万步四条链，消费只需 300 步以内的诊断时窗，额外工作内存小于 3 MiB，确认有极慢链时仍给可辨识的低置信状态。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-060",
+    "original_repo_url": "https://github.com/dfm/emcee",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/5949db108aa6bdbdabb190918725a0c0b11f8522",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "功能开发",
+    "language_framework": "Python, emcee, NumPy",
+    "prompt_sha256": "04680a7d68483e32b51fbce15491467123922bd002fda3ca0f0c179a3b321f85",
+    "user_prompt": "采样 worker 可以给每条 logp 附上诊断列表，碰到一个空列表和一个长点的，默认整批评分没了。希望数值、诊断列表和原输入的样本 ID 能一一核对，区分没有诊断、成功但空诊断和单项失败，输出变长只影响这一条的附带值。同一批分片后归并要和独立打分逐项一致，2,500 条混合长度的结果逐条消费时额外峰值低于 1 MiB，也不要改变现有等长数值结果。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-061",
+    "original_repo_url": "https://github.com/pydata/patsy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/52dacf578934d0aa45ba9e048ae5262367e05130",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Patsy, NumPy, pandas, SciPy",
+    "prompt_sha256": "20917997e0bff915ae813f315271798a433448aef3607125b7fe4cd9decfb115",
+    "user_prompt": "分类变量开了和连续变量的交互，设计矩阵整批是 8 列，有一片类别少，出来变成 2 列，拼完同名列系数含义也不对。各片先交本地类别和少量摘要，训练期要得到一次完整类别定义，同名层级的列须同义，少类别的片仍按原来的对比和交互顺序产出。做新模型灌入时可能晚到一个层级，已经服务的旧模型照原列跑，新句柄必须能明确区分版本和未知类别。4.2 万行按 512 行以内的块消费，工作峰值小于 4 MiB，列名和每个矩阵值都能逐项与参考对上。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-062",
+    "original_repo_url": "https://github.com/pydata/patsy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/52dacf578934d0aa45ba9e048ae5262367e05130",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Patsy, NumPy, pandas, SciPy",
+    "prompt_sha256": "868688ec8ceaa9abfad203ef3da8925437dbe1fbc5b4d32b368a6e7e16cd93ec",
+    "user_prompt": "同一份训练输入，把样条特征按来源分别铺再合起来，个别列的值能差到 1，预测时还会因为新样本稍出训练边界就终止。线上还在用旧基底，后台要从分开到达的校准样本学一份新定义。各片自己的定义不能混用，冻结前的请求继续和旧模型对齐，切换后才能用新定义。越边界按请求的约定报告或计算，重试时已经确认的新旧版本不能串。10 万测点测试，参考基底的绝对误差小于 1e-10，额外内存小于 8 MiB，连续消费时最多要同时留两块输入。"
+  },
+  {
+    "question_id": "ds20261209-myspace-aiinfra130-063",
+    "original_repo_url": "https://github.com/pydata/patsy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/52dacf578934d0aa45ba9e048ae5262367e05130",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "difficulty": "地狱",
+    "task_type": "Bugfix",
+    "language_framework": "Python, Patsy, NumPy, pandas, SciPy",
+    "prompt_sha256": "9061234de41e5d231787f875cfc8ffeab70addc982a2217d75247213514715c4",
+    "user_prompt": "训练脚本先分别读取样本的设计矩阵、响应和权重，缺失的行各去各的。合起来长度有时一样，拿 51 行的对照看就对错了位置，有些源行共享同一个业务索引。希望输出矩阵、目标和权重严格跟真实行 ID 对齐，公式变换出现新缺失也只移除该样本，重排和分批时与参考拟合逐项一致。10.5 万行用 2,000 行窗口消费，额外峰值低于 6 MiB，问题行要能从结果追回去。"
+  }
+]
