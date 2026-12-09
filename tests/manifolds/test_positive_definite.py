@@ -1,6 +1,7 @@
 import pytest
 
 from pymanopt.backends import Backend
+from pymanopt.backends.numpy_backend import NumpyBackend
 from pymanopt.manifolds import (
     HermitianPositiveDefinite,
     SpecialHermitianPositiveDefinite,
@@ -192,6 +193,35 @@ class TestSymmetricPositiveDefiniteManifold:
         u_transp_proj = manifold.projection(y, u_transp)
         self.backend.assert_allclose(u_transp, u_transp_proj)
 
+    def test_transport_isometry(self):
+        manifold = self.manifold
+        x = manifold.random_point()
+        y = manifold.random_point()
+        u = manifold.random_tangent_vector(x)
+        v = manifold.random_tangent_vector(x)
+        u_transp = manifold.transport(x, y, u)
+        v_transp = manifold.transport(x, y, v)
+        self.backend.assert_allclose(
+            manifold.norm(y, u_transp),
+            manifold.norm(x, u),
+            rtol=1e-4,
+        )
+        self.backend.assert_allclose(
+            manifold.inner_product(y, u_transp, v_transp),
+            manifold.inner_product(x, u, v),
+            rtol=1e-4,
+            atol=1e-5,
+        )
+
+    def test_transport_round_trip(self):
+        manifold = self.manifold
+        x = manifold.random_point()
+        y = manifold.random_point()
+        u = manifold.random_tangent_vector(x)
+        u_transp = manifold.transport(x, y, u)
+        u_back = manifold.transport(y, x, u_transp)
+        self.backend.assert_allclose(u_back, u, rtol=1e-4, atol=1e-5)
+
     def test_exp(self):
         # Test against manopt implementation, test that for small vectors
         # exp(x, u) = x + u.
@@ -382,3 +412,37 @@ class TestSpecialHermitianPositiveDefiniteManifold(
 
         u = u * 1e-6
         bk.assert_allclose(manifold.retraction(x, u), x + u)
+
+
+def test_transport_isometry_strict():
+    # Transport must conserve norms and inner products of tangent
+    # vectors and be inverted by transport along the reversed pair of
+    # points, for both diagonal (commuting) and non-commuting base
+    # points.
+    backend = NumpyBackend()
+    manifold = SymmetricPositiveDefinite(3, backend=backend)
+    diagonal_points = (
+        backend.diag(backend.array([0.5, 2.0, 3.0])),
+        backend.diag(backend.array([4.0, 0.25, 1.5])),
+    )
+    general_points = (manifold.random_point(), manifold.random_point())
+    for point_a, point_b in (diagonal_points, general_points):
+        tangent_u = manifold.random_tangent_vector(point_a)
+        tangent_v = manifold.random_tangent_vector(point_a)
+        transp_u = manifold.transport(point_a, point_b, tangent_u)
+        transp_v = manifold.transport(point_a, point_b, tangent_v)
+        backend.assert_allclose(
+            manifold.norm(point_b, transp_u),
+            manifold.norm(point_a, tangent_u),
+            rtol=1e-8,
+        )
+        backend.assert_allclose(
+            manifold.inner_product(point_b, transp_u, transp_v),
+            manifold.inner_product(point_a, tangent_u, tangent_v),
+            rtol=1e-8,
+        )
+        backend.assert_allclose(
+            manifold.transport(point_b, point_a, transp_u),
+            tangent_u,
+            rtol=1e-8,
+        )

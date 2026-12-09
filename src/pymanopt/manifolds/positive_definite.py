@@ -18,6 +18,10 @@ class _PositiveDefiniteBase(RiemannianSubmanifold):
     ):
         self.k = k
         self.n = n
+        # Cache of recently computed transport operators, keyed by the
+        # identities of the base point pairs. The points themselves are
+        # stored alongside the operator to keep their ids valid.
+        self._transport_operator_cache = {}
         super().__init__(name, dimension, backend=backend)
 
     @property
@@ -26,9 +30,13 @@ class _PositiveDefiniteBase(RiemannianSubmanifold):
 
     def dist(self, point_a, point_b):
         bk = self.backend
-        return bk.real(
-            bk.linalg_norm(bk.linalg_logm(bk.linalg_solve(point_a, point_b)))
-        )
+        # Affine-invariant distance: the Frobenius norm of the matrix
+        # logarithm of point_a^{-1/2} point_b point_a^{-1/2}, evaluated
+        # from its positive eigenvalues.
+        c = bk.linalg_cholesky(point_a)
+        c_inv = bk.linalg_inv(c)
+        congruence = c_inv @ point_b @ bk.conjugate_transpose(c_inv)
+        return bk.linalg_norm(bk.log(bk.linalg_eigvalsh(congruence)))
 
     def inner_product(self, point, tangent_vector_a, tangent_vector_b):
         bk = self.backend
@@ -39,7 +47,9 @@ class _PositiveDefiniteBase(RiemannianSubmanifold):
             else bk.linalg_solve(point, tangent_vector_b)
         )
         return bk.real(
-            bk.tensordot(bk.conjugate(p_inv_tv_a), p_inv_tv_b, bk.ndim(point))
+            bk.tensordot(
+                p_inv_tv_a, bk.transpose(p_inv_tv_b), bk.ndim(point)
+            )
         )
 
     def projection(self, point, vector):
@@ -84,8 +94,68 @@ class _PositiveDefiniteBase(RiemannianSubmanifold):
         )
         return tangent_vector / self.norm(point, tangent_vector)
 
+    def _compute_transport_operator(self, point_a, point_b):
+        bk = self.backend
+        # Eigendecomposition point_a = q_a @ diag(w_a) @ q_a*.
+        w_a, q_a = bk.linalg_eigh(point_a)
+        sqrt_w_a = bk.sqrt(w_a)
+        inv_sqrt_w_a = 1.0 / sqrt_w_a
+        # Normalize point_b in the eigenbasis of point_a:
+        # m = diag(w_a)^{-1/2} @ q_a* @ point_b @ q_a @ diag(w_a)^{-1/2}.
+        normalized_b = bk.conjugate_transpose(q_a) @ point_b @ q_a
+        normalized_b = (
+            bk.expand_dims(inv_sqrt_w_a, -1)
+            * normalized_b
+            * bk.expand_dims(inv_sqrt_w_a, -2)
+        )
+        # Matrix square root of m from its eigendecomposition.
+        w_m, q_m = bk.linalg_eigh(normalized_b)
+        root = (
+            q_m * bk.expand_dims(bk.sqrt(w_m), -2)
+        ) @ bk.conjugate_transpose(q_m)
+        # The congruence operator
+        # e = point_a^{1/2} (point_a^{-1/2} point_b point_a^{-1/2})^{1/2}
+        #     point_a^{-1/2}
+        # expressed in the eigenbasis of point_a.
+        operator = (
+            bk.expand_dims(sqrt_w_a, -1)
+            * root
+            * bk.expand_dims(inv_sqrt_w_a, -2)
+        )
+        return q_a @ operator @ bk.conjugate_transpose(q_a)
+
+    def _transport_operator(self, point_a, point_b):
+        key = (id(point_a), id(point_b))
+        cache = self._transport_operator_cache
+        if key in cache:
+            return cache[key][2]
+        operator = self._compute_transport_operator(point_a, point_b)
+        if len(cache) >= 16:
+            cache.clear()
+        cache[key] = (point_a, point_b, operator)
+        return operator
+
     def transport(self, point_a, point_b, tangent_vector_a):
-        return tangent_vector_a
+        """Parallel transport along the geodesic between two points.
+
+        The tangent vector is transported by the congruence
+        tangent_vector_a -> e @ tangent_vector_a @ e* with
+        e = (point_b point_a^{-1})^{1/2}, which is an isometry between
+        the tangent spaces at point_a and point_b: norms and inner
+        products of transported vectors are preserved, and transporting
+        back along the reversed pair of points recovers the original
+        vector.
+
+        The congruence operator only depends on the pair of base points
+        and is cached, so transporting several tangent vectors between
+        the same pair of points avoids recomputing it.
+        """
+        operator = self._transport_operator(point_a, point_b)
+        return self.backend.herm(
+            operator
+            @ tangent_vector_a
+            @ self.backend.conjugate_transpose(operator)
+        )
 
     def exp(self, point, tangent_vector):
         bk = self.backend
@@ -275,5 +345,5 @@ class SpecialHermitianPositiveDefinite(_PositiveDefiniteBase):
 
     def transport(self, point_a, point_b, tangent_vector_a):
         return self.projection(
-            point_b, super().projection(point_b, tangent_vector_a)
+            point_b, super().transport(point_a, point_b, tangent_vector_a)
         )
