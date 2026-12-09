@@ -1,0 +1,196 @@
+[
+  {
+    "name": "missing_k",
+    "material": {
+      "n": 1000
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "missing_required_counts",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[missing_required_counts] 源数据未包含所需计数：材料中既没有 n/k 计数字段，也没有 batches 批次列表；仅有百分比或比率不能替代离散计数（同一百分比可对应不同 n,k）。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "missing_n",
+    "material": {
+      "k": 10
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "missing_required_counts",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[missing_required_counts] 源数据未包含所需计数：材料中既没有 n/k 计数字段，也没有 batches 批次列表；仅有百分比或比率不能替代离散计数（同一百分比可对应不同 n,k）。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "percentage_only",
+    "material": {
+      "rate": "1.2%"
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "missing_required_counts",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[missing_required_counts] 源数据未包含所需计数：材料中既没有 n/k 计数字段，也没有 batches 批次列表；仅有百分比或比率不能替代离散计数（同一百分比可对应不同 n,k）。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "non_discrete_count",
+    "material": {
+      "n": 100,
+      "k": 3.5
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "count_not_discrete",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[count_not_discrete] 字段 k=3.5 不是整数；同一离散计数不能按连续值裁决。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "negative_count",
+    "material": {
+      "n": -5,
+      "k": 0
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "count_negative",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[count_negative] 字段 n=-5 为负数；计数不能为负。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "k_exceeds_n",
+    "material": {
+      "n": 10,
+      "k": 11
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "count_exceeds_sample",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[count_exceeds_sample] 偏差计数 k=11 大于样本量 n=10；源数据计数不自洽。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "empty_batches",
+    "material": {
+      "batches": []
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "empty_material",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[empty_material] 抽查材料为空：没有任何批次或计数，无法进行离散概率参考覆盖。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "limit_over_range",
+    "material": {
+      "n": 100,
+      "k": 1
+    },
+    "limit": "150%",
+    "status": "inconclusive",
+    "reason_code": "limit_out_of_range",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[limit_out_of_range] 比例阈值 3/2 落在 [0,1] 之外；不合格比例阈值必须是 0 到 1 之间的比例。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "hyper_missing_K",
+    "material": {
+      "n": 1000,
+      "k": 10
+    },
+    "limit": "1%",
+    "status": "inconclusive",
+    "reason_code": "missing_population_counts",
+    "count_verdict": null,
+    "reference_covered": false,
+    "explanations": [
+      "[missing_population_counts] 请求有限总体超几何参考，但源数据未同时包含总人口 N 与总体偏差计数 K；不能用阈值反推的 K 冒充源数据计数。请改用二项参考，或补齐 N、K。",
+      "该记录未经过离散概率参考覆盖，按归档规则不得判定为通过；请补齐源数据中的整数计数后重新回放。"
+    ]
+  },
+  {
+    "name": "degenerate_p0_compliant",
+    "material": {
+      "n": 1000,
+      "k": 0
+    },
+    "limit": "0",
+    "status": "pass",
+    "reason_code": null,
+    "count_verdict": "within_proportion",
+    "reference_covered": true,
+    "explanations": [
+      "采用二项离散参考 Bin(n=1000, p=0/1)；抽查比例极小或过程抽样时，这是与离散计数匹配的参考分布。",
+      "源数据未提供有限总人口 N；本裁决不依赖 N，计算量不随总人口线性增长。",
+      "阈值 p=0 是退化有限概率边界：参考分布恒为 X=0；k=0 时尾概率为 1，k>=1 时尾概率精确为 0，无需浮点近似。",
+      "全部 3 个阈值侧探针均由离散分布窗口递推覆盖，与 mpmath70dps-degenerate 参考的最大相对误差为 0.000e+00（门限 1e-08），参考覆盖成立。"
+    ]
+  },
+  {
+    "name": "degenerate_p0_over",
+    "material": {
+      "n": 1000,
+      "k": 1
+    },
+    "limit": "0",
+    "status": "reject_over_limit",
+    "reason_code": null,
+    "count_verdict": "over_proportion",
+    "reference_covered": true,
+    "explanations": [
+      "采用二项离散参考 Bin(n=1000, p=0/1)；抽查比例极小或过程抽样时，这是与离散计数匹配的参考分布。",
+      "源数据未提供有限总人口 N；本裁决不依赖 N，计算量不随总人口线性增长。",
+      "阈值 p=0 是退化有限概率边界：参考分布恒为 X=0；k=0 时尾概率为 1，k>=1 时尾概率精确为 0，无需浮点近似。",
+      "全部 3 个阈值侧探针均由离散分布窗口递推覆盖，与 mpmath70dps-degenerate 参考的最大相对误差为 0.000e+00（门限 1e-08），参考覆盖成立。"
+    ]
+  },
+  {
+    "name": "degenerate_p1",
+    "material": {
+      "n": 1000,
+      "k": 999
+    },
+    "limit": "1",
+    "status": "pass",
+    "reason_code": null,
+    "count_verdict": "within_proportion",
+    "reference_covered": true,
+    "explanations": [
+      "采用二项离散参考 Bin(n=1000, p=1/1)；抽查比例极小或过程抽样时，这是与离散计数匹配的参考分布。",
+      "源数据未提供有限总人口 N；本裁决不依赖 N，计算量不随总人口线性增长。",
+      "阈值 p=1 是退化有限概率边界：参考分布恒为 X=n；任何合法 k<=n 都不超界，尾概率按支撑端点精确取 0/1。",
+      "全部 2 个阈值侧探针均由离散分布窗口递推覆盖，与 mpmath70dps-degenerate 参考的最大相对误差为 0.000e+00（门限 1e-08），参考覆盖成立。"
+    ]
+  }
+]

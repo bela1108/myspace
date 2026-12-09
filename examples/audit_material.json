@@ -1,0 +1,12 @@
+{
+  "group_id": "ARCH-2026-0001",
+  "limit": "1%",
+  "population_total": 1000000000,
+  "population_defects": 10000000,
+  "material": {
+    "batches": [
+      {"n": 60000, "k": 600},
+      {"n": 40000, "k": 401}
+    ]
+  }
+}

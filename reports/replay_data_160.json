@@ -1,0 +1,5569 @@
+{
+  "schema": "archive-audit-replay-data/1",
+  "seed": 20261209,
+  "description": "归档抽查离散概率参考 160 组离线回放数据（10 个 n 节点 × 16 个阈值）",
+  "n_levels": [
+    10000,
+    15000,
+    30000,
+    100000,
+    300000,
+    1000000,
+    3000000,
+    5000000,
+    7000000,
+    10000000
+  ],
+  "p_levels": [
+    "1/10000",
+    "1/5000",
+    "1/2000",
+    "1/1000",
+    "1/500",
+    "1/200",
+    "1/100",
+    "3/200",
+    "1/50",
+    "1/20",
+    "1/10",
+    "1/8",
+    "3/20",
+    "1/4",
+    "3/10",
+    "1/2"
+  ],
+  "groups": [
+    {
+      "group_id": "G000",
+      "n": 10000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000,
+      "observed_k": 1,
+      "boundary_last_compliant": 1,
+      "boundary_first_over": 2,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1075,
+          "k": 0
+        },
+        {
+          "n": 7923,
+          "k": 1
+        },
+        {
+          "n": 689,
+          "k": 0
+        },
+        {
+          "n": 313,
+          "k": 0
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G001",
+      "n": 10000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 1000000000000,
+      "population_defects": 200000000,
+      "observed_k": 3,
+      "boundary_last_compliant": 2,
+      "boundary_first_over": 3,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 4505,
+          "k": 1
+        },
+        {
+          "n": 2363,
+          "k": 1
+        },
+        {
+          "n": 662,
+          "k": 0
+        },
+        {
+          "n": 2470,
+          "k": 1
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G002",
+      "n": 10000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000,
+      "observed_k": 5,
+      "boundary_last_compliant": 5,
+      "boundary_first_over": 6,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 3182,
+          "k": 2
+        },
+        {
+          "n": 1024,
+          "k": 0
+        },
+        {
+          "n": 3486,
+          "k": 2
+        },
+        {
+          "n": 241,
+          "k": 0
+        },
+        {
+          "n": 2067,
+          "k": 1
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G003",
+      "n": 10000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 1000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 11,
+      "boundary_last_compliant": 10,
+      "boundary_first_over": 11,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 1590,
+          "k": 2
+        },
+        {
+          "n": 8389,
+          "k": 9
+        },
+        {
+          "n": 21,
+          "k": 0
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G004",
+      "n": 10000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 1000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 20,
+      "boundary_last_compliant": 20,
+      "boundary_first_over": 21,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 636,
+          "k": 1
+        },
+        {
+          "n": 3462,
+          "k": 7
+        },
+        {
+          "n": 1209,
+          "k": 2
+        },
+        {
+          "n": 419,
+          "k": 1
+        },
+        {
+          "n": 4274,
+          "k": 9
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G005",
+      "n": 10000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 1000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 51,
+      "boundary_last_compliant": 50,
+      "boundary_first_over": 51,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 4141,
+          "k": 21
+        },
+        {
+          "n": 3147,
+          "k": 16
+        },
+        {
+          "n": 2712,
+          "k": 14
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G006",
+      "n": 10000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 1000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 100,
+      "boundary_last_compliant": 100,
+      "boundary_first_over": 101,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 351,
+          "k": 4
+        },
+        {
+          "n": 242,
+          "k": 2
+        },
+        {
+          "n": 7602,
+          "k": 76
+        },
+        {
+          "n": 180,
+          "k": 2
+        },
+        {
+          "n": 1625,
+          "k": 16
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G007",
+      "n": 10000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 1000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 151,
+      "boundary_last_compliant": 150,
+      "boundary_first_over": 151,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 6147,
+          "k": 93
+        },
+        {
+          "n": 414,
+          "k": 6
+        },
+        {
+          "n": 704,
+          "k": 11
+        },
+        {
+          "n": 91,
+          "k": 1
+        },
+        {
+          "n": 2644,
+          "k": 40
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G008",
+      "n": 10000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 1000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 200,
+      "boundary_last_compliant": 200,
+      "boundary_first_over": 201,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 3659,
+          "k": 73
+        },
+        {
+          "n": 475,
+          "k": 10
+        },
+        {
+          "n": 2701,
+          "k": 54
+        },
+        {
+          "n": 1494,
+          "k": 30
+        },
+        {
+          "n": 1671,
+          "k": 33
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G009",
+      "n": 10000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 1000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 501,
+      "boundary_last_compliant": 500,
+      "boundary_first_over": 501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 8753,
+          "k": 438
+        },
+        {
+          "n": 437,
+          "k": 22
+        },
+        {
+          "n": 810,
+          "k": 41
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G010",
+      "n": 10000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 1000,
+      "boundary_last_compliant": 1000,
+      "boundary_first_over": 1001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 3255,
+          "k": 326
+        },
+        {
+          "n": 1364,
+          "k": 136
+        },
+        {
+          "n": 5171,
+          "k": 517
+        },
+        {
+          "n": 210,
+          "k": 21
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G011",
+      "n": 10000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 1000000000000,
+      "population_defects": 125000000000,
+      "observed_k": 1251,
+      "boundary_last_compliant": 1250,
+      "boundary_first_over": 1251,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 1945,
+          "k": 243
+        },
+        {
+          "n": 4330,
+          "k": 542
+        },
+        {
+          "n": 348,
+          "k": 44
+        },
+        {
+          "n": 240,
+          "k": 30
+        },
+        {
+          "n": 2113,
+          "k": 264
+        },
+        {
+          "n": 1024,
+          "k": 128
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G012",
+      "n": 10000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 1000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 1500,
+      "boundary_last_compliant": 1500,
+      "boundary_first_over": 1501,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 1091,
+          "k": 164
+        },
+        {
+          "n": 2453,
+          "k": 368
+        },
+        {
+          "n": 3952,
+          "k": 593
+        },
+        {
+          "n": 2043,
+          "k": 306
+        },
+        {
+          "n": 120,
+          "k": 18
+        },
+        {
+          "n": 341,
+          "k": 51
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G013",
+      "n": 10000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 1000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 2501,
+      "boundary_last_compliant": 2500,
+      "boundary_first_over": 2501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 2182,
+          "k": 546
+        },
+        {
+          "n": 583,
+          "k": 146
+        },
+        {
+          "n": 7235,
+          "k": 1809
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G014",
+      "n": 10000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 1000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 3000,
+      "boundary_last_compliant": 3000,
+      "boundary_first_over": 3001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 1132,
+          "k": 340
+        },
+        {
+          "n": 472,
+          "k": 141
+        },
+        {
+          "n": 2791,
+          "k": 837
+        },
+        {
+          "n": 59,
+          "k": 18
+        },
+        {
+          "n": 1112,
+          "k": 334
+        },
+        {
+          "n": 4434,
+          "k": 1330
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G015",
+      "n": 10000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 5001,
+      "boundary_last_compliant": 5000,
+      "boundary_first_over": 5001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 1643,
+          "k": 822
+        },
+        {
+          "n": 2741,
+          "k": 1371
+        },
+        {
+          "n": 242,
+          "k": 121
+        },
+        {
+          "n": 743,
+          "k": 371
+        },
+        {
+          "n": 3167,
+          "k": 1584
+        },
+        {
+          "n": 324,
+          "k": 162
+        },
+        {
+          "n": 1140,
+          "k": 570
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G016",
+      "n": 15000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000,
+      "observed_k": 1,
+      "boundary_last_compliant": 1,
+      "boundary_first_over": 2,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 690,
+          "k": 0
+        },
+        {
+          "n": 255,
+          "k": 0
+        },
+        {
+          "n": 792,
+          "k": 0
+        },
+        {
+          "n": 4652,
+          "k": 0
+        },
+        {
+          "n": 7027,
+          "k": 1
+        },
+        {
+          "n": 1584,
+          "k": 0
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G017",
+      "n": 15000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 1000000000000,
+      "population_defects": 200000000,
+      "observed_k": 4,
+      "boundary_last_compliant": 3,
+      "boundary_first_over": 4,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 2273,
+          "k": 1
+        },
+        {
+          "n": 3494,
+          "k": 1
+        },
+        {
+          "n": 2094,
+          "k": 0
+        },
+        {
+          "n": 606,
+          "k": 0
+        },
+        {
+          "n": 3138,
+          "k": 1
+        },
+        {
+          "n": 812,
+          "k": 0
+        },
+        {
+          "n": 2583,
+          "k": 1
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G018",
+      "n": 15000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000,
+      "observed_k": 7,
+      "boundary_last_compliant": 7,
+      "boundary_first_over": 8,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 4945,
+          "k": 2
+        },
+        {
+          "n": 63,
+          "k": 0
+        },
+        {
+          "n": 4179,
+          "k": 2
+        },
+        {
+          "n": 5813,
+          "k": 3
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G019",
+      "n": 15000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 1000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 16,
+      "boundary_last_compliant": 15,
+      "boundary_first_over": 16,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 250,
+          "k": 0
+        },
+        {
+          "n": 411,
+          "k": 0
+        },
+        {
+          "n": 3755,
+          "k": 4
+        },
+        {
+          "n": 7097,
+          "k": 8
+        },
+        {
+          "n": 3487,
+          "k": 4
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G020",
+      "n": 15000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 1000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 30,
+      "boundary_last_compliant": 30,
+      "boundary_first_over": 31,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1968,
+          "k": 4
+        },
+        {
+          "n": 2686,
+          "k": 5
+        },
+        {
+          "n": 7933,
+          "k": 16
+        },
+        {
+          "n": 2413,
+          "k": 5
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G021",
+      "n": 15000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 1000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 76,
+      "boundary_last_compliant": 75,
+      "boundary_first_over": 76,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 5626,
+          "k": 29
+        },
+        {
+          "n": 585,
+          "k": 3
+        },
+        {
+          "n": 2497,
+          "k": 13
+        },
+        {
+          "n": 275,
+          "k": 1
+        },
+        {
+          "n": 5528,
+          "k": 28
+        },
+        {
+          "n": 489,
+          "k": 2
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G022",
+      "n": 15000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 1000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 150,
+      "boundary_last_compliant": 150,
+      "boundary_first_over": 151,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 1126,
+          "k": 11
+        },
+        {
+          "n": 7880,
+          "k": 79
+        },
+        {
+          "n": 3005,
+          "k": 30
+        },
+        {
+          "n": 2639,
+          "k": 26
+        },
+        {
+          "n": 350,
+          "k": 4
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G023",
+      "n": 15000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 1000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 226,
+      "boundary_last_compliant": 225,
+      "boundary_first_over": 226,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 484,
+          "k": 7
+        },
+        {
+          "n": 3255,
+          "k": 49
+        },
+        {
+          "n": 4633,
+          "k": 70
+        },
+        {
+          "n": 1168,
+          "k": 18
+        },
+        {
+          "n": 1421,
+          "k": 21
+        },
+        {
+          "n": 4039,
+          "k": 61
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G024",
+      "n": 15000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 1000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 300,
+      "boundary_last_compliant": 300,
+      "boundary_first_over": 301,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 4059,
+          "k": 81
+        },
+        {
+          "n": 1102,
+          "k": 22
+        },
+        {
+          "n": 1484,
+          "k": 30
+        },
+        {
+          "n": 1920,
+          "k": 38
+        },
+        {
+          "n": 1609,
+          "k": 32
+        },
+        {
+          "n": 4001,
+          "k": 80
+        },
+        {
+          "n": 825,
+          "k": 17
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G025",
+      "n": 15000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 1000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 751,
+      "boundary_last_compliant": 750,
+      "boundary_first_over": 751,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 1234,
+          "k": 62
+        },
+        {
+          "n": 44,
+          "k": 2
+        },
+        {
+          "n": 5524,
+          "k": 277
+        },
+        {
+          "n": 5378,
+          "k": 269
+        },
+        {
+          "n": 1678,
+          "k": 84
+        },
+        {
+          "n": 723,
+          "k": 36
+        },
+        {
+          "n": 419,
+          "k": 21
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G026",
+      "n": 15000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 1500,
+      "boundary_last_compliant": 1500,
+      "boundary_first_over": 1501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 2500,
+          "k": 250
+        },
+        {
+          "n": 8061,
+          "k": 806
+        },
+        {
+          "n": 4439,
+          "k": 444
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G027",
+      "n": 15000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 1000000000000,
+      "population_defects": 125000000000,
+      "observed_k": 1876,
+      "boundary_last_compliant": 1875,
+      "boundary_first_over": 1876,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 3456,
+          "k": 432
+        },
+        {
+          "n": 978,
+          "k": 122
+        },
+        {
+          "n": 5651,
+          "k": 707
+        },
+        {
+          "n": 1306,
+          "k": 163
+        },
+        {
+          "n": 1160,
+          "k": 145
+        },
+        {
+          "n": 1059,
+          "k": 133
+        },
+        {
+          "n": 1390,
+          "k": 174
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G028",
+      "n": 15000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 1000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 2250,
+      "boundary_last_compliant": 2250,
+      "boundary_first_over": 2251,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 2265,
+          "k": 340
+        },
+        {
+          "n": 4450,
+          "k": 667
+        },
+        {
+          "n": 2325,
+          "k": 349
+        },
+        {
+          "n": 5960,
+          "k": 894
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G029",
+      "n": 15000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 1000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 3751,
+      "boundary_last_compliant": 3750,
+      "boundary_first_over": 3751,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 601,
+          "k": 150
+        },
+        {
+          "n": 1462,
+          "k": 366
+        },
+        {
+          "n": 751,
+          "k": 188
+        },
+        {
+          "n": 1808,
+          "k": 452
+        },
+        {
+          "n": 3400,
+          "k": 850
+        },
+        {
+          "n": 5671,
+          "k": 1418
+        },
+        {
+          "n": 1307,
+          "k": 327
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G030",
+      "n": 15000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 1000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 4500,
+      "boundary_last_compliant": 4500,
+      "boundary_first_over": 4501,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 1132,
+          "k": 340
+        },
+        {
+          "n": 733,
+          "k": 220
+        },
+        {
+          "n": 3920,
+          "k": 1176
+        },
+        {
+          "n": 1542,
+          "k": 462
+        },
+        {
+          "n": 76,
+          "k": 23
+        },
+        {
+          "n": 4169,
+          "k": 1251
+        },
+        {
+          "n": 3428,
+          "k": 1028
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G031",
+      "n": 15000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 7501,
+      "boundary_last_compliant": 7500,
+      "boundary_first_over": 7501,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 2572,
+          "k": 1286
+        },
+        {
+          "n": 4537,
+          "k": 2269
+        },
+        {
+          "n": 1339,
+          "k": 669
+        },
+        {
+          "n": 5107,
+          "k": 2554
+        },
+        {
+          "n": 1445,
+          "k": 723
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G032",
+      "n": 30000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000,
+      "observed_k": 3,
+      "boundary_last_compliant": 3,
+      "boundary_first_over": 4,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 8213,
+          "k": 1
+        },
+        {
+          "n": 4037,
+          "k": 0
+        },
+        {
+          "n": 12330,
+          "k": 1
+        },
+        {
+          "n": 5420,
+          "k": 1
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G033",
+      "n": 30000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 1000000000000,
+      "population_defects": 200000000,
+      "observed_k": 7,
+      "boundary_last_compliant": 6,
+      "boundary_first_over": 7,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 2531,
+          "k": 1
+        },
+        {
+          "n": 2616,
+          "k": 1
+        },
+        {
+          "n": 14230,
+          "k": 3
+        },
+        {
+          "n": 10623,
+          "k": 2
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G034",
+      "n": 30000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000,
+      "observed_k": 15,
+      "boundary_last_compliant": 15,
+      "boundary_first_over": 16,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 6891,
+          "k": 3
+        },
+        {
+          "n": 3216,
+          "k": 2
+        },
+        {
+          "n": 17705,
+          "k": 9
+        },
+        {
+          "n": 764,
+          "k": 0
+        },
+        {
+          "n": 1424,
+          "k": 1
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G035",
+      "n": 30000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 1000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 31,
+      "boundary_last_compliant": 30,
+      "boundary_first_over": 31,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 2567,
+          "k": 3
+        },
+        {
+          "n": 2500,
+          "k": 3
+        },
+        {
+          "n": 7693,
+          "k": 8
+        },
+        {
+          "n": 11930,
+          "k": 12
+        },
+        {
+          "n": 5310,
+          "k": 5
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G036",
+      "n": 30000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 1000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 60,
+      "boundary_last_compliant": 60,
+      "boundary_first_over": 61,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 4811,
+          "k": 10
+        },
+        {
+          "n": 3010,
+          "k": 6
+        },
+        {
+          "n": 1327,
+          "k": 3
+        },
+        {
+          "n": 8133,
+          "k": 16
+        },
+        {
+          "n": 5285,
+          "k": 10
+        },
+        {
+          "n": 2990,
+          "k": 6
+        },
+        {
+          "n": 4444,
+          "k": 9
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G037",
+      "n": 30000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 1000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 151,
+      "boundary_last_compliant": 150,
+      "boundary_first_over": 151,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 26482,
+          "k": 133
+        },
+        {
+          "n": 598,
+          "k": 3
+        },
+        {
+          "n": 770,
+          "k": 4
+        },
+        {
+          "n": 2150,
+          "k": 11
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G038",
+      "n": 30000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 1000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 300,
+      "boundary_last_compliant": 300,
+      "boundary_first_over": 301,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 2319,
+          "k": 23
+        },
+        {
+          "n": 8259,
+          "k": 83
+        },
+        {
+          "n": 687,
+          "k": 7
+        },
+        {
+          "n": 11227,
+          "k": 112
+        },
+        {
+          "n": 773,
+          "k": 8
+        },
+        {
+          "n": 3395,
+          "k": 34
+        },
+        {
+          "n": 3340,
+          "k": 33
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G039",
+      "n": 30000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 1000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 451,
+      "boundary_last_compliant": 450,
+      "boundary_first_over": 451,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 4855,
+          "k": 73
+        },
+        {
+          "n": 4067,
+          "k": 61
+        },
+        {
+          "n": 1106,
+          "k": 17
+        },
+        {
+          "n": 118,
+          "k": 2
+        },
+        {
+          "n": 483,
+          "k": 7
+        },
+        {
+          "n": 8513,
+          "k": 128
+        },
+        {
+          "n": 10858,
+          "k": 163
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G040",
+      "n": 30000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 1000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 600,
+      "boundary_last_compliant": 600,
+      "boundary_first_over": 601,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 13716,
+          "k": 274
+        },
+        {
+          "n": 1426,
+          "k": 29
+        },
+        {
+          "n": 12026,
+          "k": 241
+        },
+        {
+          "n": 1511,
+          "k": 30
+        },
+        {
+          "n": 1321,
+          "k": 26
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G041",
+      "n": 30000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 1000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 1501,
+      "boundary_last_compliant": 1500,
+      "boundary_first_over": 1501,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 6563,
+          "k": 328
+        },
+        {
+          "n": 7254,
+          "k": 363
+        },
+        {
+          "n": 7337,
+          "k": 367
+        },
+        {
+          "n": 1494,
+          "k": 75
+        },
+        {
+          "n": 4037,
+          "k": 202
+        },
+        {
+          "n": 819,
+          "k": 41
+        },
+        {
+          "n": 2496,
+          "k": 125
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G042",
+      "n": 30000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 3000,
+      "boundary_last_compliant": 3000,
+      "boundary_first_over": 3001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 2307,
+          "k": 231
+        },
+        {
+          "n": 4081,
+          "k": 408
+        },
+        {
+          "n": 13651,
+          "k": 1365
+        },
+        {
+          "n": 2246,
+          "k": 224
+        },
+        {
+          "n": 4358,
+          "k": 436
+        },
+        {
+          "n": 3357,
+          "k": 336
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G043",
+      "n": 30000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 1000000000000,
+      "population_defects": 125000000000,
+      "observed_k": 3751,
+      "boundary_last_compliant": 3750,
+      "boundary_first_over": 3751,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 13300,
+          "k": 1663
+        },
+        {
+          "n": 1564,
+          "k": 195
+        },
+        {
+          "n": 13706,
+          "k": 1714
+        },
+        {
+          "n": 289,
+          "k": 36
+        },
+        {
+          "n": 1141,
+          "k": 143
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G044",
+      "n": 30000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 1000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 4500,
+      "boundary_last_compliant": 4500,
+      "boundary_first_over": 4501,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 8275,
+          "k": 1241
+        },
+        {
+          "n": 5587,
+          "k": 838
+        },
+        {
+          "n": 9544,
+          "k": 1432
+        },
+        {
+          "n": 3099,
+          "k": 465
+        },
+        {
+          "n": 3495,
+          "k": 524
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G045",
+      "n": 30000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 1000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 7501,
+      "boundary_last_compliant": 7500,
+      "boundary_first_over": 7501,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 3927,
+          "k": 982
+        },
+        {
+          "n": 11252,
+          "k": 2813
+        },
+        {
+          "n": 916,
+          "k": 229
+        },
+        {
+          "n": 2915,
+          "k": 729
+        },
+        {
+          "n": 5321,
+          "k": 1330
+        },
+        {
+          "n": 955,
+          "k": 239
+        },
+        {
+          "n": 4714,
+          "k": 1179
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G046",
+      "n": 30000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 1000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 9000,
+      "boundary_last_compliant": 9000,
+      "boundary_first_over": 9001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 11442,
+          "k": 3432
+        },
+        {
+          "n": 9029,
+          "k": 2709
+        },
+        {
+          "n": 9529,
+          "k": 2859
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G047",
+      "n": 30000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 15001,
+      "boundary_last_compliant": 15000,
+      "boundary_first_over": 15001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 2438,
+          "k": 1219
+        },
+        {
+          "n": 4607,
+          "k": 2304
+        },
+        {
+          "n": 3419,
+          "k": 1710
+        },
+        {
+          "n": 15128,
+          "k": 7564
+        },
+        {
+          "n": 4408,
+          "k": 2204
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G048",
+      "n": 100000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000,
+      "observed_k": 10,
+      "boundary_last_compliant": 10,
+      "boundary_first_over": 11,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 26927,
+          "k": 3
+        },
+        {
+          "n": 1904,
+          "k": 0
+        },
+        {
+          "n": 778,
+          "k": 0
+        },
+        {
+          "n": 34173,
+          "k": 3
+        },
+        {
+          "n": 36218,
+          "k": 4
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G049",
+      "n": 100000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 1000000000000,
+      "population_defects": 200000000,
+      "observed_k": 21,
+      "boundary_last_compliant": 20,
+      "boundary_first_over": 21,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 12917,
+          "k": 3
+        },
+        {
+          "n": 8717,
+          "k": 2
+        },
+        {
+          "n": 78366,
+          "k": 16
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G050",
+      "n": 100000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000,
+      "observed_k": 50,
+      "boundary_last_compliant": 50,
+      "boundary_first_over": 51,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 22177,
+          "k": 11
+        },
+        {
+          "n": 4953,
+          "k": 3
+        },
+        {
+          "n": 12417,
+          "k": 6
+        },
+        {
+          "n": 21460,
+          "k": 11
+        },
+        {
+          "n": 22289,
+          "k": 11
+        },
+        {
+          "n": 16704,
+          "k": 8
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G051",
+      "n": 100000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 1000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 101,
+      "boundary_last_compliant": 100,
+      "boundary_first_over": 101,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 9201,
+          "k": 9
+        },
+        {
+          "n": 41892,
+          "k": 42
+        },
+        {
+          "n": 32358,
+          "k": 33
+        },
+        {
+          "n": 16549,
+          "k": 17
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G052",
+      "n": 100000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 1000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 200,
+      "boundary_last_compliant": 200,
+      "boundary_first_over": 201,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 13182,
+          "k": 26
+        },
+        {
+          "n": 2053,
+          "k": 4
+        },
+        {
+          "n": 84765,
+          "k": 170
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G053",
+      "n": 100000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 1000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 501,
+      "boundary_last_compliant": 500,
+      "boundary_first_over": 501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 41311,
+          "k": 207
+        },
+        {
+          "n": 46733,
+          "k": 234
+        },
+        {
+          "n": 11956,
+          "k": 60
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G054",
+      "n": 100000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 1000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 1000,
+      "boundary_last_compliant": 1000,
+      "boundary_first_over": 1001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 5069,
+          "k": 51
+        },
+        {
+          "n": 31429,
+          "k": 314
+        },
+        {
+          "n": 9718,
+          "k": 97
+        },
+        {
+          "n": 17277,
+          "k": 173
+        },
+        {
+          "n": 29943,
+          "k": 300
+        },
+        {
+          "n": 6330,
+          "k": 63
+        },
+        {
+          "n": 234,
+          "k": 2
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G055",
+      "n": 100000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 1000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 1501,
+      "boundary_last_compliant": 1500,
+      "boundary_first_over": 1501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 43491,
+          "k": 653
+        },
+        {
+          "n": 39856,
+          "k": 598
+        },
+        {
+          "n": 16653,
+          "k": 250
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G056",
+      "n": 100000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 1000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 2000,
+      "boundary_last_compliant": 2000,
+      "boundary_first_over": 2001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 3879,
+          "k": 78
+        },
+        {
+          "n": 1528,
+          "k": 31
+        },
+        {
+          "n": 38625,
+          "k": 772
+        },
+        {
+          "n": 1960,
+          "k": 39
+        },
+        {
+          "n": 407,
+          "k": 8
+        },
+        {
+          "n": 53601,
+          "k": 1072
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G057",
+      "n": 100000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 1000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 5001,
+      "boundary_last_compliant": 5000,
+      "boundary_first_over": 5001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 148,
+          "k": 7
+        },
+        {
+          "n": 22348,
+          "k": 1118
+        },
+        {
+          "n": 3556,
+          "k": 178
+        },
+        {
+          "n": 10716,
+          "k": 536
+        },
+        {
+          "n": 31446,
+          "k": 1572
+        },
+        {
+          "n": 13132,
+          "k": 657
+        },
+        {
+          "n": 18654,
+          "k": 933
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G058",
+      "n": 100000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 10000,
+      "boundary_last_compliant": 10000,
+      "boundary_first_over": 10001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 24995,
+          "k": 2500
+        },
+        {
+          "n": 12332,
+          "k": 1233
+        },
+        {
+          "n": 45343,
+          "k": 4534
+        },
+        {
+          "n": 10886,
+          "k": 1089
+        },
+        {
+          "n": 6444,
+          "k": 644
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G059",
+      "n": 100000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 1000000000000,
+      "population_defects": 125000000000,
+      "observed_k": 12501,
+      "boundary_last_compliant": 12500,
+      "boundary_first_over": 12501,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 8340,
+          "k": 1043
+        },
+        {
+          "n": 25570,
+          "k": 3196
+        },
+        {
+          "n": 8359,
+          "k": 1045
+        },
+        {
+          "n": 12177,
+          "k": 1522
+        },
+        {
+          "n": 45554,
+          "k": 5695
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G060",
+      "n": 100000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 1000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 15000,
+      "boundary_last_compliant": 15000,
+      "boundary_first_over": 15001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 22306,
+          "k": 3346
+        },
+        {
+          "n": 26011,
+          "k": 3902
+        },
+        {
+          "n": 51683,
+          "k": 7752
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G061",
+      "n": 100000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 1000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 25001,
+      "boundary_last_compliant": 25000,
+      "boundary_first_over": 25001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 76733,
+          "k": 19184
+        },
+        {
+          "n": 20201,
+          "k": 5050
+        },
+        {
+          "n": 3066,
+          "k": 767
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G062",
+      "n": 100000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 1000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 30000,
+      "boundary_last_compliant": 30000,
+      "boundary_first_over": 30001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 3831,
+          "k": 1149
+        },
+        {
+          "n": 6002,
+          "k": 1801
+        },
+        {
+          "n": 84094,
+          "k": 25228
+        },
+        {
+          "n": 6073,
+          "k": 1822
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G063",
+      "n": 100000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 50001,
+      "boundary_last_compliant": 50000,
+      "boundary_first_over": 50001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 27781,
+          "k": 13891
+        },
+        {
+          "n": 12393,
+          "k": 6197
+        },
+        {
+          "n": 11800,
+          "k": 5900
+        },
+        {
+          "n": 48026,
+          "k": 24013
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G064",
+      "n": 300000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000,
+      "observed_k": 30,
+      "boundary_last_compliant": 30,
+      "boundary_first_over": 31,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 75327,
+          "k": 8
+        },
+        {
+          "n": 83361,
+          "k": 8
+        },
+        {
+          "n": 33389,
+          "k": 3
+        },
+        {
+          "n": 1339,
+          "k": 0
+        },
+        {
+          "n": 1667,
+          "k": 0
+        },
+        {
+          "n": 25915,
+          "k": 3
+        },
+        {
+          "n": 79002,
+          "k": 8
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G065",
+      "n": 300000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 1000000000000,
+      "population_defects": 200000000,
+      "observed_k": 61,
+      "boundary_last_compliant": 60,
+      "boundary_first_over": 61,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 66365,
+          "k": 14
+        },
+        {
+          "n": 183913,
+          "k": 37
+        },
+        {
+          "n": 49722,
+          "k": 10
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G066",
+      "n": 300000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000,
+      "observed_k": 150,
+      "boundary_last_compliant": 150,
+      "boundary_first_over": 151,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 22343,
+          "k": 11
+        },
+        {
+          "n": 15459,
+          "k": 8
+        },
+        {
+          "n": 78493,
+          "k": 39
+        },
+        {
+          "n": 36530,
+          "k": 18
+        },
+        {
+          "n": 147175,
+          "k": 74
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G067",
+      "n": 300000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 1000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 301,
+      "boundary_last_compliant": 300,
+      "boundary_first_over": 301,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 51120,
+          "k": 51
+        },
+        {
+          "n": 68423,
+          "k": 69
+        },
+        {
+          "n": 56876,
+          "k": 57
+        },
+        {
+          "n": 51553,
+          "k": 52
+        },
+        {
+          "n": 19322,
+          "k": 19
+        },
+        {
+          "n": 52706,
+          "k": 53
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G068",
+      "n": 300000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 1000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 600,
+      "boundary_last_compliant": 600,
+      "boundary_first_over": 601,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 24197,
+          "k": 48
+        },
+        {
+          "n": 19643,
+          "k": 39
+        },
+        {
+          "n": 372,
+          "k": 1
+        },
+        {
+          "n": 34825,
+          "k": 70
+        },
+        {
+          "n": 62206,
+          "k": 124
+        },
+        {
+          "n": 64259,
+          "k": 129
+        },
+        {
+          "n": 94498,
+          "k": 189
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G069",
+      "n": 300000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 1000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 1501,
+      "boundary_last_compliant": 1500,
+      "boundary_first_over": 1501,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 10960,
+          "k": 55
+        },
+        {
+          "n": 72710,
+          "k": 364
+        },
+        {
+          "n": 14214,
+          "k": 71
+        },
+        {
+          "n": 81245,
+          "k": 407
+        },
+        {
+          "n": 14819,
+          "k": 74
+        },
+        {
+          "n": 15876,
+          "k": 79
+        },
+        {
+          "n": 90176,
+          "k": 451
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G070",
+      "n": 300000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 1000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 3000,
+      "boundary_last_compliant": 3000,
+      "boundary_first_over": 3001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 23788,
+          "k": 238
+        },
+        {
+          "n": 4237,
+          "k": 42
+        },
+        {
+          "n": 165758,
+          "k": 1658
+        },
+        {
+          "n": 39460,
+          "k": 395
+        },
+        {
+          "n": 14647,
+          "k": 146
+        },
+        {
+          "n": 52110,
+          "k": 521
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G071",
+      "n": 300000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 1000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 4501,
+      "boundary_last_compliant": 4500,
+      "boundary_first_over": 4501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 187988,
+          "k": 2820
+        },
+        {
+          "n": 39783,
+          "k": 597
+        },
+        {
+          "n": 72229,
+          "k": 1084
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G072",
+      "n": 300000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 1000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 6000,
+      "boundary_last_compliant": 6000,
+      "boundary_first_over": 6001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 62704,
+          "k": 1254
+        },
+        {
+          "n": 103371,
+          "k": 2068
+        },
+        {
+          "n": 39671,
+          "k": 793
+        },
+        {
+          "n": 94254,
+          "k": 1885
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G073",
+      "n": 300000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 1000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 15001,
+      "boundary_last_compliant": 15000,
+      "boundary_first_over": 15001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 49265,
+          "k": 2464
+        },
+        {
+          "n": 69518,
+          "k": 3476
+        },
+        {
+          "n": 88153,
+          "k": 4408
+        },
+        {
+          "n": 26445,
+          "k": 1322
+        },
+        {
+          "n": 18807,
+          "k": 940
+        },
+        {
+          "n": 15649,
+          "k": 783
+        },
+        {
+          "n": 32163,
+          "k": 1608
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G074",
+      "n": 300000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 30000,
+      "boundary_last_compliant": 30000,
+      "boundary_first_over": 30001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 116792,
+          "k": 11679
+        },
+        {
+          "n": 51441,
+          "k": 5144
+        },
+        {
+          "n": 131767,
+          "k": 13177
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G075",
+      "n": 300000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 1000000000000,
+      "population_defects": 125000000000,
+      "observed_k": 37501,
+      "boundary_last_compliant": 37500,
+      "boundary_first_over": 37501,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 39452,
+          "k": 4932
+        },
+        {
+          "n": 33990,
+          "k": 4249
+        },
+        {
+          "n": 44055,
+          "k": 5507
+        },
+        {
+          "n": 28857,
+          "k": 3607
+        },
+        {
+          "n": 29856,
+          "k": 3732
+        },
+        {
+          "n": 10613,
+          "k": 1327
+        },
+        {
+          "n": 113177,
+          "k": 14147
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G076",
+      "n": 300000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 1000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 45000,
+      "boundary_last_compliant": 45000,
+      "boundary_first_over": 45001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 90045,
+          "k": 13507
+        },
+        {
+          "n": 17592,
+          "k": 2639
+        },
+        {
+          "n": 192363,
+          "k": 28854
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G077",
+      "n": 300000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 1000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 75001,
+      "boundary_last_compliant": 75000,
+      "boundary_first_over": 75001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 47199,
+          "k": 11800
+        },
+        {
+          "n": 42192,
+          "k": 10548
+        },
+        {
+          "n": 34937,
+          "k": 8734
+        },
+        {
+          "n": 72566,
+          "k": 18142
+        },
+        {
+          "n": 91687,
+          "k": 22922
+        },
+        {
+          "n": 11419,
+          "k": 2855
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G078",
+      "n": 300000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 1000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 90000,
+      "boundary_last_compliant": 90000,
+      "boundary_first_over": 90001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 32844,
+          "k": 9853
+        },
+        {
+          "n": 42709,
+          "k": 12813
+        },
+        {
+          "n": 119,
+          "k": 36
+        },
+        {
+          "n": 123472,
+          "k": 37041
+        },
+        {
+          "n": 27573,
+          "k": 8272
+        },
+        {
+          "n": 48017,
+          "k": 14405
+        },
+        {
+          "n": 25266,
+          "k": 7580
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G079",
+      "n": 300000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 150001,
+      "boundary_last_compliant": 150000,
+      "boundary_first_over": 150001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 44587,
+          "k": 22294
+        },
+        {
+          "n": 11145,
+          "k": 5572
+        },
+        {
+          "n": 17157,
+          "k": 8578
+        },
+        {
+          "n": 35297,
+          "k": 17649
+        },
+        {
+          "n": 175692,
+          "k": 87847
+        },
+        {
+          "n": 16122,
+          "k": 8061
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G080",
+      "n": 1000000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000,
+      "observed_k": 100,
+      "boundary_last_compliant": 100,
+      "boundary_first_over": 101,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 590549,
+          "k": 59
+        },
+        {
+          "n": 22541,
+          "k": 2
+        },
+        {
+          "n": 100575,
+          "k": 10
+        },
+        {
+          "n": 13983,
+          "k": 2
+        },
+        {
+          "n": 272352,
+          "k": 27
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G081",
+      "n": 1000000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 1000000000000,
+      "population_defects": 200000000,
+      "observed_k": 201,
+      "boundary_last_compliant": 200,
+      "boundary_first_over": 201,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 20452,
+          "k": 4
+        },
+        {
+          "n": 86905,
+          "k": 18
+        },
+        {
+          "n": 92887,
+          "k": 19
+        },
+        {
+          "n": 514380,
+          "k": 103
+        },
+        {
+          "n": 165595,
+          "k": 33
+        },
+        {
+          "n": 119781,
+          "k": 24
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G082",
+      "n": 1000000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000,
+      "observed_k": 500,
+      "boundary_last_compliant": 500,
+      "boundary_first_over": 501,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 682947,
+          "k": 342
+        },
+        {
+          "n": 230234,
+          "k": 115
+        },
+        {
+          "n": 86819,
+          "k": 43
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G083",
+      "n": 1000000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 1000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 1001,
+      "boundary_last_compliant": 1000,
+      "boundary_first_over": 1001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 766353,
+          "k": 767
+        },
+        {
+          "n": 58465,
+          "k": 59
+        },
+        {
+          "n": 175182,
+          "k": 175
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G084",
+      "n": 1000000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 1000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 2000,
+      "boundary_last_compliant": 2000,
+      "boundary_first_over": 2001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 175728,
+          "k": 352
+        },
+        {
+          "n": 163152,
+          "k": 326
+        },
+        {
+          "n": 194130,
+          "k": 388
+        },
+        {
+          "n": 25602,
+          "k": 51
+        },
+        {
+          "n": 22068,
+          "k": 44
+        },
+        {
+          "n": 376513,
+          "k": 753
+        },
+        {
+          "n": 42807,
+          "k": 86
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G085",
+      "n": 1000000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 1000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 5001,
+      "boundary_last_compliant": 5000,
+      "boundary_first_over": 5001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 231811,
+          "k": 1159
+        },
+        {
+          "n": 155998,
+          "k": 780
+        },
+        {
+          "n": 365854,
+          "k": 1830
+        },
+        {
+          "n": 114100,
+          "k": 571
+        },
+        {
+          "n": 132237,
+          "k": 661
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G086",
+      "n": 1000000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 1000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 10000,
+      "boundary_last_compliant": 10000,
+      "boundary_first_over": 10001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 17820,
+          "k": 178
+        },
+        {
+          "n": 187418,
+          "k": 1874
+        },
+        {
+          "n": 96848,
+          "k": 968
+        },
+        {
+          "n": 55651,
+          "k": 557
+        },
+        {
+          "n": 184411,
+          "k": 1844
+        },
+        {
+          "n": 457852,
+          "k": 4579
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G087",
+      "n": 1000000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 1000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 15001,
+      "boundary_last_compliant": 15000,
+      "boundary_first_over": 15001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 284899,
+          "k": 4274
+        },
+        {
+          "n": 63539,
+          "k": 953
+        },
+        {
+          "n": 73682,
+          "k": 1105
+        },
+        {
+          "n": 96439,
+          "k": 1447
+        },
+        {
+          "n": 481441,
+          "k": 7222
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G088",
+      "n": 1000000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 1000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 20000,
+      "boundary_last_compliant": 20000,
+      "boundary_first_over": 20001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 80702,
+          "k": 1614
+        },
+        {
+          "n": 171731,
+          "k": 3435
+        },
+        {
+          "n": 163254,
+          "k": 3265
+        },
+        {
+          "n": 584313,
+          "k": 11686
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G089",
+      "n": 1000000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 1000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 50001,
+      "boundary_last_compliant": 50000,
+      "boundary_first_over": 50001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 414560,
+          "k": 20728
+        },
+        {
+          "n": 43950,
+          "k": 2198
+        },
+        {
+          "n": 108741,
+          "k": 5437
+        },
+        {
+          "n": 282032,
+          "k": 14102
+        },
+        {
+          "n": 150717,
+          "k": 7536
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G090",
+      "n": 1000000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 1000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 100000,
+      "boundary_last_compliant": 100000,
+      "boundary_first_over": 100001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 88938,
+          "k": 8894
+        },
+        {
+          "n": 1490,
+          "k": 149
+        },
+        {
+          "n": 468312,
+          "k": 46831
+        },
+        {
+          "n": 191553,
+          "k": 19155
+        },
+        {
+          "n": 249707,
+          "k": 24971
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G091",
+      "n": 1000000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 1000000000000,
+      "population_defects": 125000000000,
+      "observed_k": 125001,
+      "boundary_last_compliant": 125000,
+      "boundary_first_over": 125001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 33942,
+          "k": 4243
+        },
+        {
+          "n": 3335,
+          "k": 417
+        },
+        {
+          "n": 53917,
+          "k": 6740
+        },
+        {
+          "n": 551687,
+          "k": 68961
+        },
+        {
+          "n": 181232,
+          "k": 22654
+        },
+        {
+          "n": 175887,
+          "k": 21986
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G092",
+      "n": 1000000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 1000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 150000,
+      "boundary_last_compliant": 150000,
+      "boundary_first_over": 150001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 304094,
+          "k": 45614
+        },
+        {
+          "n": 158350,
+          "k": 23753
+        },
+        {
+          "n": 537556,
+          "k": 80633
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G093",
+      "n": 1000000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 1000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 250001,
+      "boundary_last_compliant": 250000,
+      "boundary_first_over": 250001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 276265,
+          "k": 69067
+        },
+        {
+          "n": 411803,
+          "k": 102951
+        },
+        {
+          "n": 311932,
+          "k": 77983
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G094",
+      "n": 1000000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 1000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 300000,
+      "boundary_last_compliant": 300000,
+      "boundary_first_over": 300001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 167230,
+          "k": 50169
+        },
+        {
+          "n": 676188,
+          "k": 202856
+        },
+        {
+          "n": 156582,
+          "k": 46975
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G095",
+      "n": 1000000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 1000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 500001,
+      "boundary_last_compliant": 500000,
+      "boundary_first_over": 500001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 223369,
+          "k": 111685
+        },
+        {
+          "n": 245409,
+          "k": 122705
+        },
+        {
+          "n": 188688,
+          "k": 94344
+        },
+        {
+          "n": 209868,
+          "k": 104934
+        },
+        {
+          "n": 34353,
+          "k": 17176
+        },
+        {
+          "n": 13876,
+          "k": 6938
+        },
+        {
+          "n": 84437,
+          "k": 42219
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G096",
+      "n": 3000000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 3000000000000,
+      "population_defects": 300000000,
+      "observed_k": 300,
+      "boundary_last_compliant": 300,
+      "boundary_first_over": 301,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 242123,
+          "k": 24
+        },
+        {
+          "n": 1240532,
+          "k": 124
+        },
+        {
+          "n": 455092,
+          "k": 46
+        },
+        {
+          "n": 329408,
+          "k": 33
+        },
+        {
+          "n": 502021,
+          "k": 50
+        },
+        {
+          "n": 230824,
+          "k": 23
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G097",
+      "n": 3000000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 3000000000000,
+      "population_defects": 600000000,
+      "observed_k": 601,
+      "boundary_last_compliant": 600,
+      "boundary_first_over": 601,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1132891,
+          "k": 227
+        },
+        {
+          "n": 930675,
+          "k": 186
+        },
+        {
+          "n": 657980,
+          "k": 132
+        },
+        {
+          "n": 278454,
+          "k": 56
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G098",
+      "n": 3000000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 3000000000000,
+      "population_defects": 1500000000,
+      "observed_k": 1500,
+      "boundary_last_compliant": 1500,
+      "boundary_first_over": 1501,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 570016,
+          "k": 285
+        },
+        {
+          "n": 161163,
+          "k": 81
+        },
+        {
+          "n": 189558,
+          "k": 95
+        },
+        {
+          "n": 335835,
+          "k": 168
+        },
+        {
+          "n": 122055,
+          "k": 61
+        },
+        {
+          "n": 152340,
+          "k": 76
+        },
+        {
+          "n": 1469033,
+          "k": 734
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G099",
+      "n": 3000000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 3000000000000,
+      "population_defects": 3000000000,
+      "observed_k": 3001,
+      "boundary_last_compliant": 3000,
+      "boundary_first_over": 3001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 352781,
+          "k": 353
+        },
+        {
+          "n": 1055745,
+          "k": 1056
+        },
+        {
+          "n": 333916,
+          "k": 334
+        },
+        {
+          "n": 469077,
+          "k": 469
+        },
+        {
+          "n": 36264,
+          "k": 36
+        },
+        {
+          "n": 752217,
+          "k": 753
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G100",
+      "n": 3000000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 3000000000000,
+      "population_defects": 6000000000,
+      "observed_k": 6000,
+      "boundary_last_compliant": 6000,
+      "boundary_first_over": 6001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 105995,
+          "k": 212
+        },
+        {
+          "n": 756259,
+          "k": 1513
+        },
+        {
+          "n": 1668377,
+          "k": 3337
+        },
+        {
+          "n": 30742,
+          "k": 61
+        },
+        {
+          "n": 80501,
+          "k": 161
+        },
+        {
+          "n": 358126,
+          "k": 716
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G101",
+      "n": 3000000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 3000000000000,
+      "population_defects": 15000000000,
+      "observed_k": 15001,
+      "boundary_last_compliant": 15000,
+      "boundary_first_over": 15001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 734569,
+          "k": 3673
+        },
+        {
+          "n": 1937739,
+          "k": 9689
+        },
+        {
+          "n": 327692,
+          "k": 1639
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G102",
+      "n": 3000000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 3000000000000,
+      "population_defects": 30000000000,
+      "observed_k": 30000,
+      "boundary_last_compliant": 30000,
+      "boundary_first_over": 30001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 753652,
+          "k": 7537
+        },
+        {
+          "n": 141771,
+          "k": 1418
+        },
+        {
+          "n": 1556750,
+          "k": 15567
+        },
+        {
+          "n": 547827,
+          "k": 5478
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G103",
+      "n": 3000000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 3000000000000,
+      "population_defects": 45000000000,
+      "observed_k": 45001,
+      "boundary_last_compliant": 45000,
+      "boundary_first_over": 45001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 566665,
+          "k": 8500
+        },
+        {
+          "n": 952542,
+          "k": 14289
+        },
+        {
+          "n": 303811,
+          "k": 4557
+        },
+        {
+          "n": 1176982,
+          "k": 17655
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G104",
+      "n": 3000000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 3000000000000,
+      "population_defects": 60000000000,
+      "observed_k": 60000,
+      "boundary_last_compliant": 60000,
+      "boundary_first_over": 60001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 90951,
+          "k": 1819
+        },
+        {
+          "n": 1127575,
+          "k": 22552
+        },
+        {
+          "n": 552199,
+          "k": 11044
+        },
+        {
+          "n": 1229275,
+          "k": 24585
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G105",
+      "n": 3000000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 3000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 150001,
+      "boundary_last_compliant": 150000,
+      "boundary_first_over": 150001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 661634,
+          "k": 33082
+        },
+        {
+          "n": 276780,
+          "k": 13839
+        },
+        {
+          "n": 1972281,
+          "k": 98615
+        },
+        {
+          "n": 89305,
+          "k": 4465
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G106",
+      "n": 3000000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 3000000000000,
+      "population_defects": 300000000000,
+      "observed_k": 300000,
+      "boundary_last_compliant": 300000,
+      "boundary_first_over": 300001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 963956,
+          "k": 96396
+        },
+        {
+          "n": 324148,
+          "k": 32415
+        },
+        {
+          "n": 1711896,
+          "k": 171189
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G107",
+      "n": 3000000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 3000000000000,
+      "population_defects": 375000000000,
+      "observed_k": 375001,
+      "boundary_last_compliant": 375000,
+      "boundary_first_over": 375001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 236061,
+          "k": 29508
+        },
+        {
+          "n": 1285129,
+          "k": 160641
+        },
+        {
+          "n": 269215,
+          "k": 33652
+        },
+        {
+          "n": 1209595,
+          "k": 151200
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G108",
+      "n": 3000000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 3000000000000,
+      "population_defects": 450000000000,
+      "observed_k": 450000,
+      "boundary_last_compliant": 450000,
+      "boundary_first_over": 450001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 128443,
+          "k": 19267
+        },
+        {
+          "n": 472793,
+          "k": 70919
+        },
+        {
+          "n": 119172,
+          "k": 17876
+        },
+        {
+          "n": 532499,
+          "k": 79875
+        },
+        {
+          "n": 401375,
+          "k": 60206
+        },
+        {
+          "n": 528542,
+          "k": 79281
+        },
+        {
+          "n": 817176,
+          "k": 122576
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G109",
+      "n": 3000000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 3000000000000,
+      "population_defects": 750000000000,
+      "observed_k": 750001,
+      "boundary_last_compliant": 750000,
+      "boundary_first_over": 750001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 589313,
+          "k": 147329
+        },
+        {
+          "n": 219449,
+          "k": 54862
+        },
+        {
+          "n": 869807,
+          "k": 217452
+        },
+        {
+          "n": 215152,
+          "k": 53788
+        },
+        {
+          "n": 73305,
+          "k": 18326
+        },
+        {
+          "n": 124354,
+          "k": 31089
+        },
+        {
+          "n": 908620,
+          "k": 227155
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G110",
+      "n": 3000000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 3000000000000,
+      "population_defects": 900000000000,
+      "observed_k": 900000,
+      "boundary_last_compliant": 900000,
+      "boundary_first_over": 900001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 1423156,
+          "k": 426947
+        },
+        {
+          "n": 1258653,
+          "k": 377596
+        },
+        {
+          "n": 318191,
+          "k": 95457
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G111",
+      "n": 3000000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 3000000000000,
+      "population_defects": 1500000000000,
+      "observed_k": 1500001,
+      "boundary_last_compliant": 1500000,
+      "boundary_first_over": 1500001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 1556404,
+          "k": 778203
+        },
+        {
+          "n": 999172,
+          "k": 499586
+        },
+        {
+          "n": 444424,
+          "k": 222212
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G112",
+      "n": 5000000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 5000000000000,
+      "population_defects": 500000000,
+      "observed_k": 500,
+      "boundary_last_compliant": 500,
+      "boundary_first_over": 501,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 1239989,
+          "k": 124
+        },
+        {
+          "n": 6162,
+          "k": 0
+        },
+        {
+          "n": 956770,
+          "k": 96
+        },
+        {
+          "n": 2478423,
+          "k": 248
+        },
+        {
+          "n": 318656,
+          "k": 32
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G113",
+      "n": 5000000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 5000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 1001,
+      "boundary_last_compliant": 1000,
+      "boundary_first_over": 1001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 2268552,
+          "k": 454
+        },
+        {
+          "n": 1315541,
+          "k": 264
+        },
+        {
+          "n": 774927,
+          "k": 155
+        },
+        {
+          "n": 640980,
+          "k": 128
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G114",
+      "n": 5000000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 5000000000000,
+      "population_defects": 2500000000,
+      "observed_k": 2500,
+      "boundary_last_compliant": 2500,
+      "boundary_first_over": 2501,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 75983,
+          "k": 38
+        },
+        {
+          "n": 1534010,
+          "k": 767
+        },
+        {
+          "n": 555837,
+          "k": 278
+        },
+        {
+          "n": 2834170,
+          "k": 1417
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G115",
+      "n": 5000000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 5000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 5001,
+      "boundary_last_compliant": 5000,
+      "boundary_first_over": 5001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 2623090,
+          "k": 2624
+        },
+        {
+          "n": 572389,
+          "k": 572
+        },
+        {
+          "n": 348220,
+          "k": 348
+        },
+        {
+          "n": 1084422,
+          "k": 1085
+        },
+        {
+          "n": 132768,
+          "k": 133
+        },
+        {
+          "n": 239111,
+          "k": 239
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G116",
+      "n": 5000000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 5000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 10000,
+      "boundary_last_compliant": 10000,
+      "boundary_first_over": 10001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 3327882,
+          "k": 6656
+        },
+        {
+          "n": 898881,
+          "k": 1798
+        },
+        {
+          "n": 608953,
+          "k": 1218
+        },
+        {
+          "n": 164284,
+          "k": 328
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G117",
+      "n": 5000000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 5000000000000,
+      "population_defects": 25000000000,
+      "observed_k": 25001,
+      "boundary_last_compliant": 25000,
+      "boundary_first_over": 25001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 741893,
+          "k": 3710
+        },
+        {
+          "n": 2941737,
+          "k": 14709
+        },
+        {
+          "n": 746769,
+          "k": 3734
+        },
+        {
+          "n": 569601,
+          "k": 2848
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G118",
+      "n": 5000000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 5000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 50000,
+      "boundary_last_compliant": 50000,
+      "boundary_first_over": 50001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1795925,
+          "k": 17959
+        },
+        {
+          "n": 1835467,
+          "k": 18355
+        },
+        {
+          "n": 311335,
+          "k": 3113
+        },
+        {
+          "n": 1057273,
+          "k": 10573
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G119",
+      "n": 5000000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 5000000000000,
+      "population_defects": 75000000000,
+      "observed_k": 75001,
+      "boundary_last_compliant": 75000,
+      "boundary_first_over": 75001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 950315,
+          "k": 14255
+        },
+        {
+          "n": 1171851,
+          "k": 17578
+        },
+        {
+          "n": 769777,
+          "k": 11547
+        },
+        {
+          "n": 316602,
+          "k": 4749
+        },
+        {
+          "n": 1465700,
+          "k": 21986
+        },
+        {
+          "n": 325755,
+          "k": 4886
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G120",
+      "n": 5000000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 5000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 100000,
+      "boundary_last_compliant": 100000,
+      "boundary_first_over": 100001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1170273,
+          "k": 23406
+        },
+        {
+          "n": 1334422,
+          "k": 26688
+        },
+        {
+          "n": 2150601,
+          "k": 43012
+        },
+        {
+          "n": 344704,
+          "k": 6894
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G121",
+      "n": 5000000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 5000000000000,
+      "population_defects": 250000000000,
+      "observed_k": 250001,
+      "boundary_last_compliant": 250000,
+      "boundary_first_over": 250001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 375999,
+          "k": 18800
+        },
+        {
+          "n": 205835,
+          "k": 10292
+        },
+        {
+          "n": 335653,
+          "k": 16783
+        },
+        {
+          "n": 2995257,
+          "k": 149763
+        },
+        {
+          "n": 151654,
+          "k": 7583
+        },
+        {
+          "n": 935602,
+          "k": 46780
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G122",
+      "n": 5000000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 5000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 500000,
+      "boundary_last_compliant": 500000,
+      "boundary_first_over": 500001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 374007,
+          "k": 37401
+        },
+        {
+          "n": 1721701,
+          "k": 172170
+        },
+        {
+          "n": 526170,
+          "k": 52617
+        },
+        {
+          "n": 1957045,
+          "k": 195704
+        },
+        {
+          "n": 421077,
+          "k": 42108
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G123",
+      "n": 5000000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 5000000000000,
+      "population_defects": 625000000000,
+      "observed_k": 625001,
+      "boundary_last_compliant": 625000,
+      "boundary_first_over": 625001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 3716588,
+          "k": 464574
+        },
+        {
+          "n": 42812,
+          "k": 5352
+        },
+        {
+          "n": 1240600,
+          "k": 155075
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G124",
+      "n": 5000000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 5000000000000,
+      "population_defects": 750000000000,
+      "observed_k": 750000,
+      "boundary_last_compliant": 750000,
+      "boundary_first_over": 750001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 236230,
+          "k": 35435
+        },
+        {
+          "n": 1007253,
+          "k": 151088
+        },
+        {
+          "n": 1322749,
+          "k": 198412
+        },
+        {
+          "n": 274395,
+          "k": 41159
+        },
+        {
+          "n": 2159373,
+          "k": 323906
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G125",
+      "n": 5000000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 5000000000000,
+      "population_defects": 1250000000000,
+      "observed_k": 1250001,
+      "boundary_last_compliant": 1250000,
+      "boundary_first_over": 1250001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 1388908,
+          "k": 347227
+        },
+        {
+          "n": 68583,
+          "k": 17146
+        },
+        {
+          "n": 1007943,
+          "k": 251986
+        },
+        {
+          "n": 763479,
+          "k": 190870
+        },
+        {
+          "n": 267598,
+          "k": 66900
+        },
+        {
+          "n": 638212,
+          "k": 159553
+        },
+        {
+          "n": 865277,
+          "k": 216319
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G126",
+      "n": 5000000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 5000000000000,
+      "population_defects": 1500000000000,
+      "observed_k": 1500000,
+      "boundary_last_compliant": 1500000,
+      "boundary_first_over": 1500001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 352705,
+          "k": 105812
+        },
+        {
+          "n": 539238,
+          "k": 161771
+        },
+        {
+          "n": 1086176,
+          "k": 325853
+        },
+        {
+          "n": 1524597,
+          "k": 457379
+        },
+        {
+          "n": 21780,
+          "k": 6534
+        },
+        {
+          "n": 1475504,
+          "k": 442651
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G127",
+      "n": 5000000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 5000000000000,
+      "population_defects": 2500000000000,
+      "observed_k": 2500001,
+      "boundary_last_compliant": 2500000,
+      "boundary_first_over": 2500001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 951412,
+          "k": 475706
+        },
+        {
+          "n": 3254832,
+          "k": 1627417
+        },
+        {
+          "n": 371957,
+          "k": 185978
+        },
+        {
+          "n": 421799,
+          "k": 210900
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G128",
+      "n": 7000000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 7000000000000,
+      "population_defects": 700000000,
+      "observed_k": 700,
+      "boundary_last_compliant": 700,
+      "boundary_first_over": 701,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1544200,
+          "k": 154
+        },
+        {
+          "n": 2784446,
+          "k": 279
+        },
+        {
+          "n": 942553,
+          "k": 94
+        },
+        {
+          "n": 1728801,
+          "k": 173
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G129",
+      "n": 7000000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 7000000000000,
+      "population_defects": 1400000000,
+      "observed_k": 1401,
+      "boundary_last_compliant": 1400,
+      "boundary_first_over": 1401,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 270862,
+          "k": 54
+        },
+        {
+          "n": 2654612,
+          "k": 531
+        },
+        {
+          "n": 2901409,
+          "k": 581
+        },
+        {
+          "n": 1043355,
+          "k": 209
+        },
+        {
+          "n": 129762,
+          "k": 26
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G130",
+      "n": 7000000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 7000000000000,
+      "population_defects": 3500000000,
+      "observed_k": 3500,
+      "boundary_last_compliant": 3500,
+      "boundary_first_over": 3501,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 1580911,
+          "k": 790
+        },
+        {
+          "n": 953571,
+          "k": 477
+        },
+        {
+          "n": 1617607,
+          "k": 809
+        },
+        {
+          "n": 183595,
+          "k": 92
+        },
+        {
+          "n": 2664316,
+          "k": 1332
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G131",
+      "n": 7000000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 7000000000000,
+      "population_defects": 7000000000,
+      "observed_k": 7001,
+      "boundary_last_compliant": 7000,
+      "boundary_first_over": 7001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 254389,
+          "k": 255
+        },
+        {
+          "n": 709067,
+          "k": 709
+        },
+        {
+          "n": 3093750,
+          "k": 3094
+        },
+        {
+          "n": 62397,
+          "k": 62
+        },
+        {
+          "n": 223092,
+          "k": 223
+        },
+        {
+          "n": 1861943,
+          "k": 1862
+        },
+        {
+          "n": 795362,
+          "k": 796
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G132",
+      "n": 7000000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 7000000000000,
+      "population_defects": 14000000000,
+      "observed_k": 14000,
+      "boundary_last_compliant": 14000,
+      "boundary_first_over": 14001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 842155,
+          "k": 1684
+        },
+        {
+          "n": 1861627,
+          "k": 3723
+        },
+        {
+          "n": 4296218,
+          "k": 8593
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G133",
+      "n": 7000000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 7000000000000,
+      "population_defects": 35000000000,
+      "observed_k": 35001,
+      "boundary_last_compliant": 35000,
+      "boundary_first_over": 35001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 741907,
+          "k": 3710
+        },
+        {
+          "n": 1712307,
+          "k": 8562
+        },
+        {
+          "n": 4307081,
+          "k": 21536
+        },
+        {
+          "n": 238705,
+          "k": 1193
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G134",
+      "n": 7000000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 7000000000000,
+      "population_defects": 70000000000,
+      "observed_k": 70000,
+      "boundary_last_compliant": 70000,
+      "boundary_first_over": 70001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 4545945,
+          "k": 45459
+        },
+        {
+          "n": 403160,
+          "k": 4032
+        },
+        {
+          "n": 2050895,
+          "k": 20509
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G135",
+      "n": 7000000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 7000000000000,
+      "population_defects": 105000000000,
+      "observed_k": 105001,
+      "boundary_last_compliant": 105000,
+      "boundary_first_over": 105001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 1454131,
+          "k": 21812
+        },
+        {
+          "n": 507241,
+          "k": 7609
+        },
+        {
+          "n": 2595696,
+          "k": 38936
+        },
+        {
+          "n": 263617,
+          "k": 3954
+        },
+        {
+          "n": 81480,
+          "k": 1222
+        },
+        {
+          "n": 2097835,
+          "k": 31468
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G136",
+      "n": 7000000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 7000000000000,
+      "population_defects": 140000000000,
+      "observed_k": 140000,
+      "boundary_last_compliant": 140000,
+      "boundary_first_over": 140001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 515735,
+          "k": 10315
+        },
+        {
+          "n": 353646,
+          "k": 7073
+        },
+        {
+          "n": 3109904,
+          "k": 62198
+        },
+        {
+          "n": 1449969,
+          "k": 28999
+        },
+        {
+          "n": 698019,
+          "k": 13960
+        },
+        {
+          "n": 275273,
+          "k": 5506
+        },
+        {
+          "n": 597454,
+          "k": 11949
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G137",
+      "n": 7000000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 7000000000000,
+      "population_defects": 350000000000,
+      "observed_k": 350001,
+      "boundary_last_compliant": 350000,
+      "boundary_first_over": 350001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 648203,
+          "k": 32410
+        },
+        {
+          "n": 181123,
+          "k": 9056
+        },
+        {
+          "n": 3274947,
+          "k": 163748
+        },
+        {
+          "n": 821457,
+          "k": 41073
+        },
+        {
+          "n": 156020,
+          "k": 7801
+        },
+        {
+          "n": 1249773,
+          "k": 62489
+        },
+        {
+          "n": 668477,
+          "k": 33424
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G138",
+      "n": 7000000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 7000000000000,
+      "population_defects": 700000000000,
+      "observed_k": 700000,
+      "boundary_last_compliant": 700000,
+      "boundary_first_over": 700001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 29748,
+          "k": 2975
+        },
+        {
+          "n": 398374,
+          "k": 39837
+        },
+        {
+          "n": 6571878,
+          "k": 657188
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G139",
+      "n": 7000000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 7000000000000,
+      "population_defects": 875000000000,
+      "observed_k": 875001,
+      "boundary_last_compliant": 875000,
+      "boundary_first_over": 875001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1924716,
+          "k": 240590
+        },
+        {
+          "n": 2368080,
+          "k": 296010
+        },
+        {
+          "n": 2220058,
+          "k": 277508
+        },
+        {
+          "n": 487146,
+          "k": 60893
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G140",
+      "n": 7000000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 7000000000000,
+      "population_defects": 1050000000000,
+      "observed_k": 1050000,
+      "boundary_last_compliant": 1050000,
+      "boundary_first_over": 1050001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 434671,
+          "k": 65201
+        },
+        {
+          "n": 1161522,
+          "k": 174228
+        },
+        {
+          "n": 302629,
+          "k": 45394
+        },
+        {
+          "n": 1596777,
+          "k": 239517
+        },
+        {
+          "n": 610168,
+          "k": 91525
+        },
+        {
+          "n": 2894233,
+          "k": 434135
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G141",
+      "n": 7000000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 7000000000000,
+      "population_defects": 1750000000000,
+      "observed_k": 1750001,
+      "boundary_last_compliant": 1750000,
+      "boundary_first_over": 1750001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 1252825,
+          "k": 313206
+        },
+        {
+          "n": 981890,
+          "k": 245473
+        },
+        {
+          "n": 4765285,
+          "k": 1191322
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G142",
+      "n": 7000000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 7000000000000,
+      "population_defects": 2100000000000,
+      "observed_k": 2100000,
+      "boundary_last_compliant": 2100000,
+      "boundary_first_over": 2100001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 594882,
+          "k": 178465
+        },
+        {
+          "n": 6118373,
+          "k": 1835512
+        },
+        {
+          "n": 286745,
+          "k": 86023
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G143",
+      "n": 7000000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 7000000000000,
+      "population_defects": 3500000000000,
+      "observed_k": 3500001,
+      "boundary_last_compliant": 3500000,
+      "boundary_first_over": 3500001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 530605,
+          "k": 265303
+        },
+        {
+          "n": 3383206,
+          "k": 1691603
+        },
+        {
+          "n": 3086189,
+          "k": 1543095
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G144",
+      "n": 10000000,
+      "limit_fraction": "1/10000",
+      "limit_percent": "0.01%",
+      "population_total": 10000000000000,
+      "population_defects": 1000000000,
+      "observed_k": 1000,
+      "boundary_last_compliant": 1000,
+      "boundary_first_over": 1001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 1176222,
+          "k": 118
+        },
+        {
+          "n": 831188,
+          "k": 83
+        },
+        {
+          "n": 4976762,
+          "k": 498
+        },
+        {
+          "n": 1395479,
+          "k": 139
+        },
+        {
+          "n": 1620349,
+          "k": 162
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G145",
+      "n": 10000000,
+      "limit_fraction": "1/5000",
+      "limit_percent": "0.02%",
+      "population_total": 10000000000000,
+      "population_defects": 2000000000,
+      "observed_k": 2001,
+      "boundary_last_compliant": 2000,
+      "boundary_first_over": 2001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 1476321,
+          "k": 296
+        },
+        {
+          "n": 531749,
+          "k": 106
+        },
+        {
+          "n": 3313442,
+          "k": 663
+        },
+        {
+          "n": 1380978,
+          "k": 276
+        },
+        {
+          "n": 1945071,
+          "k": 389
+        },
+        {
+          "n": 1352439,
+          "k": 271
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G146",
+      "n": 10000000,
+      "limit_fraction": "1/2000",
+      "limit_percent": "0.05%",
+      "population_total": 10000000000000,
+      "population_defects": 5000000000,
+      "observed_k": 5000,
+      "boundary_last_compliant": 5000,
+      "boundary_first_over": 5001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1403343,
+          "k": 702
+        },
+        {
+          "n": 552569,
+          "k": 276
+        },
+        {
+          "n": 4173282,
+          "k": 2087
+        },
+        {
+          "n": 3870806,
+          "k": 1935
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G147",
+      "n": 10000000,
+      "limit_fraction": "1/1000",
+      "limit_percent": "0.1%",
+      "population_total": 10000000000000,
+      "population_defects": 10000000000,
+      "observed_k": 10001,
+      "boundary_last_compliant": 10000,
+      "boundary_first_over": 10001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 1204315,
+          "k": 1204
+        },
+        {
+          "n": 949377,
+          "k": 950
+        },
+        {
+          "n": 1547731,
+          "k": 1548
+        },
+        {
+          "n": 18509,
+          "k": 19
+        },
+        {
+          "n": 1179323,
+          "k": 1179
+        },
+        {
+          "n": 5100745,
+          "k": 5101
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G148",
+      "n": 10000000,
+      "limit_fraction": "1/500",
+      "limit_percent": "0.2%",
+      "population_total": 10000000000000,
+      "population_defects": 20000000000,
+      "observed_k": 20000,
+      "boundary_last_compliant": 20000,
+      "boundary_first_over": 20001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 85688,
+          "k": 171
+        },
+        {
+          "n": 9060554,
+          "k": 18121
+        },
+        {
+          "n": 853758,
+          "k": 1708
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G149",
+      "n": 10000000,
+      "limit_fraction": "1/200",
+      "limit_percent": "0.5%",
+      "population_total": 10000000000000,
+      "population_defects": 50000000000,
+      "observed_k": 50001,
+      "boundary_last_compliant": 50000,
+      "boundary_first_over": 50001,
+      "batch_count": 5,
+      "batches": [
+        {
+          "n": 2230301,
+          "k": 11152
+        },
+        {
+          "n": 1768732,
+          "k": 8844
+        },
+        {
+          "n": 1581610,
+          "k": 7908
+        },
+        {
+          "n": 225352,
+          "k": 1127
+        },
+        {
+          "n": 4194005,
+          "k": 20970
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G150",
+      "n": 10000000,
+      "limit_fraction": "1/100",
+      "limit_percent": "1%",
+      "population_total": 10000000000000,
+      "population_defects": 100000000000,
+      "observed_k": 100000,
+      "boundary_last_compliant": 100000,
+      "boundary_first_over": 100001,
+      "batch_count": 7,
+      "batches": [
+        {
+          "n": 1366961,
+          "k": 13670
+        },
+        {
+          "n": 371523,
+          "k": 3715
+        },
+        {
+          "n": 1350214,
+          "k": 13502
+        },
+        {
+          "n": 3697244,
+          "k": 36972
+        },
+        {
+          "n": 1852404,
+          "k": 18524
+        },
+        {
+          "n": 1118085,
+          "k": 11181
+        },
+        {
+          "n": 243569,
+          "k": 2436
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G151",
+      "n": 10000000,
+      "limit_fraction": "3/200",
+      "limit_percent": "1.5%",
+      "population_total": 10000000000000,
+      "population_defects": 150000000000,
+      "observed_k": 150001,
+      "boundary_last_compliant": 150000,
+      "boundary_first_over": 150001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1395383,
+          "k": 20931
+        },
+        {
+          "n": 249262,
+          "k": 3739
+        },
+        {
+          "n": 2086307,
+          "k": 31295
+        },
+        {
+          "n": 6269048,
+          "k": 94036
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G152",
+      "n": 10000000,
+      "limit_fraction": "1/50",
+      "limit_percent": "2%",
+      "population_total": 10000000000000,
+      "population_defects": 200000000000,
+      "observed_k": 200000,
+      "boundary_last_compliant": 200000,
+      "boundary_first_over": 200001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1990440,
+          "k": 39809
+        },
+        {
+          "n": 5501061,
+          "k": 110021
+        },
+        {
+          "n": 1925543,
+          "k": 38511
+        },
+        {
+          "n": 582956,
+          "k": 11659
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G153",
+      "n": 10000000,
+      "limit_fraction": "1/20",
+      "limit_percent": "5%",
+      "population_total": 10000000000000,
+      "population_defects": 500000000000,
+      "observed_k": 500001,
+      "boundary_last_compliant": 500000,
+      "boundary_first_over": 500001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 1120375,
+          "k": 56019
+        },
+        {
+          "n": 4141273,
+          "k": 207064
+        },
+        {
+          "n": 2236055,
+          "k": 111803
+        },
+        {
+          "n": 2502297,
+          "k": 125115
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G154",
+      "n": 10000000,
+      "limit_fraction": "1/10",
+      "limit_percent": "10%",
+      "population_total": 10000000000000,
+      "population_defects": 1000000000000,
+      "observed_k": 1000000,
+      "boundary_last_compliant": 1000000,
+      "boundary_first_over": 1000001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 864711,
+          "k": 86471
+        },
+        {
+          "n": 11810,
+          "k": 1181
+        },
+        {
+          "n": 373095,
+          "k": 37310
+        },
+        {
+          "n": 163993,
+          "k": 16399
+        },
+        {
+          "n": 6029584,
+          "k": 602958
+        },
+        {
+          "n": 2556807,
+          "k": 255681
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G155",
+      "n": 10000000,
+      "limit_fraction": "1/8",
+      "limit_percent": "12.5%",
+      "population_total": 10000000000000,
+      "population_defects": 1250000000000,
+      "observed_k": 1250001,
+      "boundary_last_compliant": 1250000,
+      "boundary_first_over": 1250001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 80324,
+          "k": 10040
+        },
+        {
+          "n": 1135884,
+          "k": 141986
+        },
+        {
+          "n": 5194814,
+          "k": 649352
+        },
+        {
+          "n": 3588978,
+          "k": 448623
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G156",
+      "n": 10000000,
+      "limit_fraction": "3/20",
+      "limit_percent": "15%",
+      "population_total": 10000000000000,
+      "population_defects": 1500000000000,
+      "observed_k": 1500000,
+      "boundary_last_compliant": 1500000,
+      "boundary_first_over": 1500001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 1654210,
+          "k": 248132
+        },
+        {
+          "n": 5102356,
+          "k": 765353
+        },
+        {
+          "n": 3243434,
+          "k": 486515
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G157",
+      "n": 10000000,
+      "limit_fraction": "1/4",
+      "limit_percent": "25%",
+      "population_total": 10000000000000,
+      "population_defects": 2500000000000,
+      "observed_k": 2500001,
+      "boundary_last_compliant": 2500000,
+      "boundary_first_over": 2500001,
+      "batch_count": 4,
+      "batches": [
+        {
+          "n": 3730362,
+          "k": 932591
+        },
+        {
+          "n": 4625102,
+          "k": 1156276
+        },
+        {
+          "n": 1488789,
+          "k": 372197
+        },
+        {
+          "n": 155747,
+          "k": 38937
+        }
+      ],
+      "design_side": "threshold_over_side"
+    },
+    {
+      "group_id": "G158",
+      "n": 10000000,
+      "limit_fraction": "3/10",
+      "limit_percent": "30%",
+      "population_total": 10000000000000,
+      "population_defects": 3000000000000,
+      "observed_k": 3000000,
+      "boundary_last_compliant": 3000000,
+      "boundary_first_over": 3000001,
+      "batch_count": 6,
+      "batches": [
+        {
+          "n": 181238,
+          "k": 54371
+        },
+        {
+          "n": 2113478,
+          "k": 634044
+        },
+        {
+          "n": 2914344,
+          "k": 874303
+        },
+        {
+          "n": 920573,
+          "k": 276172
+        },
+        {
+          "n": 1225343,
+          "k": 367603
+        },
+        {
+          "n": 2645024,
+          "k": 793507
+        }
+      ],
+      "design_side": "threshold_compliant_side"
+    },
+    {
+      "group_id": "G159",
+      "n": 10000000,
+      "limit_fraction": "1/2",
+      "limit_percent": "50%",
+      "population_total": 10000000000000,
+      "population_defects": 5000000000000,
+      "observed_k": 5000001,
+      "boundary_last_compliant": 5000000,
+      "boundary_first_over": 5000001,
+      "batch_count": 3,
+      "batches": [
+        {
+          "n": 2507977,
+          "k": 1253989
+        },
+        {
+          "n": 5395675,
+          "k": 2697838
+        },
+        {
+          "n": 2096348,
+          "k": 1048174
+        }
+      ],
+      "design_side": "threshold_over_side"
+    }
+  ]
+}

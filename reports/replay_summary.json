@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "schema": "archive-audit-replay-data/1",
+    "seed": 20261209,
+    "n_min": 10000,
+    "n_max": 10000000,
+    "n_levels": [
+      10000,
+      15000,
+      30000,
+      100000,
+      300000,
+      1000000,
+      3000000,
+      5000000,
+      7000000,
+      10000000
+    ],
+    "p_levels_text": [
+      "0.01%",
+      "0.02%",
+      "0.05%",
+      "0.1%",
+      "0.2%",
+      "0.5%",
+      "1%",
+      "1.5%",
+      "2%",
+      "5%",
+      "10%",
+      "12.5%",
+      "15%",
+      "25%",
+      "30%",
+      "50%"
+    ],
+    "reference_dps": 70,
+    "python_version": "3.12.13",
+    "mpmath_version": "0.1.dev1+gfa057e620"
+  },
+  "summary": {
+    "groups_total": 160,
+    "accuracy_gate": 1e-08,
+    "accuracy_pass_groups": 160,
+    "max_overall_rel_error": 8.322749616203633e-14,
+    "count_verdict_counts": {
+      "within_proportion": 80,
+      "over_proportion": 80
+    },
+    "status_counts": {
+      "pass": 80,
+      "reject_over_limit": 80
+    },
+    "invariance_failures": 0,
+    "invariance_checked": 640,
+    "complexity_terms_span": "1–1710",
+    "replay_elapsed_seconds": 29.16642700007651,
+    "cross_validation_max_errors": {
+      "exact": 1.291257790111219e-15,
+      "beta": 2.9870261581881887e-15,
+      "scipy_binom": 8.109916820859347e-12
+    },
+    "edge_cases_total": 12,
+    "edge_cases_non_pass": 10
+  }
+}

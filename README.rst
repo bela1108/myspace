@@ -191,3 +191,34 @@ https://github.com/mpmath/mpmath/issues
 
 See also our `contributing guidelines
 <https://github.com/mpmath/mpmath/blob/master/.github/CONTRIBUTING.rst>`_.
+
+
+6. Archive sampling audit
+--------------------------
+
+This snapshot additionally contains a self-contained archival sampling
+audit tool in the ``archive_audit/`` package and its regression suite in
+``tests/``. It adjudicates whether a slight inspection deviation crosses
+a precise proportion threshold using stable windowed discrete
+probability references (binomial and hypergeometric), checked against a
+high-precision mpmath reference to better than 1e-8 relative error on
+160 deterministic replay groups with sample sizes from 1e4 to 1e7.
+
+Run the replay (writes ``reports/`` artifacts and the Chinese archival
+report ``归档报告.md``):
+
+.. code-block:: bash
+
+    .venv/bin/python -m archive_audit replay
+
+Run the regression suite:
+
+.. code-block:: bash
+
+    .venv/bin/python -m pytest tests -q --confcutdir=tests
+
+Audit a single material:
+
+.. code-block:: bash
+
+    .venv/bin/python -m archive_audit audit --input examples/audit_material.json
