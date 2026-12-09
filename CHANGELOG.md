@@ -6,6 +6,7 @@
   * Add `HyperLogLog` and `HyperLogLogPlusPlus` (bias correction and optional sparse mode) with merge, export, and load
   * Exports start with a magic value and format version
 * `BloomFilter` and variants; see [#158](https://github.com/barrust/pyprobables/pull/158)
+  * Add `SlidingWindowBloomFilter`, a fixed segment (16 by default) time based sliding window Bloom Filter that rotates on segment expiration instead of fill level, exposes explicit `SegmentStatus` states, and reuses ring slots in place to bound memory
   * Fix: `BloomFilterOnDisk` lost `elements_added` when reopened
   * Fix: `CountingBloomFilter` remove/add overflow on repeated indexes, `check_alt()` hash count, and fullness in `__str__`
   * Fix: `RotatingBloomFilter` stopped rotating

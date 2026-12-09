@@ -54,6 +54,15 @@ RotatingBloomFilter
     :members:
     :inherited-members:
 
+SlidingWindowBloomFilter
+++++++++++++++++++++++++++++++
+
+.. autoclass:: probables.SlidingWindowBloomFilter
+    :members:
+
+.. autoclass:: probables.SegmentStatus
+    :members:
+
 CountingBloomFilter
 +++++++++++++++++++++++++++++++
 

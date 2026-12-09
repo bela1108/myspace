@@ -101,6 +101,18 @@ stale. The popping of the queue can be done either programmatically or
 automatically.
 
 
+Sliding Window Bloom Filter
+"""""""""""""""""""""""""""""""""""""""""""""""
+
+The **Sliding Window Bloom Filter** keeps a fixed number (16 by default) of
+equally sized time segments in a ring buffer. Segments leave the window only
+when their time range expires, never because a segment filled up, so evidence
+that is still within the valid time range is not dropped early. The slot that
+rolls off is cleared and reused in place, bounding memory to the fixed
+structural capacity, and every segment exposes an explicit open, confirmed or
+unconfirmed state.
+
+
 Counting Bloom Filter
 """""""""""""""""""""""""""""""""""""""""""""""
 

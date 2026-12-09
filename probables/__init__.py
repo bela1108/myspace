@@ -6,6 +6,8 @@ from probables.blooms import (
     CountingBloomFilter,
     ExpandingBloomFilter,
     RotatingBloomFilter,
+    SegmentStatus,
+    SlidingWindowBloomFilter,
 )
 from probables.countminsketch import CountMeanMinSketch, CountMeanSketch, CountMinSketch, HeavyHitters, StreamThreshold
 from probables.cuckoo import CountingCuckooFilter, CuckooFilter
@@ -50,6 +52,8 @@ __all__ = [
     "ExpandingBloomFilter",
     "RotatingBloomFilter",
     "RotatingBloomFilterError",
+    "SegmentStatus",
+    "SlidingWindowBloomFilter",
     "QuotientFilter",
     "CountingQuotientFilter",
     "Bitarray",
