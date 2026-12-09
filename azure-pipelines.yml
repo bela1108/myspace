@@ -1,0 +1,215 @@
+# Trigger a build when there is a push to the main branch or a tag starts with release-
+trigger:
+  branches:
+    include:
+    - master
+  tags:
+    include:
+    - release-*
+
+# Trigger a build when there is a pull request to the main branch
+# Ignore PRs that are just updating the docs
+pr:
+  branches:
+    include:
+    - master
+    exclude:
+    - doc/*
+    - README.rst
+
+parameters:
+  - name: includeReleaseCandidates
+    displayName: "Allow pre-release dependencies"
+    type: boolean
+    default: false
+
+
+variables:
+  triggeredByPullRequest: $[eq(variables['Build.Reason'], 'PullRequest')]
+
+stages:
+  - stage: RunAllTests
+    displayName: Run test suite
+    jobs:
+      - job: run_platform_tests
+        strategy:
+          matrix:
+            # mac_py310:
+            #   imageName: 'macOS-latest'
+            #   python.version: '3.10'
+            linux_py310:
+              imageName: 'ubuntu-latest'
+              python.version: '3.10'
+              uvExtras: '--extra plot --extra parametric_umap'
+            windows_py310:
+              imageName: 'windows-latest'
+              python.version: '3.10'
+              uvExtras: '--extra plot --extra parametric_umap'
+            # mac_py311:
+            #   imageName: 'macOS-latest'
+            #   python.version: '3.11'
+            linux_py311:
+              imageName: 'ubuntu-latest'
+              python.version: '3.11'
+              uvExtras: '--extra plot --extra parametric_umap'
+            windows_py311:
+              imageName: 'windows-latest'
+              python.version: '3.11'
+              uvExtras: '--extra plot --extra parametric_umap'
+            # mac_py312:
+            #   imageName: 'macOS-latest'
+            #   python.version: '3.12'
+            linux_py312:
+              imageName: 'ubuntu-latest'
+              python.version: '3.12'
+              uvExtras: '--extra plot --extra parametric_umap'
+            windows_py312:
+              imageName: 'windows-latest'
+              python.version: '3.12'
+              uvExtras: '--extra plot --extra parametric_umap'
+            # # Disable macOS tests on 3.13 since tensorflow only provides pre-built wheels
+            # # for ARM macs and the runner is x86
+            # mac_py313:
+            #   imageName: 'macOS-latest'
+            #   python.version: '3.13'
+            linux_py313:
+              imageName: 'ubuntu-latest'
+              python.version: '3.13'
+              uvExtras: '--extra plot --extra parametric_umap'
+            windows_py313:
+              imageName: 'windows-latest'
+              python.version: '3.13'
+              uvExtras: '--extra plot --extra parametric_umap'
+            # TensorFlow does not yet publish Python 3.14 wheels, so ParametricUMAP
+            # tests are skipped there.
+            linux_py314:
+              imageName: 'ubuntu-latest'
+              python.version: '3.14'
+              uvExtras: '--extra plot'
+            windows_py314:
+              imageName: 'windows-latest'
+              python.version: '3.14'
+              uvExtras: '--extra plot'
+            # Exercise the optional RINND nearest-neighbor backend.
+            linux_py312_rinnd:
+              imageName: 'ubuntu-latest'
+              python.version: '3.12'
+              uvExtras: '--extra plot --extra rinnd'
+        pool:
+          vmImage: $(imageName)
+
+        steps:
+        - task: UsePythonVersion@0
+          inputs:
+            versionSpec: '$(python.version)'
+          displayName: 'Use Python $(python.version)'
+
+        - script: |
+            python -m pip install --upgrade pip
+          displayName: 'Upgrade pip'
+
+        # 1. Install the full LLVM package only if the OS is macOS
+        - script: |
+            brew install llvm@20
+            # Homebrew formula names can change, so we ensure it links correctly if necessary
+            brew link --force --overwrite llvm@20
+          displayName: 'Install LLVM via Homebrew (macOS only)'
+          condition: eq(variables['Agent.OS'], 'Darwin')
+
+        # 2. Find the Homebrew install path and set the environment variable only on macOS
+        - script: |
+            # Determine the LLVM install prefix dynamically
+            LLVM_PREFIX=$(brew --prefix llvm@20)
+
+            # Set the LLVM_CONFIG environment variable used by llvmlite's build script
+            echo "##vso[task.setvariable variable=LLVM_CONFIG]$LLVM_PREFIX/bin/llvm-config"
+            echo "LLVM_CONFIG set to: $LLVM_CONFIG"
+
+            # Also set CMAKE_PREFIX_PATH in case other dependencies need it
+            echo "##vso[task.setvariable variable=CMAKE_PREFIX_PATH]$LLVM_PREFIX/lib/cmake"
+          displayName: 'Configure LLVM Environment Variables (macOS only)'
+          condition: eq(variables['Agent.OS'], 'Darwin')
+
+        - script: |
+            python -m pip install -U uv
+            uv sync --group cicd $(uvExtras)
+          env:
+            # Ensure that the LLVM_CONFIG environment variable is available during installation
+            LLVM_CONFIG: $(LLVM_CONFIG)
+            CMAKE_PREFIX_PATH: $(CMAKE_PREFIX_PATH)
+          displayName: 'Install dependencies'
+          condition: ${{ eq(parameters.includeReleaseCandidates, false) }}
+
+        - script: |
+            # export NUMBA_DISABLE_JIT=1 # Disable numba coverage so tests run on time for now.
+            uv run pytest umap/tests --show-capture=no -v --disable-warnings --junitxml=junit/test-results.xml --cov=umap/ --cov-report=xml --cov-report=html
+          displayName: 'Run tests'
+
+        # The committed 0.5.x compatibility fixtures only compare bit-for-bit
+        # with the numba version that generated them. Regenerate them from the
+        # final 0.5.x tree in this environment so the check always runs.
+        - script: |
+            set -e
+            LEGACY_COMMIT=a2e06aa18a5356e6a46a6a5fa619923b6ce12056
+            git fetch --depth 1 origin "$LEGACY_COMMIT"
+            mkdir -p "$(Agent.TempDirectory)/umap-0.5-final"
+            git archive "$LEGACY_COMMIT" umap | tar -x -C "$(Agent.TempDirectory)/umap-0.5-final"
+            uv run python umap/tests/data/make_compat_fixtures.py "$(Agent.TempDirectory)/umap-0.5-final" "$(Agent.TempDirectory)/compat_fixtures.npz"
+            UMAP_COMPAT_FIXTURES="$(Agent.TempDirectory)/compat_fixtures.npz" uv run pytest umap/tests/test_compatibility_regression.py -v
+          displayName: 'Verify bit-exact 0.5.x compatibility'
+          condition: and(succeededOrFailed(), eq(variables['Agent.OS'], 'Linux'))
+
+        - task: PublishTestResults@2
+          inputs:
+            testResultsFiles: '$(System.DefaultWorkingDirectory)/**/coverage.xml'
+            testRunTitle: '$(Agent.OS) - $(Build.BuildNumber)[$(Agent.JobName)] - Python $(python.version)'
+          condition: succeededOrFailed()
+
+  - stage: BuildPublishArtifact
+    dependsOn: RunAllTests
+    condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'), eq(variables.triggeredByPullRequest, false))
+    jobs:
+      - job: BuildArtifacts
+        displayName: Build source dists and wheels    
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+        - task: UsePythonVersion@0
+          inputs:
+            versionSpec: '3.13'
+          displayName: 'Use Python 3.13'
+
+        - script: |
+            python -m pip install --upgrade pip
+            python -m pip install -U uv
+            uv sync
+          displayName: 'Install dependencies'
+
+        - script: |
+            uv build --no-sources --sdist --wheel
+          displayName: 'Build package'
+
+        - bash: |
+            export PACKAGE_VERSION="$(uv version --short)"
+            echo "Package Version: ${PACKAGE_VERSION}"
+            echo "##vso[task.setvariable variable=packageVersionFormatted;]release-${PACKAGE_VERSION}"
+          displayName: 'Get package version'
+
+        - script: |
+            echo "Version in git tag $(Build.SourceBranchName) does not match version derived from setup.py $(packageVersionFormatted)"
+            exit 1
+          displayName: Raise error if version doesnt match tag
+          condition: and(succeeded(), ne(variables['Build.SourceBranchName'], variables['packageVersionFormatted']))
+
+        - task: DownloadSecureFile@1
+          name: PYPIRC_CONFIG
+          displayName: 'Download pypirc'
+          inputs:
+            secureFile: 'pypirc'  
+
+        - script: |
+            uvx twine check dist/*
+            uvx twine upload --repository pypi --config-file $(PYPIRC_CONFIG.secureFilePath) dist/*
+          displayName: 'Upload to PyPI'
+          condition: and(succeeded(), eq(variables['Build.SourceBranchName'], variables['packageVersionFormatted']))
+
