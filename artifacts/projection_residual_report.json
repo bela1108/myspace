@@ -1,0 +1,2687 @@
+{
+  "name": "projection-residual",
+  "seed": 20261209,
+  "case_count": 128,
+  "full_rank_count": 96,
+  "pending_count": 32,
+  "max_full_rank_residual_error": 1.0375353445857123e-13,
+  "max_full_rank_projection_error": 1.880903157311381e-14,
+  "max_variant_residual_drift": 6.707383713817734e-14,
+  "status_counts": {
+    "confirmed": 96,
+    "pending": 32
+  },
+  "chunk_checks": {
+    "1": {
+      "status_mismatches": 0,
+      "max_residual_drift": 0.0,
+      "status_counts": {
+        "confirmed": 96,
+        "pending": 32
+      }
+    },
+    "8": {
+      "status_mismatches": 0,
+      "max_residual_drift": 0.0,
+      "status_counts": {
+        "confirmed": 96,
+        "pending": 32
+      }
+    },
+    "32": {
+      "status_mismatches": 0,
+      "max_residual_drift": 0.0,
+      "status_counts": {
+        "confirmed": 96,
+        "pending": 32
+      }
+    },
+    "128": {
+      "status_mismatches": 0,
+      "max_residual_drift": 0.0,
+      "status_counts": {
+        "confirmed": 96,
+        "pending": 32
+      }
+    }
+  },
+  "timing": {
+    "full_case_count": 96,
+    "baseline_24_total_seconds": 0.7028626655228436,
+    "fast_audit_total_seconds": 0.5310594934271649,
+    "total_time_ratio_fast_over_baseline": 0.755566513170993,
+    "median_per_case_ratio": 0.7142981384882083,
+    "fraction_cases_within_2x": 1.0,
+    "baseline_median_seconds": 0.0042123954626731575,
+    "fast_median_seconds": 0.002134749956894666,
+    "limit": 2.0
+  },
+  "failures": [],
+  "passed": true,
+  "results": [
+    {
+      "id": "PR-000",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1.0,
+      "reference_fit_residual": 3.733429949714539e-103,
+      "fast_fit_residual": 1.322610697570375e-14,
+      "mp24_fit_residual": 7.58751532611236e-25,
+      "fast_residual_error": 1.322610697570375e-14,
+      "fast_projection_error": 6.420093232329963e-15,
+      "mp24_residual_error": 7.58751532611236e-25,
+      "max_residual_error": 1.322610697570375e-14,
+      "sharded_row_residual_error": 6.044499427126217e-15,
+      "variant_max_residual_drift": 9.278955739924332e-15
+    },
+    {
+      "id": "PR-001",
+      "kind": "full-robust",
+      "shape": [
+        8,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1.0,
+      "reference_fit_residual": 2.319506821070849e-103,
+      "fast_fit_residual": 2.1642230995786356e-15,
+      "mp24_fit_residual": 2.239004988303404e-25,
+      "fast_residual_error": 2.1642230995786356e-15,
+      "fast_projection_error": 2.1642230995786356e-15,
+      "mp24_residual_error": 2.239004988303404e-25,
+      "max_residual_error": 2.1642230995786356e-15,
+      "sharded_row_residual_error": 2.8338601948624367e-16,
+      "variant_max_residual_drift": 1.9064748168892685e-16
+    },
+    {
+      "id": "PR-002",
+      "kind": "full-robust",
+      "shape": [
+        10,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1.0,
+      "reference_fit_residual": 0.0,
+      "fast_fit_residual": 4.003199124117791e-15,
+      "mp24_fit_residual": 5.771910991404858e-25,
+      "fast_residual_error": 4.003199124117791e-15,
+      "fast_projection_error": 2.080912482226588e-15,
+      "mp24_residual_error": 5.771910991404858e-25,
+      "max_residual_error": 4.003199124117791e-15,
+      "sharded_row_residual_error": 0.0,
+      "variant_max_residual_drift": 2.1624256492741674e-15
+    },
+    {
+      "id": "PR-003",
+      "kind": "full-robust",
+      "shape": [
+        12,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1.0,
+      "reference_fit_residual": 2.405094003071727e-102,
+      "fast_fit_residual": 2.179206885412785e-14,
+      "mp24_fit_residual": 1.3042695390886736e-24,
+      "fast_residual_error": 2.179206885412785e-14,
+      "fast_projection_error": 5.794470836795135e-15,
+      "mp24_residual_error": 1.3042695390886736e-24,
+      "max_residual_error": 2.179206885412785e-14,
+      "sharded_row_residual_error": 5.761011455933337e-16,
+      "variant_max_residual_drift": 1.143421757550555e-14
+    },
+    {
+      "id": "PR-004",
+      "kind": "full-robust",
+      "shape": [
+        14,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 1.0,
+      "reference_fit_residual": 1.129418795127149e-102,
+      "fast_fit_residual": 1.2809491335957507e-14,
+      "mp24_fit_residual": 1.55196131454704e-24,
+      "fast_residual_error": 1.2809491335957507e-14,
+      "fast_projection_error": 3.4967619351230766e-15,
+      "mp24_residual_error": 1.55196131454704e-24,
+      "max_residual_error": 1.2809491335957507e-14,
+      "sharded_row_residual_error": 1.7306160432619182e-15,
+      "variant_max_residual_drift": 1.4027609969265153e-14
+    },
+    {
+      "id": "PR-005",
+      "kind": "full-robust",
+      "shape": [
+        16,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1.0,
+      "reference_fit_residual": 9.761753661214344e-103,
+      "fast_fit_residual": 1.7636828390897275e-14,
+      "mp24_fit_residual": 1.0984160496868468e-24,
+      "fast_residual_error": 1.7636828390897275e-14,
+      "fast_projection_error": 3.990630216413089e-15,
+      "mp24_residual_error": 1.0984160496868468e-24,
+      "max_residual_error": 1.7636828390897275e-14,
+      "sharded_row_residual_error": 4.417482619916498e-16,
+      "variant_max_residual_drift": 3.537433080611979e-15
+    },
+    {
+      "id": "PR-006",
+      "kind": "full-robust",
+      "shape": [
+        18,
+        8
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 8,
+      "separation": 1.0,
+      "reference_fit_residual": 9.847329479125408e-103,
+      "fast_fit_residual": 2.2290889678881928e-14,
+      "mp24_fit_residual": 1.1620961818331952e-24,
+      "fast_residual_error": 2.2290889678881928e-14,
+      "fast_projection_error": 3.2177320244274195e-15,
+      "mp24_residual_error": 1.1620961818331952e-24,
+      "max_residual_error": 2.2290889678881928e-14,
+      "sharded_row_residual_error": 8.209566438975989e-16,
+      "variant_max_residual_drift": 1.1969880526494037e-14
+    },
+    {
+      "id": "PR-007",
+      "kind": "full-robust",
+      "shape": [
+        20,
+        9
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 9,
+      "separation": 1.0,
+      "reference_fit_residual": 4.846136203619437e-102,
+      "fast_fit_residual": 2.6644658692578114e-14,
+      "mp24_fit_residual": 1.816833826592039e-24,
+      "fast_residual_error": 2.6644658692578114e-14,
+      "fast_projection_error": 7.63747389623544e-15,
+      "mp24_residual_error": 1.816833826592039e-24,
+      "max_residual_error": 2.6644658692578114e-14,
+      "sharded_row_residual_error": 5.648132622101429e-16,
+      "variant_max_residual_drift": 2.886027494153687e-14
+    },
+    {
+      "id": "PR-008",
+      "kind": "full-robust",
+      "shape": [
+        22,
+        10
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 10,
+      "separation": 1.0,
+      "reference_fit_residual": 2.664877026361022e-102,
+      "fast_fit_residual": 4.319780632509368e-14,
+      "mp24_fit_residual": 2.357823133942316e-24,
+      "fast_residual_error": 4.319780632509368e-14,
+      "fast_projection_error": 8.109949319989728e-15,
+      "mp24_residual_error": 2.357823133942316e-24,
+      "max_residual_error": 4.319780632509368e-14,
+      "sharded_row_residual_error": 2.4723907785774785e-16,
+      "variant_max_residual_drift": 1.563832265235218e-14
+    },
+    {
+      "id": "PR-009",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        11
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 11,
+      "separation": 1.0,
+      "reference_fit_residual": 2.9619952756627114e-102,
+      "fast_fit_residual": 4.5371597238589766e-14,
+      "mp24_fit_residual": 2.9017355519881645e-24,
+      "fast_residual_error": 4.5371597238589766e-14,
+      "fast_projection_error": 1.2372668540602238e-14,
+      "mp24_residual_error": 2.9017355519881645e-24,
+      "max_residual_error": 4.5371597238589766e-14,
+      "sharded_row_residual_error": 1.1117265959615674e-14,
+      "variant_max_residual_drift": 1.2104898538359124e-14
+    },
+    {
+      "id": "PR-010",
+      "kind": "full-robust",
+      "shape": [
+        26,
+        12
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 12,
+      "separation": 1.0,
+      "reference_fit_residual": 3.841306284431997e-102,
+      "fast_fit_residual": 2.5262392450514234e-14,
+      "mp24_fit_residual": 2.7191996818567515e-24,
+      "fast_residual_error": 2.5262392450514234e-14,
+      "fast_projection_error": 1.4352826544882398e-14,
+      "mp24_residual_error": 2.7191996818567515e-24,
+      "max_residual_error": 2.5262392450514234e-14,
+      "sharded_row_residual_error": 8.253841362889101e-15,
+      "variant_max_residual_drift": 3.907539104348682e-14
+    },
+    {
+      "id": "PR-011",
+      "kind": "full-robust",
+      "shape": [
+        17,
+        13
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 13,
+      "separation": 1.0,
+      "reference_fit_residual": 3.094126541798766e-102,
+      "fast_fit_residual": 7.864274806289755e-14,
+      "mp24_fit_residual": 1.9602007741055797e-24,
+      "fast_residual_error": 7.864274806289755e-14,
+      "fast_projection_error": 5.973900055198068e-15,
+      "mp24_residual_error": 1.9602007741055797e-24,
+      "max_residual_error": 7.864274806289755e-14,
+      "sharded_row_residual_error": 1.4719172623569817e-16,
+      "variant_max_residual_drift": 4.1138237696601064e-14
+    },
+    {
+      "id": "PR-012",
+      "kind": "full-robust",
+      "shape": [
+        19,
+        14
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 14,
+      "separation": 1.0,
+      "reference_fit_residual": 4.8077692724555636e-102,
+      "fast_fit_residual": 1.0342226556158833e-13,
+      "mp24_fit_residual": 1.320519098014031e-24,
+      "fast_residual_error": 1.0342226556158833e-13,
+      "fast_projection_error": 1.5161049691452215e-14,
+      "mp24_residual_error": 1.320519098014031e-24,
+      "max_residual_error": 1.0342226556158833e-13,
+      "sharded_row_residual_error": 7.93998719728015e-15,
+      "variant_max_residual_drift": 6.467436861398754e-14
+    },
+    {
+      "id": "PR-013",
+      "kind": "full-robust",
+      "shape": [
+        21,
+        15
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 15,
+      "separation": 1.0,
+      "reference_fit_residual": 6.651558709817505e-102,
+      "fast_fit_residual": 7.218464860488751e-14,
+      "mp24_fit_residual": 8.970585554112688e-25,
+      "fast_residual_error": 7.218464860488751e-14,
+      "fast_projection_error": 5.756054031998179e-15,
+      "mp24_residual_error": 8.970585554112688e-25,
+      "max_residual_error": 7.218464860488751e-14,
+      "sharded_row_residual_error": 3.975032466292107e-15,
+      "variant_max_residual_drift": 1.9205252566588463e-14
+    },
+    {
+      "id": "PR-014",
+      "kind": "full-robust",
+      "shape": [
+        23,
+        16
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 16,
+      "separation": 1.0,
+      "reference_fit_residual": 6.886368885416911e-102,
+      "fast_fit_residual": 8.313487598996939e-14,
+      "mp24_fit_residual": 2.1495269978874215e-24,
+      "fast_residual_error": 8.313487598996939e-14,
+      "fast_projection_error": 1.1382899616642114e-14,
+      "mp24_residual_error": 2.1495269978874215e-24,
+      "max_residual_error": 8.313487598996939e-14,
+      "sharded_row_residual_error": 2.2801449175526726e-15,
+      "variant_max_residual_drift": 5.287418169343552e-15
+    },
+    {
+      "id": "PR-015",
+      "kind": "full-robust",
+      "shape": [
+        10,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1.0,
+      "reference_fit_residual": 2.2148879802358706e-103,
+      "fast_fit_residual": 4.517939344722733e-15,
+      "mp24_fit_residual": 2.9099830021422783e-25,
+      "fast_residual_error": 4.517939344722733e-15,
+      "fast_projection_error": 1.6212677718685768e-15,
+      "mp24_residual_error": 2.9099830021422783e-25,
+      "max_residual_error": 4.517939344722733e-15,
+      "sharded_row_residual_error": 1.7135673603775784e-16,
+      "variant_max_residual_drift": 2.2535197979212628e-15
+    },
+    {
+      "id": "PR-016",
+      "kind": "full-robust",
+      "shape": [
+        12,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1.0,
+      "reference_fit_residual": 1.6030182308164314e-103,
+      "fast_fit_residual": 2.7555010819726127e-15,
+      "mp24_fit_residual": 3.5353455077603265e-25,
+      "fast_residual_error": 2.7555010819726127e-15,
+      "fast_projection_error": 1.5603102392472802e-15,
+      "mp24_residual_error": 3.5353455077603265e-25,
+      "max_residual_error": 2.7555010819726127e-15,
+      "sharded_row_residual_error": 4.0034570271375317e-16,
+      "variant_max_residual_drift": 4.798096084969672e-15
+    },
+    {
+      "id": "PR-017",
+      "kind": "full-robust",
+      "shape": [
+        14,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1.0,
+      "reference_fit_residual": 1.2487277240747405e-102,
+      "fast_fit_residual": 2.404129189551704e-14,
+      "mp24_fit_residual": 8.043833221995888e-25,
+      "fast_residual_error": 2.404129189551704e-14,
+      "fast_projection_error": 5.7184569345007536e-15,
+      "mp24_residual_error": 8.043833221995888e-25,
+      "max_residual_error": 2.404129189551704e-14,
+      "sharded_row_residual_error": 6.7852596749064105e-15,
+      "variant_max_residual_drift": 1.5967680915689407e-14
+    },
+    {
+      "id": "PR-018",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1.0,
+      "reference_fit_residual": 1.3930809855759955e-102,
+      "fast_fit_residual": 1.808041000820908e-14,
+      "mp24_fit_residual": 1.7162213914076812e-24,
+      "fast_residual_error": 1.808041000820908e-14,
+      "fast_projection_error": 1.174164855575284e-14,
+      "mp24_residual_error": 1.7162213914076812e-24,
+      "max_residual_error": 1.808041000820908e-14,
+      "sharded_row_residual_error": 1.855127474335068e-15,
+      "variant_max_residual_drift": 1.1663497612231502e-14
+    },
+    {
+      "id": "PR-019",
+      "kind": "full-robust",
+      "shape": [
+        18,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 1.0,
+      "reference_fit_residual": 9.719283898136733e-103,
+      "fast_fit_residual": 1.2261306300832025e-14,
+      "mp24_fit_residual": 9.829281846575184e-25,
+      "fast_residual_error": 1.2261306300832025e-14,
+      "fast_projection_error": 3.4755478145461824e-15,
+      "mp24_residual_error": 9.829281846575184e-25,
+      "max_residual_error": 1.2261306300832025e-14,
+      "sharded_row_residual_error": 4.443219277324183e-16,
+      "variant_max_residual_drift": 4.98447400491092e-15
+    },
+    {
+      "id": "PR-020",
+      "kind": "full-robust",
+      "shape": [
+        20,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1.0,
+      "reference_fit_residual": 1.6501771627610385e-102,
+      "fast_fit_residual": 2.6152536339863216e-14,
+      "mp24_fit_residual": 1.1373934015769612e-24,
+      "fast_residual_error": 2.6152536339863216e-14,
+      "fast_projection_error": 6.1346530647799045e-15,
+      "mp24_residual_error": 1.1373934015769612e-24,
+      "max_residual_error": 2.6152536339863216e-14,
+      "sharded_row_residual_error": 2.993544839224478e-15,
+      "variant_max_residual_drift": 1.7587064342898375e-14
+    },
+    {
+      "id": "PR-021",
+      "kind": "full-robust",
+      "shape": [
+        22,
+        8
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 8,
+      "separation": 1.0,
+      "reference_fit_residual": 2.835603492971385e-102,
+      "fast_fit_residual": 2.415494249680779e-14,
+      "mp24_fit_residual": 2.292210579753197e-24,
+      "fast_residual_error": 2.415494249680779e-14,
+      "fast_projection_error": 5.8297281386557744e-15,
+      "mp24_residual_error": 2.292210579753197e-24,
+      "max_residual_error": 2.415494249680779e-14,
+      "sharded_row_residual_error": 2.6509090480170676e-15,
+      "variant_max_residual_drift": 1.8118175076402652e-14
+    },
+    {
+      "id": "PR-022",
+      "kind": "full-robust",
+      "shape": [
+        13,
+        9
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 9,
+      "separation": 1.0,
+      "reference_fit_residual": 3.0378707838588566e-102,
+      "fast_fit_residual": 5.2844750018165304e-14,
+      "mp24_fit_residual": 1.6971753998523186e-24,
+      "fast_residual_error": 5.2844750018165304e-14,
+      "fast_projection_error": 1.3738084712729321e-14,
+      "mp24_residual_error": 1.6971753998523186e-24,
+      "max_residual_error": 5.2844750018165304e-14,
+      "sharded_row_residual_error": 1.5092940773796934e-16,
+      "variant_max_residual_drift": 3.240699453194506e-14
+    },
+    {
+      "id": "PR-023",
+      "kind": "full-robust",
+      "shape": [
+        15,
+        10
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 10,
+      "separation": 1.0,
+      "reference_fit_residual": 2.2093807610244995e-102,
+      "fast_fit_residual": 5.1682387211547466e-14,
+      "mp24_fit_residual": 7.231684503432004e-25,
+      "fast_residual_error": 5.1682387211547466e-14,
+      "fast_projection_error": 8.278609341488849e-15,
+      "mp24_residual_error": 7.231684503432004e-25,
+      "max_residual_error": 5.1682387211547466e-14,
+      "sharded_row_residual_error": 4.015600627289319e-16,
+      "variant_max_residual_drift": 2.3089823120454977e-15
+    },
+    {
+      "id": "PR-024",
+      "kind": "full-robust",
+      "shape": [
+        17,
+        11
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 11,
+      "separation": 1.0,
+      "reference_fit_residual": 3.48451424406e-102,
+      "fast_fit_residual": 6.98053995873542e-14,
+      "mp24_fit_residual": 6.938857792829987e-25,
+      "fast_residual_error": 6.98053995873542e-14,
+      "fast_projection_error": 7.17448075233818e-15,
+      "mp24_residual_error": 6.938857792829987e-25,
+      "max_residual_error": 6.98053995873542e-14,
+      "sharded_row_residual_error": 4.557998301656323e-15,
+      "variant_max_residual_drift": 7.352225172754504e-15
+    },
+    {
+      "id": "PR-025",
+      "kind": "full-robust",
+      "shape": [
+        19,
+        12
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 12,
+      "separation": 1.0,
+      "reference_fit_residual": 4.176854795061349e-102,
+      "fast_fit_residual": 6.925584534091175e-14,
+      "mp24_fit_residual": 2.75067814961702e-24,
+      "fast_residual_error": 6.925584534091175e-14,
+      "fast_projection_error": 1.6506384566387607e-14,
+      "mp24_residual_error": 2.75067814961702e-24,
+      "max_residual_error": 6.925584534091175e-14,
+      "sharded_row_residual_error": 2.0606367509638682e-15,
+      "variant_max_residual_drift": 1.9853922004187898e-14
+    },
+    {
+      "id": "PR-026",
+      "kind": "full-robust",
+      "shape": [
+        21,
+        13
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 13,
+      "separation": 1.0,
+      "reference_fit_residual": 2.492863043784866e-102,
+      "fast_fit_residual": 6.249441362342779e-14,
+      "mp24_fit_residual": 1.867576979736003e-24,
+      "fast_residual_error": 6.249441362342779e-14,
+      "fast_projection_error": 7.97493569676338e-15,
+      "mp24_residual_error": 1.867576979736003e-24,
+      "max_residual_error": 6.249441362342779e-14,
+      "sharded_row_residual_error": 8.565776249897439e-17,
+      "variant_max_residual_drift": 1.5385359911715307e-14
+    },
+    {
+      "id": "PR-027",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        14
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 14,
+      "separation": 1.0,
+      "reference_fit_residual": 3.0971121806208674e-102,
+      "fast_fit_residual": 4.825678597060134e-14,
+      "mp24_fit_residual": 3.867349069587346e-24,
+      "fast_residual_error": 4.825678597060134e-14,
+      "fast_projection_error": 1.880903157311381e-14,
+      "mp24_residual_error": 3.867349069587346e-24,
+      "max_residual_error": 4.825678597060134e-14,
+      "sharded_row_residual_error": 2.5565753958936085e-15,
+      "variant_max_residual_drift": 1.526815370397124e-14
+    },
+    {
+      "id": "PR-028",
+      "kind": "full-robust",
+      "shape": [
+        25,
+        15
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 15,
+      "separation": 1.0,
+      "reference_fit_residual": 4.825362981961172e-102,
+      "fast_fit_residual": 5.791619698155533e-14,
+      "mp24_fit_residual": 1.1632531727504379e-24,
+      "fast_residual_error": 5.791619698155533e-14,
+      "fast_projection_error": 1.1192501234324764e-14,
+      "mp24_residual_error": 1.1632531727504379e-24,
+      "max_residual_error": 5.791619698155533e-14,
+      "sharded_row_residual_error": 3.3488027086558337e-15,
+      "variant_max_residual_drift": 2.2366977009688176e-14
+    },
+    {
+      "id": "PR-029",
+      "kind": "full-robust",
+      "shape": [
+        27,
+        16
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 16,
+      "separation": 1.0,
+      "reference_fit_residual": 5.114798090619045e-102,
+      "fast_fit_residual": 7.614487094816648e-14,
+      "mp24_fit_residual": 1.9199041579175595e-24,
+      "fast_residual_error": 7.614487094816648e-14,
+      "fast_projection_error": 1.3139883486028507e-14,
+      "mp24_residual_error": 1.9199041579175595e-24,
+      "max_residual_error": 7.614487094816648e-14,
+      "sharded_row_residual_error": 1.547977869961696e-15,
+      "variant_max_residual_drift": 2.939037520525423e-14
+    },
+    {
+      "id": "PR-030",
+      "kind": "full-robust",
+      "shape": [
+        14,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1.0,
+      "reference_fit_residual": 0.0,
+      "fast_fit_residual": 1.057488488444479e-17,
+      "mp24_fit_residual": 7.09884092033231e-25,
+      "fast_residual_error": 1.057488488444479e-17,
+      "fast_projection_error": 4.440892098500626e-16,
+      "mp24_residual_error": 7.09884092033231e-25,
+      "max_residual_error": 4.440892098500626e-16,
+      "sharded_row_residual_error": 0.0,
+      "variant_max_residual_drift": 3.895419810117504e-15
+    },
+    {
+      "id": "PR-031",
+      "kind": "full-robust",
+      "shape": [
+        16,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1.0,
+      "reference_fit_residual": 1.909808996318026e-102,
+      "fast_fit_residual": 2.170592489720835e-14,
+      "mp24_fit_residual": 2.071574570641276e-24,
+      "fast_residual_error": 2.170592489720835e-14,
+      "fast_projection_error": 8.23420737528259e-15,
+      "mp24_residual_error": 2.071574570641276e-24,
+      "max_residual_error": 2.170592489720835e-14,
+      "sharded_row_residual_error": 2.5122269018190154e-15,
+      "variant_max_residual_drift": 1.122504320471578e-14
+    },
+    {
+      "id": "PR-032",
+      "kind": "full-robust",
+      "shape": [
+        18,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1.0,
+      "reference_fit_residual": 6.605730745156826e-103,
+      "fast_fit_residual": 8.903960971090995e-15,
+      "mp24_fit_residual": 1.8954782704734075e-24,
+      "fast_residual_error": 8.903960971090995e-15,
+      "fast_projection_error": 3.3013970893057145e-15,
+      "mp24_residual_error": 1.8954782704734075e-24,
+      "max_residual_error": 8.903960971090995e-15,
+      "sharded_row_residual_error": 4.4409059764403967e-17,
+      "variant_max_residual_drift": 1.2995311312886819e-14
+    },
+    {
+      "id": "PR-033",
+      "kind": "full-robust",
+      "shape": [
+        9,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1.0,
+      "reference_fit_residual": 1.5476567890477637e-102,
+      "fast_fit_residual": 1.2442425513123379e-14,
+      "mp24_fit_residual": 9.885401315812669e-25,
+      "fast_residual_error": 1.2442425513123379e-14,
+      "fast_projection_error": 4.027524346742929e-15,
+      "mp24_residual_error": 9.885401315812669e-25,
+      "max_residual_error": 1.2442425513123379e-14,
+      "sharded_row_residual_error": 3.130659200529098e-16,
+      "variant_max_residual_drift": 5.519871395551576e-15
+    },
+    {
+      "id": "PR-034",
+      "kind": "full-robust",
+      "shape": [
+        11,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 1.0,
+      "reference_fit_residual": 1.2828699067284376e-102,
+      "fast_fit_residual": 1.4915051970151673e-14,
+      "mp24_fit_residual": 7.042209760960612e-25,
+      "fast_residual_error": 1.4915051970151673e-14,
+      "fast_projection_error": 1.699848444016796e-15,
+      "mp24_residual_error": 7.042209760960612e-25,
+      "max_residual_error": 1.4915051970151673e-14,
+      "sharded_row_residual_error": 1.0540803922251982e-16,
+      "variant_max_residual_drift": 3.3346221902353844e-15
+    },
+    {
+      "id": "PR-035",
+      "kind": "full-robust",
+      "shape": [
+        13,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1.0,
+      "reference_fit_residual": 1.7829722679913549e-102,
+      "fast_fit_residual": 4.6033440091415536e-14,
+      "mp24_fit_residual": 1.0036367908648597e-24,
+      "fast_residual_error": 4.6033440091415536e-14,
+      "fast_projection_error": 5.737353417516554e-15,
+      "mp24_residual_error": 1.0036367908648597e-24,
+      "max_residual_error": 4.6033440091415536e-14,
+      "sharded_row_residual_error": 4.0928641866532435e-15,
+      "variant_max_residual_drift": 8.930723433234806e-15
+    },
+    {
+      "id": "PR-036",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        8
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 8,
+      "separation": 1.0,
+      "reference_fit_residual": 2.2572215965669992e-102,
+      "fast_fit_residual": 2.752188911451938e-14,
+      "mp24_fit_residual": 2.364189984084407e-24,
+      "fast_residual_error": 2.752188911451938e-14,
+      "fast_projection_error": 1.1492147667642723e-14,
+      "mp24_residual_error": 2.364189984084407e-24,
+      "max_residual_error": 2.752188911451938e-14,
+      "sharded_row_residual_error": 3.0987208215574393e-16,
+      "variant_max_residual_drift": 8.363543986159156e-15
+    },
+    {
+      "id": "PR-037",
+      "kind": "full-robust",
+      "shape": [
+        17,
+        9
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 9,
+      "separation": 1.0,
+      "reference_fit_residual": 1.9986909507702807e-102,
+      "fast_fit_residual": 4.0428695003123895e-14,
+      "mp24_fit_residual": 2.9916087030364052e-24,
+      "fast_residual_error": 4.0428695003123895e-14,
+      "fast_projection_error": 7.405279121309635e-15,
+      "mp24_residual_error": 2.9916087030364052e-24,
+      "max_residual_error": 4.0428695003123895e-14,
+      "sharded_row_residual_error": 2.184073010551477e-15,
+      "variant_max_residual_drift": 1.7427139800113137e-14
+    },
+    {
+      "id": "PR-038",
+      "kind": "full-robust",
+      "shape": [
+        19,
+        10
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 10,
+      "separation": 1.0,
+      "reference_fit_residual": 1.4893683510876926e-102,
+      "fast_fit_residual": 2.2275401441590598e-14,
+      "mp24_fit_residual": 2.6129456045230438e-24,
+      "fast_residual_error": 2.2275401441590598e-14,
+      "fast_projection_error": 5.334272150008357e-15,
+      "mp24_residual_error": 2.6129456045230438e-24,
+      "max_residual_error": 2.2275401441590598e-14,
+      "sharded_row_residual_error": 1.2403697462724375e-15,
+      "variant_max_residual_drift": 1.525998954777738e-14
+    },
+    {
+      "id": "PR-039",
+      "kind": "full-robust",
+      "shape": [
+        21,
+        11
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 11,
+      "separation": 1.0,
+      "reference_fit_residual": 5.305955871716968e-102,
+      "fast_fit_residual": 5.45336531971012e-14,
+      "mp24_fit_residual": 1.1739097823987993e-24,
+      "fast_residual_error": 5.45336531971012e-14,
+      "fast_projection_error": 9.351322596878546e-15,
+      "mp24_residual_error": 1.1739097823987993e-24,
+      "max_residual_error": 5.45336531971012e-14,
+      "sharded_row_residual_error": 1.1979798256588068e-15,
+      "variant_max_residual_drift": 3.652223421774812e-14
+    },
+    {
+      "id": "PR-040",
+      "kind": "full-robust",
+      "shape": [
+        23,
+        12
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 12,
+      "separation": 1.0,
+      "reference_fit_residual": 4.072523951185755e-102,
+      "fast_fit_residual": 6.25129507625833e-14,
+      "mp24_fit_residual": 2.4330799514733812e-24,
+      "fast_residual_error": 6.25129507625833e-14,
+      "fast_projection_error": 1.2924922538730873e-14,
+      "mp24_residual_error": 2.4330799514733812e-24,
+      "max_residual_error": 6.25129507625833e-14,
+      "sharded_row_residual_error": 3.2617436073515196e-15,
+      "variant_max_residual_drift": 1.003483591641497e-14
+    },
+    {
+      "id": "PR-041",
+      "kind": "full-robust",
+      "shape": [
+        25,
+        13
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 13,
+      "separation": 1.0,
+      "reference_fit_residual": 4.146199966421385e-102,
+      "fast_fit_residual": 3.4587679349266325e-14,
+      "mp24_fit_residual": 2.8903230968526923e-24,
+      "fast_residual_error": 3.4587679349266325e-14,
+      "fast_projection_error": 1.032820734763612e-14,
+      "mp24_residual_error": 2.8903230968526923e-24,
+      "max_residual_error": 3.4587679349266325e-14,
+      "sharded_row_residual_error": 6.7186487777401145e-15,
+      "variant_max_residual_drift": 6.707383713817734e-14
+    },
+    {
+      "id": "PR-042",
+      "kind": "full-robust",
+      "shape": [
+        27,
+        14
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 14,
+      "separation": 1.0,
+      "reference_fit_residual": 2.424456956777725e-102,
+      "fast_fit_residual": 3.604754912371437e-14,
+      "mp24_fit_residual": 1.7112359718002915e-24,
+      "fast_residual_error": 3.604754912371437e-14,
+      "fast_projection_error": 9.206821897719459e-15,
+      "mp24_residual_error": 1.7112359718002915e-24,
+      "max_residual_error": 3.604754912371437e-14,
+      "sharded_row_residual_error": 5.679867874808348e-16,
+      "variant_max_residual_drift": 8.581683913582594e-15
+    },
+    {
+      "id": "PR-043",
+      "kind": "full-robust",
+      "shape": [
+        29,
+        15
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 15,
+      "separation": 1.0,
+      "reference_fit_residual": 4.008170705128646e-102,
+      "fast_fit_residual": 4.7376222839944553e-14,
+      "mp24_fit_residual": 2.1901939087544355e-24,
+      "fast_residual_error": 4.7376222839944553e-14,
+      "fast_projection_error": 1.5219371974412072e-14,
+      "mp24_residual_error": 2.1901939087544355e-24,
+      "max_residual_error": 4.7376222839944553e-14,
+      "sharded_row_residual_error": 1.0001148880695551e-16,
+      "variant_max_residual_drift": 7.932200221528202e-15
+    },
+    {
+      "id": "PR-044",
+      "kind": "full-robust",
+      "shape": [
+        20,
+        16
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 16,
+      "separation": 1.0,
+      "reference_fit_residual": 4.511240948591794e-102,
+      "fast_fit_residual": 8.867339551855695e-14,
+      "mp24_fit_residual": 1.4929649200441072e-24,
+      "fast_residual_error": 8.867339551855695e-14,
+      "fast_projection_error": 6.2803698347351005e-15,
+      "mp24_residual_error": 1.4929649200441072e-24,
+      "max_residual_error": 8.867339551855695e-14,
+      "sharded_row_residual_error": 3.588208617656336e-15,
+      "variant_max_residual_drift": 3.5951009313460086e-14
+    },
+    {
+      "id": "PR-045",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1.0,
+      "reference_fit_residual": 4.542599288644573e-103,
+      "fast_fit_residual": 8.968003663480528e-15,
+      "mp24_fit_residual": 1.1245788844218102e-24,
+      "fast_residual_error": 8.968003663480528e-15,
+      "fast_projection_error": 4.440892098500626e-15,
+      "mp24_residual_error": 1.1245788844218102e-24,
+      "max_residual_error": 8.968003663480528e-15,
+      "sharded_row_residual_error": 0.0,
+      "variant_max_residual_drift": 9.732864430662577e-17
+    },
+    {
+      "id": "PR-046",
+      "kind": "full-robust",
+      "shape": [
+        9,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1.0,
+      "reference_fit_residual": 7.029374076799693e-103,
+      "fast_fit_residual": 8.545111909127925e-15,
+      "mp24_fit_residual": 5.777824570551335e-25,
+      "fast_residual_error": 8.545111909127925e-15,
+      "fast_projection_error": 1.6372254976058703e-15,
+      "mp24_residual_error": 5.777824570551335e-25,
+      "max_residual_error": 8.545111909127925e-15,
+      "sharded_row_residual_error": 2.599455568973662e-15,
+      "variant_max_residual_drift": 7.749089464779506e-15
+    },
+    {
+      "id": "PR-047",
+      "kind": "full-robust",
+      "shape": [
+        11,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1.0,
+      "reference_fit_residual": 3.8023191390988856e-103,
+      "fast_fit_residual": 4.2826412465193164e-15,
+      "mp24_fit_residual": 4.253661411729579e-25,
+      "fast_residual_error": 4.2826412465193164e-15,
+      "fast_projection_error": 8.675560052622147e-16,
+      "mp24_residual_error": 4.253661411729579e-25,
+      "max_residual_error": 4.2826412465193164e-15,
+      "sharded_row_residual_error": 5.414023585924624e-16,
+      "variant_max_residual_drift": 3.704794243658324e-15
+    },
+    {
+      "id": "PR-048",
+      "kind": "full-robust",
+      "shape": [
+        13,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1.0,
+      "reference_fit_residual": 1.088280289077822e-102,
+      "fast_fit_residual": 1.1180226993339541e-14,
+      "mp24_fit_residual": 7.616310734005033e-25,
+      "fast_residual_error": 1.1180226993339541e-14,
+      "fast_projection_error": 1.6335753826937261e-15,
+      "mp24_residual_error": 7.616310734005033e-25,
+      "max_residual_error": 1.1180226993339541e-14,
+      "sharded_row_residual_error": 1.5969882559163466e-15,
+      "variant_max_residual_drift": 6.6626148491164595e-15
+    },
+    {
+      "id": "PR-049",
+      "kind": "full-robust",
+      "shape": [
+        15,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 1.0,
+      "reference_fit_residual": 3.960060006685269e-103,
+      "fast_fit_residual": 8.513318722283364e-15,
+      "mp24_fit_residual": 8.435766511455967e-25,
+      "fast_residual_error": 8.513318722283364e-15,
+      "fast_projection_error": 5.138980615785151e-15,
+      "mp24_residual_error": 8.435766511455967e-25,
+      "max_residual_error": 8.513318722283364e-15,
+      "sharded_row_residual_error": 1.0489088882762554e-16,
+      "variant_max_residual_drift": 3.750992502345876e-15
+    },
+    {
+      "id": "PR-050",
+      "kind": "full-robust",
+      "shape": [
+        17,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1.0,
+      "reference_fit_residual": 7.427666013855946e-103,
+      "fast_fit_residual": 2.4058817286099443e-14,
+      "mp24_fit_residual": 1.0873229749936778e-24,
+      "fast_residual_error": 2.4058817286099443e-14,
+      "fast_projection_error": 4.497431116530025e-15,
+      "mp24_residual_error": 1.0873229749936778e-24,
+      "max_residual_error": 2.4058817286099443e-14,
+      "sharded_row_residual_error": 2.8448577939131175e-16,
+      "variant_max_residual_drift": 1.4758364898839083e-14
+    },
+    {
+      "id": "PR-051",
+      "kind": "full-robust",
+      "shape": [
+        19,
+        8
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 8,
+      "separation": 1.0,
+      "reference_fit_residual": 1.5992861141841547e-102,
+      "fast_fit_residual": 3.8893475230679897e-14,
+      "mp24_fit_residual": 2.108639116116307e-24,
+      "fast_residual_error": 3.8893475230679897e-14,
+      "fast_projection_error": 9.588746897962336e-15,
+      "mp24_residual_error": 2.108639116116307e-24,
+      "max_residual_error": 3.8893475230679897e-14,
+      "sharded_row_residual_error": 4.948387177041466e-15,
+      "variant_max_residual_drift": 2.042669142470235e-14
+    },
+    {
+      "id": "PR-052",
+      "kind": "full-robust",
+      "shape": [
+        21,
+        9
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 9,
+      "separation": 1.0,
+      "reference_fit_residual": 2.552011157770825e-102,
+      "fast_fit_residual": 4.4011906943123865e-14,
+      "mp24_fit_residual": 1.886603696276792e-24,
+      "fast_residual_error": 4.4011906943123865e-14,
+      "fast_projection_error": 8.992121150493565e-15,
+      "mp24_residual_error": 1.886603696276792e-24,
+      "max_residual_error": 4.4011906943123865e-14,
+      "sharded_row_residual_error": 4.816159560047719e-15,
+      "variant_max_residual_drift": 2.4111952811997132e-14
+    },
+    {
+      "id": "PR-053",
+      "kind": "full-robust",
+      "shape": [
+        23,
+        10
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 10,
+      "separation": 1.0,
+      "reference_fit_residual": 3.9180474421542916e-102,
+      "fast_fit_residual": 3.168678436031769e-14,
+      "mp24_fit_residual": 2.8856050750246037e-24,
+      "fast_residual_error": 3.168678436031769e-14,
+      "fast_projection_error": 8.413265787293642e-15,
+      "mp24_residual_error": 2.8856050750246037e-24,
+      "max_residual_error": 3.168678436031769e-14,
+      "sharded_row_residual_error": 1.909133805435731e-15,
+      "variant_max_residual_drift": 2.064184375197166e-14
+    },
+    {
+      "id": "PR-054",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        11
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 11,
+      "separation": 1.0,
+      "reference_fit_residual": 2.2675467567096697e-102,
+      "fast_fit_residual": 5.613031131073093e-14,
+      "mp24_fit_residual": 4.368959563081374e-24,
+      "fast_residual_error": 5.613031131073093e-14,
+      "fast_projection_error": 1.3870736100019128e-14,
+      "mp24_residual_error": 4.368959563081374e-24,
+      "max_residual_error": 5.613031131073093e-14,
+      "sharded_row_residual_error": 1.5146449107410966e-15,
+      "variant_max_residual_drift": 1.3813563014555003e-14
+    },
+    {
+      "id": "PR-055",
+      "kind": "full-robust",
+      "shape": [
+        16,
+        12
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 12,
+      "separation": 1.0,
+      "reference_fit_residual": 4.1917712161662696e-102,
+      "fast_fit_residual": 3.480243724662621e-14,
+      "mp24_fit_residual": 1.9023998619023166e-24,
+      "fast_residual_error": 3.480243724662621e-14,
+      "fast_projection_error": 4.440892098500626e-15,
+      "mp24_residual_error": 1.9023998619023166e-24,
+      "max_residual_error": 3.480243724662621e-14,
+      "sharded_row_residual_error": 1.2581199906127237e-14,
+      "variant_max_residual_drift": 8.930768269415525e-15
+    },
+    {
+      "id": "PR-056",
+      "kind": "full-robust",
+      "shape": [
+        18,
+        13
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 13,
+      "separation": 1.0,
+      "reference_fit_residual": 4.2160815229967754e-102,
+      "fast_fit_residual": 8.834696945273786e-14,
+      "mp24_fit_residual": 2.4829718710177e-24,
+      "fast_residual_error": 8.834696945273786e-14,
+      "fast_projection_error": 1.4908542569075324e-14,
+      "mp24_residual_error": 2.4829718710177e-24,
+      "max_residual_error": 8.834696945273786e-14,
+      "sharded_row_residual_error": 1.4412433338744732e-14,
+      "variant_max_residual_drift": 1.9919753354614187e-14
+    },
+    {
+      "id": "PR-057",
+      "kind": "full-robust",
+      "shape": [
+        20,
+        14
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 14,
+      "separation": 1.0,
+      "reference_fit_residual": 4.346140525449666e-102,
+      "fast_fit_residual": 4.8964734655780014e-14,
+      "mp24_fit_residual": 2.343226278976166e-24,
+      "fast_residual_error": 4.8964734655780014e-14,
+      "fast_projection_error": 5.7464226022015525e-15,
+      "mp24_residual_error": 2.343226278976166e-24,
+      "max_residual_error": 4.8964734655780014e-14,
+      "sharded_row_residual_error": 3.146687803852457e-15,
+      "variant_max_residual_drift": 1.3712171427651998e-14
+    },
+    {
+      "id": "PR-058",
+      "kind": "full-robust",
+      "shape": [
+        22,
+        15
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 15,
+      "separation": 1.0,
+      "reference_fit_residual": 5.948866136335856e-102,
+      "fast_fit_residual": 8.333277861311104e-14,
+      "mp24_fit_residual": 1.3069956666991006e-24,
+      "fast_residual_error": 8.333277861311104e-14,
+      "fast_projection_error": 7.254991041216068e-15,
+      "mp24_residual_error": 1.3069956666991006e-24,
+      "max_residual_error": 8.333277861311104e-14,
+      "sharded_row_residual_error": 3.5148143153040247e-16,
+      "variant_max_residual_drift": 3.2799486550496177e-14
+    },
+    {
+      "id": "PR-059",
+      "kind": "full-robust",
+      "shape": [
+        24,
+        16
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 16,
+      "separation": 1.0,
+      "reference_fit_residual": 6.3140118961292625e-102,
+      "fast_fit_residual": 1.0375353445857123e-13,
+      "mp24_fit_residual": 2.01281998448054e-24,
+      "fast_residual_error": 1.0375353445857123e-13,
+      "fast_projection_error": 1.3196046840766142e-14,
+      "mp24_residual_error": 2.01281998448054e-24,
+      "max_residual_error": 1.0375353445857123e-13,
+      "sharded_row_residual_error": 1.0316996045762577e-16,
+      "variant_max_residual_drift": 4.8891776355050134e-14
+    },
+    {
+      "id": "PR-060",
+      "kind": "full-robust",
+      "shape": [
+        11,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1.0,
+      "reference_fit_residual": 0.0,
+      "fast_fit_residual": 0.0,
+      "mp24_fit_residual": 3.8496408938441416e-25,
+      "fast_residual_error": 0.0,
+      "fast_projection_error": 1.1102230246251565e-15,
+      "mp24_residual_error": 3.8496408938441416e-25,
+      "max_residual_error": 1.1102230246251565e-15,
+      "sharded_row_residual_error": 0.0,
+      "variant_max_residual_drift": 1.5543122344752192e-15
+    },
+    {
+      "id": "PR-061",
+      "kind": "full-robust",
+      "shape": [
+        13,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1.0,
+      "reference_fit_residual": 2.2192782481320805e-103,
+      "fast_fit_residual": 9.262214823830477e-15,
+      "mp24_fit_residual": 1.5192562315303546e-24,
+      "fast_residual_error": 9.262214823830477e-15,
+      "fast_projection_error": 2.24254058397701e-15,
+      "mp24_residual_error": 1.5192562315303546e-24,
+      "max_residual_error": 9.262214823830477e-15,
+      "sharded_row_residual_error": 3.14065189412604e-16,
+      "variant_max_residual_drift": 1.0465644416043184e-15
+    },
+    {
+      "id": "PR-062",
+      "kind": "full-robust",
+      "shape": [
+        15,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1.0,
+      "reference_fit_residual": 4.635921064179602e-103,
+      "fast_fit_residual": 1.2755491433176288e-14,
+      "mp24_fit_residual": 9.29889230430894e-25,
+      "fast_residual_error": 1.2755491433176288e-14,
+      "fast_projection_error": 4.39205126597841e-15,
+      "mp24_residual_error": 9.29889230430894e-25,
+      "max_residual_error": 1.2755491433176288e-14,
+      "sharded_row_residual_error": 1.4796286937719694e-15,
+      "variant_max_residual_drift": 6.420406701847198e-15
+    },
+    {
+      "id": "PR-063",
+      "kind": "full-robust",
+      "shape": [
+        48,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1.0,
+      "reference_fit_residual": 1.2112169528472896e-102,
+      "fast_fit_residual": 9.74975584715494e-15,
+      "mp24_fit_residual": 2.1696762195596424e-24,
+      "fast_residual_error": 9.74975584715494e-15,
+      "fast_projection_error": 6.505944815763881e-15,
+      "mp24_residual_error": 2.1696762195596424e-24,
+      "max_residual_error": 9.74975584715494e-15,
+      "sharded_row_residual_error": 2.199462698214593e-15,
+      "variant_max_residual_drift": 5.646760058039781e-15
+    },
+    {
+      "id": "PR-064",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        10,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 0.0001,
+      "reference_fit_residual": 2.1067787025837896e-103,
+      "fast_fit_residual": 0.0,
+      "mp24_fit_residual": 7.1071463441030625e-25,
+      "fast_residual_error": 2.1067787025837896e-103,
+      "fast_projection_error": 2.1067787025837896e-103,
+      "mp24_residual_error": 7.1071463441030625e-25,
+      "max_residual_error": 7.1071463441030625e-25,
+      "sharded_row_residual_error": 0.0,
+      "variant_max_residual_drift": 3.9968028886505635e-15
+    },
+    {
+      "id": "PR-065",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        12,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1e-06,
+      "reference_fit_residual": 7.566586882990748e-101,
+      "fast_fit_residual": 1.9805582170720156e-14,
+      "mp24_fit_residual": 2.266310301698827e-24,
+      "fast_residual_error": 1.9805582170720156e-14,
+      "fast_projection_error": 2.7217452008024307e-15,
+      "mp24_residual_error": 2.266310301698827e-24,
+      "max_residual_error": 1.9805582170720156e-14,
+      "sharded_row_residual_error": 9.069902962229167e-16,
+      "variant_max_residual_drift": 1.7758432064111795e-14
+    },
+    {
+      "id": "PR-066",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        14,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1e-08,
+      "reference_fit_residual": 5.414481654647364e-101,
+      "fast_fit_residual": 1.6250267321577627e-14,
+      "mp24_fit_residual": 1.1666346347613229e-24,
+      "fast_residual_error": 1.6250267321577627e-14,
+      "fast_projection_error": 6.823131199067169e-15,
+      "mp24_residual_error": 1.1666346347613229e-24,
+      "max_residual_error": 1.6250267321577627e-14,
+      "sharded_row_residual_error": 1.816032784841331e-15,
+      "variant_max_residual_drift": 1.3777520053912036e-14
+    },
+    {
+      "id": "PR-067",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        16,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1e-10,
+      "reference_fit_residual": 1.1780564768909048e-100,
+      "fast_fit_residual": 1.0329251542640534e-14,
+      "mp24_fit_residual": 3.0274371160957984e-24,
+      "fast_residual_error": 1.0329251542640534e-14,
+      "fast_projection_error": 4.46890625895396e-15,
+      "mp24_residual_error": 3.0274371160957984e-24,
+      "max_residual_error": 1.0329251542640534e-14,
+      "sharded_row_residual_error": 2.2393361373857163e-15,
+      "variant_max_residual_drift": 4.047172114441401e-15
+    },
+    {
+      "id": "PR-068",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        18,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 0.0001,
+      "reference_fit_residual": 6.158545138736626e-101,
+      "fast_fit_residual": 2.5386989338615116e-14,
+      "mp24_fit_residual": 1.793215601484285e-24,
+      "fast_residual_error": 2.5386989338615116e-14,
+      "fast_projection_error": 5.617333549722722e-15,
+      "mp24_residual_error": 1.793215601484285e-24,
+      "max_residual_error": 2.5386989338615116e-14,
+      "sharded_row_residual_error": 1.3051751535430825e-15,
+      "variant_max_residual_drift": 1.3932844704485096e-14
+    },
+    {
+      "id": "PR-069",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        20,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1e-06,
+      "reference_fit_residual": 8.84472048510853e-103,
+      "fast_fit_residual": 2.4432708833411167e-14,
+      "mp24_fit_residual": 2.3389642638898363e-24,
+      "fast_residual_error": 2.4432708833411167e-14,
+      "fast_projection_error": 8.061262792611116e-15,
+      "mp24_residual_error": 2.3389642638898363e-24,
+      "max_residual_error": 2.4432708833411167e-14,
+      "sharded_row_residual_error": 1.5151791101673029e-15,
+      "variant_max_residual_drift": 1.5383016502972888e-14
+    },
+    {
+      "id": "PR-070",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        16,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1e-08,
+      "reference_fit_residual": 1.4038204683572522e-103,
+      "fast_fit_residual": 4.002966042486721e-16,
+      "mp24_fit_residual": 3.525511928791403e-25,
+      "fast_residual_error": 4.002966042486721e-16,
+      "fast_projection_error": 3.7581383667382843e-16,
+      "mp24_residual_error": 3.525511928791403e-25,
+      "max_residual_error": 4.002966042486721e-16,
+      "sharded_row_residual_error": 4.379260560139052e-17,
+      "variant_max_residual_drift": 1.4307301151602228e-15
+    },
+    {
+      "id": "PR-071",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        18,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1e-10,
+      "reference_fit_residual": 8.000431873183273e-101,
+      "fast_fit_residual": 5.824175385795272e-15,
+      "mp24_fit_residual": 1.9414757673186628e-24,
+      "fast_residual_error": 5.824175385795272e-15,
+      "fast_projection_error": 2.161418114595165e-15,
+      "mp24_residual_error": 1.9414757673186628e-24,
+      "max_residual_error": 5.824175385795272e-15,
+      "sharded_row_residual_error": 1.2090649384747184e-15,
+      "variant_max_residual_drift": 6.450694588962638e-15
+    },
+    {
+      "id": "PR-072",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        20,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 0.0001,
+      "reference_fit_residual": 2.0008868248407415e-100,
+      "fast_fit_residual": 1.8725615406996366e-14,
+      "mp24_fit_residual": 1.5283203574269936e-24,
+      "fast_residual_error": 1.8725615406996366e-14,
+      "fast_projection_error": 7.150387920919873e-15,
+      "mp24_residual_error": 1.5283203574269936e-24,
+      "max_residual_error": 1.8725615406996366e-14,
+      "sharded_row_residual_error": 3.72176535802656e-15,
+      "variant_max_residual_drift": 5.182714666612671e-15
+    },
+    {
+      "id": "PR-073",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        22,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1e-06,
+      "reference_fit_residual": 1.6486352529322491e-100,
+      "fast_fit_residual": 2.5834820602729107e-14,
+      "mp24_fit_residual": 3.161074346843693e-24,
+      "fast_residual_error": 2.5834820602729107e-14,
+      "fast_projection_error": 8.577505777526671e-15,
+      "mp24_residual_error": 3.161074346843693e-24,
+      "max_residual_error": 2.5834820602729107e-14,
+      "sharded_row_residual_error": 4.0164664382659135e-15,
+      "variant_max_residual_drift": 1.733309251716467e-14
+    },
+    {
+      "id": "PR-074",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        24,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 1e-08,
+      "reference_fit_residual": 2.0620577014212097e-100,
+      "fast_fit_residual": 1.1934768418321696e-14,
+      "mp24_fit_residual": 3.1462070012148395e-24,
+      "fast_residual_error": 1.1934768418321696e-14,
+      "fast_projection_error": 6.825879419870839e-15,
+      "mp24_residual_error": 3.1462070012148395e-24,
+      "max_residual_error": 1.1934768418321696e-14,
+      "sharded_row_residual_error": 2.3573567813990084e-16,
+      "variant_max_residual_drift": 4.965962962745501e-15
+    },
+    {
+      "id": "PR-075",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        26,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1e-10,
+      "reference_fit_residual": 1.1925099221072865e-100,
+      "fast_fit_residual": 1.4235500949166122e-14,
+      "mp24_fit_residual": 1.9063255694944826e-24,
+      "fast_residual_error": 1.4235500949166122e-14,
+      "fast_projection_error": 6.044063380491374e-15,
+      "mp24_residual_error": 1.9063255694944826e-24,
+      "max_residual_error": 1.4235500949166122e-14,
+      "sharded_row_residual_error": 6.242988052239826e-16,
+      "variant_max_residual_drift": 1.1267745021132938e-14
+    },
+    {
+      "id": "PR-076",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        22,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 0.0001,
+      "reference_fit_residual": 3.0709441151226057e-103,
+      "fast_fit_residual": 4.9848890172662694e-15,
+      "mp24_fit_residual": 1.9894240806611856e-24,
+      "fast_residual_error": 4.9848890172662694e-15,
+      "fast_projection_error": 6.473402975227101e-15,
+      "mp24_residual_error": 1.9894240806611856e-24,
+      "max_residual_error": 6.473402975227101e-15,
+      "sharded_row_residual_error": 2.5525122394710223e-15,
+      "variant_max_residual_drift": 2.2835998114805656e-15
+    },
+    {
+      "id": "PR-077",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        24,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1e-06,
+      "reference_fit_residual": 9.340157214243121e-101,
+      "fast_fit_residual": 1.6172714487288203e-14,
+      "mp24_fit_residual": 1.9096205752777686e-24,
+      "fast_residual_error": 1.6172714487288203e-14,
+      "fast_projection_error": 5.804035306859015e-15,
+      "mp24_residual_error": 1.9096205752777686e-24,
+      "max_residual_error": 1.6172714487288203e-14,
+      "sharded_row_residual_error": 6.693025564566178e-17,
+      "variant_max_residual_drift": 7.541489097066413e-15
+    },
+    {
+      "id": "PR-078",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        26,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1e-08,
+      "reference_fit_residual": 8.075583266253229e-104,
+      "fast_fit_residual": 2.010699415441723e-15,
+      "mp24_fit_residual": 1.2469932284616365e-24,
+      "fast_residual_error": 2.010699415441723e-15,
+      "fast_projection_error": 2.703686385382798e-15,
+      "mp24_residual_error": 1.2469932284616365e-24,
+      "max_residual_error": 2.703686385382798e-15,
+      "sharded_row_residual_error": 8.406519789598518e-17,
+      "variant_max_residual_drift": 1.5385431206845465e-15
+    },
+    {
+      "id": "PR-079",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        28,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1e-10,
+      "reference_fit_residual": 2.4559097156474036e-100,
+      "fast_fit_residual": 1.8057087219172518e-14,
+      "mp24_fit_residual": 4.176926195935474e-24,
+      "fast_residual_error": 1.8057087219172518e-14,
+      "fast_projection_error": 8.370457634133864e-15,
+      "mp24_residual_error": 4.176926195935474e-24,
+      "max_residual_error": 1.8057087219172518e-14,
+      "sharded_row_residual_error": 7.735520927798186e-16,
+      "variant_max_residual_drift": 3.2398725455463436e-15
+    },
+    {
+      "id": "PR-080",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        30,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 0.0001,
+      "reference_fit_residual": 1.5742122632081966e-100,
+      "fast_fit_residual": 2.3445428968549845e-14,
+      "mp24_fit_residual": 3.562947052611878e-24,
+      "fast_residual_error": 2.3445428968549845e-14,
+      "fast_projection_error": 7.178774534967052e-15,
+      "mp24_residual_error": 3.562947052611878e-24,
+      "max_residual_error": 2.3445428968549845e-14,
+      "sharded_row_residual_error": 1.4196013846785236e-15,
+      "variant_max_residual_drift": 1.0961465952434885e-14
+    },
+    {
+      "id": "PR-081",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        32,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1e-06,
+      "reference_fit_residual": 1.7739803327242922e-100,
+      "fast_fit_residual": 1.4673750655189314e-14,
+      "mp24_fit_residual": 3.197592196770149e-24,
+      "fast_residual_error": 1.4673750655189314e-14,
+      "fast_projection_error": 1.1058324313967224e-14,
+      "mp24_residual_error": 3.197592196770149e-24,
+      "max_residual_error": 1.4673750655189314e-14,
+      "sharded_row_residual_error": 3.0931558865804054e-15,
+      "variant_max_residual_drift": 9.508731636785e-15
+    },
+    {
+      "id": "PR-082",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        10,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1e-08,
+      "reference_fit_residual": 1.553373143653944e-101,
+      "fast_fit_residual": 3.3232593448441795e-15,
+      "mp24_fit_residual": 4.900973104239005e-25,
+      "fast_residual_error": 3.3232593448441795e-15,
+      "fast_projection_error": 2.09541936574243e-15,
+      "mp24_residual_error": 4.900973104239005e-25,
+      "max_residual_error": 3.3232593448441795e-15,
+      "sharded_row_residual_error": 2.9540664014001533e-17,
+      "variant_max_residual_drift": 2.9540664014001533e-17
+    },
+    {
+      "id": "PR-083",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        12,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1e-10,
+      "reference_fit_residual": 6.279998457557282e-101,
+      "fast_fit_residual": 1.1791383911365253e-14,
+      "mp24_fit_residual": 9.88362873664667e-25,
+      "fast_residual_error": 1.1791383911365253e-14,
+      "fast_projection_error": 6.1233605888667225e-15,
+      "mp24_residual_error": 9.88362873664667e-25,
+      "max_residual_error": 1.1791383911365253e-14,
+      "sharded_row_residual_error": 8.682336370772511e-16,
+      "variant_max_residual_drift": 5.929238128148127e-15
+    },
+    {
+      "id": "PR-084",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        14,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 0.0001,
+      "reference_fit_residual": 1.1016876292450542e-101,
+      "fast_fit_residual": 1.5474772649094182e-14,
+      "mp24_fit_residual": 8.692058797943669e-25,
+      "fast_residual_error": 1.5474772649094182e-14,
+      "fast_projection_error": 7.63842379254232e-15,
+      "mp24_residual_error": 8.692058797943669e-25,
+      "max_residual_error": 1.5474772649094182e-14,
+      "sharded_row_residual_error": 1.5218335559462149e-16,
+      "variant_max_residual_drift": 2.7405581138551033e-15
+    },
+    {
+      "id": "PR-085",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        16,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1e-06,
+      "reference_fit_residual": 7.916364919788327e-101,
+      "fast_fit_residual": 9.912743641726658e-15,
+      "mp24_fit_residual": 2.00792432760061e-24,
+      "fast_residual_error": 9.912743641726658e-15,
+      "fast_projection_error": 3.493235195007277e-15,
+      "mp24_residual_error": 2.00792432760061e-24,
+      "max_residual_error": 9.912743641726658e-15,
+      "sharded_row_residual_error": 4.961364147286382e-17,
+      "variant_max_residual_drift": 1.4928481028348217e-14
+    },
+    {
+      "id": "PR-086",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        18,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 1e-08,
+      "reference_fit_residual": 5.849067270290246e-101,
+      "fast_fit_residual": 1.4628004667117093e-14,
+      "mp24_fit_residual": 1.848381281615977e-24,
+      "fast_residual_error": 1.4628004667117093e-14,
+      "fast_projection_error": 6.636297512043859e-15,
+      "mp24_residual_error": 1.848381281615977e-24,
+      "max_residual_error": 1.4628004667117093e-14,
+      "sharded_row_residual_error": 1.780080927559144e-15,
+      "variant_max_residual_drift": 4.911920566285662e-15
+    },
+    {
+      "id": "PR-087",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        20,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1e-10,
+      "reference_fit_residual": 2.4440293527626915e-100,
+      "fast_fit_residual": 4.1297311937718797e-14,
+      "mp24_fit_residual": 3.277217561784916e-24,
+      "fast_residual_error": 4.1297311937718797e-14,
+      "fast_projection_error": 1.306105549923297e-14,
+      "mp24_residual_error": 3.277217561784916e-24,
+      "max_residual_error": 4.1297311937718797e-14,
+      "sharded_row_residual_error": 1.102162061206391e-15,
+      "variant_max_residual_drift": 2.3537907368063996e-14
+    },
+    {
+      "id": "PR-088",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        16,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 0.0001,
+      "reference_fit_residual": 1.6491870924031218e-100,
+      "fast_fit_residual": 6.4047456679787536e-15,
+      "mp24_fit_residual": 1.594724363890947e-24,
+      "fast_residual_error": 6.4047456679787536e-15,
+      "fast_projection_error": 6.7511077356699e-15,
+      "mp24_residual_error": 1.594724363890947e-24,
+      "max_residual_error": 6.7511077356699e-15,
+      "sharded_row_residual_error": 0.0,
+      "variant_max_residual_drift": 9.383859275138916e-15
+    },
+    {
+      "id": "PR-089",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        18,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1e-06,
+      "reference_fit_residual": 7.373496642298288e-101,
+      "fast_fit_residual": 1.5517725069052932e-14,
+      "mp24_fit_residual": 2.1509360193416507e-24,
+      "fast_residual_error": 1.5517725069052932e-14,
+      "fast_projection_error": 2.7976596891923905e-15,
+      "mp24_residual_error": 2.1509360193416507e-24,
+      "max_residual_error": 1.5517725069052932e-14,
+      "sharded_row_residual_error": 2.11135349241383e-16,
+      "variant_max_residual_drift": 3.54710281059448e-15
+    },
+    {
+      "id": "PR-090",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        20,
+        4
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 4,
+      "separation": 1e-08,
+      "reference_fit_residual": 2.0100699214856785e-100,
+      "fast_fit_residual": 1.116422962075395e-14,
+      "mp24_fit_residual": 4.399330819607016e-24,
+      "fast_residual_error": 1.116422962075395e-14,
+      "fast_projection_error": 1.2454307507408088e-14,
+      "mp24_residual_error": 4.399330819607016e-24,
+      "max_residual_error": 1.2454307507408088e-14,
+      "sharded_row_residual_error": 1.1747393275680822e-15,
+      "variant_max_residual_drift": 1.805912554194665e-15
+    },
+    {
+      "id": "PR-091",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        22,
+        5
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 5,
+      "separation": 1e-10,
+      "reference_fit_residual": 1.393985783864728e-100,
+      "fast_fit_residual": 1.356472654139408e-14,
+      "mp24_fit_residual": 1.7895372165059817e-24,
+      "fast_residual_error": 1.356472654139408e-14,
+      "fast_projection_error": 7.771957670484686e-15,
+      "mp24_residual_error": 1.7895372165059817e-24,
+      "max_residual_error": 1.356472654139408e-14,
+      "sharded_row_residual_error": 8.254085386013666e-16,
+      "variant_max_residual_drift": 5.796338082427356e-15
+    },
+    {
+      "id": "PR-092",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        24,
+        6
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 6,
+      "separation": 0.0001,
+      "reference_fit_residual": 2.2111352947267805e-100,
+      "fast_fit_residual": 2.1958853073791068e-14,
+      "mp24_fit_residual": 3.167722762164449e-24,
+      "fast_residual_error": 2.1958853073791068e-14,
+      "fast_projection_error": 1.520967556616641e-14,
+      "mp24_residual_error": 3.167722762164449e-24,
+      "max_residual_error": 2.1958853073791068e-14,
+      "sharded_row_residual_error": 3.3681805664488954e-18,
+      "variant_max_residual_drift": 4.1179201219191736e-15
+    },
+    {
+      "id": "PR-093",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        26,
+        7
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 7,
+      "separation": 1e-06,
+      "reference_fit_residual": 2.642677523282224e-100,
+      "fast_fit_residual": 3.3012290750004426e-14,
+      "mp24_fit_residual": 3.196159150016921e-24,
+      "fast_residual_error": 3.3012290750004426e-14,
+      "fast_projection_error": 9.614022180337772e-15,
+      "mp24_residual_error": 3.196159150016921e-24,
+      "max_residual_error": 3.3012290750004426e-14,
+      "sharded_row_residual_error": 2.2030269843737103e-16,
+      "variant_max_residual_drift": 1.6537538697162953e-14
+    },
+    {
+      "id": "PR-094",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        22,
+        2
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 2,
+      "separation": 1e-08,
+      "reference_fit_residual": 0.0,
+      "fast_fit_residual": 9.61481343191782e-16,
+      "mp24_fit_residual": 4.15633764710397e-25,
+      "fast_residual_error": 9.61481343191782e-16,
+      "fast_projection_error": 1.178057655861245e-15,
+      "mp24_residual_error": 4.15633764710397e-25,
+      "max_residual_error": 1.178057655861245e-15,
+      "sharded_row_residual_error": 9.61481343191782e-16,
+      "variant_max_residual_drift": 2.6633585777685186e-15
+    },
+    {
+      "id": "PR-095",
+      "kind": "full-near-distinguishable",
+      "shape": [
+        24,
+        3
+      ],
+      "expected_status": "confirmed",
+      "fast_status": "confirmed",
+      "mp24_status": "confirmed",
+      "effective_rank": 3,
+      "separation": 1e-10,
+      "reference_fit_residual": 1.1205877970360946e-100,
+      "fast_fit_residual": 5.466086971979665e-15,
+      "mp24_fit_residual": 2.14689474101773e-24,
+      "fast_residual_error": 5.466086971979665e-15,
+      "fast_projection_error": 3.996899261015124e-15,
+      "mp24_residual_error": 2.14689474101773e-24,
+      "max_residual_error": 5.466086971979665e-15,
+      "sharded_row_residual_error": 1.1036026638752898e-15,
+      "variant_max_residual_drift": 3.120036529533249e-15
+    },
+    {
+      "id": "PR-096",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        9,
+        3
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 2,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-097",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        11,
+        4
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 3,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-098",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        13,
+        5
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 4,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-099",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        15,
+        6
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 5,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-100",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        17,
+        7
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 6,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-101",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        19,
+        8
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 7,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-102",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        21,
+        9
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 8,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-103",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        23,
+        10
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 9,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-104",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        17,
+        3
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 2,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-105",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        19,
+        4
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 3,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-106",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        21,
+        5
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 4,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-107",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        23,
+        6
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 5,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-108",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        25,
+        7
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 6,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-109",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        27,
+        8
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 7,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-110",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        29,
+        9
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 8,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-111",
+      "kind": "pending-exact-dependency",
+      "shape": [
+        31,
+        10
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 9,
+      "separation": 0.0,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-112",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        12,
+        2
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 1,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-113",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        14,
+        3
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 2,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-114",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        16,
+        4
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 3,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-115",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        18,
+        5
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 4,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-116",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        20,
+        6
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 5,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-117",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        17,
+        2
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 1,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-118",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        19,
+        3
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 2,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-119",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        21,
+        4
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 3,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-120",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        23,
+        5
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 4,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-121",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        25,
+        6
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 5,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-122",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        22,
+        2
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 1,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-123",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        24,
+        3
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 2,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-124",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        26,
+        4
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 3,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-125",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        28,
+        5
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 4,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-126",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        30,
+        6
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 5,
+      "separation": 1e-24,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    },
+    {
+      "id": "PR-127",
+      "kind": "pending-near-unidentifiable",
+      "shape": [
+        27,
+        2
+      ],
+      "expected_status": "pending",
+      "fast_status": "pending",
+      "mp24_status": "pending",
+      "effective_rank": 1,
+      "separation": 1e-25,
+      "fast_fit_residual": null,
+      "mp24_fit_residual": null,
+      "variant_max_residual_drift": 0.0
+    }
+  ]
+}

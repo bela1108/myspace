@@ -186,6 +186,9 @@ svd_c = mp.svd_c
 svd = mp.svd
 gauss_quadrature = mp.gauss_quadrature
 rank = mp.rank
+rank_profile = mp.rank_profile
+projection_audit = mp.projection_audit
+projection_audit_batch = mp.projection_audit_batch
 
 expm = mp.expm
 sqrtm = mp.sqrtm

@@ -369,7 +369,10 @@ class LinearAlgebraMethods:
         p = []
         for j in range(n - 1):
             s = ctx.fsum(abs(A[i,j])**2 for i in range(j, m))
-            if not abs(s) > ctx.eps:
+            tail_norm = ctx.sqrt(s)
+            matrix_scale = ctx.norm(A, 2) or ctx.one
+            singular_tol = (16 * max(m, n) * ctx.eps * matrix_scale)
+            if tail_norm <= singular_tol:
                 raise ValueError('matrix is numerically singular')
             sign = ctx.sign(ctx.re(A[j,j]))
             if sign == 0:
@@ -884,7 +887,7 @@ class LinearAlgebraMethods:
         # END OF FUNCTION QR
         # ------------------
 
-    def rank(ctx, A, iszerofunc=None):
+    def rank(ctx, A, iszerofunc=None, *, rtol=None):
         """
         Calculate the rank of a matrix.
 
@@ -897,6 +900,11 @@ class LinearAlgebraMethods:
 
         The argument 'iszerofunc' allows for the provision
         of a custom function to enable zero detection customization.
+
+        The optional keyword ``rtol`` selects a scale-relative cutoff,
+        ``rtol * max(singular values)``, instead of the absolute ``ctx.eps``
+        cutoff. This is useful when columns represent fields in different
+        units or when matrix entries span several orders of magnitude.
 
         **Examples**
 
@@ -958,7 +966,218 @@ class LinearAlgebraMethods:
         3
 
         """
+        singular_values = list(ctx.svd(A, compute_uv=False))
+
+        if iszerofunc is None and rtol is not None:
+            scale = max((ctx.absmin(value) for value in singular_values),
+                        default=ctx.zero)
+            cutoff = ctx.convert(rtol) * scale
+            return sum(ctx.absmin(value) > cutoff for value in singular_values)
+
         if iszerofunc is None:
             iszerofunc = lambda v: ctx.absmin(v) < ctx.eps
 
-        return sum(1 for v in ctx.svd_r(A, compute_uv=False) if not iszerofunc(v))
+        return sum(1 for v in singular_values if not iszerofunc(v))
+
+    def _column_normalization(ctx, A):
+        """Normalize columns by their Euclidean norms and record the scales."""
+        normalized = ctx.matrix(A.rows, A.cols)
+        scales = []
+        zero_columns = []
+        for j in range(A.cols):
+            column = [A[i, j] for i in range(A.rows)]
+            scale = ctx.norm(column, 2)
+            scales.append(scale)
+            if scale == 0:
+                zero_columns.append(j)
+                continue
+            for i in range(A.rows):
+                normalized[i, j] = A[i, j] / scale
+        return normalized, scales, zero_columns
+
+    def rank_profile(ctx, A, *, rtol=None, normalize_columns=True, safety=16):
+        """
+        Return singular-value rank evidence that is stable under column
+        permutations and invertible changes of column units.
+
+        By default each column is divided by its Euclidean norm before the SVD.
+        The rank cutoff is ``safety * max(rows, columns) * ctx.eps`` times
+        the largest normalized singular value. Directions below this cutoff
+        are reported as unresolved rather than counted as independently
+        distinguishable columns.
+
+        The returned dictionary contains the singular values, relative
+        singular values, column scales, cutoff, effective rank and a status
+        of ``full`` or ``unidentified``.
+        """
+        A = ctx.matrix(A)
+        if A.rows == 0 or A.cols == 0:
+            raise ValueError('matrix must be non-empty')
+        if A.rows < A.cols:
+            raise ValueError('rank profile requires at least as many rows as columns')
+
+        if normalize_columns:
+            normalized, scales, zero_columns = ctx._column_normalization(A)
+        else:
+            normalized = A
+            scales = [ctx.one for _ in range(A.cols)]
+            zero_columns = []
+
+        singular_values = [ctx.absmin(value)
+                          for value in ctx.svd(normalized, compute_uv=False)]
+        largest = max(singular_values, default=ctx.zero)
+        if rtol is None:
+            rtol = safety * max(A.rows, A.cols) * ctx.eps
+        cutoff = rtol * largest
+        effective_rank = sum(value > cutoff for value in singular_values)
+        relative_values = [value / largest if largest else ctx.zero
+                           for value in singular_values]
+
+        return {
+            'rows': A.rows,
+            'cols': A.cols,
+            'singular_values': singular_values,
+            'relative_singular_values': relative_values,
+            'column_scales': scales,
+            'zero_columns': zero_columns,
+            'rtol': rtol,
+            'rank_cutoff': cutoff,
+            'effective_rank': effective_rank,
+            'full_column_rank': effective_rank == A.cols,
+            'rank_status': 'full' if effective_rank == A.cols else 'unidentified',
+            'normalized_A': normalized,
+        }
+
+    def projection_audit(ctx, A, b, *, rtol=None, residual_tol=None, fast=False):
+        """
+        Audit a least-squares projection using both rank evidence and residuals.
+
+        Rank-unidentified groups return ``status='pending'`` even when a
+        particular fit has a small residual. For full-column-rank groups the
+        normalized system is solved by QR, the coefficient scale is restored,
+        and the explicit fit residual is compared with the QR projection
+        residual. ``fast=True`` uses the fixed-precision ``fp`` context for
+        the healthy machine-precision path.
+
+        Returned statuses are ``confirmed``, ``rejected`` and ``pending``.
+        ``review`` is used when finite residual evidence is internally
+        inconsistent.
+        """
+        audit_ctx = ctx
+        if fast and getattr(ctx, '_fp', None) is not None and ctx is not ctx._fp:
+            audit_ctx = ctx._fp
+
+        profile = audit_ctx.rank_profile(A, rtol=rtol)
+        report = {key: value for key, value in profile.items()
+                  if key != 'normalized_A'}
+        report['status'] = 'pending'
+        report['decision'] = 'rank_unidentifiable'
+        report['residual_tol'] = residual_tol
+        report['fit_residual'] = None
+        report['projection_residual'] = None
+        report['residual_consistency'] = None
+        report['fit_coefficients'] = None
+
+        if not profile['full_column_rank']:
+            report['reasons'] = [
+                f"effective rank {profile['effective_rank']} is below "
+                f"column count {profile['cols']}"
+            ]
+            return report
+
+        normalized_A = profile['normalized_A']
+        b_matrix = audit_ctx.matrix(b)
+        scales = profile['column_scales']
+        solver = 'qr'
+        try:
+            normalized_x, qr_residual = audit_ctx.qr_solve(normalized_A, b_matrix)
+        except (ValueError, ZeroDivisionError):
+            # The scale-aware rank profile has already established that the
+            # columns are distinguishable at the selected precision.  Use the
+            # SVD pseudoinverse as a stable fallback for the QR entry point.
+            solver = 'svd_pinv'
+            normalized_x = audit_ctx.pinv(normalized_A) * b_matrix
+            qr_residual = audit_ctx.norm(
+                audit_ctx.residual(normalized_A, normalized_x, b_matrix), 2)
+
+        x = audit_ctx.matrix(profile['cols'], 1)
+        for j in range(profile['cols']):
+            x[j, 0] = normalized_x[j, 0] / scales[j]
+
+        fit_residual = audit_ctx.norm(
+            audit_ctx.residual(normalized_A, normalized_x, b_matrix), 2)
+        residual_scale = max(audit_ctx.norm(b_matrix, 2),
+                            audit_ctx.norm(normalized_A * normalized_x, 2),
+                            audit_ctx.one)
+        if residual_tol is None:
+            residual_tol = (64 * max(profile['rows'], profile['cols'])
+                            * audit_ctx.eps * residual_scale)
+        consistency_tol = (128 * max(profile['rows'], profile['cols'])
+                           * audit_ctx.eps * residual_scale)
+        consistency = audit_ctx.absmin(fit_residual - qr_residual)
+
+        report.update({
+            'status': 'confirmed',
+            'decision': 'within_machine_tolerance',
+            'residual_tol': residual_tol,
+            'fit_residual': fit_residual,
+            'projection_residual': qr_residual,
+            'residual_consistency': consistency,
+            'consistency_tol': consistency_tol,
+            'fit_coefficients': x.tolist(),
+            'normalized_coefficients': normalized_x.tolist(),
+            'solver': solver,
+        })
+
+        if not (audit_ctx.isfinite(fit_residual)
+                and audit_ctx.isfinite(qr_residual)):
+            report['status'] = 'review'
+            report['decision'] = 'non_finite_residual'
+        elif fit_residual > residual_tol:
+            report['status'] = 'rejected'
+            report['decision'] = 'residual_above_tolerance'
+        elif consistency > consistency_tol:
+            report['status'] = 'review'
+            report['decision'] = 'residual_evidence_inconsistent'
+
+        return report
+
+    def projection_audit_batch(ctx, requests, *, chunk_size=64, **options):
+        """
+        Audit an iterable of ``(A, b)`` requests or ``{'id', 'A', 'b'}``
+        records. Chunk boundaries only control iteration and do not change
+        report identities or verdicts.
+        """
+        if not isinstance(chunk_size, int) or chunk_size < 1:
+            raise ValueError('chunk_size must be a positive integer')
+        items = list(requests)
+        reports = []
+        status_counts = {}
+
+        for start in range(0, len(items), chunk_size):
+            for offset, item in enumerate(items[start:start + chunk_size]):
+                request_index = start + offset
+                item_options = {}
+                if isinstance(item, dict):
+                    request_id = item.get('id', request_index)
+                    A = item['A']
+                    b = item['b']
+                    item_options = item.get('options', {})
+                else:
+                    request_id = request_index
+                    A, b = item
+
+                call_options = dict(options)
+                call_options.update(item_options)
+                report = ctx.projection_audit(A, b, **call_options)
+                report['request_id'] = request_id
+                reports.append(report)
+                status = report['status']
+                status_counts[status] = status_counts.get(status, 0) + 1
+
+        return {
+            'count': len(reports),
+            'chunk_size': chunk_size,
+            'status_counts': status_counts,
+            'reports': reports,
+        }

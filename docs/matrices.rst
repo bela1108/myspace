@@ -267,6 +267,15 @@ Determinant and Rank
 
 .. autofunction :: mpmath.rank
 
+Projection residual audit
+.........................
+
+.. autofunction :: mpmath.rank_profile
+
+.. autofunction :: mpmath.projection_audit
+
+.. autofunction :: mpmath.projection_audit_batch
+
 
 Decompositions
 ..............
