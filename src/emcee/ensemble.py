@@ -7,6 +7,11 @@ from typing import Dict, List, Optional, Union
 import numpy as np
 
 from .backends import Backend
+from .diagnostics import (
+    iter_sharded_scores,
+    record_from_result,
+    stream_scored_samples,
+)
 from .model import Model
 from .moves import StretchMove
 from .pbar import get_progress_bar
@@ -508,7 +513,10 @@ class EnsembleSampler(object):
                 raise IndexError
             log_prob = np.array([_scalar(l[0]) for l in results])
         except (IndexError, TypeError):
-            log_prob = np.array([_scalar(l) for l in results])
+            try:
+                log_prob = np.array([_scalar(l) for l in results])
+            except ValueError:
+                return _aggregate_diagnostic_results(results)
             blob = None
         else:
             # Get the blobs dtype
@@ -551,6 +559,95 @@ class EnsembleSampler(object):
             raise ValueError("Probability function returned NaN")
 
         return log_prob, blob
+
+    def _diagnostic_sample_pairs(self, coords, sample_ids):
+        if self.vectorize:
+            raise ValueError(
+                "diagnostic streaming requires per-sample log_prob calls; "
+                "vectorize=True returns one batch result"
+            )
+        coords = np.asarray(coords)
+        if coords.ndim != 2:
+            raise ValueError("coords must have shape (n_samples, ndim)")
+        if sample_ids is None:
+            sample_ids = range(coords.shape[0])
+        else:
+            sample_ids = tuple(sample_ids)
+            if len(sample_ids) != coords.shape[0]:
+                raise ValueError("sample_ids length must match coords")
+
+        return ((sample_id, row) for sample_id, row in zip(sample_ids, coords))
+
+    def _diagnostic_map_func(self, map_func):
+        if map_func is not None:
+            return map_func
+        if self.pool is not None:
+            return self.pool.map
+        return map
+
+    def iter_diagnostic_log_prob(
+        self,
+        coords,
+        sample_ids=None,
+        *,
+        map_func=None,
+        catch_errors=True,
+    ):
+        """Yield aligned ``DiagnosticRecord`` objects for one coordinate batch.
+
+        Unlike :meth:`compute_log_prob`, this path keeps each sample ID and
+        diagnostic list attached to its own record and consumes worker results
+        as a stream.  ``sample_ids`` defaults to ``0..nwalkers-1``.
+        """
+
+        samples = self._diagnostic_sample_pairs(coords, sample_ids)
+        mapper = self._diagnostic_map_func(map_func)
+        return stream_scored_samples(
+            samples,
+            self.log_prob_fn,
+            map_func=mapper,
+            catch_errors=catch_errors,
+        )
+
+    def compute_diagnostic_log_prob(
+        self,
+        coords,
+        sample_ids=None,
+        *,
+        map_func=None,
+        catch_errors=True,
+    ):
+        """Collect all records from :meth:`iter_diagnostic_log_prob`."""
+
+        return list(
+            self.iter_diagnostic_log_prob(
+                coords,
+                sample_ids,
+                map_func=map_func,
+                catch_errors=catch_errors,
+            )
+        )
+
+    def iter_sharded_diagnostic_log_prob(
+        self,
+        coords,
+        *,
+        shard_size,
+        sample_ids=None,
+        map_func=None,
+        catch_errors=True,
+    ):
+        """Score coordinate shards and yield records in original ID order."""
+
+        samples = self._diagnostic_sample_pairs(coords, sample_ids)
+        mapper = self._diagnostic_map_func(map_func)
+        return iter_sharded_scores(
+            samples,
+            self.log_prob_fn,
+            shard_size=shard_size,
+            map_func=mapper,
+            catch_errors=catch_errors,
+        )
 
     @property
     def acceptance_fraction(self):
@@ -711,3 +808,23 @@ def _scalar(fx):
         return float(fx)
     else:
         return float(fx)
+
+
+def _aggregate_diagnostic_results(results):
+    """Preserve numeric scores when optional diagnostic shapes are mixed."""
+
+    records = [
+        record_from_result(position, result, position)
+        for position, result in enumerate(results)
+    ]
+    log_prob = np.asarray(
+        [
+            np.nan if record.log_prob is None else record.log_prob
+            for record in records
+        ],
+        dtype=float,
+    )
+    blob = np.empty(len(records), dtype=object)
+    for position, record in enumerate(records):
+        blob[position] = record.diagnostics
+    return log_prob, blob

@@ -21,7 +21,24 @@ __description__ = "The Python ensemble sampling toolkit for MCMC"
 
 from .emcee_version import __version__  # isort:skip
 
-from . import autocorr, backends, moves
+from . import autocorr, backends, diagnostics, moves
+from .diagnostics import (
+    AlignedSample,
+    AlignmentReport,
+    DiagnosticRecord,
+    DiagnosticStatus,
+    Shard,
+    ShardResult,
+    align_records,
+    check_alignment,
+    iter_diagnostic_records,
+    iter_sharded_scores,
+    merge_shard_results,
+    merge_shards,
+    record_from_result,
+    score_diagnostic_batch,
+    stream_scored_samples,
+)
 from .ensemble import EnsembleSampler, walkers_independent
 from .state import State
 
@@ -32,5 +49,21 @@ __all__ = [
     "moves",
     "autocorr",
     "backends",
+    "diagnostics",
+    "DiagnosticRecord",
+    "DiagnosticStatus",
+    "AlignmentReport",
+    "AlignedSample",
+    "Shard",
+    "ShardResult",
+    "align_records",
+    "check_alignment",
+    "iter_diagnostic_records",
+    "iter_sharded_scores",
+    "merge_shard_results",
+    "merge_shards",
+    "record_from_result",
+    "score_diagnostic_batch",
+    "stream_scored_samples",
     "__version__",
 ]

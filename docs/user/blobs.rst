@@ -140,3 +140,86 @@ This will print
 
 and the ``blobs`` object will be a structured NumPy array with two columns
 called ``log_prior`` and ``mean``.
+
+
+Variable diagnostic lists and sample IDs
+----------------------------------------
+
+The blob arrays above assume that metadata can be represented with a stable
+shape.  If every ``log_prob`` result has a diagnostic list whose length varies,
+use the streaming helpers in :mod:`emcee.diagnostics` instead of padding the
+lists into one NumPy array.  Each output record keeps the original sample ID,
+scalar log probability, and that sample's own diagnostic list together.
+
+The worker result protocol distinguishes three successful/absent states:
+
+* a bare scalar (or ``(log_prob, None)``) means that no diagnostics were
+  attached;
+* ``(log_prob, [])`` means that scoring succeeded with an empty diagnostic
+  list;
+* ``(log_prob, [...])`` attaches a variable-length list to that one sample.
+
+A worker exception or a failed mapping becomes a ``failed`` record; other
+samples in the same batch are still consumed.
+
+.. code-block:: python
+
+    import emcee
+
+    samples = [
+        ("sample-000", coordinates[0]),
+        ("sample-001", coordinates[1]),
+    ]
+
+    def score_sample(position):
+        log_prob = evaluate(position)
+        diagnostics = collect_diagnostics(position)
+        return log_prob, diagnostics
+
+    for record in emcee.stream_scored_samples(samples, score_sample):
+        if not record.ok:
+            print(record.sample_id, record.error_type, record.error_message)
+            continue
+
+        print(
+            record.sample_id,
+            record.log_prob,
+            record.status,
+            len(record.diagnostics or []),
+        )
+
+The same stream can be aligned explicitly with the original inputs:
+
+.. code-block:: python
+
+    records = emcee.score_diagnostic_batch(samples, score_sample)
+    report = emcee.check_alignment(samples, records)
+    assert report.ok
+
+For an :class:`EnsembleSampler`, pass the coordinate rows and matching IDs to
+:meth:`EnsembleSampler.iter_diagnostic_log_prob`:
+
+.. code-block:: python
+
+    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob_fn)
+    records = sampler.iter_diagnostic_log_prob(
+        coords,
+        sample_ids=[f"walker-{i}" for i in range(nwalkers)],
+    )
+
+Sharding and merge use the same positional order as independent scoring.
+Each shard preserves its internal order; the merge performs a small k-way
+merge by original position and does not accumulate all diagnostic lists:
+
+.. code-block:: python
+
+    shards = [
+        emcee.score_shard(shard, score_sample)
+        for shard in emcee.chunk_samples(samples, shard_size=256)
+    ]
+    merged = emcee.merge_shards(shards)
+
+The streaming iterator is also available directly from a sequence of IDs and
+raw worker results with :func:`emcee.iter_diagnostic_records`.  The regression
+suite exercises 2,500 mixed-length records consumed one at a time and keeps
+the additional traced peak memory below 1 MiB.
