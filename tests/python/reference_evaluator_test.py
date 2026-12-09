@@ -8841,6 +8841,143 @@ class TestReferenceEvaluator:
         assert_array_equal(mean, np.zeros((1, 1), dtype=np.float32))
         assert_array_equal(inv_std_dev, np.array([[1.0 / 256.0]], dtype=np.float32))
 
+    @pytest.mark.parametrize(
+        ("stash_type", "stash_dtype"),
+        [(TensorProto.FLOAT, np.float32), (TensorProto.BFLOAT16, ml_dtypes.bfloat16)],
+    )
+    def test_layer_normalization_large_offset_numerical_stability(
+        self, stash_type, stash_dtype
+    ):
+        rng = np.random.default_rng(0)
+        center = np.float32(1e6)
+        offsets = rng.integers(-8, 9, (30000, 8)).astype(np.float32) * np.spacing(
+            center
+        )
+        base = center + offsets
+        x = base[:, ::2]
+        assert not x.flags["C_CONTIGUOUS"]
+
+        scale = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
+        bias = np.array([0.5, -0.5, 1.0, -1.0], dtype=np.float32)
+        model = make_model(
+            make_graph(
+                [
+                    make_node(
+                        "LayerNormalization",
+                        ["X", "Scale", "B"],
+                        ["Y", "Mean", "InvStdDev"],
+                        axis=-1,
+                        stash_type=stash_type,
+                    )
+                ],
+                "layer_normalization_large_offset",
+                [
+                    make_tensor_value_info("X", TensorProto.FLOAT, [30000, 4]),
+                    make_tensor_value_info("Scale", TensorProto.FLOAT, [4]),
+                    make_tensor_value_info("B", TensorProto.FLOAT, [4]),
+                ],
+                [
+                    make_tensor_value_info("Y", TensorProto.FLOAT, [30000, 4]),
+                    make_tensor_value_info("Mean", stash_type, [30000, 1]),
+                    make_tensor_value_info("InvStdDev", stash_type, [30000, 1]),
+                ],
+            ),
+            opset_imports=[make_opsetid("", 23)],
+        )
+
+        y, mean, inv_std_dev = ReferenceEvaluator(model).run(
+            None, {"X": x, "Scale": scale, "B": bias}
+        )
+        x64 = x.astype(np.float64)
+        epsilon = np.float32(1e-5)
+        expected_mean = np.mean(x64, axis=-1, keepdims=True)
+        expected_inv_std_dev = np.reciprocal(
+            np.sqrt(
+                np.mean((x64 - expected_mean) ** 2, axis=-1, keepdims=True) + epsilon
+            )
+        )
+        expected_y = ((x64 - expected_mean) * expected_inv_std_dev).astype(
+            np.float32
+        ) * scale + bias
+
+        assert y.dtype == np.float32
+        assert mean.dtype == stash_dtype
+        assert inv_std_dev.dtype == stash_dtype
+        assert_allclose(y, expected_y, rtol=0, atol=2e-5)
+        assert_array_equal(mean, expected_mean.astype(stash_dtype))
+        assert_array_equal(inv_std_dev, expected_inv_std_dev.astype(stash_dtype))
+
+    @pytest.mark.parametrize("axis", [0, 1, 2, 3, -1, -2, -3, -4])
+    def test_layer_normalization_large_offset_axes(self, axis):
+        rng = np.random.default_rng(1)
+        center = np.float32(1e6)
+        offsets = rng.integers(-8, 9, (2, 3, 4, 5)).astype(np.float32) * np.spacing(
+            center
+        )
+        x = np.asfortranarray(center + offsets)
+
+        normalized_axis = axis % x.ndim
+        reduction_shape = x.shape[:normalized_axis] + (1,) * (x.ndim - normalized_axis)
+        normalized_shape = x.shape[axis:]
+        scale = np.arange(np.prod(normalized_shape), dtype=np.float32).reshape(
+            normalized_shape
+        )
+        model = make_model(
+            make_graph(
+                [
+                    make_node(
+                        "LayerNormalization",
+                        ["X", "Scale"],
+                        ["Y", "Mean", "InvStdDev"],
+                        axis=axis,
+                        stash_type=TensorProto.FLOAT,
+                    )
+                ],
+                "layer_normalization_large_offset_axes",
+                [
+                    make_tensor_value_info("X", TensorProto.FLOAT, list(x.shape)),
+                    make_tensor_value_info(
+                        "Scale", TensorProto.FLOAT, list(normalized_shape)
+                    ),
+                ],
+                [
+                    make_tensor_value_info("Y", TensorProto.FLOAT, list(x.shape)),
+                    make_tensor_value_info(
+                        "Mean", TensorProto.FLOAT, list(reduction_shape)
+                    ),
+                    make_tensor_value_info(
+                        "InvStdDev", TensorProto.FLOAT, list(reduction_shape)
+                    ),
+                ],
+            ),
+            opset_imports=[make_opsetid("", 23)],
+        )
+
+        y, mean, inv_std_dev = ReferenceEvaluator(model).run(
+            None, {"X": x, "Scale": scale}
+        )
+        axes = tuple(range(normalized_axis, x.ndim))
+        x64 = x.astype(np.float64)
+        epsilon = np.float32(1e-5)
+        expected_mean = np.mean(x64, axis=axes, keepdims=True)
+        expected_inv_std_dev = np.reciprocal(
+            np.sqrt(
+                np.mean((x64 - expected_mean) ** 2, axis=axes, keepdims=True) + epsilon
+            )
+        )
+        expected_y = ((x64 - expected_mean) * expected_inv_std_dev).astype(
+            np.float32
+        ) * scale
+
+        assert_allclose(y, expected_y, rtol=0, atol=2e-5)
+        assert_array_equal(
+            mean, expected_mean.astype(np.float32).reshape(reduction_shape)
+        )
+        assert_array_equal(
+            inv_std_dev,
+            expected_inv_std_dev.astype(np.float32).reshape(reduction_shape),
+        )
+
     def test_logsoftmax_large_finite_gap_stays_finite(self):
         x_info = make_tensor_value_info("X", TensorProto.FLOAT, [1, 2])
         y_info = make_tensor_value_info("Y", TensorProto.FLOAT, [1, 2])
