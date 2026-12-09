@@ -29,3 +29,8 @@ pyswarms.backend.operators module
 .. automodule:: pyswarms.backend.operators
    :members:
 
+pyswarms.backend.schedule module
+--------------------------------
+
+.. automodule:: pyswarms.backend.schedule
+   :members:

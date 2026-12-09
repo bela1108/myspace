@@ -622,6 +622,14 @@ class OptionsHandler(HandlerMixin):
         else:
             return return_opts
 
+    def _default_end_option(self, opt, start_opts):
+        """Return the historical default endpoint for one option."""
+        if opt == "w":
+            return 0.4
+        if opt == "c1":
+            return 0.8 * start_opts[opt]
+        return start_opts[opt]
+
     def exp_decay(self, start_opts, opt, **kwargs):
         """Exponentially decreasing between :math:`w_{start}` and :math:`w_{end}`
         The velocity is adjusted such that the following equation holds:
@@ -649,9 +657,7 @@ class OptionsHandler(HandlerMixin):
                 d2 = kwargs["d2"]
 
             end_opts = {
-                "w": 0.4,
-                "c1": 0.8 * start_opts["c1"],
-                "c2": 1 * start_opts["c2"],
+                opt: self._default_end_option(opt, start_opts)
             }
             if "end_opts" in kwargs:
                 if opt in kwargs["end_opts"]:
@@ -683,9 +689,7 @@ class OptionsHandler(HandlerMixin):
 
         try:
             end_opts = {
-                "w": 0.4,
-                "c1": 0.8 * start_opts["c1"],
-                "c2": 1 * start_opts["c2"],
+                opt: self._default_end_option(opt, start_opts)
             }
             if "end_opts" in kwargs:
                 if opt in kwargs["end_opts"]:
@@ -743,9 +747,7 @@ class OptionsHandler(HandlerMixin):
                 n = kwargs["n"]
 
             end_opts = {
-                "w": 0.4,
-                "c1": 0.8 * start_opts["c1"],
-                "c2": 1 * start_opts["c2"],
+                opt: self._default_end_option(opt, start_opts)
             }
             if "end_opts" in kwargs:
                 if opt in kwargs["end_opts"]:
