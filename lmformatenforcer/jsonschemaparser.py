@@ -9,6 +9,7 @@ from .external.jsonschemaobject import JsonSchemaObject, json_schema_data_format
 from .exceptions import LMFormatEnforcerException
 from .characterlevelparser import CharacterLevelParser, CharacterLevelParserConfig, ForceStopParser, SequenceParser, StringParser, UnionParser
 from .consts import BACKSLASH, BACKSLASH_ESCAPING_CHARACTERS, WHITESPACE_CHARACTERS
+from .json_enum import JsonEnumScan, JsonEnumStringMatcher, get_enum_string_matcher
 from .regexparser import RegexParser
 
 # No need to include the 'integer' option in the anyOf, as it is a subset of 'number'
@@ -547,25 +548,21 @@ class StringParsingState(PrimitiveParsingState):
             if self.pattern not in self.root.context.regex_parser_cache:
                 self.root.context.regex_parser_cache[self.pattern] = RegexParser(self.pattern, self.root.config)
             self.regex_parser = self.root.context.regex_parser_cache[self.pattern]
+        self.enum_matcher: Optional[JsonEnumStringMatcher] = None
+        self.enum_scan: Optional[JsonEnumScan] = None
+        if self.allowed_strings and self.require_opening_quote and not self.pattern:
+            self.enum_matcher = get_enum_string_matcher(tuple(self.allowed_strings))
+            self.enum_scan = self.enum_matcher.start()
 
 
     def _clone(self) -> "StringParsingState":
-        clone = StringParsingState(
-            self.root,
-            self.allowed_strings,
-            self.require_opening_quote,
-            self.require_closing_quote,
-            self.min_length,
-            self.max_length,
-            self.pattern,
-            self.regex_parser
-        )
-        clone.parsed_string = self.parsed_string
-        clone.seen_closing_quote = self.seen_closing_quote
-        clone.seen_opening_quote = self.seen_opening_quote
+        clone = StringParsingState.__new__(StringParsingState)
+        clone.__dict__.update(self.__dict__)
         return clone
 
     def add_character(self, new_character: str):
+        if self.enum_matcher is not None:
+            return self._add_enum_character(new_character)
         if (not self.parsed_string or self.seen_closing_quote) and new_character in WHITESPACE_CHARACTERS:
             return self
         self = cast(StringParsingState, super().add_character(new_character))
@@ -588,6 +585,42 @@ class StringParsingState(PrimitiveParsingState):
             self.root.context.active_parser.object_stack.append(json_escaping_parser)
         return self
 
+    def _enum_allowed_characters(self) -> str:
+        if not self.seen_opening_quote:
+            return '"' + WHITESPACE_CHARACTERS
+        if self.seen_closing_quote:
+            return WHITESPACE_CHARACTERS
+        assert self.enum_scan is not None
+        return self.enum_scan.allowed_characters()
+
+    def _add_enum_character(self, new_character: str) -> CharacterLevelParser:
+        if not self.seen_opening_quote:
+            if new_character in WHITESPACE_CHARACTERS:
+                return self
+            if new_character != '"':
+                raise ValueError(
+                    f"Expected an opening quote but received {new_character!r}"
+                )
+            clone = self._clone()
+            clone.seen_opening_quote = True
+            clone.parsed_string = ""
+            return clone
+
+        if self.seen_closing_quote:
+            if new_character in WHITESPACE_CHARACTERS:
+                return self
+            raise ValueError(
+                f"Unexpected character {new_character!r} after a closed enum string"
+            )
+
+        clone = self._clone()
+        assert self.enum_scan is not None
+        clone.enum_scan = self.enum_scan.next_character(new_character)
+        if clone.enum_scan.closed:
+            clone.seen_closing_quote = True
+            clone.parsed_string = clone.enum_scan.value or ""
+        return clone
+
     def get_allowed_characters(self) -> str:
         if not self.seen_opening_quote:
             return '"' + WHITESPACE_CHARACTERS
@@ -600,6 +633,8 @@ class StringParsingState(PrimitiveParsingState):
             if self.regex_parser.can_end():
                 regex_chars += '"'
             return regex_chars
+        if self.enum_matcher is not None:
+            return self._enum_allowed_characters()
         if self.allowed_strings:
             allowed_continuations = [
                 s[len(self.parsed_string) :]
