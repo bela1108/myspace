@@ -874,6 +874,15 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     ```
     """
     if self.ndim == 0: return self
+    axis = self._resolve_dim(axis)
+    if (self.dtype == dtypes.float32 and all_int(self.shape) and self.shape[axis] > 0
+        and isinstance(self.device, str) and self.device.upper() == "CPU"):
+      from tinygrad.mixin.logprefix import cpu_logcumsumexp
+      return cpu_logcumsumexp(self, axis)
+    return self._logcumsumexp_quadratic(axis)
+
+  def _logcumsumexp_quadratic(self, axis: int = 0) -> Self:
+    if self.ndim == 0: return self
     x = self.transpose(axis, -1)
     last_dim_size = x.shape[-1]
     x_unsqueezed = x.unsqueeze(-2)
