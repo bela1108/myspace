@@ -388,3 +388,21 @@ class YAMLObject(metaclass=YAMLObjectMetaclass):
         return dumper.represent_yaml_object(cls.yaml_tag, data, cls,
                 flow_style=cls.yaml_flow_style)
 
+from .route_import import (  # noqa: E402
+    ChunkEventStream,
+    DocumentFramer,
+    DocumentFrame,
+    DocumentReport,
+    KeyReport,
+    RouteEntry,
+    RoutingStreamImporter,
+    RouteImportService,
+    YAMLRouteImporter,
+    SourcePosition,
+    analyze_document,
+    chunk_events,
+    inspect_document,
+    inspect_route_stream,
+    iter_chunk_events,
+    iter_route_reports,
+)
