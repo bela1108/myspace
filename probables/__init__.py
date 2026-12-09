@@ -8,7 +8,13 @@ from probables.blooms import (
     RotatingBloomFilter,
 )
 from probables.countminsketch import CountMeanMinSketch, CountMeanSketch, CountMinSketch, HeavyHitters, StreamThreshold
-from probables.cuckoo import CountingCuckooFilter, CuckooFilter
+from probables.cuckoo import (
+    CapacityCommitError,
+    CapacityCommitRegistry,
+    ConfirmationLedger,
+    CountingCuckooFilter,
+    CuckooFilter,
+)
 from probables.exceptions import (
     CuckooFilterFullError,
     InitializationError,
@@ -41,6 +47,9 @@ __all__ = [
     "StreamThreshold",
     "CuckooFilter",
     "CountingCuckooFilter",
+    "CapacityCommitError",
+    "CapacityCommitRegistry",
+    "ConfirmationLedger",
     "HyperLogLog",
     "HyperLogLogPlusPlus",
     "InitializationError",

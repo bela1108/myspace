@@ -84,6 +84,16 @@ CountingCuckooFilter
     :members:
     :inherited-members:
 
+CapacityCommitRegistry
+++++++++++++++++++++++
+.. autoclass:: probables.CapacityCommitRegistry
+    :members:
+
+ConfirmationLedger
+++++++++++++++++++
+.. autoclass:: probables.ConfirmationLedger
+    :members:
+
 
 Count-Min Sketches
 ------------------

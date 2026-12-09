@@ -136,6 +136,32 @@ Import pyprobables and setup a Cuckoo Filter
     cko.check('google.com')  # should return True
 
 
+Capacity-edge confirmation replay
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The CapacityCommitRegistry wraps a Cuckoo filter with an exact confirmation
+ledger.  Rejected registrations, deferred edge requests, capacity-mode
+switches, and failed expansions never remove members that were already
+confirmed.
+
+.. code:: python
+
+    from probables import CapacityCommitRegistry
+
+    registry = CapacityCommitRegistry(capacity=64, bucket_size=2, mode="fixed_reject")
+    receipt = registry.register("cache-member-1")
+    print(receipt.status, registry.confirmed_count)
+    registry.set_mode("auto_expand")
+    print(registry.reconcile().ok)
+
+Run the deterministic 64-to-32768 two-route replay, rollback, memory-ratio,
+and P95 checks with:
+
+.. code:: bash
+
+    PYTHONPATH=. python scripts/capacity_commit_replay.py
+
+
 Import pyprobables and setup a HyperLogLog
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
