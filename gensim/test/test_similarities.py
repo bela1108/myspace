@@ -498,6 +498,39 @@ class TestSparseMatrixSimilarity(_TestSimilarityABC):
         self.assertTrue(scipy.sparse.issparse(scipy_topn_sims))
         self.assertEqual(dense_topn_sims, [matutils.scipy2sparse(v) for v in scipy_topn_sims])
 
+    def test_batch_topn_matches_single_queries(self):
+        """The streaming batch path preserves legacy ranking and input order."""
+        corpus = [[(document_id, 1.0)] for document_id in range(8)]
+        index = self.cls(
+            corpus, num_features=8, num_best=3,
+            normalize_queries=False, normalize_documents=False,
+        )
+        queries = [
+            [(0, 0.8), (1, 0.2), (2, -0.1), (3, -0.15)],
+            [(0, 0.5), (1, -0.5), (2, 0.5), (3, -0.5), (4, 0.5), (5, -0.5)],
+            [(0, 1.0), (1, 1e-10), (2, -1e-10), (3, 0.0)],
+            [(document_id, 0.5) for document_id in range(8)],
+            [],
+        ]
+
+        expected = [index[query] for query in queries]
+        actual = index[queries]
+
+        self.assertEqual(len(actual), len(expected))
+        for expected_results, actual_results in zip(expected, actual):
+            self.assertEqual(
+                [document_id for document_id, _ in actual_results],
+                [document_id for document_id, _ in expected_results],
+            )
+            numpy.testing.assert_allclose(
+                [score for _, score in actual_results],
+                [score for _, score in expected_results],
+                rtol=0.0,
+                atol=1e-12,
+            )
+
+        self.assertEqual(index[iter(queries)], actual)
+
 
 class TestSimilarity(_TestSimilarityABC):
     def setUp(self):

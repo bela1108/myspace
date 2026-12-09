@@ -91,6 +91,13 @@ try:
 except ImportError:
     pass
 
+# Larger blocks are used when the sparse product's exact overlap bound shows
+# that its temporary buffers remain small.  Denser blocks are split into the
+# conservative chunk size below to stay under the extra-memory budget.
+_SPARSE_TOPN_MAX_QUERY_BLOCK_SIZE = 128
+_SPARSE_TOPN_QUERY_CHUNK_SIZE = 32
+_SPARSE_TOPN_SPARSE_BUFFER_BUDGET = 14 * 1024 * 1024
+
 
 class Shard(utils.SaveLoad):
     """A proxy that represents a single shard instance within :class:`~gensim.similarity.docsim.Similarity` index.
@@ -1250,6 +1257,114 @@ class SparseMatrixSimilarity(interfaces.SimilarityABC):
     def __len__(self):
         """Get size of index."""
         return self.index.shape[0]
+
+    def __getitem__(self, query):
+        """Return similarities for one query or an ordered batch of queries.
+
+        Batches of Gensim bag-of-words documents with ``num_best`` set use a
+        bounded-memory path: queries are multiplied in small chunks and each
+        result row is clipped before the next chunk is processed.  All other
+        query types and output modes keep the inherited implementation.
+        """
+        if self.num_best is None or self.maintain_sparsity or self.num_best <= 0:
+            return super().__getitem__(query)
+
+        is_corpus, query = utils.is_corpus(query)
+        if not is_corpus:
+            return super().__getitem__(query)
+
+        return self._get_corpus_topn(query)
+
+    def _get_corpus_topn(self, query):
+        results = []
+
+        max_block_size = max(1, min(int(self.chunksize), _SPARSE_TOPN_MAX_QUERY_BLOCK_SIZE))
+
+        for query_block in utils.grouper(query, max_block_size):
+            if self.normalize:
+                query_block = [matutils.unitvec(document) for document in query_block]
+
+            self._process_topn_block(query_block, results)
+
+        return results
+
+    def _process_topn_block(self, query_block, results):
+        """Process a block, splitting it when its estimated buffers are too large."""
+        if (
+            len(query_block) <= _SPARSE_TOPN_QUERY_CHUNK_SIZE
+            or self._topn_block_fits_memory(query_block)
+        ):
+            self._process_topn_query_chunk(query_block, results)
+            return
+
+        midpoint = len(query_block) // 2
+        self._process_topn_block(query_block[:midpoint], results)
+        self._process_topn_block(query_block[midpoint:], results)
+
+    def _topn_term_document_counts(self):
+        """Return the number of indexed documents containing each term."""
+        term_document_counts = getattr(self, "_topn_term_doc_counts_cache", None)
+        if term_document_counts is None or term_document_counts.shape[0] != self.index.shape[1]:
+            term_document_counts = numpy.zeros(self.index.shape[1], dtype=numpy.int32)
+            numpy.add.at(term_document_counts, self.index.indices, 1)
+            term_document_counts = term_document_counts.astype(numpy.int64)
+            self._topn_term_doc_counts_cache = term_document_counts
+        return term_document_counts
+
+    def _topn_block_fits_memory(self, query_block):
+        """Conservatively estimate whether one query block's buffers fit."""
+        n_docs, n_terms = self.index.shape
+        query_term_counts = numpy.zeros(n_terms, dtype=numpy.int64)
+        for document in query_block:
+            for term_id, _ in document:
+                query_term_counts[term_id] += 1
+
+        term_overlaps = int(numpy.dot(
+            self._topn_term_document_counts(), query_term_counts
+        ))
+        max_product_nnz = min(n_docs * len(query_block), term_overlaps)
+        # The product and its transposed CSR rows coexist during conversion.
+        # Each stored entry has a float32 value and an int32 index in each.
+        estimated_bytes = 16 * max_product_nnz + 4 * n_docs + 4 * len(query_block)
+        return estimated_bytes <= _SPARSE_TOPN_SPARSE_BUFFER_BUDGET
+
+    def _process_topn_query_chunk(self, query_chunk, results):
+        """Multiply one query chunk and append its ordered top-n results."""
+
+        query_matrix = matutils.corpus2csc(
+            query_chunk,
+            num_terms=self.index.shape[1],
+            num_docs=len(query_chunk),
+            num_nnz=sum(len(document) for document in query_chunk),
+            dtype=self.index.dtype,
+        )
+        product = self.index * query_matrix.tocsc()
+        del query_matrix
+        # The product is N documents x chunk queries.  Transpose to one
+        # CSR row per query so the legacy clipping helper can process it.
+        chunk_similarities = product.T.tocsr()
+        del product
+
+        for document_similarities in chunk_similarities:
+            results.append(self._clip_sparse_similarity_row(document_similarities))
+
+        del document_similarities, chunk_similarities
+
+    def _clip_sparse_similarity_row(self, row):
+        """Apply the legacy absolute-value top-n rule to one sparse score row."""
+        scores = row.data.astype(numpy.float64, copy=False)
+        document_ids = row.indices.astype(numpy.int64, copy=False)
+
+        # ``full2sparse_clipped`` first removes coordinates at or below eps.
+        active = numpy.abs(scores) > 1e-9
+        scores = scores[active]
+        document_ids = document_ids[active]
+
+        if scores.size == 0:
+            return []
+
+        biggest = matutils.argsort(numpy.abs(scores), self.num_best, reverse=True)
+        return list(zip(document_ids[biggest], scores[biggest]))
 
     def get_similarities(self, query):
         """Get similarity between `query` and this index.
