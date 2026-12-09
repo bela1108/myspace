@@ -34,10 +34,20 @@ except ImportError:
     h5py = None
 
 __all__ = [
-    "unitcheck", "resample_equal", "mean_and_cov", "quantile", "jitter_run",
+    "unitcheck", "resample_equal", "mean_and_cov", "weighted_moments",
+    "WeightedMoments", "WeightedCovarianceAccumulator",
+    "weighted_effective_sample_size",
+    "weighted_degrees_of_freedom", "iter_weighted_chunks",
+    "stream_weighted_moments", "quantile",
+    "jitter_run",
     "resample_run", "reweight_run", "unravel_run", "merge_runs", "kld_error",
     "LoglOutput", "LogLikelihood", "RunRecord", "DelayTimer"
 ]
+
+WeightedMoments = namedtuple(
+    "WeightedMoments",
+    ["mean", "cov", "ess", "df", "n_samples", "n_active",
+     "variance_supported", "status"])
 
 SQRTEPS = math.sqrt(float(np.finfo(np.float64).eps))
 
@@ -1071,12 +1081,215 @@ def get_neff_from_logwt(logwt):
     return W.sum()**2 / (W**2).sum()
 
 
+def weighted_effective_sample_size(weights):
+    """
+    Compute the Kish effective sample size of direct weights.
+
+    The weights are normalized by their largest finite positive value before
+    squaring and summing, so a common finite unit scale cannot overflow or
+    underflow the result. Zero weights do not contribute.
+
+    Parameters
+    ----------
+    weights : numpy.ndarray with shape (nsamples,)
+        Non-negative sample weights.
+
+    Returns
+    -------
+    ess : float
+        The Kish effective sample size.
+    """
+    weights = np.asarray(weights, dtype=np.float64)
+    positive = weights[np.isfinite(weights) & (weights > 0.0)]
+    if positive.size == 0:
+        return 0.0
+    scale = float(np.max(positive))
+    scaled_weights = positive / scale
+    return float(scaled_weights.sum()**2
+                 / np.sum(scaled_weights * scaled_weights))
+
+
+def weighted_degrees_of_freedom(weights):
+    """Return the effective degrees of freedom ESS - 1."""
+    return weighted_effective_sample_size(weights) - 1.0
+
+
+def _validate_weighted_samples(samples, weights):
+    samples = np.asarray(samples, dtype=np.float64)
+    weights = np.asarray(weights, dtype=np.float64)
+    if samples.ndim == 1:
+        samples = samples[:, None]
+    if samples.ndim != 2:
+        raise ValueError("samples must have shape (nsamples, ndim).")
+    if weights.ndim != 1 or weights.shape[0] != samples.shape[0]:
+        raise ValueError("weights must have shape (nsamples,).")
+    if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
+        raise ValueError("weights must be finite and non-negative.")
+    return samples, weights
+
+
+class WeightedCovarianceAccumulator:
+    """
+    Aggregate weighted means and covariances chunk by chunk.
+
+    Only the current chunk and a fixed-size set of summary statistics are
+    retained. Chunks may be processed in any order, and all-zero chunks are
+    ignored. The final covariance uses the weighted Bessel correction
+    associated with the Kish effective sample size:
+
+    Cov = sum(w_i (x_i - mu)(x_i - mu)^T) /
+          (sum(w_i) - sum(w_i^2) / sum(w_i)).
+
+    The weight scale is normalized internally, so a common change of units
+    cannot make the correction overflow or underflow.
+    """
+
+    def __init__(self, ndim=None):
+        self.ndim = ndim
+        self.n_samples = 0
+        self.n_active = 0
+        self._weight_scale = None
+        self._weight_sum = 0.0
+        self._weight_square_sum = 0.0
+        self._mean = None
+        self._scatter = None
+
+    def add(self, samples, weights):
+        """Add one chunk of samples and corresponding weights."""
+        samples, weights = _validate_weighted_samples(samples, weights)
+        if self.ndim is None:
+            self.ndim = samples.shape[1]
+        elif self.ndim != samples.shape[1]:
+            raise ValueError(
+                "All chunks must have the same number of dimensions.")
+
+        self.n_samples += samples.shape[0]
+        active = weights > 0.0
+        self.n_active += int(np.count_nonzero(active))
+        if not np.any(active):
+            return self
+
+        active_samples = samples[active]
+        active_weights = weights[active]
+        chunk_scale = float(np.max(active_weights))
+        if self._weight_scale is None:
+            self._weight_scale = chunk_scale
+        elif chunk_scale > self._weight_scale:
+            rescale = self._weight_scale / chunk_scale
+            self._weight_sum *= rescale
+            self._weight_square_sum *= rescale * rescale
+            self._scatter *= rescale
+            self._weight_scale = chunk_scale
+
+        scaled_weights = active_weights / self._weight_scale
+        chunk_weight_sum = float(scaled_weights.sum())
+        chunk_weight_square_sum = float(
+            np.sum(scaled_weights * scaled_weights))
+        chunk_mean = np.average(active_samples, axis=0,
+                               weights=scaled_weights)
+        residuals = active_samples - chunk_mean
+        weighted_residuals = residuals * scaled_weights[:, None]
+        chunk_scatter = weighted_residuals.T @ residuals
+        chunk_scatter = 0.5 * (chunk_scatter + chunk_scatter.T)
+
+        if self._mean is None:
+            self._mean = chunk_mean
+            self._scatter = chunk_scatter
+            total_weight = chunk_weight_sum
+        else:
+            total_weight = self._weight_sum + chunk_weight_sum
+            mean_delta = chunk_mean - self._mean
+            merged_mean = (
+                self._weight_sum * self._mean
+                + chunk_weight_sum * chunk_mean
+            ) / total_weight
+            between_scatter = (
+                self._weight_sum * chunk_weight_sum / total_weight
+                * np.outer(mean_delta, mean_delta)
+            )
+            self._scatter = (self._scatter + chunk_scatter
+                             + between_scatter)
+            self._mean = merged_mean
+
+        self._weight_sum = total_weight
+        self._weight_square_sum += chunk_weight_square_sum
+        return self
+
+    def result(self):
+        """Return the accumulated WeightedMoments."""
+        if self._mean is None or self._weight_scale is None:
+            raise ValueError(
+                "Cannot compute weighted moments without positive weights.")
+
+        ess = self._weight_sum**2 / self._weight_square_sum
+        degrees_of_freedom = ess - 1.0
+        denominator = (self._weight_sum
+                       - self._weight_square_sum / self._weight_sum)
+        variance_supported = bool(ess > 1.0 and denominator > 0.0)
+
+        if variance_supported:
+            cov = self._scatter / denominator
+            cov = 0.5 * (cov + cov.T)
+            status = "ok"
+        else:
+            cov = np.full((self.ndim, self.ndim), np.nan, dtype=np.float64)
+            status = "insufficient_effective_samples"
+
+        return WeightedMoments(
+            self._mean.copy(), cov, float(ess), float(degrees_of_freedom),
+            self.n_samples, self.n_active, variance_supported, status)
+
+
+def iter_weighted_chunks(samples, weights, chunk_size=1024):
+    """Yield sample/weight chunks with at most chunk_size rows."""
+    samples, weights = _validate_weighted_samples(samples, weights)
+    if not isinstance(chunk_size, (int, np.integer)) or chunk_size <= 0:
+        raise ValueError("chunk_size must be a positive integer.")
+    chunk_size = int(chunk_size)
+    for start in range(0, samples.shape[0], chunk_size):
+        stop = min(start + chunk_size, samples.shape[0])
+        yield samples[start:stop], weights[start:stop]
+
+
+def stream_weighted_moments(chunks):
+    """
+    Consume an iterable of bounded (samples, weights) chunks.
+
+    The caller controls reading the chunks, for example from a file or
+    database cursor. The accumulator retains O(ndim**2) summary state in
+    addition to one input chunk.
+    """
+    accumulator = WeightedCovarianceAccumulator()
+    for samples, weights in chunks:
+        accumulator.add(samples, weights)
+    return accumulator.result()
+
+
+def weighted_moments(samples, weights, *, chunk_size=1024):
+    """
+    Compute weighted mean, covariance, Kish ESS and effective df.
+
+    For array inputs, rows are processed in slices of at most chunk_size.
+    Use WeightedCovarianceAccumulator or stream_weighted_moments when the
+    samples are read from an external stream.
+    """
+    samples, weights = _validate_weighted_samples(samples, weights)
+    accumulator = WeightedCovarianceAccumulator(ndim=samples.shape[1])
+    if chunk_size is None:
+        accumulator.add(samples, weights)
+    else:
+        for chunk_samples, chunk_weights in iter_weighted_chunks(
+                samples, weights, chunk_size=chunk_size):
+            accumulator.add(chunk_samples, chunk_weights)
+    return accumulator.result()
+
+
 def unitcheck(u):
     """Check whether `u` is inside the unit cube."""
     return u.min() > 0 and u.max() < 1
 
 
-def mean_and_cov(samples, weights):
+def mean_and_cov(samples, weights, *, chunk_size=1024):
     """
     Compute the weighted mean and covariance of the samples.
 
@@ -1089,23 +1302,32 @@ def mean_and_cov(samples, weights):
     weights : `~numpy.ndarray` with shape (nsamples,)
         1-D array of sample weights.
 
+    chunk_size : int, optional
+        Maximum number of rows processed per accumulation chunk. The default
+        is 1024. Set to None to use one vectorized pass.
+
     Returns
     -------
     mean : `~numpy.ndarray` with shape (ndim,)
         Weighted sample mean vector.
 
     cov : `~numpy.ndarray` with shape (ndim, ndim)
-        Weighted sample covariance matrix.
+        Weighted sample covariance matrix with the effective weighted
+        Bessel correction. Overall weight scale, chunk order and zero-weight
+        padding do not change the result. When the Kish ESS is one, the
+        covariance has no degrees of freedom and is returned as NaN; a
+        warning identifies the insufficient variance evidence.
 
     """
 
-    # Compute the weighted mean.
-    mean = np.average(samples, weights=weights, axis=0)
-
-    # Compute the weighted covariance.
-    cov = np.atleast_2d(np.cov(samples, rowvar=False, aweights=weights))
-
-    return mean, cov
+    moments = weighted_moments(samples, weights, chunk_size=chunk_size)
+    if not moments.variance_supported:
+        warnings.warn(
+            "Only one effective weighted sample is available; the weighted "
+            "covariance has no positive degrees of freedom and is NaN. "
+            "Variance evidence is insufficient.",
+            RuntimeWarning, stacklevel=2)
+    return moments.mean, moments.cov
 
 
 def resample_equal(samples, weights, rstate=None):

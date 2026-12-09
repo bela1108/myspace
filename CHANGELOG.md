@@ -6,8 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 [Unreleased]
 ### Added
+- Add `dynesty.utils.weighted_moments` and chunked accumulator/stream helpers for scale-invariant weighted covariance, Kish ESS and effective degrees of freedom.
 ### Changed
 ### Fixed
+- Fix `dynesty.utils.mean_and_cov` extreme weight-scale overflow and make chunk order/zero-weight padding results invariant; one effective sample now returns NaN covariance with an explicit warning.
 
 [3.2.0 - 2026-11-10]
 ### Added

@@ -1137,6 +1137,25 @@ samples using the :meth:`~dynesty.utils.mean_and_cov` function::
     samples, weights = res2.samples, res2.importance_weights()
     mean, cov = dyfunc.mean_and_cov(samples, weights)
 
+The weighted moment helper also reports the Kish effective sample size and
+the effective degrees of freedom. A common rescaling of the weights does
+not change the mean or covariance. Large inputs can be consumed in chunks
+of at most 1024 rows with the accumulator, keeping only one chunk and the
+small matrix summaries in memory::
+
+    moments = dyfunc.weighted_moments(samples, weights, chunk_size=1024)
+    print(moments.mean, moments.cov, moments.ess, moments.df)
+
+    accumulator = dyfunc.WeightedCovarianceAccumulator()
+    for sample_chunk, weight_chunk in reader_chunks:
+        accumulator.add(sample_chunk, weight_chunk)
+    moments = accumulator.result()
+
+When the Kish effective sample size is one, the covariance has no effective
+degrees of freedom. The covariance is returned as NaN and a RuntimeWarning
+identifies the insufficient variance evidence instead of producing infinite
+error bars.
+
 Runs can also be resampled to give a new set of points with equal
 weights, similar to MCMC methods, using the `samples_equal` method
 of the results (which uses :meth:`~dynesty.utils.resample_equal`)::
