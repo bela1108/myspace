@@ -26,6 +26,11 @@ from typing import (
 import anyio
 from pydantic.json_schema import JsonSchemaValue
 
+from ollama._tool_calls import (
+  ToolCallAssemblyError,
+  ToolCallStreamMerger,
+  chat_response_parts,
+)
 from ollama._utils import convert_function_to_tool
 
 if sys.version_info < (3, 9):
@@ -194,12 +199,20 @@ class Client(BaseClient):
             raise ResponseError(e.response.text, e.response.status_code) from None
 
           done = False
+          tool_call_merger = ToolCallStreamMerger() if cls is ChatResponse else None
           for line in r.iter_lines():
             part = json.loads(line)
             if err := part.get('error'):
               raise ResponseError(err)
             done = done or part.get('done') is True
-            yield cls(**part)
+
+            if tool_call_merger is None:
+              yield cls(**part)
+            else:
+              yield from chat_response_parts(part, tool_call_merger, cls)
+
+          if tool_call_merger is not None and (tool_issues := tool_call_merger.finish()):
+            raise ToolCallAssemblyError(tool_issues)
 
           if cls in (ChatResponse, GenerateResponse) and not done:
             raise ResponseError('Response stream ended without a final done record')
@@ -832,12 +845,21 @@ class AsyncClient(BaseClient):
             raise ResponseError(e.response.text, e.response.status_code) from None
 
           done = False
+          tool_call_merger = ToolCallStreamMerger() if cls is ChatResponse else None
           async for line in r.aiter_lines():
             part = json.loads(line)
             if err := part.get('error'):
               raise ResponseError(err)
             done = done or part.get('done') is True
-            yield cls(**part)
+
+            if tool_call_merger is None:
+              yield cls(**part)
+            else:
+              for response_part in chat_response_parts(part, tool_call_merger, cls):
+                yield response_part
+
+          if tool_call_merger is not None and (tool_issues := tool_call_merger.finish()):
+            raise ToolCallAssemblyError(tool_issues)
 
           if cls in (ChatResponse, GenerateResponse) and not done:
             raise ResponseError('Response stream ended without a final done record')
