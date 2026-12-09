@@ -99,6 +99,50 @@ Just like MinHash LSH, LSH Ensemble also works directly with :ref:`minhash` data
         for key in lshensemble.query(m1, len(set1)):
             print(key)
 
+Canonical sizes and guarded screening
+-------------------------------------
+
+The basic index trusts the size supplied with each MinHash.  In ingestion
+pipelines the same observation can arrive more than once, blank records can be
+replayed, and a set can be split across batches.  Counting all of those
+occurrences as distinct changes the size used to choose an LSH Ensemble
+partition, even though the indexed content did not change.  A larger claimed
+size can move a record to a different partition and change the approximate
+screening result.
+
+Records may instead carry ``observations`` (also accepted as ``items`` or
+``records``).  The index canonicalizes them before indexing: blank/whitespace
+records are dropped and repeated observations are collapsed regardless of
+source, batch, or position metadata.  The resulting exact distinct count is a
+size proof and is used by the containment guard::
+
+        lsh.index([
+            {
+                "key": "document-1",
+                "observations": [b"a", b"b", b"a", b"", b"  "],
+            },
+        ])
+
+        # Candidate probing plus a containment guard based on verified sizes.
+        matches = list(lsh.query_verified(query_minhash, query_distinct_size))
+
+Set-level provenance metadata can be attached with
+:class:`datasketch.Observation`: its ``value`` is the observation, while
+``source``, ``batch``, and ``position`` never affect the effective set.
+
+An index record without observations or an explicit ``size_proof`` is retained
+as *pending* rather than discarded.  ``pending_keys`` exposes those records and
+``query_pending`` returns them for review.  Calling :meth:`update` with the
+canonical observations (or :meth:`confirm` with a verified count) moves the
+record to verified status.  ``query_verified(..., recover=True)`` then checks
+all verified records, so a record that moved to an adjacent partition is
+recovered as a normal candidate.
+
+The guard's :func:`datasketch.containment_score` conversion needs both distinct
+sizes.  ``recover=True`` is intended for correctness checks and update
+recovery; ordinary candidate-only probing remains lazy and can be obtained with
+the unchanged ``query`` API.
+
 Benchmarks
 ----------
 
@@ -161,6 +205,14 @@ similarity, which MinHash estimates with large relative noise, so heavy
 skew is intrinsically hard for any method built on these sketches --
 more permutations (``num_perm``) soften it.
 
+``benchmark/indexes/containment/lshensemble_guard_replay.py`` is the
+duplicate-inflated replay.  Its default corpus has 10,000 sources with
+canonical sizes in [8, 5000], one uniform (low-skew) and one truncated-Pareto
+(high-skew) batch, plus replayed duplicates and blank records.  It compares
+legacy occurrence-count sizes with canonical guarded sizes, verifies results
+against exact containment, and fails unless guarded recall is at least 0.98
+and guarded active memory is at most 1.25x the legacy index memory.
+
 There are other optional parameters that can be used to tune the index;
 see the documentation of :class:`datasketch.MinHashLSHEnsemble`.
 
@@ -169,4 +221,3 @@ Common Issues with LSH Ensemble
 
 1. `Can I get containment values from LSH Ensemble? <https://github.com/ekzhu/datasketch/issues/97>`__
 2. `How to use LSH Ensemble to find containment-based duplicates? <https://github.com/ekzhu/datasketch/issues/76#issuecomment-521275633>`__
-
