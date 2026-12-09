@@ -142,6 +142,59 @@ def _filter_einsum_defaults(kwargs: dict[_EinsumDefaultKeys, Any]) -> dict[_Eins
     return ret
 
 
+def _numpy_arrays_share_memory(left: ArrayType, right: ArrayType) -> bool:
+    """Check NumPy-style storage overlap without converting backend arrays."""
+    try:
+        import numpy as np
+    except ImportError:  # pragma: no cover - NumPy is optional for core use
+        return False
+
+    if not isinstance(left, np.ndarray) or not isinstance(right, np.ndarray):
+        return False
+
+    return bool(np.shares_memory(left, right))
+
+
+def _prepare_aliased_out(out: ArrayType | None, operands: Sequence[ArrayType]) -> list[ArrayType]:
+    """Snapshot the single input buffer aliased by out.
+
+    The optimized executor normally commits to out only after the final
+    contraction, but direct backend out calls and unusual layouts can still
+    observe partially overwritten input storage. A complete copy of the one
+    supported aliased operand makes the computation independent of the output
+    buffer and keeps safety staging to one operand-sized allocation.
+
+    Overlap with more than one distinct operand is outside the supported
+    aliasing contract and is rejected before any contraction or output write.
+    The same array passed more than once is still one aliased source.
+    """
+    if out is None:
+        return list(operands)
+
+    aliased_sources: list[ArrayType] = []
+    aliased_ids: set[int] = set()
+    for operand in operands:
+        operand_id = id(operand)
+        if operand_id not in aliased_ids and _numpy_arrays_share_memory(out, operand):
+            aliased_ids.add(operand_id)
+            aliased_sources.append(operand)
+
+    if not aliased_sources:
+        return list(operands)
+
+    if len(aliased_sources) > 1:
+        raise ValueError(
+            "out shares memory with more than one distinct input operand. "
+            "The supported overlap contract is one input array, including repeated "
+            "arguments or transposed/strided views of that same array. Use a separate "
+            "output buffer or make independent input snapshots before calling contract."
+        )
+
+    aliased_source = aliased_sources[0]
+    snapshot = aliased_source.copy()
+    return [snapshot if operand is aliased_source else operand for operand in operands]
+
+
 # Overlaod for contract(einsum_string, *operands)
 @overload
 def contract_path(
@@ -517,7 +570,13 @@ def contract(
     Parameters:
         subscripts: Specifies the subscripts for summation.
         *operands: These are the arrays for the operation.
-        out: A output array in which set the resulting output.
+        out: An output array in which to store the resulting output. For NumPy
+            arrays, an out buffer may be disjoint from the operands or share
+            storage with one supplied operand, including a repeated argument or
+            a transposed/strided view of that same array. In the overlapping
+            case, a complete private snapshot of that operand is taken before
+            evaluation. If out shares memory with more than one distinct input
+            operand, ValueError is raised before out is modified.
         use_blas: Do you use BLAS for valid operations, may use extra memory for more intermediates.
         optimize:- Choose the type of path the contraction will be optimized with
             - if a list is given uses this as the path.
@@ -584,6 +643,7 @@ def contract(
     if optimize is False:
         input_subscripts, output_subscript, arrays = parser.parse_einsum_input(operands_list)
         _backend = parse_backend(arrays, backend)
+        arrays = _prepare_aliased_out(out, arrays)
         return _einsum(f"{input_subscripts}->{output_subscript}", *arrays, backend=_backend, out=out, **kwargs)
 
     # Grab non-einsum kwargs
@@ -647,6 +707,7 @@ def _core_contract(
 
     operands = list(operands_)
     backend = parse_backend(operands, backend)
+    operands = _prepare_aliased_out(out, operands)
 
     # try and do as much as possible without einsum if not available
     no_einsum = not backends.has_einsum(backend)

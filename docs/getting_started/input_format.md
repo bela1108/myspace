@@ -105,3 +105,29 @@ oe.contract(x, ('a', 'b'))
 #> or hashable and comparable object (e.g. int, str)
 ```
 
+
+## Output Buffer Aliasing
+
+The optional `out` argument stores the result in an existing array. For NumPy
+arrays, `out` may be a separate buffer or a transposed, strided, or partially
+overlapping view of exactly one supplied operand. In the overlapping case,
+`opt_einsum` takes a complete private snapshot of that operand before the
+contraction starts, so the returned values agree with a calculation made from
+independent pre-call copies. Repeated use of the same array as multiple
+operands is treated as one aliased source.
+
+```python
+import numpy as np
+import opt_einsum as oe
+
+a = np.arange(12.0).reshape(3, 4)
+x = a[:, :3]
+output = a[:, 1:4]  # Partial overlap with x.
+
+result = oe.contract("ij,jk->ik", x, x, out=output)
+assert result is output
+```
+
+If `out` shares storage with more than one distinct input operand, the call
+raises `ValueError` before writing to the output buffer. Use a disjoint output
+array or create independent snapshots of the overlapping inputs first.
