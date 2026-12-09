@@ -46,3 +46,34 @@ class NumpyTensorAdapter(TensorAdapter):
 
     def argsort_descending(self, tensor):
         return self.numpy.argsort(-tensor)
+
+    def apply_token_bitmask(self, logits, mask, out=None):
+        """Apply a token bitmask without modifying the input logits."""
+        from outlines.processors.numpy_token_bitmask import (
+            apply_token_bitmask as _apply_token_bitmask,
+        )
+
+        return _apply_token_bitmask(logits, mask, out=out)
+
+
+def apply_token_bitmask(logits, mask, out=None):
+    """Apply a token bitmask with the native NumPy kernel."""
+    from outlines.processors.numpy_token_bitmask import (
+        apply_token_bitmask as _apply_token_bitmask,
+    )
+
+    return _apply_token_bitmask(logits, mask, out=out)
+
+
+def apply_token_bitmask_out(logits, mask, out):
+    """Apply a token bitmask into a caller-provided output array."""
+    return apply_token_bitmask(logits, mask, out=out)
+
+
+def apply_token_bitmask_inplace(logits, mask):
+    """Apply a token bitmask in place when the input is writable."""
+    from outlines.processors.numpy_token_bitmask import (
+        apply_token_bitmask_inplace as _apply_token_bitmask_inplace,
+    )
+
+    return _apply_token_bitmask_inplace(logits, mask)

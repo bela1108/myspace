@@ -62,6 +62,8 @@ class OutlinesCoreLogitsProcessor(OutlinesLogitsProcessor):
             self.bias_logits = self._bias_logits_torch
 
         elif self.tensor_library_name == "numpy":
+            import numpy as np
+
             from outlines_core.kernels.numpy import allocate_token_bitmask
 
             self.allocate_token_bitmask = allocate_token_bitmask
@@ -77,9 +79,14 @@ class OutlinesCoreLogitsProcessor(OutlinesLogitsProcessor):
             raise ValueError(f"Unsupported tensor library: {self.tensor_library_name}")
 
         self._guides = [Guide(self.index) for _ in range(batch_size)]
-        self._bitmasks = [
-            self.allocate_token_bitmask(vocab_size) for _ in range(batch_size)
-        ]
+        if self.tensor_library_name == "numpy":
+            single_bitmask = self.allocate_token_bitmask(vocab_size)
+            self._bitmask = np.repeat(single_bitmask, batch_size, axis=0)
+            self._bitmasks = [self._bitmask[i : i + 1] for i in range(batch_size)]
+        else:
+            self._bitmasks = [
+                self.allocate_token_bitmask(vocab_size) for _ in range(batch_size)
+            ]
 
     def _bias_logits_mlx(  # pragma: no cover
         self, batch_size: int, logits: TensorType
@@ -123,19 +130,17 @@ class OutlinesCoreLogitsProcessor(OutlinesLogitsProcessor):
 
     def _bias_logits_numpy(self, batch_size: int, logits: TensorType) -> TensorType:
         """Bias the logits for Numpy tensors."""
-        from outlines_core.kernels.numpy import (
-            apply_token_bitmask_inplace,
-            fill_next_token_bitmask,
-        )
+        try:
+            from outlines_core.kernels.numpy import apply_token_bitmask
+        except ImportError:  # pragma: no cover - older outlines-core fallback
+            from outlines.processors.numpy_token_bitmask import apply_token_bitmask
+
+        from outlines_core.kernels.numpy import fill_next_token_bitmask
 
         for i in range(batch_size):
             fill_next_token_bitmask(self._guides[i], self._bitmasks[i])
-            apply_token_bitmask_inplace(
-                self.tensor_adapter.unsqueeze(logits[i]),  # type: ignore
-                self._bitmasks[i],
-            )
 
-        return logits
+        return apply_token_bitmask(logits, self._bitmask)
 
     def process_logits(self, input_ids: TensorType, logits: TensorType) -> TensorType:
         """Use the guides to bias the logits.
