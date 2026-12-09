@@ -407,6 +407,7 @@ class ReferenceEvaluator:
             "new_ops": self.new_ops_,
             "existing_functions": self.functions_.copy(),
             "evaluator_cls": self.__class__,
+            "evaluator": self,
         }
         if self.onnx_graph_ is not None:
             all_types = {i.name: i.type for i in self.onnx_graph_.input}
