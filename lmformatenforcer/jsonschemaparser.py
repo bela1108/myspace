@@ -2,7 +2,8 @@ from copy import deepcopy
 import enum
 import json
 import sys
-from typing import Dict, Hashable, List, Optional, Union, cast
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, Hashable, List, Optional, Union, cast
 
 
 from .external.jsonschemaobject import JsonSchemaObject, json_schema_data_formats
@@ -13,6 +14,18 @@ from .regexparser import RegexParser
 
 # No need to include the 'integer' option in the anyOf, as it is a subset of 'number'
 _ANY_JSON_SCHEMA_DICT = {'anyOf': [{'type': type} for type in json_schema_data_formats.keys() if type != 'integer']}
+
+
+def _decimal_schema_value(value: Any) -> Optional[Decimal]:
+    if value is None:
+        return None
+    raw_value = getattr(value, "value", value)
+    if isinstance(raw_value, Decimal):
+        return raw_value
+    try:
+        return Decimal(str(raw_value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
 
 class JsonSchemaParser(CharacterLevelParser):
     ANY_JSON_OBJECT_SCHEMA: JsonSchemaObject = JsonSchemaObject(**_ANY_JSON_SCHEMA_DICT)
@@ -245,7 +258,15 @@ def get_parser(
         else:
             raise Exception("Unsupported enum type " + str(value_schema.enum))
     elif value_schema.type == "integer":
-        return NumberParsingState(parsing_state, False)
+        return NumberParsingState(
+            parsing_state,
+            False,
+            minimum=value_schema.minimum,
+            maximum=value_schema.maximum,
+            exclusive_minimum=value_schema.exclusiveMinimum,
+            exclusive_maximum=value_schema.exclusiveMaximum,
+            multiple_of=value_schema.multipleOf,
+        )
     elif value_schema.type == "boolean":
         return StringParsingState(
             parsing_state,
@@ -261,7 +282,15 @@ def get_parser(
             require_closing_quote=False,
         )
     elif value_schema.type == "number":
-        return NumberParsingState(parsing_state, True)
+        return NumberParsingState(
+            parsing_state,
+            True,
+            minimum=value_schema.minimum,
+            maximum=value_schema.maximum,
+            exclusive_minimum=value_schema.exclusiveMinimum,
+            exclusive_maximum=value_schema.exclusiveMaximum,
+            multiple_of=value_schema.multipleOf,
+        )
     elif value_schema.type == "array":
         item_schema = value_schema.items or JsonSchemaParser.ANY_JSON_OBJECT_SCHEMA
         return ListParsingState(parsing_state, item_schema, value_schema.minItems, value_schema.maxItems)
@@ -440,22 +469,71 @@ class NumberParsingState(PrimitiveParsingState):
         self,
         root: JsonSchemaParser,
         allow_floating_point: bool,
+        minimum: Any = None,
+        maximum: Any = None,
+        exclusive_minimum: Any = None,
+        exclusive_maximum: Any = None,
+        multiple_of: Any = None,
     ):
         super().__init__(root)
         self.allow_floating_point = allow_floating_point
+        self.minimum = _decimal_schema_value(minimum)
+        self.maximum = _decimal_schema_value(maximum)
+        self.exclusive_minimum = _decimal_schema_value(exclusive_minimum)
+        self.exclusive_maximum = _decimal_schema_value(exclusive_maximum)
+        self.multiple_of = _decimal_schema_value(multiple_of)
         self.seen_decimal_point = False
         self.seen_whitespace_after_digits = False
         self.seen_exponent = False
         self.seen_digit = False
 
     def _clone(self) -> "NumberParsingState":
-        clone = NumberParsingState(self.root, self.allow_floating_point)
+        clone = NumberParsingState(
+            self.root,
+            self.allow_floating_point,
+            minimum=self.minimum,
+            maximum=self.maximum,
+            exclusive_minimum=self.exclusive_minimum,
+            exclusive_maximum=self.exclusive_maximum,
+            multiple_of=self.multiple_of,
+        )
         clone.parsed_string = self.parsed_string
         clone.seen_decimal_point = self.seen_decimal_point
         clone.seen_whitespace_after_digits = self.seen_whitespace_after_digits
         clone.seen_exponent = self.seen_exponent
         clone.seen_digit = self.seen_digit
         return clone
+
+    def _parsed_decimal(self) -> Optional[Decimal]:
+        parsed_text = self.parsed_string.strip()
+        if not parsed_text:
+            return None
+        try:
+            return Decimal(parsed_text)
+        except InvalidOperation:
+            return None
+
+    def _matches_schema_constraints(self) -> bool:
+        value = self._parsed_decimal()
+        if value is None:
+            return False
+        if not self.allow_floating_point and value != value.to_integral_value():
+            return False
+        if self.minimum is not None and value < self.minimum:
+            return False
+        if self.maximum is not None and value > self.maximum:
+            return False
+        if self.exclusive_minimum is not None and value <= self.exclusive_minimum:
+            return False
+        if self.exclusive_maximum is not None and value >= self.exclusive_maximum:
+            return False
+        if (
+            self.multiple_of is not None
+            and self.multiple_of != 0
+            and value % self.multiple_of != 0
+        ):
+            return False
+        return True
     
     def add_character(self, new_character: str) -> CharacterLevelParser:
         if not self.parsed_string and new_character in WHITESPACE_CHARACTERS:
@@ -502,7 +580,24 @@ class NumberParsingState(PrimitiveParsingState):
     def can_end(self) -> bool:
         if self.seen_exponent and self.parsed_string[-1] in "eE+-":
             return False
-        return bool(self.parsed_string) and (self.parsed_string[-1].isdigit() or self.seen_whitespace_after_digits)
+        syntactically_complete = bool(self.parsed_string) and (
+            self.parsed_string[-1].isdigit() or self.seen_whitespace_after_digits
+        )
+        if not syntactically_complete:
+            return False
+        has_constraints = any(
+            constraint is not None
+            for constraint in (
+                self.minimum,
+                self.maximum,
+                self.exclusive_minimum,
+                self.exclusive_maximum,
+                self.multiple_of,
+            )
+        )
+        if self.allow_floating_point and not has_constraints:
+            return True
+        return self._matches_schema_constraints()
 
 
 class StringParsingState(PrimitiveParsingState):

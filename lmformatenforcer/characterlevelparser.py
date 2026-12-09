@@ -119,7 +119,13 @@ class UnionParser(CharacterLevelParser):
     def add_character(self, new_character: str) -> CharacterLevelParser:
         # This is a bit of a performance hit, as it means get_allowed_characters() is called twice.
         relevant_parsers = [parser for parser in self.parsers if new_character in parser.get_allowed_characters()]
-        next_parsers = [parser.add_character(new_character) for parser in relevant_parsers]
+        next_parsers = []
+        for parser in relevant_parsers:
+            try:
+                next_parser = parser.add_character(new_character)
+            except Exception:
+                continue
+            next_parsers.append(next_parser)
         if len(next_parsers) == 1:
             return next_parsers[0]
         return UnionParser(next_parsers)
@@ -188,5 +194,3 @@ class SequenceParser(CharacterLevelParser):
         if all(key is not None for key in all_cache_keys):
             return ('sequence', all_cache_keys)
         return None
-
-
