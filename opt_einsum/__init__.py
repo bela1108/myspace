@@ -6,7 +6,13 @@ from opt_einsum.contract import contract, contract_expression, contract_path
 from opt_einsum.parser import get_symbol
 from opt_einsum.path_random import RandomGreedy
 from opt_einsum.paths import BranchBound, DynamicProgramming
-from opt_einsum.sharing import shared_intermediates
+from opt_einsum.sharing import (
+    CacheScope,
+    SharingCache,
+    purge_scope,
+    scoped_intermediates,
+    shared_intermediates,
+)
 
 __all__ = [
     "__version__",
@@ -22,6 +28,10 @@ __all__ = [
     "BranchBound",
     "DynamicProgramming",
     "shared_intermediates",
+    "CacheScope",
+    "SharingCache",
+    "purge_scope",
+    "scoped_intermediates",
 ]
 
 

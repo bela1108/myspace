@@ -41,6 +41,27 @@ toc_depth: 1
 ::: opt_einsum.sharing.shared_intermediates
     <!-- :docstring: -->
 
+### opt_einsum.sharing.CacheScope
+
+::: opt_einsum.sharing.CacheScope
+    <!-- :docstring: -->
+
+### opt_einsum.sharing.SharingCache
+
+::: opt_einsum.sharing.SharingCache
+    <!-- :docstring:
+    :members: -->
+
+### opt_einsum.sharing.scoped_intermediates
+
+::: opt_einsum.sharing.scoped_intermediates
+    <!-- :docstring: -->
+
+### opt_einsum.sharing.purge_scope
+
+::: opt_einsum.sharing.purge_scope
+    <!-- :docstring: -->
+
 ### `opt_einsum.paths.optimal`
 
 ::: opt_einsum.paths.optimal

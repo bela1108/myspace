@@ -3,6 +3,18 @@ Changelog
 
 ## 3.5.0 / Unreleased
 
+**New Features**
+
+- Add scope-aware CacheScope and bounded LRU SharingCache for sharing
+  intermediates across interleaved review sessions, plus scoped_intermediates
+  and purge_scope helpers.
+
+**Bug Fixes**
+
+- Make shared-cache keys observe small mutable tensor refills through a fast
+  content fingerprint instead of relying only on Python object ids, preventing
+  stale review results after an in-place buffer update.
+
 **Deprecations**
 
 - The Theano and TensorFlow 1 adapters for converting NumPy arrays and compiling
