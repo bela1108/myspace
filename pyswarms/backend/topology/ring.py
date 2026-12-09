@@ -75,13 +75,23 @@ class Ring(Topology):
                 self.neighbor_idx = self.neighbor_idx[:, np.newaxis]
                 best_neighbor = np.arange(swarm.n_particles)
             else:
-                idx_min = swarm.pbest_cost[self.neighbor_idx].argmin(axis=1)
+                neighbor_costs = swarm.pbest_cost[self.neighbor_idx]
+                safe_costs = np.where(
+                    np.isfinite(neighbor_costs), neighbor_costs, np.inf
+                )
+                idx_min = safe_costs.argmin(axis=1)
                 best_neighbor = self.neighbor_idx[
                     np.arange(len(self.neighbor_idx)), idx_min
                 ]
             # Obtain best cost and position
-            best_cost = np.min(swarm.pbest_cost[best_neighbor])
-            best_pos = swarm.pbest_pos[best_neighbor]
+            best_costs = swarm.pbest_cost[best_neighbor]
+            finite = np.isfinite(best_costs)
+            if not finite.any():
+                best_pos, best_cost = swarm.best_pos, swarm.best_cost
+            else:
+                safe_costs = np.where(finite, best_costs, np.inf)
+                best_cost = np.min(safe_costs)
+                best_pos = swarm.pbest_pos[best_neighbor]
         except AttributeError:
             self.rep.logger.exception(
                 "Please pass a Swarm class. You passed {}".format(type(swarm))

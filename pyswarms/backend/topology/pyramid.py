@@ -66,8 +66,17 @@ class Pyramid(Topology):
                 self.neighbor_idx = np.tile(
                     np.arange(swarm.n_particles), (swarm.n_particles, 1)
                 )
-                best_pos = swarm.pbest_pos[np.argmin(swarm.pbest_cost)]
-                best_cost = np.min(swarm.pbest_cost)
+                index = ops._finite_min_index(swarm.pbest_cost)
+                if index is None:
+                    best_pos, best_cost = swarm.best_pos, swarm.best_cost
+                elif (
+                    not np.isfinite(swarm.best_cost)
+                    or swarm.pbest_cost[index] < swarm.best_cost
+                ):
+                    best_pos = swarm.pbest_pos[index]
+                    best_cost = swarm.pbest_cost[index]
+                else:
+                    best_pos, best_cost = swarm.best_pos, swarm.best_cost
             else:
                 # Check if the topology is static or dynamic and assign neighbors
                 if (
@@ -87,7 +96,10 @@ class Pyramid(Topology):
 
                 idx_min = np.array(
                     [
-                        swarm.pbest_cost[self.neighbor_idx[i]].argmin()
+                        ops._finite_min_index(
+                            swarm.pbest_cost[self.neighbor_idx[i]]
+                        )
+                        or 0
                         for i in range(len(self.neighbor_idx))
                     ]
                 )
@@ -99,8 +111,14 @@ class Pyramid(Topology):
                 ).astype(int)
 
                 # Obtain best cost and position
-                best_cost = np.min(swarm.pbest_cost[best_neighbor])
-                best_pos = swarm.pbest_pos[best_neighbor]
+                best_costs = swarm.pbest_cost[best_neighbor]
+                finite = np.isfinite(best_costs)
+                if not finite.any():
+                    best_pos, best_cost = swarm.best_pos, swarm.best_cost
+                else:
+                    safe_costs = np.where(finite, best_costs, np.inf)
+                    best_cost = np.min(safe_costs)
+                    best_pos = swarm.pbest_pos[best_neighbor]
         except AttributeError:
             self.rep.logger.exception(
                 "Please pass a Swarm class. You passed {}".format(type(swarm))

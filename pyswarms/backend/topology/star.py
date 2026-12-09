@@ -63,14 +63,20 @@ class Star(Topology):
                 self.neighbor_idx = np.tile(
                     np.arange(swarm.n_particles), (swarm.n_particles, 1)
                 )
-            if np.min(swarm.pbest_cost) < swarm.best_cost:
-                # Get the particle position with the lowest pbest_cost
-                # and assign it to be the best_pos
-                best_pos = swarm.pbest_pos[np.argmin(swarm.pbest_cost)]
-                best_cost = np.min(swarm.pbest_cost)
-            else:
-                # Just get the previous best_pos and best_cost
+            index = ops._finite_min_index(swarm.pbest_cost)
+            if index is None:
                 best_pos, best_cost = swarm.best_pos, swarm.best_cost
+            else:
+                candidate_cost = swarm.pbest_cost[index]
+                if (
+                    not np.isfinite(swarm.best_cost)
+                    or candidate_cost < swarm.best_cost
+                ):
+                    best_pos = swarm.pbest_pos[index]
+                    best_cost = candidate_cost
+                else:
+                    # Just get the previous best_pos and best_cost
+                    best_pos, best_cost = swarm.best_pos, swarm.best_cost
         except AttributeError:
             self.rep.logger.exception(
                 "Please pass a Swarm class. You passed {}".format(type(swarm))

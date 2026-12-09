@@ -107,6 +107,27 @@ class Swarm(object):
         default=np.array([]),
         validator=instance_of(np.ndarray),
     )
+    # Optional asynchronous evaluation metadata.  These are unused by the
+    # synchronous optimizers and can be supplied by callers that feed
+    # evaluation results back to the swarm in a different order.
+    candidate_id = attrib(default=None)
+    candidate_ids = attrib(default=None)
+    ids = attrib(default=None)
+    result_candidate_ids = attrib(default=None)
+    generation = attrib(default=None)
+    generations = attrib(default=None)
+    candidate_generations = attrib(default=None)
+    current_generation = attrib(default=None)
+    evaluation_generation = attrib(default=None)
+    evaluation_generations = attrib(default=None)
+    result_generations = attrib(default=None)
+    pbest_generation = attrib(default=None)
+    pbest_generations = attrib(default=None)
+    pbest_confirmed = attrib(default=None)
+    confirmed = attrib(default=None)
+    pbest_update_count = attrib(type=int, default=0)
+    results = attrib(default=None)
+    evaluation_results = attrib(default=None)
 
     @n_particles.default
     def n_particles_default(self):
@@ -119,3 +140,16 @@ class Swarm(object):
     @pbest_pos.default
     def pbest_pos_default(self):
         return self.position
+
+    def update_pbest(self, results=None, **kwargs):
+        """Update personal bests, optionally from asynchronous results."""
+        from .operators import update_pbest
+
+        update = update_pbest(self, results, **kwargs)
+        if isinstance(update, tuple):
+            self.pbest_pos, self.pbest_cost = update
+        return update
+
+    def apply_results(self, results=None, **kwargs):
+        """Alias for :meth:`update_pbest`."""
+        return self.update_pbest(results, **kwargs)

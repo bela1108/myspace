@@ -16,13 +16,159 @@ import numpy as np
 
 from ..utils.reporter import Reporter
 from .handlers import BoundaryHandler, VelocityHandler
+from .pbest import (
+    PBestTracker,
+    apply_evaluation_results,
+    async_update_pbest,
+    merge_pbest_records,
+    update_pbest_from_results,
+    update_pbest_records,
+)
 from functools import partial
 
 
 rep = Reporter(logger=logging.getLogger(__name__))
 
 
-def compute_pbest(swarm):
+def _first_attribute(obj, names, default=None):
+    """Return the first available attribute in ``names``."""
+    for name in names:
+        if hasattr(obj, name):
+            value = getattr(obj, name)
+            if value is not None:
+                return value
+    return default
+
+
+def _finite_min_index(costs):
+    """Return the index of the smallest finite value, or ``None``."""
+    costs = np.asarray(costs)
+    finite = np.isfinite(costs)
+    if not finite.any():
+        return None
+    if finite.all():
+        return int(np.argmin(costs))
+    safe_costs = np.where(finite, costs, np.inf)
+    return int(np.argmin(safe_costs))
+
+
+def _best_valid_pair(costs, positions, current_cost, current_pos):
+    """Choose a finite best pair, keeping the confirmed fallback if needed."""
+    index = _finite_min_index(costs)
+    if index is None:
+        return current_pos, current_cost
+    cost = float(np.asarray(costs)[index])
+    if not np.isfinite(current_cost) or cost < current_cost:
+        return np.asarray(positions)[index], cost
+    return current_pos, current_cost
+
+
+def _compute_pbest_simple(swarm):
+    """Robust pbest update for the synchronous (non-record) API."""
+    current_cost = np.asarray(swarm.current_cost)
+    pbest_cost = np.asarray(swarm.pbest_cost)
+
+    current_valid = np.isfinite(current_cost)
+    pbest_valid = np.isfinite(pbest_cost)
+    # Failed evaluations (NaN, -inf, +inf) are never improvements.  A
+    # finite result may replace a legacy invalid pbest even though NaN
+    # comparisons are always False.
+    mask_cost = current_valid & (~pbest_valid | (current_cost < pbest_cost))
+    new_pbest_pos = np.where(
+        mask_cost[:, np.newaxis], swarm.position, swarm.pbest_pos
+    )
+    new_pbest_cost = np.where(mask_cost, current_cost, pbest_cost)
+    return (new_pbest_pos, new_pbest_cost)
+
+
+def _result_metadata(swarm):
+    """Extract optional asynchronous result metadata from a Swarm."""
+    records = _first_attribute(swarm, ("results", "evaluation_results"))
+    if records is not None:
+        return records
+    ids = _first_attribute(
+        swarm,
+        (
+            "result_candidate_ids",
+            "evaluation_candidate_ids",
+            "candidate_ids",
+            "candidate_id",
+            "ids",
+        ),
+    )
+    generations = _first_attribute(
+        swarm,
+        (
+            "evaluation_generations",
+            "result_generations",
+            "current_generations",
+            "evaluation_generation",
+            "generation",
+            "generations",
+            "candidate_generations",
+            "current_generation",
+        ),
+    )
+    if ids is None or generations is None:
+        return None
+    return (ids, generations, swarm.current_cost, swarm.position)
+
+
+def _apply_swarm_results(swarm, records, **kwargs):
+    """Apply record results to a Swarm and update its attributes."""
+    kwargs = dict(kwargs)
+    candidate_ids = _first_attribute(swarm, ("candidate_ids", "candidate_id"))
+    candidate_ids = kwargs.pop("candidate_ids", candidate_ids)
+    kwargs.pop("candidate_id", None)
+    kwargs.pop("ids", None)
+    proposed_generations = kwargs.pop("generations", None)
+    last_generation = kwargs.pop("last_generation", None)
+    if last_generation is None:
+        last_generation = proposed_generations
+    if last_generation is None:
+        last_generation = _first_attribute(
+            swarm,
+            ("pbest_generation", "pbest_generations", "last_generation"),
+        )
+    confirmed = kwargs.pop(
+        "confirmed",
+        _first_attribute(swarm, ("pbest_confirmed", "confirmed")),
+    )
+    update_count = kwargs.pop(
+        "update_count",
+        _first_attribute(swarm, ("pbest_update_count",), 0),
+    )
+    best_pos = kwargs.pop("best_pos", swarm.best_pos)
+    best_cost = kwargs.pop("best_cost", swarm.best_cost)
+
+    tracker = PBestTracker(
+        swarm.pbest_pos,
+        swarm.pbest_cost,
+        candidate_ids=candidate_ids,
+        generations=last_generation,
+        confirmed=confirmed,
+        best_pos=best_pos,
+        best_cost=best_cost,
+        update_count=update_count,
+        **kwargs
+    )
+    tracker.apply(records)
+
+    swarm.pbest_pos = tracker.pbest_pos
+    swarm.pbest_cost = tracker.pbest_cost
+    swarm.best_pos = tracker.best_pos
+    swarm.best_cost = tracker.best_cost
+    try:
+        swarm.pbest_generation = tracker.last_generation
+        swarm.pbest_confirmed = tracker.confirmed
+        swarm.pbest_update_count = tracker.update_count
+    except AttributeError:
+        # Some custom swarm implementations use slots.
+        pass
+    return tracker
+
+
+def compute_pbest(swarm, results=None, **kwargs):
     """Update the personal best score of a swarm instance
 
     You can use this method to update your personal best positions.
@@ -62,14 +208,15 @@ def compute_pbest(swarm):
     try:
         # Infer dimensions from positions
         dimensions = swarm.dimensions
-        # Create a 1-D and 2-D mask based from comparisons
-        mask_cost = swarm.current_cost < swarm.pbest_cost
-        mask_pos = np.repeat(mask_cost[:, np.newaxis], dimensions, axis=1)
-        # Apply masks
-        new_pbest_pos = np.where(~mask_pos, swarm.pbest_pos, swarm.position)
-        new_pbest_cost = np.where(
-            ~mask_cost, swarm.pbest_cost, swarm.current_cost
-        )
+        positions = swarm.pbest_pos.shape[1]
+        if dimensions != positions:
+            raise ValueError("swarm dimensions do not match pbest_pos")
+
+        records = results if results is not None else _result_metadata(swarm)
+        if records is not None:
+            return _apply_swarm_results(swarm, records, **kwargs)
+
+        new_pbest_pos, new_pbest_cost = _compute_pbest_simple(swarm)
     except AttributeError:
         rep.logger.exception(
             "Please pass a Swarm class. You passed {}".format(type(swarm))
@@ -77,6 +224,38 @@ def compute_pbest(swarm):
         raise
     else:
         return (new_pbest_pos, new_pbest_cost)
+
+
+def update_pbest(*args, **kwargs):
+    """Update personal bests from a swarm or from asynchronous results.
+
+    Called with a single :class:`~pyswarms.backend.swarms.Swarm` (or with a
+    record container as its second argument), this function follows the
+    usual personal-best semantics.  It can also be called directly with the
+    record arrays accepted by
+    :func:`pyswarms.backend.pbest.update_pbest_records`.
+    """
+    if (
+        args
+        and hasattr(args[0], "pbest_pos")
+        and hasattr(args[0], "pbest_cost")
+    ):
+        swarm = args[0]
+        results = args[1] if len(args) > 1 else kwargs.pop("results", None)
+        records = results if results is not None else _result_metadata(swarm)
+        if records is None:
+            return _compute_pbest_simple(swarm)
+        return _apply_swarm_results(swarm, records, **kwargs)
+
+    swarm = kwargs.pop("swarm", None)
+    if swarm is not None:
+        results = kwargs.pop("results", None)
+        records = results if results is not None else _result_metadata(swarm)
+        if records is None:
+            return _compute_pbest_simple(swarm)
+        return _apply_swarm_results(swarm, records, **kwargs)
+
+    return update_pbest_records(*args, **kwargs)
 
 
 def compute_velocity(swarm, clamp, vh, bounds=None):

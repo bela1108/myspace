@@ -29,3 +29,8 @@ pyswarms.backend.operators module
 .. automodule:: pyswarms.backend.operators
    :members:
 
+pyswarms.backend.pbest module
+-----------------------------
+
+.. automodule:: pyswarms.backend.pbest
+   :members:
