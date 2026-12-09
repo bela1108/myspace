@@ -4,6 +4,10 @@ Release Notes
 In Development
 --------------
 
+- Add streaming exact shard settlement with idempotent replay handling, explicit
+  missing/conflict statuses, order-independent reduction, and mergeable
+  ``ExactSum`` partials for unordered ``Parallel`` result streams.
+
 .. note::
    This version changes the way functions defined in jupyter notebook are hashed.
    This invalidates existing cache and will automatically clear them in these cases.

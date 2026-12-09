@@ -13,6 +13,11 @@ Classes
 
    Memory
    Parallel
+   ExactSum
+   ShardContribution
+   ShardSettlement
+   Settlement
+   SettlementStatus
    parallel_config
 
 Functions
@@ -25,8 +30,10 @@ Functions
 
    cpu_count
    dump
+   exact_sum
    load
    hash
+   settle_contributions
    register_compressor
 
 Deprecated functionalities

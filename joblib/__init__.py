@@ -128,6 +128,17 @@ from .parallel import (
     parallel_config,
     register_parallel_backend,
 )
+from .reduction import (
+    ExactSum,
+    Settlement,
+    SettlementAccumulator,
+    SettlementStatus,
+    ShardContribution,
+    ShardSettlement,
+    exact_sum,
+    settle_contributions,
+    settle_stream,
+)
 
 __all__ = [
     # On-disk result caching
@@ -137,6 +148,16 @@ __all__ = [
     # Parallel code execution
     "Parallel",
     "delayed",
+    # Deterministic reduction of shard-tagged contributions
+    "ExactSum",
+    "ShardContribution",
+    "ShardSettlement",
+    "SettlementAccumulator",
+    "Settlement",
+    "SettlementStatus",
+    "exact_sum",
+    "settle_contributions",
+    "settle_stream",
     # Not the same as loky.cpu_count(), it also has per-thread limits:
     "cpu_count",
     "effective_n_jobs",

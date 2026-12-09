@@ -390,6 +390,43 @@ Under Windows the ``fork`` system call does not exist at all so this problem
 does not exist (but multiprocessing has more overhead).
 
 
+Exact reduction of shard-tagged contributions
+===============================================
+
+When results are processed in an arbitrary order, ordinary running sums can
+lose small values next to large intermediate values.  For example, the exact
+sum of ``[1e16, 1.0, -1e16] * 1800`` is ``1800.0``, but an order-sensitive
+accumulation can round to ``0.0`` after each triple.
+
+:func:`joblib.settle_contributions` consumes tagged results as they arrive and
+settles one exact value per stable shard ID.  Results can be ``(shard_id,
+value)`` pairs, mappings, or :class:`joblib.ShardContribution` objects::
+
+    from joblib import Parallel, delayed, settle_contributions
+
+    def evaluate_shard(shard_id):
+        return shard_id, expensive_inference_delta(shard_id)
+
+    stream = Parallel(
+        n_jobs=4, return_as="generator_unordered"
+    )(delayed(evaluate_shard)(shard_id) for shard_id in shard_ids)
+
+    settlement = settle_contributions(stream, expected_ids=shard_ids)
+    settlement.value
+    settlement.status
+    settlement.missing_ids
+    settlement.conflict_ids
+
+The stream is consumed incrementally: values are folded into the accumulator
+as soon as they are yielded, rather than buffered until the end.  A repeated
+payload for an ID is ignored after the first occurrence.  If two different
+payloads are received for the same ID, the ID is marked as conflicting and its
+contribution is excluded from the total.  With ``expected_ids``, absent IDs are
+reported explicitly.  Worker tasks can also return :class:`joblib.ExactSum`
+partial sums or nested batches of tagged contributions; both are merged without
+introducing order- or chunk-dependent rounding.
+
+
 `Parallel` reference documentation
 ==================================
 
@@ -404,6 +441,25 @@ does not exist (but multiprocessing has more overhead).
    :noindex:
 
 .. autofunction:: joblib.wrap_non_picklable_objects
+
+.. autoclass:: joblib.ExactSum
+   :members: add, remove, update, merge, value, copy
+
+.. autoclass:: joblib.ShardContribution
+
+.. autoclass:: joblib.ShardSettlement
+   :members: add, update, add_many, finalize, value
+
+.. autoclass:: joblib.Settlement
+   :members: total, is_complete, missing
+
+.. autoclass:: joblib.SettlementStatus
+
+.. autofunction:: joblib.settle_contributions
+
+.. autofunction:: joblib.settle_stream
+
+.. autofunction:: joblib.exact_sum
 
 .. autofunction:: joblib.register_parallel_backend
 
