@@ -262,14 +262,19 @@ MOVE_MAIN(move_mean, 0)
 /* dtype = [['float64'], ['float32']] */
 MOVE(NAME, DTYPE0) {
     Py_ssize_t count;
-    npy_DTYPE0 delta, amean, assqdm, ai, aold, yi, count_inv, ddof_inv;
+    npy_DTYPE0 delta, amean, assqdm, ai, aold, yi, count_inv, ddof_inv, offset;
     INIT(NPY_DTYPE0)
     BN_BEGIN_ALLOW_THREADS
     WHILE {
         amean = assqdm = count = 0;
+        offset = 0;
         WHILE0 {
             ai = AI(DTYPE0);
             if (ai == ai) {
+                if (count == 0) {
+                    offset = ai;
+                }
+                ai -= offset;
                 count += 1;
                 delta = ai - amean;
                 amean += delta / count;
@@ -280,6 +285,10 @@ MOVE(NAME, DTYPE0) {
         WHILE1 {
             ai = AI(DTYPE0);
             if (ai == ai) {
+                if (count == 0) {
+                    offset = ai;
+                }
+                ai -= offset;
                 count += 1;
                 delta = ai - amean;
                 amean += delta / count;
@@ -302,12 +311,18 @@ MOVE(NAME, DTYPE0) {
             aold = AOLD(DTYPE0);
             if (ai == ai) {
                 if (aold == aold) {
+                    aold -= offset;
+                    ai -= offset;
                     delta = ai - aold;
                     aold -= amean;
                     amean += delta * count_inv;
                     ai -= amean;
                     assqdm += (ai + aold) * delta;
                 } else {
+                    if (count == 0) {
+                        offset = ai;
+                    }
+                    ai -= offset;
                     count++;
                     count_inv = 1.0 / count;
                     ddof_inv = 1.0 / (count - ddof);
@@ -321,6 +336,7 @@ MOVE(NAME, DTYPE0) {
                     count_inv = 1.0 / count;
                     ddof_inv = 1.0 / (count - ddof);
                     if (count > 0) {
+                        aold -= offset;
                         delta = aold - amean;
                         amean -= delta * count_inv;
                         assqdm -= delta * (aold - amean);
@@ -350,14 +366,16 @@ MOVE(NAME, DTYPE0) {
 /* dtype = [['int64', 'float64'], ['int32', 'float64']] */
 MOVE(NAME, DTYPE0) {
     int winddof = window - ddof;
-    npy_DTYPE1 delta, amean, assqdm, yi, ai, aold;
+    npy_DTYPE1 delta, amean, assqdm, yi, ai, aold, offset;
     npy_DTYPE1 window_inv = 1.0 / window, winddof_inv = 1.0 / winddof;
     INIT(NPY_DTYPE1)
     BN_BEGIN_ALLOW_THREADS
     WHILE {
         amean = assqdm = 0;
+        offset = (npy_DTYPE1)A0(DTYPE0);
         WHILE0 {
             ai = AI(DTYPE0);
+            ai -= offset;
             delta = ai - amean;
             amean += delta / (INDEX + 1);
             assqdm += delta * (ai - amean);
@@ -365,6 +383,7 @@ MOVE(NAME, DTYPE0) {
         }
         WHILE1 {
             ai = AI(DTYPE0);
+            ai -= offset;
             delta = ai - amean;
             amean += delta / (INDEX + 1);
             assqdm += delta * (ai - amean);
@@ -374,6 +393,8 @@ MOVE(NAME, DTYPE0) {
         WHILE2 {
             ai = AI(DTYPE0);
             aold = AOLD(DTYPE0);
+            ai -= offset;
+            aold -= offset;
             delta = ai - aold;
             aold -= amean;
             amean += delta * window_inv;

@@ -239,3 +239,61 @@ def test_move_mean_window_1():
         "unchanged, but got differences. This is issue #437."
     )
     assert_equal(b, a, err_msg)
+
+
+# ----------------------------------------------------------------------------
+# Regression tests for variance with a large, slowly changing baseline
+
+
+def _reference_var(a, window, min_count, ddof):
+    """Reference variance, shifted by the first value to stay stable."""
+    n = a.shape[0]
+    shifted = np.where(a == a, a - a[a == a][0], 0.0)
+    cs = np.concatenate(([0.0], np.cumsum(shifted)))
+    cs2 = np.concatenate(([0.0], np.cumsum(shifted * shifted)))
+    nan_cs = np.concatenate(([0], np.cumsum(a != a)))
+    idx = np.arange(n)
+    lo = np.maximum(idx - window + 1, 0)
+    count = idx + 1 - lo
+    valid = count - (nan_cs[1:] - nan_cs[lo])
+    total = cs[1:] - cs[lo]
+    total2 = cs2[1:] - cs2[lo]
+    out = np.full(n, np.nan)
+    ok = (valid >= min_count) & (valid > ddof)
+    out[ok] = (total2[ok] - total[ok] * total[ok] / valid[ok]) / (
+        valid[ok] - ddof
+    )
+    return out
+
+
+def test_move_var_large_offset():
+    """move_var stays accurate when a large constant is added to the data."""
+    rng = np.random.default_rng(0)
+    n = 188000
+    x = 1e12 + np.sin(np.arange(n) * 0.013) * 2e-3 + rng.normal(0, 2e-4, n)
+    for window in (64, 512, 4096):
+        min_count = window // 2
+        actual = bn.move_var(x, window, min_count=min_count, ddof=1)
+        desired = _reference_var(x, window, min_count, 1)
+        err = np.abs(actual - desired)
+        assert np.nanmax(err) <= 1e-9, window
+        assert not np.any((actual == 0) & (desired > 0)), window
+
+    for start in (12345, 50000, 100003):
+        block = x[start : start + 30000]
+        actual = bn.move_var(block, 777, min_count=300, ddof=1)
+        desired = _reference_var(block, 777, 300, 1)
+        assert np.nanmax(np.abs(actual - desired)) <= 1e-9, start
+
+
+def test_move_var_large_offset_after_nan_block():
+    """The offset is re-anchored when a long NaN block leaves the window."""
+    n = 520
+    x = np.full(n, np.nan)
+    x[:20] = 1e12 + np.arange(20) * 1e-3
+    x[300:420] = 1e12 + np.arange(120) * 1e-3
+    x[420:] = 1e12 + np.arange(20, 120) * 1e-3
+    actual = bn.move_var(x, 50, min_count=10, ddof=1)
+    desired = _reference_var(x, 50, 10, 1)
+    assert_equal(np.isnan(actual), np.isnan(desired))
+    assert np.nanmax(np.abs(actual - desired)) <= 1e-9
