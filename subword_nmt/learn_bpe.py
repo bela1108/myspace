@@ -299,6 +299,22 @@ def learn_bpe(infile, outfile, num_symbols, min_frequency=2, verbose=False, is_d
     """Learn num_symbols BPE operations from vocabulary, and write to outfile.
     """
 
+    vocab = get_vocabulary(infile, is_dict, is_bytes, num_workers)
+    learn_bpe_from_vocab(vocab, outfile, num_symbols, min_frequency, verbose, is_bytes, total_symbols)
+
+
+def learn_bpe_from_vocab(vocab, outfile, num_symbols, min_frequency=2, verbose=False, is_bytes=False, total_symbols=False):
+    """Learn num_symbols BPE operations from a vocabulary, and write to outfile.
+
+    This is the shared core of learn_bpe(). `vocab` maps words to their
+    frequency (as produced by get_vocabulary(), or by an equivalent
+    aggregation, e.g. subword_nmt.streaming_merge). The merge rules are a
+    pure function of the word-frequency multiset: ties are broken
+    deterministically on the symbol pair itself, so any aggregation order
+    (sharding, interleaving, re-delivery) yields byte-identical output as
+    long as the final frequencies are the same.
+    """
+
     # version 0.2 changes the handling of the end-of-word token ('</w>');
     # version numbering allows bckward compatibility
     if is_bytes:
@@ -306,7 +322,6 @@ def learn_bpe(infile, outfile, num_symbols, min_frequency=2, verbose=False, is_d
     else:
         outfile.write('#version: 0.2\n')
 
-    vocab = get_vocabulary(infile, is_dict, is_bytes, num_workers)
     if is_bytes:
         vocab = dict([(tuple(map(lambda b: bytes([b]), x[:-1]))+(x[-1:]+b'</w>',) ,y) for (x,y) in vocab.items()])
     else:

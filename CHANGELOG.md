@@ -1,5 +1,12 @@
 CHANGELOG
 ---------
+unreleased:
+  - distributed/streaming BPE training (subword_nmt/streaming_merge.py):
+    exactly-once vocabulary aggregation over multiple non-seekable sources;
+    merge rules are byte-identical to one-shot training, robust to
+    re-sharding, duplicate delivery and crash/resume
+  - extract learn_bpe_from_vocab() as shared deterministic core of learn_bpe()
+
 v0.3.9
   - byte-level BPE support
   - remove support for Python 2

@@ -113,6 +113,29 @@ I am fly@@ ing to <country>Switzerland</country> at no@@ on .
   use bytes as basic units. This can be enabled with the argument `--bytes` for `subword-nmt learn-bpe`.
   When applying BPE with `subword-nmt apply-bpe`, no argument is necessary: whether characters or bytes are the basic units is stored in the first line of the BPE file.
 
+DISTRIBUTED / STREAMING BPE TRAINING
+------------------------------------
+
+When the training corpus is scattered over several data nodes or non-seekable
+streams, `subword_nmt/streaming_merge.py` aggregates the word frequencies
+before learning, so the resulting merge rules are byte-identical to one-shot
+training on the concatenated corpus (ties are broken deterministically on the
+symbol pair itself, never on arrival order):
+
+- record level: tag every record with a stable global id and feed `(gid, word)`
+  pairs to `VocabBuilder`. Re-sharding, duplicate delivery and crash/resume
+  cycles cannot double-count frequencies; `checkpoint()`/`restore()` persist
+  the aggregation state. Memory is O(number of distinct words), not O(records).
+- product level: nodes may instead ship cumulative vocabulary snapshots tagged
+  with monotonically increasing epochs; `ProductMerger` keeps only the newest
+  epoch per node, so duplicate or stale products are harmless.
+
+The merged vocabulary is passed to `learn_bpe_from_vocab()` (or
+`streaming_merge.learn_codes()`), the same deterministic core that
+`subword-nmt learn-bpe` uses. See
+`subword_nmt/tests/acceptance_distributed_bpe.py` for an end-to-end acceptance
+run over 300,000 records from multiple non-seekable sources.
+
 PUBLICATIONS
 ------------
 
