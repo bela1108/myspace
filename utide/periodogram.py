@@ -211,53 +211,102 @@ def _psd_lomb(t, x, window=None, freq=None, ofac=1):
 
     out.Pyy = psdnorm * _lombscargle(t, xdm.imag, freq_radian)
 
-    # If we need to limit memory usage and don't want to use
-    # Cython, we can segment the frequencies and loop over the
-    # segments.  The speed penalty will be minimal.
+    # Frequencies are segmented into blocks inside _ls_cross to
+    # limit memory usage.  The speed penalty is minimal.
     out.Pxy = psdnorm * _ls_cross(t, xdm, freq_radian)
 
     return out
 
 
+# Temporary-memory budget for the blocked cross-spectrum loop in
+# `_ls_cross`: the (n, block) workspaces must stay below this.
+_LS_CROSS_MAX_BYTES = 6 * 1024**2  # 6 MiB
+
+
 def _ls_cross(t, x, fr):
     """
     Cross spectral counterpart of signal.lombscargle.
+
+    Parameters
+    ----------
+    t : ndarray (n,)
+        Sample times.  Only the differences ``t - t[0]`` are used,
+        so the result does not depend on the time origin.
+    x : complex ndarray (n,)
+        The two channels are ``x.real`` and ``x.imag``.
+    fr : ndarray (nfreq,)
+        Angular frequencies.  They need not be sorted or unique; the
+        output is delivered in the input order.
+
+    Returns
+    -------
+    pxy : complex ndarray (nfreq,)
+        Cross-periodogram of the two channels.  Swapping the channels
+        conjugates the result:
+        ``_ls_cross(t, x.imag + 1j * x.real, fr)`` equals
+        ``np.conj(_ls_cross(t, x, fr))``.
+
+    Notes
+    -----
+    Frequencies are processed in blocks sized so that the temporary
+    workspaces remain below `_LS_CROSS_MAX_BYTES`.  Each frequency is
+    evaluated independently, so reordering, shortening, or duplicating
+    entries of `fr` does not change the values at shared frequencies.
+    The python code can be replaced with cython later.
     """
-    # The python code can be replaced with cython later.
 
-    # Initial argument for phase shift calculation: double frequency
-    arg = 2 * fr * t[:, np.newaxis]
+    t = np.ascontiguousarray(t, dtype=np.float64)
+    fr = np.ascontiguousarray(np.atleast_1d(fr), dtype=np.float64)
 
-    # One phase shift per frequency:
-    tau = 0.5 * np.arctan2(np.sin(arg).sum(axis=0), np.cos(arg).sum(axis=0))
+    n = t.shape[0]
+    nfreq = fr.shape[0]
 
-    # Phase-shifted argument of sine, cosine:
-    arg *= 0.5  # from double frequency back to original frequency
-    arg -= tau
+    # Anchor the time origin so that only the (floating-point
+    # represented) time differences matter; this keeps the phase
+    # stable when the absolute times are large.
+    t = t - t[0]
 
-    xr, xi = x.real, x.imag
+    xr = np.ascontiguousarray(x.real, dtype=np.float64)
+    xi = np.ascontiguousarray(x.imag, dtype=np.float64)
 
-    # Calculate unnormalized, 2-sided, mean-removed cross-periodogram
+    # Each blocked frequency needs up to 4 workspaces of shape
+    # (n, block); size the block so these stay within the memory
+    # budget, with one workspace of slack.
+    block = max(1, _LS_CROSS_MAX_BYTES // (5 * n * 8))
 
-    tmpx = np.empty(fr.shape, dtype=complex)
-    tmpy = np.empty(fr.shape, dtype=complex)
+    pxy = np.empty(nfreq, dtype=np.complex128)
+    tcol = t[:, np.newaxis]
 
-    c = np.cos(arg)
-    a = 1 / np.sqrt(sum(c**2))
-    tmpx.real = a * (xr[:, np.newaxis] * c).sum(axis=0)
-    tmpy.real = a * (xi[:, np.newaxis] * c).sum(axis=0)
+    for i0 in range(0, nfreq, block):
+        frb = fr[i0 : i0 + block]
 
-    del c
+        arg = tcol * frb[np.newaxis, :]  # omega * (t - t[0])
 
-    s = np.sin(arg)
-    b = 1 / np.sqrt(sum(s**2))
-    tmpx.imag = b * (xr[:, np.newaxis] * s).sum(axis=0)
-    tmpy.imag = -b * (xi[:, np.newaxis] * s).sum(axis=0)
+        # One phase shift per frequency, from the double frequency:
+        arg2 = 2.0 * arg
+        s2 = np.sin(arg2)
+        c2 = np.cos(arg2)
+        del arg2
+        tau = 0.5 * np.arctan2(s2.sum(axis=0), c2.sum(axis=0))
+        del s2, c2
 
-    f0 = np.exp(1j * tau)
-    tmpx *= f0
-    tmpy *= np.conj(f0)
-    pxy = 0.5 * (tmpx * tmpy)
+        # Phase-shifted argument of sine, cosine:
+        arg -= tau[np.newaxis, :]
+        c = np.cos(arg)
+        s = np.sin(arg)
+        del arg
+
+        a = 1.0 / np.sqrt(np.einsum("ij,ij->j", c, c))
+        b = 1.0 / np.sqrt(np.einsum("ij,ij->j", s, s))
+
+        # Channel projections onto the phase-shifted basis.
+        px = a * np.dot(xr, c) + 1j * (b * np.dot(xr, s))
+        py = a * np.dot(xi, c) + 1j * (b * np.dot(xi, s))
+        del c, s
+
+        # Written as X * conj(Y) so that swapping the channels
+        # yields exactly the complex conjugate.
+        pxy[i0 : i0 + block] = 0.5 * px * np.conj(py)
 
     return pxy
 

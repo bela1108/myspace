@@ -7,6 +7,68 @@ import numpy as np
 import utide.periodogram as pgram
 
 
+def _ls_inputs(n=6000, nfreq=260, seed=3):
+    """Large-origin irregular times, 2-channel series, angular freqs."""
+    rng = np.random.RandomState(seed)
+    t = 738000.0 + np.cumsum(rng.rand(n) * 0.1)
+    x = rng.randn(n) + 1j * rng.randn(n)
+    fr = 2 * np.pi * rng.uniform(0.05, 2.0, nfreq)
+    return t, x, fr
+
+
+def _rel_err(a, b):
+    return np.linalg.norm(a - b) / np.linalg.norm(b)
+
+
+def test_ls_cross_time_origin_invariance():
+    t, x, fr = _ls_inputs()
+    p0 = pgram._ls_cross(t, x, fr)
+    # Shifting the origin to the first sample is exact.
+    p1 = pgram._ls_cross(t - t[0], x, fr)
+    np.testing.assert_array_equal(p1, p0)
+    # An exactly representable shift preserves the time differences.
+    p2 = pgram._ls_cross(t + 4096.0, x, fr)
+    np.testing.assert_array_equal(p2, p0)
+    # An arbitrary shift agrees to within 1e-9.
+    p3 = pgram._ls_cross(t + 12345.678, x, fr)
+    assert _rel_err(p3, p0) < 1e-9
+
+
+def test_ls_cross_channel_swap_conjugate():
+    t, x, fr = _ls_inputs()
+    p0 = pgram._ls_cross(t, x, fr)
+    swapped = pgram._ls_cross(t, x.imag + 1j * x.real, fr)
+    # Conjugate relation holds to roundoff, far tighter than 1e-9.
+    assert _rel_err(swapped, np.conj(p0)) < 1e-12
+
+
+def test_ls_cross_freq_order_and_duplicates():
+    t, x, fr = _ls_inputs()
+    p0 = pgram._ls_cross(t, x, fr)
+    # Reordering the frequencies reorders the output correspondingly.
+    perm = np.random.RandomState(4).permutation(len(fr))
+    p_perm = pgram._ls_cross(t, x, fr[perm])
+    assert _rel_err(p_perm, p0[perm]) < 1e-9
+    # Shortening the list leaves shared frequencies unchanged.
+    p_short = pgram._ls_cross(t, x, fr[:100])
+    assert _rel_err(p_short, p0[:100]) < 1e-9
+    # Duplicate frequencies are delivered in input order.
+    fr_dup = np.repeat(fr[:5], 2)
+    p_dup = pgram._ls_cross(t, x, fr_dup)
+    np.testing.assert_array_equal(p_dup, np.repeat(p0[:5], 2))
+
+
+def test_ls_cross_memory_limit():
+    import tracemalloc
+
+    t, x, fr = _ls_inputs()
+    tracemalloc.start()
+    pgram._ls_cross(t, x, fr)
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 6 * 1024**2
+
+
 def random_ts(ndays, dt_hours, is_complex=True):
     """Returns t (time in days) and x (random series)."""
     np.random.seed(1)
