@@ -337,6 +337,7 @@ from jax._src.lax.convolution import (
 )
 from jax._src.lax.windowed_reductions import (
   reduce_window as reduce_window,
+  reduce_window_sum as reduce_window_sum,
   reduce_window_max_p as reduce_window_max_p,
   reduce_window_min_p as reduce_window_min_p,
   reduce_window_p as reduce_window_p,

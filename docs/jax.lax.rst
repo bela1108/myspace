@@ -159,6 +159,7 @@ Operators
     reduce_prod
     reduce_sum
     reduce_window
+    reduce_window_sum
     reduce_xor
     rem
     reshape

@@ -31,6 +31,7 @@ from jax._src.interpreters import batching
 from jax._src.interpreters import mlir
 from jax._src.interpreters import partial_eval as pe
 from jax._src.lax import convolution
+from jax._src.lax import double_word
 from jax._src.lax import lax
 from jax._src.lax import slicing
 from jax._src.lax.other import logaddexp
@@ -53,6 +54,8 @@ def _reduce_window(
     padding: str | Sequence[tuple[int, int]],
     base_dilation: Sequence[int] | None = None,
     window_dilation: Sequence[int] | None = None,
+    *,
+    high_precision: bool = False,
 ):
   flat_operands, operand_tree = tree_util.tree_flatten(operand)
   comp_debug = api_util.debug_info("reduce_window comp", computation,
@@ -87,9 +90,21 @@ def _reduce_window(
     window_dilation = (1,) * len(window_dimensions)
   monoid_reducer = _get_monoid_window_reducer(computation, flat_init_values)
   if monoid_reducer:
+    if high_precision and monoid_reducer is not _reduce_window_sum:
+      raise ValueError(
+          "high_precision=True is only supported for sum reductions "
+          "with a zero initial value")
+    if monoid_reducer is _reduce_window_sum:
+      return monoid_reducer(operand, window_dimensions, window_strides, padding,
+                            base_dilation, window_dilation,
+                            high_precision=high_precision)
     return monoid_reducer(operand, window_dimensions, window_strides, padding,
                           base_dilation, window_dilation)
   else:
+    if high_precision:
+      raise ValueError(
+          "high_precision=True is only supported for sum reductions "
+          "with a zero initial value")
     flat_init_avals = map(core.typeof, flat_init_values)
     jaxpr, out_tree = lax._variadic_reduction_jaxpr(
         computation, comp_debug, tuple(flat_init_avals), init_value_tree
@@ -122,6 +137,8 @@ def reduce_window(
     padding: str | Sequence[tuple[int, int]] = "VALID",
     base_dilation: Sequence[int] | None = None,
     window_dilation: Sequence[int] | None = None,
+    *,
+    high_precision: bool = False,
 ) -> Any:
   """Reduction over padded windows.
 
@@ -146,6 +163,10 @@ def reduce_window(
     window_dilation: optional sequence of integers for window dilation values, of
       the same length as ``window_dimensions``. Default (``None``) indicates unit
       dilation in each window dimension.
+    high_precision: optional bool. If True, use a compensated CPU implementation
+      for sum reductions that avoids catastrophic cancellation when a window's
+      terms nearly cancel. This is only supported for ``computation=lax.add``
+      with a zero ``init_value``.
 
   Returns:
     A tree of arrays with the same structure as ``operand``.
@@ -173,6 +194,7 @@ def reduce_window(
       padding,
       base_dilation,
       window_dilation,
+      high_precision=high_precision,
   )
 
 
@@ -206,7 +228,8 @@ def _reduce_window_sum(operand: Array, window_dimensions: core.Shape,
                        window_strides: Sequence[int],
                        padding: Sequence[tuple[int, int]],
                        base_dilation: Sequence[int] | None = None,
-                       window_dilation: Sequence[int] | None = None) -> Array:
+                       window_dilation: Sequence[int] | None = None, *,
+                       high_precision: bool = False) -> Array:
   if base_dilation is None:
     base_dilation = (1,) * len(window_dimensions)
   if window_dilation is None:
@@ -215,7 +238,60 @@ def _reduce_window_sum(operand: Array, window_dimensions: core.Shape,
       operand, window_dimensions=tuple(window_dimensions),
       window_strides=tuple(window_strides), padding=tuple(padding),
       base_dilation=tuple(base_dilation),
-      window_dilation=tuple(window_dilation))
+      window_dilation=tuple(window_dilation),
+      high_precision=bool(high_precision))
+
+
+def reduce_window_sum(
+    operand: Array,
+    window_dimensions: core.Shape,
+    window_strides: Sequence[int] | None = None,
+    padding: str | Sequence[tuple[int, int]] = "VALID",
+    base_dilation: Sequence[int] | None = None,
+    window_dilation: Sequence[int] | None = None,
+    *,
+    high_precision: bool = False,
+) -> Array:
+  """Sum over padded windows.
+
+  This is the monoid-specialized form of :func:`reduce_window` for
+  ``computation=lax.add`` and a zero initial value. With
+  ``high_precision=True`` the CPU implementation uses compensated prefix sums,
+  which remain accurate when the terms in a window nearly cancel.
+
+  Args:
+    operand: input array.
+    window_dimensions: sequence of integers specifying the window size.
+    window_strides: optional sequence of integers specifying the strides, of
+      the same length as ``window_dimensions``. Default (``None``) indicates a
+      unit stride in each window dimension.
+    padding: string or sequence of integer tuples specifying the type of padding
+      to use (default: ``"VALID"``).
+    base_dilation: optional sequence of integers for base dilation values.
+    window_dilation: optional sequence of integers for window dilation values.
+    high_precision: optional bool selecting the compensated CPU path.
+
+  Returns:
+    An array with the same dtype as ``operand`` containing the window sums.
+  """
+  def as_shape(x):
+    return (int(x),) if isinstance(x, (int, np.integer)) else x
+
+  window_dimensions = as_shape(window_dimensions)
+  window_strides = as_shape(window_strides)
+  base_dilation = as_shape(base_dilation)
+  window_dilation = as_shape(window_dilation)
+  return _reduce_window(
+      operand,
+      lax._const(operand, 0),
+      lax.add,
+      window_dimensions,
+      window_strides,
+      padding,
+      base_dilation,
+      window_dilation,
+      high_precision=high_precision,
+  )
 
 def _reduce_window_prod(operand: Array, window_dimensions: core.Shape,
                         window_strides: Sequence[int],
@@ -536,7 +612,8 @@ mlir.register_lowering(reduce_window_p, _generic_reduce_window_lower)
 
 
 def _reduce_window_sum_shape_rule(operand, *, window_dimensions, window_strides,
-                                  padding, base_dilation, window_dilation):
+                                  padding, base_dilation, window_dilation,
+                                  high_precision=False):
   if not dtypes.issubdtype(operand.dtype, np.number):
     msg = "operand to reduce_window_sum must have a number dtype, got {}"
     raise TypeError(msg.format(np.dtype(operand.dtype).name))
@@ -546,7 +623,7 @@ def _reduce_window_sum_shape_rule(operand, *, window_dimensions, window_strides,
 
 def _reduce_window_sum_transpose_rule(cotangent, operand, *, window_dimensions,
                                       window_strides, padding, base_dilation,
-                                      window_dilation):
+                                      window_dilation, high_precision=False):
   assert ad.is_undefined_primal(operand)
   input_shape = operand.aval.shape
   pads = convolution._conv_general_vjp_lhs_padding(
@@ -559,13 +636,15 @@ def _reduce_window_sum_transpose_rule(cotangent, operand, *, window_dimensions,
   result = _reduce_window_sum(pad_cotangent, window_dimensions, base_dilation,
                               [(0, 0)] * len(input_shape),
                               base_dilation=ones,
-                              window_dilation=window_dilation)
+                              window_dilation=window_dilation,
+                              high_precision=high_precision)
   assert result.shape == input_shape, (result.shape, input_shape)
   return [result]
 
 def _reduce_window_batch_rule(reduce_window, batched_args, bdims, *,
                               window_dimensions, window_strides, padding,
-                              base_dilation, window_dilation):
+                              base_dilation, window_dilation,
+                              high_precision=False):
   operand, = batched_args
   bdim, = bdims
 
@@ -577,12 +656,18 @@ def _reduce_window_batch_rule(reduce_window, batched_args, bdims, *,
     base_dilation = base_dilation[:bdim] + (1,) + base_dilation[bdim:]
     window_dilation = window_dilation[:bdim] + (1,) + window_dilation[bdim:]
 
-  operand = reduce_window(operand, window_dimensions, window_strides, padding,
-                          base_dilation, window_dilation)
+  if high_precision:
+    operand = reduce_window(operand, window_dimensions, window_strides, padding,
+                            base_dilation, window_dilation,
+                            high_precision=True)
+  else:
+    operand = reduce_window(operand, window_dimensions, window_strides, padding,
+                            base_dilation, window_dilation)
   return operand, bdim
 
 def reduce_window_sharding_rule(operand, window_dimensions, window_strides,
-                                padding, base_dilation, window_dilation):
+                                padding, base_dilation, window_dilation,
+                                high_precision=False):
   out_shape = reduce_window_shape_tuple(
       operand.shape, window_dimensions, window_strides, padding, base_dilation,
       window_dilation)
@@ -678,6 +763,155 @@ batching.primitive_batchers[reduce_window_min_p] = partial(
   _reduce_window_batch_rule, _reduce_window_min)
 
 
+def _triple_grow(e, x):
+  """Adds a scalar to a three-word expansion, dropping only its tail word."""
+  q = x
+  o0, q = double_word.two_sum(q, e[0])
+  o1, q = double_word.two_sum(q, e[1])
+  o2, q = double_word.two_sum(q, e[2])
+  return (o0, o1, o2 + q)
+
+
+def _triple_normalize(e):
+  """Re-expresses three words as another three-word expansion."""
+  a, b = double_word.two_sum(e[1], e[2])
+  c, d = double_word.two_sum(e[0], a)
+  f, g = double_word.two_sum(d, b)
+  h, i = double_word.two_sum(c, f)
+  return (h, i, g)
+
+
+def _triple_add(a, b):
+  """Adds two compensated `(hi, mid, lo)` expansions."""
+  e = _triple_normalize(a)
+  e = _triple_grow(e, b[0])
+  e = _triple_grow(e, b[1])
+  e = _triple_grow(e, b[2])
+  return _triple_normalize(e)
+
+
+def _triple_take_last(x, idx):
+  from jax._src.numpy import indexing
+  return indexing.take(x, idx, axis=-1)
+
+
+def _window_sum_axis_compensated(x, axis, window, stride, pad_lo, pad_hi,
+                                 base_dilation, window_dilation):
+  """Compensated sliding sum along one axis of a three-word expansion."""
+  from jax._src.lax.control_flow import loops as lax_loops
+
+  if axis != x[0].ndim - 1:
+    perm = list(range(x[0].ndim))
+    perm[axis], perm[-1] = perm[-1], perm[axis]
+    x = tuple(lax.transpose(v, perm) for v in x)
+  else:
+    perm = None
+
+  if base_dilation != 1:
+    n = x[0].shape[-1]
+    m = max(0, 1 + base_dilation * (n - 1))
+    if m == 0:
+      x = tuple(slicing.slice_in_dim(v, 0, 0, axis=-1) for v in x)
+    else:
+      idx = lax.iota(np.int32, m)
+      valid = lax.rem(idx, base_dilation) == 0
+      idx = lax.div(idx, base_dilation)
+      taken = tuple(_triple_take_last(v, idx) for v in x)
+      valid = lax.reshape(valid, (1, ) * (x[0].ndim - 1) + (m, ))
+      valid = lax.broadcast_in_dim(
+          valid, x[0].shape[:-1] + (m, ), tuple(range(x[0].ndim)))
+      x = tuple(lax.select(valid, v, lax.full_like(v, 0.0)) for v in taken)
+
+  n = x[0].shape[-1]
+  m_padded = n + pad_lo + pad_hi
+  zero = lax._zero(x[0])
+
+  if window_dilation == 1:
+    # One leading zero makes prefix[t] equal the sum over original [0, t).
+    padding_config = [(0, 0, 0)] * (x[0].ndim - 1)
+    padding_config.append((pad_lo + 1, pad_hi, 0))
+    y = tuple(lax.pad(v, zero, padding_config) for v in x)
+    prefix = lax_loops.associative_scan(_triple_add, y, axis=-1)
+    out_size = core.stride_dim(m_padded, window, stride)
+    starts = lax.iota(np.int32, out_size) * stride
+    ends = starts + window
+    starts_hi = tuple(_triple_take_last(v, starts) for v in prefix)
+    ends_hi = tuple(_triple_take_last(v, ends) for v in prefix)
+    out = _triple_add(ends_hi, tuple(-v for v in starts_hi))
+  else:
+    padding_config = [(0, 0, 0)] * (x[0].ndim - 1)
+    padding_config.append((pad_lo, pad_hi, 0))
+    xp = tuple(lax.pad(v, zero, padding_config) for v in x)
+
+    # Split the padded axis into window-dilation residue classes. A window
+    # then becomes a contiguous segment in one residue class.
+    blocks = (m_padded + window_dilation - 1) // window_dilation
+    padded_blocks = blocks * window_dilation - m_padded
+    trailing = [(0, 0, 0)] * (x[0].ndim - 1)
+    trailing.append((0, padded_blocks, 0))
+    xp = tuple(lax.pad(v, zero, trailing) for v in xp)
+    xp = tuple(lax.reshape(v, v.shape[:-1] + (blocks, window_dilation))
+               for v in xp)
+    swap_last_two = (list(range(xp[0].ndim - 2))
+                     + [xp[0].ndim - 1, xp[0].ndim - 2])
+    xp = tuple(lax.transpose(v, swap_last_two) for v in xp)
+
+    prefix_config = [(0, 0, 0)] * (xp[0].ndim - 1)
+    prefix_config.append((1, 0, 0))
+    y = tuple(lax.pad(v, zero, prefix_config) for v in xp)
+    prefix = lax_loops.associative_scan(_triple_add, y, axis=-1)
+
+    out_size = core.stride_dim(m_padded,
+                               (window - 1) * window_dilation + 1, stride)
+    starts = lax.iota(np.int32, out_size) * stride
+    residues = lax.rem(starts, window_dilation)
+    block_starts = lax.div(starts, window_dilation)
+    flat_starts = residues * (blocks + 1) + block_starts
+    flat_ends = flat_starts + window
+    flat_size = window_dilation * (blocks + 1)
+    flat_prefix = tuple(
+        lax.reshape(v, v.shape[:-2] + (flat_size,)) for v in prefix)
+    starts_hi = tuple(_triple_take_last(v, flat_starts) for v in flat_prefix)
+    ends_hi = tuple(_triple_take_last(v, flat_ends) for v in flat_prefix)
+    out = _triple_add(ends_hi, tuple(-v for v in starts_hi))
+
+  if perm is not None:
+    out = tuple(lax.transpose(v, perm) for v in out)
+  return out
+
+
+def _reduce_window_sum_high_precision(
+    operand: Array,
+    *,
+    window_dimensions: core.Shape,
+    window_strides: Sequence[int],
+    padding: Sequence[tuple[int, int]],
+    base_dilation: Sequence[int],
+    window_dilation: Sequence[int],
+) -> Array:
+  """CPU compensated sliding-window sum with O(N) working memory."""
+  dtype = operand.dtype
+  if dtype == np.float64:
+    work_dtype = np.float64
+  else:
+    from jax._src import config
+    work_dtype = np.float64 if config.enable_x64.value else np.float32
+
+  hi = lax.convert_element_type(operand, work_dtype)
+  zero = lax.full_like(hi, 0.0)
+  acc = (hi, zero, zero)
+  for axis, (window, stride, (pad_lo, pad_hi), base, dil) in enumerate(zip(
+      window_dimensions, window_strides, padding, base_dilation,
+      window_dilation)):
+    if window == 1 and stride == 1 and pad_lo == 0 and pad_hi == 0 and \
+        base == 1 and dil == 1:
+      continue
+    acc = _window_sum_axis_compensated(
+        acc, axis, window, stride, pad_lo, pad_hi, base, dil)
+
+  return lax.convert_element_type(acc[0] + (acc[1] + acc[2]), dtype)
+
+
 def _reduce_window_lower(
     reduce_op,
     init_value,
@@ -689,6 +923,7 @@ def _reduce_window_lower(
     padding,
     base_dilation,
     window_dilation,
+    high_precision=False,
 ):
 
   operand_aval, = ctx.avals_in
@@ -719,6 +954,44 @@ mlir.register_lowering(reduce_window_min_p, partial(
     _reduce_window_lower, mlir.min_hlo, lax._get_min_identity))
 mlir.register_lowering(reduce_window_max_p, partial(
     _reduce_window_lower, mlir.max_hlo, lax._get_max_identity))
+
+
+def _reduce_window_sum_cpu_lower(
+    ctx: mlir.LoweringRuleContext,
+    operand,
+    *,
+    window_dimensions,
+    window_strides,
+    padding,
+    base_dilation,
+    window_dilation,
+    high_precision=False,
+):
+  operand_aval, = ctx.avals_in
+  if high_precision and dtypes.issubdtype(operand_aval.dtype, np.floating):
+    return mlir.lower_fun(
+        _reduce_window_sum_high_precision, multiple_results=False)(
+            ctx,
+            operand,
+            window_dimensions=window_dimensions,
+            window_strides=window_strides,
+            padding=padding,
+            base_dilation=base_dilation,
+            window_dilation=window_dilation,
+        )
+  return _reduce_window_lower(
+      hlo.add, lambda _: 0, ctx, operand,
+      window_dimensions=window_dimensions,
+      window_strides=window_strides,
+      padding=padding,
+      base_dilation=base_dilation,
+      window_dilation=window_dilation,
+      high_precision=False,
+  )
+
+
+mlir.register_lowering(
+    reduce_window_sum_p, _reduce_window_sum_cpu_lower, platform='cpu')
 
 
 def _select_and_scatter_shape_rule(
