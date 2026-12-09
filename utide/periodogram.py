@@ -73,15 +73,15 @@ def fbndavg(P, freq, cfreq=None, fbands=None):
         P = np.ma.array(P, copy=True)
         indices = np.arange(nfreq)
         i_constit = np.round(np.interp(cfreq, freq, indices)).astype(int)
-        i_constit = np.clip(i_constit, 0, nfreq)
+        i_constit = np.clip(i_constit, 0, nfreq - 1)
         P[i_constit] = np.ma.masked
 
     nbands = fbands.shape[0]
     avP = np.ma.zeros((nbands,), dtype=P.dtype)
 
     for k, (f0, f1) in enumerate(fbands):
-        i0, i1 = np.searchsorted(freq, [f0, f1])
-        i1 = min(nfreq, i1 + 1)
+        i0 = np.searchsorted(freq, f0, side="left")
+        i1 = np.searchsorted(freq, f1, side="right")
         inband = slice(i0, i1)
         avP[k] = P[inband].mean()
 
@@ -109,13 +109,13 @@ def _lomb_freqs(t, fbands=None, ofac=1, max_per_band=500):
     nf = n * ofac  # number of "Fourier frequencies" based on oversampling
     # Simplify by ignoring the 0 and Nyquist frequencies.
     # Divide by reclen to convert cycles/record to cycles/time unit.
-    freq = np.arange(1, nf // 2) / reclen
+    freq = np.arange(1, (nf + 1) // 2) / reclen
     nfreq = len(freq)
 
     freqs = []
     for _k, (f0, f1) in enumerate(fbands):
-        i0, i1 = np.searchsorted(freq, [f0, f1])
-        i1 = min(nfreq, i1 + 1)
+        i0 = np.searchsorted(freq, f0, side="left")
+        i1 = np.searchsorted(freq, f1, side="right")
         inband = slice(i0, i1)
         if i1 - i0 > max_per_band:
             band = np.linspace(freq[i0], freq[i1 - 1], max_per_band)
@@ -195,7 +195,7 @@ def _psd_lomb(t, x, window=None, freq=None, ofac=1):
         nf = n * ofac  # number of "Fourier frequencies" based on oversampling
         # Simplify by ignoring the 0 and Nyquist frequencies.
         # Divide by reclen to convert cycles/record to cycles/time unit.
-        freq = np.arange(1, nf // 2) / reclen
+        freq = np.arange(1, (nf + 1) // 2) / reclen
 
     out.F = freq
 
@@ -267,14 +267,13 @@ def _psd(e, window, fs):
     Autospectrum if `e` is real, or cross spectrum if complex.
 
     `e` must be uniformly spaced, with sampling frequency `fs` in
-    cycles per time unit.  Number of points is assumed to be even.
+    cycles per time unit.
 
     `window` is a set of data windowing weights, the length of `e`
 
     Returns PSD in cycles per time unit.
     """
 
-    # iny = nt//2 +1
     # Detrending: just remove the mean.
     e = e - e.mean()
     e *= window
@@ -283,8 +282,14 @@ def _psd(e, window, fs):
     else:
         cs = np.abs(np.fft.rfft(e.real)) ** 2
 
-    # cs = cs[:iny]
-    cs[1:-1] *= 2
+    # Fold the negative frequencies into the one-sided spectrum.  For an
+    # odd-length record every non-zero rfft bin has a distinct negative
+    # counterpart; for an even-length record the final bin is Nyquist and
+    # is its own counterpart, so it must not be doubled.
+    if e.size % 2:
+        cs[1:] *= 2
+    else:
+        cs[1:-1] *= 2
     psdnorm = (1 / fs) * (1 / (window**2).sum())  # dt / sum of win squared.
     return cs * psdnorm
 
@@ -325,10 +330,6 @@ def band_psd(t, e, cfrq, equi=True, frqosamp=1):
     P = Bunch(fbnd=freq_bands)
 
     nt = len(e)
-    if nt % 2:
-        e = e[:-1]
-        t = t[:-1]
-        nt -= 1
 
     hn = signal.windows.hann(nt, sym=False)
 
