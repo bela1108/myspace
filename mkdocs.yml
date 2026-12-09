@@ -98,6 +98,7 @@ nav:
     - Greedy Path: paths/greedy_path.md
     - Random-Greedy Path: paths/random_greedy_path.md
     - Dynamic Programming Path: paths/dp_path.md
+    - Quota-Reviewed Plans: paths/quota_reviewed_plan.md
     - Custom Path Optimizers: paths/custom_paths.md
   - Examples:
     - Reusing Intermediaries with Dask: examples/dask_reusing_intermediaries.md

@@ -85,3 +85,25 @@ toc_depth: 1
 ::: opt_einsum.paths.DynamicProgramming
     <!-- :docstring:
     :members: -->
+
+### `opt_einsum.quota.WorkQuota`
+
+::: opt_einsum.quota.WorkQuota
+    <!-- :docstring: -->
+
+### `opt_einsum.quota.QuotaDecision`
+
+::: opt_einsum.quota.QuotaDecision
+    <!-- :docstring:
+    :members: -->
+
+### `opt_einsum.quota.plan_quota_contract`
+
+::: opt_einsum.quota.plan_quota_contract
+    <!-- :docstring: -->
+
+### `opt_einsum.quota.QuotaPlanCache`
+
+::: opt_einsum.quota.QuotaPlanCache
+    <!-- :docstring:
+    :members: -->

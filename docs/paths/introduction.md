@@ -35,6 +35,11 @@ time (~1sec) in return for finding very high quality paths, dispatching to the
 `'optimal'`, `'dynamic-programming'` and then `'random-greedy-128'` paths
 depending on contraction size.
 
+When a release batch has an approved byte allocation rather than only an
+element-count limit, the quota planning layer evaluates the feasible
+memory/FLOP frontier and either returns a quota-compliant verified plan or an
+explicit pending-review decision. See [Quota-Reviewed Plans](./quota_reviewed_plan.md).
+
 If you want to find the path separately to performing the
 contraction, or just inspect information about the path found, you can use the
 function [`opt_einsum.contract_path`](../api_reference.md#opt_einsumcontract_path).

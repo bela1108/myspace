@@ -6,6 +6,15 @@ from opt_einsum.contract import contract, contract_expression, contract_path
 from opt_einsum.parser import get_symbol
 from opt_einsum.path_random import RandomGreedy
 from opt_einsum.paths import BranchBound, DynamicProgramming
+from opt_einsum.quota import (
+    QuotaBatchItem,
+    QuotaDecision,
+    QuotaPathCandidate,
+    QuotaPlanCache,
+    WorkQuota,
+    plan_quota_batch,
+    plan_quota_contract,
+)
 from opt_einsum.sharing import shared_intermediates
 
 __all__ = [
@@ -17,6 +26,13 @@ __all__ = [
     "contract",
     "contract_expression",
     "contract_path",
+    "QuotaBatchItem",
+    "QuotaDecision",
+    "QuotaPathCandidate",
+    "QuotaPlanCache",
+    "WorkQuota",
+    "plan_quota_batch",
+    "plan_quota_contract",
     "get_symbol",
     "RandomGreedy",
     "BranchBound",
