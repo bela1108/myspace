@@ -1,0 +1,48 @@
+name: PyLops Testing with Intel oneAPI Math Kernel Library(oneMKL)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches:
+      - master
+      - dev
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        platform: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+
+    runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash -l {0}
+    steps:
+      - name: Check out source repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Install uv with Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache-dependency-glob: .github/intel/uv.lock
+      - name: Install the locked Intel environment
+        run: uv sync --project .github/intel --locked
+      - name: Check Intel NumPy and MKL FFT
+        run: |
+          uv run --project .github/intel --no-sync python - <<'PY'
+          import mkl
+          import mkl_fft
+          import numpy as np
+
+          blas = np.show_config(mode="dicts")["Build Dependencies"]["blas"]
+          assert "mkl" in blas["name"].lower(), blas
+          samples = np.arange(8, dtype=float)
+          reference = np.fft.fft(samples)
+          np.testing.assert_allclose(mkl_fft.fft(samples), reference)
+          PY
+      - name: Tests with pytest
+        run: uv run --project .github/intel --no-sync pytest --color=yes pytests/
