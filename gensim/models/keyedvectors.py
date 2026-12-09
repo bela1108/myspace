@@ -208,6 +208,23 @@ def _ensure_list(value):
     return value
 
 
+def _safe_cosine_divide(dot_products, norms):
+    """Divide cosine numerators by row norms without producing NaN for zero rows.
+
+    Zero-norm rows are not valid cosine candidates.  Full-vector callers receive a
+    neutral ``0.0`` score for those rows; top-N callers filter them explicitly.
+    """
+    norms = np.asarray(norms)
+    valid_norms = norms > 0
+    if np.all(valid_norms):
+        return np.asarray(dot_products) / norms
+
+    safe_norms = np.where(valid_norms, norms, 1.0)
+    scores = np.asarray(dot_products, dtype=np.result_type(dot_products, safe_norms)) / safe_norms
+    scores[~valid_norms] = 0.0
+    return scores
+
+
 class KeyedVectors(utils.SaveLoad):
 
     def __init__(self, vector_size, count=0, dtype=np.float32, mapfile_path=None):
@@ -446,7 +463,12 @@ class KeyedVectors(utils.SaveLoad):
         index = self.get_index(key)
         if norm:
             self.fill_norms()
-            result = self.vectors[index] / self.norms[index]
+            norm_value = self.norms[index]
+            if norm_value > 0.0:
+                result = self.vectors[index] / norm_value
+            else:
+                # Keep the canonical zero vector instead of dividing 0 by 0.
+                result = self.vectors[index].copy()
         else:
             result = self.vectors[index]
 
@@ -560,6 +582,14 @@ class KeyedVectors(utils.SaveLoad):
             self.index_to_key[target_index] = key
             self.key_to_index[key] = target_index
             self.vectors[target_index] = vector
+            if self.norms is not None:
+                try:
+                    self.norms[target_index] = np.linalg.norm(
+                        np.asarray(vector, dtype=self.vectors.dtype)
+                    )
+                except (TypeError, ValueError):
+                    # Read-only mmap caches cannot be updated in place.
+                    self.norms = None
             self.next_index += 1
         return target_index
 
@@ -595,23 +625,47 @@ class KeyedVectors(utils.SaveLoad):
             if key in self.key_to_index:
                 in_vocab_mask[idx] = True
 
+        new_mask = ~in_vocab_mask
+        new_indices = np.flatnonzero(new_mask)
+        replacement_indices = [
+            self.get_index(keys[idx]) for idx in np.flatnonzero(in_vocab_mask)
+        ]
+
         # add new entities to the vocab
-        for idx in np.nonzero(~in_vocab_mask)[0]:
+        for idx in new_indices:
             key = keys[idx]
             self.key_to_index[key] = len(self.index_to_key)
             self.index_to_key.append(key)
 
         # add vectors, extras for new entities
-        self.vectors = vstack((self.vectors, weights[~in_vocab_mask].astype(self.vectors.dtype)))
+        new_vectors = weights[new_mask].astype(self.vectors.dtype, copy=False)
+        if new_vectors.shape[0]:
+            cached_norms = self.norms
+            self.vectors = vstack((self.vectors, new_vectors))
+            if cached_norms is not None and cached_norms.shape == (
+                self.vectors.shape[0] - new_vectors.shape[0],
+            ):
+                self.norms = np.concatenate(
+                    (cached_norms, np.linalg.norm(new_vectors, axis=1))
+                )
+            else:
+                self.norms = None
+
         for attr, extra in extras:
-            self.expandos[attr] = np.vstack((self.expandos[attr], extra[~in_vocab_mask]))
+            self.expandos[attr] = np.vstack((self.expandos[attr], extra[new_mask]))
 
         # change vectors, extras for in_vocab entities if `replace` flag is specified
-        if replace:
-            in_vocab_idxs = [self.get_index(keys[idx]) for idx in np.nonzero(in_vocab_mask)[0]]
-            self.vectors[in_vocab_idxs] = weights[in_vocab_mask]
+        if replace and replacement_indices:
+            replacement_vectors = weights[in_vocab_mask].astype(self.vectors.dtype, copy=False)
+            self.vectors[replacement_indices] = replacement_vectors
+            if self.norms is not None:
+                replacement_norms = np.linalg.norm(replacement_vectors, axis=1)
+                try:
+                    self.norms[replacement_indices] = replacement_norms
+                except (TypeError, ValueError):
+                    self.norms = None
             for attr, extra in extras:
-                self.expandos[attr][in_vocab_idxs] = extra[in_vocab_mask]
+                self.expandos[attr][replacement_indices] = extra[in_vocab_mask]
 
     def __setitem__(self, keys, weights):
         """Add keys and theirs vectors in a manual way.
@@ -694,7 +748,13 @@ class KeyedVectors(utils.SaveLoad):
 
         """
         self.fill_norms()
-        return self.vectors / self.norms[..., np.newaxis]
+        normalized_vectors = np.zeros_like(self.vectors)
+        valid_norms = self.norms > 0
+        if np.any(valid_norms):
+            normalized_vectors[valid_norms] = (
+                self.vectors[valid_norms] / self.norms[valid_norms, np.newaxis]
+            )
+        return normalized_vectors
 
     def fill_norms(self, force=False):
         """
@@ -704,7 +764,7 @@ class KeyedVectors(utils.SaveLoad):
         either recalculated or 'None', to trigger a full recalculation later on-request.
 
         """
-        if self.norms is None or force:
+        if self.norms is None or force or self.norms.shape != (len(self.vectors),):
             self.norms = np.linalg.norm(self.vectors, axis=1)
 
     @property
@@ -757,6 +817,10 @@ class KeyedVectors(utils.SaveLoad):
         if len(self.vectors):
             logger.warning("sorting after vectors have been allocated is expensive & error-prone")
             self.vectors = self.vectors[count_sorted_indexes]
+            if self.norms is not None and self.norms.shape[0] == len(counts):
+                self.norms = self.norms[count_sorted_indexes]
+            else:
+                self.norms = None
         self.key_to_index = {word: i for i, word in enumerate(self.index_to_key)}
 
     def save(self, *args, **kwargs):
@@ -814,6 +878,12 @@ class KeyedVectors(utils.SaveLoad):
             When `topn` is None, then similarities for all keys are returned as a
             one-dimensional numpy array with the size of the vocabulary.
 
+        Notes
+        -----
+        Rows with zero L2 norm have an undefined cosine direction.  They are
+        reported as ``0.0`` in a full ``topn=None`` result and are omitted from
+        integer ``topn`` results.
+
         """
         if isinstance(topn, Integral) and topn < 1:
             return []
@@ -848,14 +918,28 @@ class KeyedVectors(utils.SaveLoad):
         if indexer is not None and isinstance(topn, int):
             return indexer.most_similar(mean, topn)
 
-        dists = dot(self.vectors[clip_start:clip_end], mean) / self.norms[clip_start:clip_end]
+        index_norms = self.norms[clip_start:clip_end]
+        dists = _safe_cosine_divide(
+            dot(self.vectors[clip_start:clip_end], mean), index_norms
+        )
         if not topn:
             return dists
-        best = matutils.argsort(dists, topn=topn + len(all_keys), reverse=True)
+
+        # Zero-norm rows have no defined cosine direction.  They have a neutral
+        # zero score in the full-vector result but are excluded from top-N lists.
+        active_rows = np.flatnonzero(index_norms > 0)
+        if active_rows.size == 0:
+            return []
+        candidate_count = min(topn + len(all_keys), active_rows.size)
+        best_in_active = matutils.argsort(
+            dists[active_rows], topn=candidate_count, reverse=True
+        )
+        best = active_rows[best_in_active]
+
         # ignore (don't return) keys from the input
         result = [
-            (self.index_to_key[sim + clip_start], float(dists[sim]))
-            for sim in best if (sim + clip_start) not in all_keys
+            (self.index_to_key[int(sim) + clip_start], float(dists[sim]))
+            for sim in best if int(sim) + clip_start not in all_keys
         ]
         return result[:topn]
 
@@ -1085,15 +1169,31 @@ class KeyedVectors(utils.SaveLoad):
 
         # equation (4) of Levy & Goldberg "Linguistic Regularities...",
         # with distances shifted to [0,1] per footnote (7)
-        pos_dists = [((1 + dot(self.vectors, term) / self.norms) / 2) for term in positive]
-        neg_dists = [((1 + dot(self.vectors, term) / self.norms) / 2) for term in negative]
+        pos_dists = [
+            (1 + _safe_cosine_divide(dot(self.vectors, term), self.norms)) / 2
+            for term in positive
+        ]
+        neg_dists = [
+            (1 + _safe_cosine_divide(dot(self.vectors, term), self.norms)) / 2
+            for term in negative
+        ]
         dists = prod(pos_dists, axis=0) / (prod(neg_dists, axis=0) + 0.000001)
 
         if not topn:
             return dists
-        best = matutils.argsort(dists, topn=topn + len(all_words), reverse=True)
+        active_rows = np.flatnonzero(self.norms > 0)
+        if active_rows.size == 0:
+            return []
+        candidate_count = min(topn + len(all_words), active_rows.size)
+        best_in_active = matutils.argsort(
+            dists[active_rows], topn=candidate_count, reverse=True
+        )
+        best = active_rows[best_in_active]
         # ignore (don't return) words from the input
-        result = [(self.index_to_key[sim], float(dists[sim])) for sim in best if sim not in all_words]
+        result = [
+            (self.index_to_key[int(sim)], float(dists[sim]))
+            for sim in best if int(sim) not in all_words
+        ]
         return result[:topn]
 
     def rank_by_centrality(self, words, use_norm=True):
@@ -1161,7 +1261,12 @@ class KeyedVectors(utils.SaveLoad):
         norm = np.linalg.norm(vector_1)
         all_norms = np.linalg.norm(vectors_all, axis=1)
         dot_products = dot(vectors_all, vector_1)
-        similarities = dot_products / (norm * all_norms)
+        denominators = norm * all_norms
+        similarities = np.zeros(
+            dot_products.shape, dtype=np.result_type(dot_products, denominators)
+        )
+        valid = denominators > 0
+        similarities[valid] = dot_products[valid] / denominators[valid]
         return similarities
 
     def distances(self, word_or_vector, other_words=()):
@@ -1559,8 +1664,9 @@ class KeyedVectors(utils.SaveLoad):
 
         """
         self.fill_norms()
-        self.vectors /= self.norms[..., np.newaxis]
-        self.norms = np.ones((len(self.vectors),))
+        valid_norms = self.norms > 0
+        self.vectors[valid_norms] /= self.norms[valid_norms, np.newaxis]
+        self.norms = np.where(valid_norms, 1.0, 0.0).astype(self.norms.dtype, copy=False)
 
     def relative_cosine_similarity(self, wa, wb, topn=10):
         """Compute the relative cosine similarity between two words given top-n similar words,
@@ -1781,6 +1887,9 @@ class KeyedVectors(utils.SaveLoad):
                         overlap_count += 1
                         self.vectors[self.get_index(word)] = weights
                         self.vectors_lockf[self.get_index(word)] = lockf  # lock-factor: 0.0=no changes
+        if overlap_count:
+            # Merged file weights replace rows in place; any cached norms are stale.
+            self.norms = None
         self.add_lifecycle_event(
             "intersect_word2vec_format",
             msg=f"merged {overlap_count} vectors into {self.vectors.shape} matrix from {fname}",
@@ -1864,6 +1973,7 @@ class KeyedVectors(utils.SaveLoad):
         else:
             self.index_to_key = self.offset2doctag
         self.vectors = self.vectors_docs
+        self.norms = None
         del self.doctags
         del self.vectors_docs
         del self.count

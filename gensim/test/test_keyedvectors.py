@@ -11,7 +11,10 @@ Automated tests for checking the poincare module from the models package.
 
 import functools
 import logging
+import os
+import tempfile
 import unittest
+import warnings
 
 import numpy as np
 
@@ -394,6 +397,184 @@ class TestKeyedVectors(unittest.TestCase):
         self.assertTrue(np.allclose(
             self.vectors.get_mean_vector(keys, pre_normalize=False), expected_result_3)
         )
+
+
+class TestOnlineVectorUpdates(unittest.TestCase):
+    @staticmethod
+    def _make_index(n_docs=37, vector_size=12, seed=7, zero_rows=(1,)):
+        rng = np.random.default_rng(seed)
+        vectors = rng.normal(size=(n_docs, vector_size)).astype(REAL)
+        for row in zero_rows:
+            vectors[row] = 0.0
+        keys = [f"vector_{index}" for index in range(n_docs)]
+        index = KeyedVectors(vector_size)
+        index.add_vectors(keys, vectors)
+        index.fill_norms()
+        return index, keys, vectors
+
+    def test_single_replacement_keeps_norm_cache_consistent(self):
+        index, keys, _ = self._make_index()
+        replacement = np.full(12, 50.0, dtype=REAL)
+        query = np.ones(12, dtype=np.float64)
+
+        index.add_vectors([keys[3]], replacement[None, :], replace=True)
+
+        np.testing.assert_allclose(index.vectors[3], replacement)
+        np.testing.assert_allclose(
+            index.norms[3], np.linalg.norm(replacement), rtol=1e-6
+        )
+        normalized_row = index.get_vector(keys[3], norm=True)
+        np.testing.assert_allclose(
+            normalized_row, replacement / np.linalg.norm(replacement), rtol=1e-6
+        )
+        self.assertAlmostEqual(float(np.linalg.norm(normalized_row)), 1.0, places=6)
+        self.assertEqual(float(index.get_normed_vectors()[1].sum()), 0.0)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            full_similarities = index.most_similar(positive=[query], topn=None)
+            top = index.most_similar(positive=[query], topn=7)
+
+        self.assertEqual(top[0][0], keys[3])
+        self.assertAlmostEqual(top[0][1], 1.0, places=5)
+        self.assertAlmostEqual(float(full_similarities[3]), 1.0, places=5)
+        self.assertEqual(float(full_similarities[1]), 0.0)
+        self.assertTrue(np.isfinite(full_similarities).all())
+
+    def test_batch_replace_and_add_match_fresh_index(self):
+        n_docs, vector_size = 80, 8
+        rng = np.random.default_rng(11)
+        zero_rows = (1, 5, 79)
+        vectors = rng.normal(size=(n_docs, vector_size)).astype(REAL)
+        for row in zero_rows:
+            vectors[row] = 0.0
+        keys = [f"vector_{i}" for i in range(n_docs)]
+        index = KeyedVectors(vector_size)
+        index.add_vectors(keys, vectors)
+        index.fill_norms()
+        query = np.ones(vector_size, dtype=REAL)
+        _ = index.most_similar(positive=[query], topn=5)
+
+        update_indices = np.arange(10, 74)
+        replacement = rng.normal(size=(update_indices.size, vector_size)).astype(REAL)
+        replacement *= np.linspace(
+            0.5, 5.0, update_indices.size, dtype=REAL
+        )[:, None]
+        index.add_vectors(
+            [keys[i] for i in update_indices], replacement, replace=True
+        )
+
+        new_keys = ["new_vector_a", "new_vector_b", "new_vector_c"]
+        new_vectors = rng.normal(size=(len(new_keys), vector_size)).astype(REAL)
+        index.add_vectors(new_keys, new_vectors)
+        self.assertEqual(index.norms.shape, (len(index.vectors),))
+
+        fresh_vectors = np.vstack((vectors, new_vectors))
+        fresh_vectors[update_indices] = replacement
+        fresh_keys = keys + new_keys
+        fresh = KeyedVectors(vector_size)
+        fresh.add_vectors(fresh_keys, fresh_vectors)
+
+        np.testing.assert_allclose(
+            index.get_normed_vectors(),
+            fresh.get_normed_vectors(),
+            rtol=1e-6,
+            atol=1e-6,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            actual_full = index.most_similar(positive=[query], topn=None)
+            expected_full = fresh.most_similar(positive=[query], topn=None)
+            np.testing.assert_allclose(
+                actual_full, expected_full, rtol=1e-6, atol=1e-6
+            )
+
+            for topn in (5, len(index)):
+                actual_top = index.most_similar(positive=[query], topn=topn)
+                expected_top = fresh.most_similar(positive=[query], topn=topn)
+                self.assertEqual(
+                    [key for key, _ in actual_top],
+                    [key for key, _ in expected_top],
+                )
+                np.testing.assert_allclose(
+                    [score for _, score in actual_top],
+                    [score for _, score in expected_top],
+                    rtol=1e-6,
+                    atol=1e-6,
+                )
+
+        all_top = index.most_similar(positive=[query], topn=len(index))
+        returned_keys = {key for key, _ in all_top}
+        for zero_row in zero_rows:
+            self.assertNotIn(keys[zero_row], returned_keys)
+        self.assertEqual(len(all_top), len(index) - len(zero_rows))
+
+        batch_scores = KeyedVectors.cosine_similarities(query, index.vectors)
+        self.assertTrue(np.isfinite(batch_scores).all())
+        for zero_row in zero_rows:
+            self.assertEqual(float(batch_scores[zero_row]), 0.0)
+
+    def test_setitem_replacement_updates_norm_cache(self):
+        index, keys, _ = self._make_index(n_docs=10, vector_size=4, seed=4)
+        replacement = np.array([0.25, 0.5, 0.75, 1.0], dtype=REAL)
+        index[keys[8]] = replacement
+        self.assertAlmostEqual(
+            float(index.norms[8]), float(np.linalg.norm(replacement)), places=6
+        )
+        normalized = index.get_vector(keys[8], norm=True)
+        self.assertAlmostEqual(float(np.linalg.norm(normalized)), 1.0, places=6)
+
+    def test_save_load_and_mmap_readonly_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            old_path = os.path.join(tmpdir, "old_keyed_vectors.pkl")
+            updated_path = os.path.join(tmpdir, "updated_keyed_vectors.pkl")
+            index, keys, vectors = self._make_index(
+                n_docs=20, vector_size=4, seed=3, zero_rows=(1,)
+            )
+            query = np.ones(4, dtype=REAL)
+
+            index.save(old_path, separately=["vectors", "norms"])
+            old_index = KeyedVectors.load(old_path, mmap="r")
+            old_full = old_index.most_similar(positive=[query], topn=None)
+            self.assertTrue(np.isfinite(old_full).all())
+            np.testing.assert_allclose(old_index.vectors[2], vectors[2])
+
+            replacement = np.array([1.0, 2.0, 3.0, 4.0], dtype=REAL)
+            index.add_vectors([keys[2]], replacement[None, :], replace=True)
+            index.save(updated_path, separately=["vectors", "norms"])
+
+            loaded = KeyedVectors.load(updated_path, mmap="r")
+            reference = KeyedVectors(4)
+            fresh_vectors = vectors.copy()
+            fresh_vectors[2] = replacement
+            reference.add_vectors(keys, fresh_vectors)
+
+            np.testing.assert_allclose(
+                loaded.get_normed_vectors(),
+                reference.get_normed_vectors(),
+                rtol=1e-6,
+                atol=1e-6,
+            )
+            loaded_top = loaded.most_similar(positive=[query], topn=5)
+            reference_top = reference.most_similar(positive=[query], topn=5)
+            self.assertEqual(
+                [key for key, _ in loaded_top],
+                [key for key, _ in reference_top],
+            )
+            np.testing.assert_allclose(
+                [score for _, score in loaded_top],
+                [score for _, score in reference_top],
+                rtol=1e-6,
+                atol=1e-6,
+            )
+
+            old_full_after_update = old_index.most_similar(
+                positive=[query], topn=None
+            )
+            np.testing.assert_allclose(
+                old_full_after_update, old_full, rtol=0.0, atol=0.0
+            )
+            self.assertFalse(np.allclose(old_index.vectors[2], replacement))
 
 
 class Gensim320Test(unittest.TestCase):
