@@ -64,20 +64,23 @@ def isotonic_kl(input_s, input_w=None):
   return solution
 
 
-def _partition(solution, eps=1e-9):
-  """Returns partition corresponding to solution."""
+def _iter_partitions(solution, eps=0.0):
+  """Yields ``(start, end)`` ranges for PAV constant blocks."""
   # pylint: disable=g-explicit-length-test
   if len(solution) == 0:
-    return []
+    return
 
-  sizes = [1]
-
+  start = 0
   for i in range(1, len(solution)):
     if abs(solution[i] - solution[i - 1]) > eps:
-      sizes.append(0)
-    sizes[-1] += 1
+      yield start, i
+      start = i
+  yield start, len(solution)
 
-  return sizes
+
+def _partition(solution, eps=0.0):
+  """Returns the block sizes corresponding to the PAV solution."""
+  return [end - start for start, end in _iter_partitions(solution, eps)]
 
 
 def _check_regularization(regularization):
@@ -141,8 +144,7 @@ class Isotonic(_Differentiable):
     self._check_computed()
     start = 0
     return_value = np.zeros_like(self.solution_)
-    for size in _partition(self.solution_):
-      end = start + size
+    for start, end in _iter_partitions(self.solution_):
       if self.regularization == "l2":
         val = np.mean(vector[start:end])
       else:
@@ -155,8 +157,8 @@ class Isotonic(_Differentiable):
   def vjp(self, vector):
     start = 0
     return_value = np.zeros_like(self.solution_)
-    for size in _partition(self.solution_):
-      end = start + size
+    for start, end in _iter_partitions(self.solution_):
+      size = end - start
       if self.regularization == "l2":
         val = 1. / size
       else:

@@ -15,6 +15,7 @@
 """Tests for numpy_ops.py."""
 
 import itertools
+import tracemalloc
 import unittest
 from absl.testing import parameterized
 from fast_soft_sort import numpy_ops
@@ -204,6 +205,133 @@ class SortTest(parameterized.TestCase):
     sort_numpy = numpy_ops.Sort(theta, direction=direction).compute()
     sort_list = numpy_ops.Sort(list(theta), direction=direction).compute()
     np.testing.assert_array_almost_equal(sort_numpy, sort_list)
+
+
+class PartitionRegressionTest(unittest.TestCase):
+  """Scale-independent block derivatives for close calibration scores."""
+
+  def _central_difference(self, operator_cls, values, perturbation, step,
+                           **kwargs):
+    operator = operator_cls(values, **kwargs)
+    solution = operator.compute()
+    plus = operator_cls(values + step * perturbation, **kwargs).compute()
+    minus = operator_cls(values - step * perturbation, **kwargs).compute()
+    finite_difference = (plus - minus) / (2.0 * step)
+    return operator, solution, finite_difference
+
+  def test_close_distinct_values_keep_independent_blocks(self):
+    values = np.linspace(0.0, 1e-10, 9)[::-1]
+    direction = np.arange(9, dtype=np.float64)
+    operator, solution, finite = self._central_difference(
+        numpy_ops.Isotonic, values, direction, 1e-12,
+        input_w=np.zeros(9))
+
+    self.assertEqual(numpy_ops._partition(solution), [1] * 9)
+    jvp = operator.jvp(direction)
+    np.testing.assert_allclose(jvp, direction, atol=1e-12, rtol=0.0)
+    np.testing.assert_allclose(jvp, finite, atol=1e-6, rtol=0.0)
+
+  def test_genuine_equal_block_shares_direction_derivative(self):
+    values = np.array([10.0, 9.0, 8.0, 0.0, 1.0, 2.0,
+                       0.5, 0.2, 0.0])
+    direction = np.array([-2.0, -1.0, 0.0, 1.0, 2.0, 3.0,
+                          4.0, 5.0, 6.0])
+    operator, solution, finite = self._central_difference(
+        numpy_ops.Isotonic, values, direction, 1e-6,
+        input_w=np.zeros(9))
+
+    self.assertEqual(numpy_ops._partition(solution),
+                     [1, 1, 1, 3, 1, 1, 1])
+    jvp = operator.jvp(direction)
+    np.testing.assert_allclose(jvp[3:6], np.full(3, 2.0),
+                               atol=1e-12, rtol=0.0)
+    np.testing.assert_allclose(jvp, finite, atol=1e-6, rtol=0.0)
+
+    upstream = np.ones(9)
+    vjp = operator.vjp(upstream)
+    np.testing.assert_allclose(vjp[3:6], np.ones(3),
+                               atol=1e-12, rtol=0.0)
+    self.assertAlmostEqual(np.dot(vjp, direction),
+                           np.dot(upstream, jvp), places=10)
+
+  def test_mixed_batch_boundaries_match_single_runs(self):
+    near_values = np.linspace(0.0, 1e-10, 9)[::-1]
+    grouped_values = np.array([10.0, 9.0, 8.0, 0.0, 1.0, 2.0,
+                                0.5, 0.2, 0.0])
+    group_direction = np.array([-2.0, -1.0, 0.0, 1.0, 2.0, 3.0,
+                                 4.0, 5.0, 6.0])
+    cases = [(near_values, np.arange(9, dtype=np.float64)),
+             (grouped_values, group_direction)]
+
+    expected = []
+    for values, direction in cases:
+      operator = numpy_ops.Isotonic(values, np.zeros_like(values))
+      operator.compute()
+      expected.append(operator.jvp(direction))
+
+    for batch_size in (1, 2):
+      actual = []
+      for start in range(0, len(cases), batch_size):
+        for values, direction in cases[start:start + batch_size]:
+          operator = numpy_ops.Isotonic(values, np.zeros_like(values))
+          operator.compute()
+          actual.append(operator.jvp(direction))
+      for got, want in zip(actual, expected):
+        np.testing.assert_array_equal(got, want)
+
+  def test_unit_change_preserves_block_membership(self):
+    values = np.linspace(0.0, 1e-10, 9)[::-1]
+    direction = np.arange(9, dtype=np.float64)
+    reference = numpy_ops.Isotonic(values, np.zeros(9))
+    reference.compute()
+    expected = reference.jvp(direction)
+
+    for scale in (1e-8, 1.0, 1e8):
+      scaled = numpy_ops.Isotonic(values * scale, np.zeros(9))
+      solution = scaled.compute()
+      self.assertEqual(numpy_ops._partition(solution), [1] * 9)
+      scaled_jvp = scaled.jvp(direction * scale) / scale
+      np.testing.assert_allclose(scaled_jvp, expected,
+                                 atol=1e-12, rtol=0.0)
+
+  def test_soft_sort_close_scores_match_directional_difference(self):
+    values = np.linspace(0.0, 9e-4, 9)
+    direction = np.arange(9, dtype=np.float64)
+    operator, _, finite = self._central_difference(
+        numpy_ops.SoftSort, values, direction, 1e-7,
+        direction="ASCENDING", regularization_strength=1.0)
+
+    self.assertEqual(
+        len(numpy_ops._partition(operator.isotonic_.solution_)), 9)
+    jvp = operator.jvp(direction)
+    np.testing.assert_allclose(jvp, direction, atol=1e-8, rtol=0.0)
+    np.testing.assert_allclose(jvp, finite, atol=1e-6, rtol=0.0)
+
+  def test_large_input_with_equal_groups_has_bounded_workspace(self):
+    size = 31000
+    values = np.linspace(0.0, 1e-10, size)[::-1].copy()
+    equal_groups = ((1000, 4), (9000, 7), (21000, 11))
+    for start, group_size in equal_groups:
+      values[start:start + group_size] = values[start]
+
+    operator = numpy_ops.Isotonic(values, np.zeros(size))
+    solution = operator.compute()
+    sizes = numpy_ops._partition(solution)
+
+    self.assertEqual([block_size for block_size in sizes if block_size > 1],
+                     [4, 7, 11])
+    self.assertEqual(len(sizes), size - 19)
+
+    upstream = np.ones(size)
+    tracemalloc.start()
+    try:
+      gradient = operator.vjp(upstream)
+      _, peak_memory = tracemalloc.get_traced_memory()
+    finally:
+      tracemalloc.stop()
+
+    self.assertEqual(gradient.shape, (size,))
+    self.assertLess(peak_memory, 2 * 1024 * 1024)
 
 
 if __name__ == "__main__":
