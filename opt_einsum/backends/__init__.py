@@ -8,6 +8,7 @@ from opt_einsum.backends.dispatch import (
     get_func,
     has_backend,
     has_einsum,
+    has_matmul,
     has_tensordot,
 )
 from opt_einsum.backends.tensorflow import to_tensorflow
@@ -17,6 +18,7 @@ from opt_einsum.backends.torch import to_torch
 __all__ = [
     "get_func",
     "has_einsum",
+    "has_matmul",
     "has_tensordot",
     "build_expression",
     "evaluate_constants",

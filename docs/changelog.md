@@ -11,6 +11,13 @@ Changelog
   feature release after May 1, 2027. Direct contractions on native Theano and
   TensorFlow tensors and TensorFlow 2 conversion are unaffected.
 
+**Enhancements**
+
+- Batched matrix contractions with aligned leading dimensions, such as
+  `bij,bjk->bik`, now use the backend-native `matmul` path. The fast path keeps
+  strided views in their original layout and preserves batch output identity
+  without dispatching one Python contraction per matrix.
+
 ## 3.4.0 / 2024-09-26
 
 NumPy has been removed from `opt_einsum` as a dependency allowing for more flexible installs.

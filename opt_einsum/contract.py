@@ -379,18 +379,19 @@ def contract_path(
         tmp_inputs = [input_list.pop(x) for x in contract_inds]
         tmp_shapes = [input_shapes.pop(x) for x in contract_inds]
 
-        if use_blas:
-            do_blas = blas.can_blas(tmp_inputs, "".join(out_inds), idx_removed, tmp_shapes)
-        else:
-            do_blas = False
-
-        # Last contraction
+        # Determine the result order before selecting the execution backend so
+        # that batched labels can be recognized in their visible output order.
         if (cnum - len(path_tuple)) == -1:
             idx_result = output_subscript
         else:
             # use tensordot order to minimize transpositions
             all_input_inds = "".join(tmp_inputs)
             idx_result = "".join(sorted(out_inds, key=all_input_inds.find))
+
+        if use_blas:
+            do_blas = blas.can_blas(tmp_inputs, idx_result, idx_removed, tmp_shapes)
+        else:
+            do_blas = False
 
         shp_result = parser.find_output_shape(tmp_inputs, tmp_shapes, idx_result)
 
@@ -469,6 +470,54 @@ def _tensordot(x: ArrayType, y: ArrayType, axes: tuple[int, ...], backend: str =
     """Base tensordot."""
     fn = backends.get_func("tensordot", backend)
     return fn(x, y, axes=axes)
+
+
+@sharing.matmul_cache_wrap
+def _matmul(x: ArrayType, y: ArrayType, backend: str = "numpy") -> ArrayType:
+    """Base backend-native batched matrix multiplication."""
+    fn = backends.get_func("matmul", backend)
+    return fn(x, y)
+
+
+def _batch_gemm_contract(
+    einsum_str: str,
+    operands: Sequence[ArrayType],
+    idx_removed: ArrayIndexType,
+    backend: str,
+) -> ArrayType:
+    """Evaluate an aligned batched matrix product in output label order."""
+    if not backends.has_matmul(backend):
+        return _einsum(einsum_str, *operands, backend=backend)
+
+    input_str, result_str = einsum_str.split("->", 1)
+    left_labels, right_labels = input_str.split(",", 1)
+    contraction = next(iter(idx_removed))
+    batch_size = len(left_labels) - 2
+
+    row_label = result_str[batch_size]
+    column_label = result_str[batch_size + 1]
+
+    if row_label in left_labels:
+        row_labels, row_operand = left_labels, operands[0]
+        column_labels, column_operand = right_labels, operands[1]
+    else:
+        row_labels, row_operand = right_labels, operands[1]
+        column_labels, column_operand = left_labels, operands[0]
+
+    batch_axes = tuple(range(batch_size))
+    swap_core_axes = (*batch_axes, batch_size + 1, batch_size)
+
+    if row_labels[batch_size:] == row_label + contraction:
+        row_view = row_operand
+    else:
+        row_view = _transpose(row_operand, swap_core_axes, backend=backend)
+
+    if column_labels[batch_size:] == contraction + column_label:
+        column_view = column_operand
+    else:
+        column_view = _transpose(column_operand, swap_core_axes, backend=backend)
+
+    return _matmul(row_view, column_view, backend=backend)
 
 
 # Rewrite einsum to handle different cases
@@ -665,8 +714,15 @@ def _core_contract(
         # Do we need to deal with the output?
         handle_out = specified_out and ((num + 1) == len(contraction_list))
 
+        if blas_flag == "BATCH_GEMM":
+            new_view = _batch_gemm_contract(einsum_str, tmp_operands, idx_rm, backend)
+
+            # The batch helper already returns the requested result label order.
+            if handle_out:
+                out[...] = new_view
+
         # Call tensordot (check if should prefer einsum, but only if available)
-        if blas_flag and ("EINSUM" not in blas_flag or no_einsum):  # type: ignore
+        elif blas_flag and ("EINSUM" not in blas_flag or no_einsum):  # type: ignore
             # Checks have already been handled
             input_str, results_index = einsum_str.split("->")
             input_left, input_right = input_str.split(",")

@@ -7,6 +7,59 @@ from opt_einsum.typing import ArrayIndexType
 __all__ = ["can_blas"]
 
 
+def _batch_gemm_match(
+    inputs: list[str],
+    result: str,
+    idx_removed: ArrayIndexType,
+    shapes: Sequence[tuple[int, ...]] | None,
+) -> bool:
+    """Match aligned leading batch dimensions around one matrix contraction."""
+    if len(idx_removed) != 1:
+        return False
+
+    contraction = next(iter(idx_removed))
+    left, right = inputs
+
+    # Repeated labels denote diagonal or other non-GEMM semantics.
+    if len(set(left)) != len(left) or len(set(right)) != len(right) or len(set(result)) != len(result):
+        return False
+    if contraction not in left or contraction not in right or contraction in result:
+        return False
+    if len(left) < 3 or len(right) < 3 or len(result) < 3:
+        return False
+
+    batch_size = len(left) - 2
+    if len(right) != batch_size + 2 or len(result) != batch_size + 2:
+        return False
+
+    left_batch = left[:batch_size]
+    right_batch = right[:batch_size]
+    result_batch = result[:batch_size]
+    if left_batch != right_batch or left_batch != result_batch:
+        return False
+    if len(set(left_batch)) != batch_size:
+        return False
+
+    left_core = left[batch_size:]
+    right_core = right[batch_size:]
+    result_core = result[batch_size:]
+    if left_core.count(contraction) != 1 or right_core.count(contraction) != 1:
+        return False
+
+    left_keep = next(label for label in left_core if label != contraction)
+    right_keep = next(label for label in right_core if label != contraction)
+    if {left_keep, right_keep} != set(result_core):
+        return False
+
+    if shapes is not None:
+        left_contraction_position = left.find(contraction)
+        right_contraction_position = right.find(contraction)
+        if shapes[0][left_contraction_position] != shapes[1][right_contraction_position]:
+            return False
+
+    return True
+
+
 def can_blas(
     inputs: list[str],
     result: str,
@@ -29,7 +82,9 @@ def can_blas(
     Returns:
     -------
     type : str or bool
-        The type of BLAS call to be used or False if none.
+        The type of BLAS call to be used or False if none. `"BATCH_GEMM"`
+        identifies an aligned leading-batch matrix product evaluated with
+        backend-native ``matmul``.
 
     Notes:
     -----
@@ -56,6 +111,9 @@ def can_blas(
     # Can only do two
     if len(inputs) != 2:
         return False
+
+    if _batch_gemm_match(inputs, result, idx_removed, shapes):
+        return "BATCH_GEMM"
 
     input_left, input_right = inputs
 

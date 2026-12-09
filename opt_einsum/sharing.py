@@ -15,7 +15,7 @@ from typing import Any
 from opt_einsum.parser import alpha_canonicalize, parse_einsum_input
 from opt_einsum.typing import ArrayType
 
-CacheKeyType = tuple[str, str, int, tuple[int, ...]] | tuple[str, int]
+CacheKeyType = tuple[Any, ...]
 CacheType = dict[CacheKeyType, ArrayType]
 
 __all__ = [
@@ -152,6 +152,21 @@ def tensordot_cache_wrap(tensordot: Any) -> Any:
         return _memoize(key, tensordot, x, y, axes, backend=backend)
 
     return cached_tensordot
+
+
+def matmul_cache_wrap(matmul: Any) -> Any:
+    """Memoize backend matmul calls inside a shared intermediates context."""
+
+    @functools.wraps(matmul)
+    def cached_matmul(x: Any, y: Any, backend: str = "numpy") -> Any:
+        if not currently_sharing():
+            return matmul(x, y, backend=backend)
+
+        _save_tensors(x, y)
+        key = ("matmul", backend, id(x), id(y))
+        return _memoize(key, matmul, x, y, backend=backend)
+
+    return cached_matmul
 
 
 def einsum_cache_wrap(einsum: Any) -> Any:

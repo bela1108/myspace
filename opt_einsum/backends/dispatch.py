@@ -64,9 +64,11 @@ try:
     _cached_funcs[("tensordot", "numpy")] = np.tensordot
     _cached_funcs[("transpose", "numpy")] = np.transpose
     _cached_funcs[("einsum", "numpy")] = np.einsum
+    _cached_funcs[("matmul", "numpy")] = np.matmul
     # also pre-populate with the arbitrary object backend
     _cached_funcs[("tensordot", "object")] = np.tensordot
     _cached_funcs[("transpose", "object")] = np.transpose
+    _cached_funcs[("matmul", "object")] = np.matmul
 except ModuleNotFoundError:
     pass
 
@@ -116,6 +118,23 @@ def has_tensordot(backend: str) -> bool:
             _has_tensordot[backend] = False
 
         return _has_tensordot[backend]
+
+
+_has_matmul: dict[str, bool] = {}
+
+
+def has_matmul(backend: str) -> bool:
+    """Check if ``{backend}.matmul`` exists, cache result for performance."""
+    try:
+        return _has_matmul[backend]
+    except KeyError:
+        try:
+            get_func("matmul", backend)
+            _has_matmul[backend] = True
+        except AttributeError:
+            _has_matmul[backend] = False
+
+        return _has_matmul[backend]
 
 
 # Dispatch to correct expression backend
