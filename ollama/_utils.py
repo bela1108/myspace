@@ -3,7 +3,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections import defaultdict
-from typing import Callable, Union
+from typing import Callable, Literal, Union
 
 import pydantic
 
@@ -88,3 +88,97 @@ def convert_function_to_tool(func: Callable) -> Tool:
   )
 
   return Tool.model_validate(tool)
+
+
+class ThinkTagParser:
+  """
+  Incrementally separates '<think>...</think>' reasoning leaked into a
+  content stream by older thinking models from the actual content.
+
+  Fragments are fed with 'feed()' which returns the newly decidable
+  '(content, thinking)' pair. Feeding the same reply in any fragmentation
+  yields the same concatenated content and thinking.
+
+  Only the first '<think>...</think>' pair is treated as a think block;
+  any later mention of the tags (for example inside backtick-quoted text)
+  is preserved as content verbatim. Text is emitted as soon as it can no
+  longer be part of a tag, so at most 'len(ThinkTagParser.OPEN_TAG) - 1'
+  characters are ever withheld.
+
+  >>> parser = ThinkTagParser()
+  >>> parser.feed('a<thi')
+  ('a', '')
+  >>> parser.feed('nk>secret</think>')
+  ('', 'secret')
+  >>> parser.feed('done')
+  ('done', '')
+  >>> parser.close()
+  ('', '')
+  """
+
+  OPEN_TAG = '<think>'
+  CLOSE_TAG = '</think>'
+
+  # Upper bound for the not-yet-decidable buffer; a partial tag is the only
+  # text ever withheld, and the longest tag is CLOSE_TAG.
+  MAX_PENDING = 32
+
+  def __init__(self) -> None:
+    self._state: Literal['content', 'thinking', 'done'] = 'content'
+    self._pending = ''
+
+  @property
+  def pending(self) -> str:
+    """Buffered text that could still become part of a tag."""
+    return self._pending
+
+  def feed(self, text: str) -> tuple[str, str]:
+    """
+    Feeds a fragment of the reply and returns the newly decidable
+    '(content, thinking)' pair.
+    """
+    self._pending += text
+    content: list[str] = []
+    thinking: list[str] = []
+
+    while self._pending:
+      if self._state == 'done':
+        content.append(self._pending)
+        self._pending = ''
+        break
+
+      tag = self.OPEN_TAG if self._state == 'content' else self.CLOSE_TAG
+      out = content if self._state == 'content' else thinking
+
+      index = self._pending.find('<')
+      if index < 0:
+        out.append(self._pending)
+        self._pending = ''
+      elif index > 0:
+        out.append(self._pending[:index])
+        self._pending = self._pending[index:]
+      elif self._pending.startswith(tag):
+        self._state = 'thinking' if self._state == 'content' else 'done'
+        self._pending = self._pending[len(tag) :]
+      elif len(self._pending) < len(tag) and tag.startswith(self._pending):
+        # Could still become a tag; wait for more input.
+        break
+      else:
+        out.append('<')
+        self._pending = self._pending[1:]
+
+    return ''.join(content), ''.join(thinking)
+
+  def close(self) -> tuple[str, str]:
+    """
+    Flushes whatever is still buffered at the end of the stream and returns
+    it as a '(content, thinking)' pair. A partial tag is emitted verbatim.
+    """
+    content, thinking = '', ''
+    if self._pending:
+      if self._state == 'thinking':
+        thinking = self._pending
+      else:
+        content = self._pending
+      self._pending = ''
+    return content, thinking

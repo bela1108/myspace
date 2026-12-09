@@ -2,7 +2,7 @@ import json
 import sys
 from typing import Dict, List, Mapping, Sequence, Set, Tuple, Union
 
-from ollama._utils import convert_function_to_tool
+from ollama._utils import ThinkTagParser, convert_function_to_tool
 
 
 def test_function_to_tool_conversion():
@@ -256,3 +256,87 @@ def test_function_with_parentheses():
   tool = convert_function_to_tool(func_with_parentheses_and_args).model_dump()
   assert tool['function']['parameters']['properties']['a']['description'] == 'First (:thing) number to add'
   assert tool['function']['parameters']['properties']['b']['description'] == 'Second number to add'
+
+
+# Fragments captured from a real stream of an old thinking model leaking its
+# reasoning into the content, followed by literal text mentioning the tags.
+RECORDED_CHUNKS = ['头', '<thi', 'nk>', '审查甲', '</th', 'ink>', '注：`<think>` 与 `</think>` 只是字面文本。']  # noqa: RUF001
+RECORDED_CONTENT = '头注：`<think>` 与 `</think>` 只是字面文本。'  # noqa: RUF001
+RECORDED_THINKING = '审查甲'
+
+
+def _parse_think_tags(chunks):
+  parser = ThinkTagParser()
+  content, thinking = '', ''
+  for chunk in chunks:
+    new_content, new_thinking = parser.feed(chunk)
+    content += new_content
+    thinking += new_thinking
+  tail_content, tail_thinking = parser.close()
+  return content + tail_content, thinking + tail_thinking
+
+
+def test_think_tag_parser_recorded_fragments():
+  assert _parse_think_tags(RECORDED_CHUNKS) == (RECORDED_CONTENT, RECORDED_THINKING)
+
+
+def test_think_tag_parser_split_invariance():
+  full = ''.join(RECORDED_CHUNKS)
+  expected = (RECORDED_CONTENT, RECORDED_THINKING)
+
+  assert _parse_think_tags([full]) == expected
+
+  for i in range(len(full) + 1):
+    assert _parse_think_tags([full[:i], full[i:]]) == expected
+
+  for i in range(len(full) + 1):
+    for j in range(i, len(full) + 1):
+      assert _parse_think_tags([full[:i], full[i:j], full[j:]]) == expected
+
+  assert _parse_think_tags(list(full)) == expected
+
+
+def test_think_tag_parser_pending_bound():
+  parser = ThinkTagParser()
+  for char in ''.join(RECORDED_CHUNKS):
+    parser.feed(char)
+    assert len(parser.pending) <= ThinkTagParser.MAX_PENDING
+    assert ThinkTagParser.OPEN_TAG.startswith(parser.pending) or ThinkTagParser.CLOSE_TAG.startswith(parser.pending)
+  parser.close()
+
+
+def test_think_tag_parser_literal_mentions_after_block():
+  content, thinking = _parse_think_tags(['<think>hidden</think>see `<think>` and `</think>` here'])
+  assert content == 'see `<think>` and `</think>` here'
+  assert thinking == 'hidden'
+
+
+def test_think_tag_parser_only_first_block_is_parsed():
+  content, thinking = _parse_think_tags(['a<think>x</think>b<think>y</think>c'])
+  assert content == 'ab<think>y</think>c'
+  assert thinking == 'x'
+
+
+def test_think_tag_parser_stray_close_tag_is_literal():
+  assert _parse_think_tags(['a</think>b']) == ('a</think>b', '')
+
+
+def test_think_tag_parser_partial_tag_flushed_on_close():
+  assert _parse_think_tags(['abc<thi']) == ('abc<thi', '')
+  assert _parse_think_tags(['<think>abc</th']) == ('', 'abc</th')
+
+
+def test_think_tag_parser_unterminated_block_is_thinking():
+  # A '<think>' that is never closed cannot be told apart from a real think
+  # block while streaming, so the rest of the stream is treated as thinking.
+  assert _parse_think_tags(['see <think> here']) == ('see ', ' here')
+
+
+def test_think_tag_parser_no_tags_passthrough():
+  assert _parse_think_tags(['Hello, ', 'world!']) == ('Hello, world!', '')
+
+
+def test_think_tag_parser_empty_feed():
+  parser = ThinkTagParser()
+  assert parser.feed('') == ('', '')
+  assert parser.close() == ('', '')

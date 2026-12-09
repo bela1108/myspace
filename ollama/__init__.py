@@ -30,6 +30,7 @@ from ollama._types import (
   WebFetchResponse,
   WebSearchResponse,
 )
+from ollama._utils import ThinkTagParser
 
 __all__ = [
   'AsyncClient',
@@ -60,6 +61,7 @@ __all__ = [
   'SystemOneScoreAnswer',
   'SystemOneScoreQuestion',
   'SystemOneUsage',
+  'ThinkTagParser',
   'Tool',
   'WebFetchResponse',
   'WebSearchResponse',

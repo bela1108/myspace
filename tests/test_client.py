@@ -1602,3 +1602,171 @@ def test_client_chat_with_think_level(httpserver: HTTPServer):
   assert response['model'] == 'qwen3.8:27b'
   assert response['message']['content'] == 'Hi there.'
   assert response['message']['thinking'] == 'Thinking deeply...'
+
+
+# Fragments captured from a real stream of an old thinking model leaking its
+# reasoning into the content, followed by literal text mentioning the tags.
+LEAKED_THINK_CHUNKS = ['头', '<thi', 'nk>', '审查甲', '</th', 'ink>', '注：`<think>` 只是字面文本。']  # noqa: RUF001
+LEAKED_THINK_CONTENT = '头注：`<think>` 只是字面文本。'  # noqa: RUF001
+LEAKED_THINK_THINKING = '审查甲'
+
+
+def _chat_stream_handler(chunks):
+  def stream_handler(_: Request):
+    def generate():
+      for index, message in enumerate(chunks):
+        yield (
+          json.dumps(
+            {
+              'model': 'dummy',
+              'done': index == len(chunks) - 1,
+              'message': {
+                'role': 'assistant',
+                'content': message,
+              },
+            }
+          )
+          + '\n'
+        )
+
+    return Response(generate())
+
+  return stream_handler
+
+
+def test_client_chat_stream_splits_leaked_think_tags(httpserver: HTTPServer):
+  httpserver.expect_ordered_request(
+    '/api/chat',
+    method='POST',
+    json={
+      'model': 'dummy',
+      'messages': [{'role': 'user', 'content': 'Hi'}],
+      'tools': [],
+      'stream': True,
+    },
+  ).respond_with_handler(_chat_stream_handler(LEAKED_THINK_CHUNKS))
+
+  client = Client(httpserver.url_for('/'))
+  response = client.chat('dummy', messages=[{'role': 'user', 'content': 'Hi'}], stream=True)
+
+  content, thinking = '', ''
+  for part in response:
+    content += part.message.content or ''
+    thinking += part.message.thinking or ''
+
+  assert content == LEAKED_THINK_CONTENT
+  assert thinking == LEAKED_THINK_THINKING
+
+
+@pytest.mark.anyio
+async def test_async_client_chat_stream_splits_leaked_think_tags(httpserver: HTTPServer):
+  httpserver.expect_ordered_request(
+    '/api/chat',
+    method='POST',
+    json={
+      'model': 'dummy',
+      'messages': [{'role': 'user', 'content': 'Hi'}],
+      'tools': [],
+      'stream': True,
+    },
+  ).respond_with_handler(_chat_stream_handler(LEAKED_THINK_CHUNKS))
+
+  client = AsyncClient(httpserver.url_for('/'))
+  response = await client.chat('dummy', messages=[{'role': 'user', 'content': 'Hi'}], stream=True)
+
+  content, thinking = '', ''
+  async for part in response:
+    content += part.message.content or ''
+    thinking += part.message.thinking or ''
+
+  assert content == LEAKED_THINK_CONTENT
+  assert thinking == LEAKED_THINK_THINKING
+
+
+def test_client_generate_stream_splits_leaked_think_tags(httpserver: HTTPServer):
+  def stream_handler(_: Request):
+    def generate():
+      for index, message in enumerate(['abc<think>', 'xy', '</think>def']):
+        yield (
+          json.dumps(
+            {
+              'model': 'dummy',
+              'done': index == 2,
+              'response': message,
+            }
+          )
+          + '\n'
+        )
+
+    return Response(generate())
+
+  httpserver.expect_ordered_request(
+    '/api/generate',
+    method='POST',
+    json={
+      'model': 'dummy',
+      'prompt': 'Hi',
+      'stream': True,
+    },
+  ).respond_with_handler(stream_handler)
+
+  client = Client(httpserver.url_for('/'))
+  response = client.generate('dummy', 'Hi', stream=True)
+
+  content, thinking = '', ''
+  for part in response:
+    content += part.response or ''
+    thinking += part.thinking or ''
+
+  assert content == 'abcdef'
+  assert thinking == 'xy'
+
+
+def test_client_chat_stream_merges_server_and_leaked_thinking(httpserver: HTTPServer):
+  def stream_handler(_: Request):
+    def generate():
+      yield json.dumps({'model': 'dummy', 'done': False, 'message': {'role': 'assistant', 'content': '<think>leaked</think>answer', 'thinking': 'server '}}) + '\n'
+      yield json.dumps({'model': 'dummy', 'done': True, 'message': {'role': 'assistant', 'content': ''}}) + '\n'
+
+    return Response(generate())
+
+  httpserver.expect_ordered_request(
+    '/api/chat',
+    method='POST',
+    json={
+      'model': 'dummy',
+      'messages': [{'role': 'user', 'content': 'Hi'}],
+      'tools': [],
+      'stream': True,
+    },
+  ).respond_with_handler(stream_handler)
+
+  client = Client(httpserver.url_for('/'))
+  response = client.chat('dummy', messages=[{'role': 'user', 'content': 'Hi'}], stream=True)
+
+  content, thinking = '', ''
+  for part in response:
+    content += part.message.content or ''
+    thinking += part.message.thinking or ''
+
+  assert content == 'answer'
+  assert thinking == 'server leaked'
+
+
+def test_client_chat_stream_flushes_partial_tag_on_done(httpserver: HTTPServer):
+  httpserver.expect_ordered_request(
+    '/api/chat',
+    method='POST',
+    json={
+      'model': 'dummy',
+      'messages': [{'role': 'user', 'content': 'Hi'}],
+      'tools': [],
+      'stream': True,
+    },
+  ).respond_with_handler(_chat_stream_handler(['abc<thi']))
+
+  client = Client(httpserver.url_for('/'))
+  response = client.chat('dummy', messages=[{'role': 'user', 'content': 'Hi'}], stream=True)
+
+  content = ''.join(part.message.content or '' for part in response)
+  assert content == 'abc<thi'

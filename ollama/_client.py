@@ -26,7 +26,7 @@ from typing import (
 import anyio
 from pydantic.json_schema import JsonSchemaValue
 
-from ollama._utils import convert_function_to_tool
+from ollama._utils import ThinkTagParser, convert_function_to_tool
 
 if sys.version_info < (3, 9):
   from typing import AsyncIterator, Iterator
@@ -79,6 +79,29 @@ from ollama._types import (
 )
 
 T = TypeVar('T')
+
+
+def _split_thinking_tags(part: Dict[str, Any], parser: ThinkTagParser, *, flush: bool = False) -> None:
+  """
+  Splits '<think>' tags leaked into a streaming chat/generate record in
+  place, moving the reasoning into the record's 'thinking' field. Thinking
+  already provided by the server is kept and prepended to.
+  """
+  container = part.get('message') if 'message' in part else part
+  if not isinstance(container, dict):
+    return
+
+  key = 'content' if 'message' in part else 'response'
+  content, thinking = parser.feed(container.get(key) or '')
+  if flush:
+    tail_content, tail_thinking = parser.close()
+    content += tail_content
+    thinking += tail_thinking
+
+  if key in container or content:
+    container[key] = content
+  if thinking:
+    container['thinking'] = (container.get('thinking') or '') + thinking
 
 
 class BaseClient(contextlib.AbstractContextManager, contextlib.AbstractAsyncContextManager):
@@ -194,11 +217,14 @@ class Client(BaseClient):
             raise ResponseError(e.response.text, e.response.status_code) from None
 
           done = False
+          think_parser = ThinkTagParser() if cls in (ChatResponse, GenerateResponse) else None
           for line in r.iter_lines():
             part = json.loads(line)
             if err := part.get('error'):
               raise ResponseError(err)
             done = done or part.get('done') is True
+            if think_parser is not None:
+              _split_thinking_tags(part, think_parser, flush=part.get('done') is True)
             yield cls(**part)
 
           if cls in (ChatResponse, GenerateResponse) and not done:
@@ -832,11 +858,14 @@ class AsyncClient(BaseClient):
             raise ResponseError(e.response.text, e.response.status_code) from None
 
           done = False
+          think_parser = ThinkTagParser() if cls in (ChatResponse, GenerateResponse) else None
           async for line in r.aiter_lines():
             part = json.loads(line)
             if err := part.get('error'):
               raise ResponseError(err)
             done = done or part.get('done') is True
+            if think_parser is not None:
+              _split_thinking_tags(part, think_parser, flush=part.get('done') is True)
             yield cls(**part)
 
           if cls in (ChatResponse, GenerateResponse) and not done:
