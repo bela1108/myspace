@@ -1,0 +1,48 @@
+name: test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Fetch the pinned Ollama response schema
+        run: |
+          ref=$(cat tests/openapi-ref)
+          if [[ ! "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "tests/openapi-ref must contain a full 40-character lowercase commit SHA." >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://raw.githubusercontent.com/ollama/ollama/$ref/docs/openapi.yaml" \
+            --output "$RUNNER_TEMP/ollama-openapi.yaml"
+      - run: uvx hatch test -acp
+        if: ${{ always() }}
+        env:
+          OLLAMA_OPENAPI_SPEC: ${{ runner.temp }}/ollama-openapi.yaml
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: check formatting
+        run: uvx hatch fmt --check -f
+      - name: check linting
+        run: uvx hatch fmt --check -l --output-format=github
+      - name: check uv.lock is up-to-date
+        run: uv lock --check
+      - name: check requirements.txt is up-to-date
+        run: |
+          uv export >requirements.txt
+          git diff --exit-code requirements.txt
