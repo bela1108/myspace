@@ -200,3 +200,81 @@ def test_threshold_zero_value_with_zeros():
         assert_(not np.isnan(out_soft).any())
         assert_(not np.isnan(out_garrote).any())
         assert_(not np.isnan(out_firm).any())
+
+
+def test_threshold_array_values():
+    data = np.arange(35, dtype=np.float64).reshape(5, 7) - 17
+    value = np.array([1., 2., 3., 4., 5.])
+
+    for mode in ('soft', 'hard', 'garrote', 'greater', 'less'):
+        expected = np.stack(
+            [pywt.threshold(row, threshold, mode)
+             for row, threshold in zip(data, value)])
+        actual = pywt.threshold(data, value, mode)
+        assert_allclose(actual, expected, rtol=1e-12)
+
+
+def test_threshold_array_values_keep_trailing_broadcast():
+    data = np.arange(20, dtype=np.float64).reshape(4, 5)
+    value = np.arange(1, 6, dtype=np.float64)
+    expected = np.stack([pywt.threshold(row, value, 'soft')
+                         for row in data])
+    assert_allclose(pywt.threshold(data, value, 'soft'), expected,
+                    rtol=1e-12)
+
+
+def test_threshold_array_values_leading_match_wins():
+    data = np.arange(25, dtype=np.float64).reshape(5, 5)
+    value = np.arange(1, 6, dtype=np.float64)
+    expected = np.stack([pywt.threshold(row, threshold, 'soft')
+                         for row, threshold in zip(data, value)])
+    assert_allclose(pywt.threshold(data, value, 'soft'), expected,
+                    rtol=1e-12)
+
+
+def test_threshold_firm_mixed_bands():
+    rng = np.random.default_rng(12345)
+    n = 85000
+    value_low = np.array([0.1, 0.2, 0.3, 0.2, 0.5])
+    value_high = np.array([0.5, 0.7, 0.5, 0.2, np.inf])
+
+    full = (rng.standard_normal((5, 2 * n))
+            + 1j * rng.standard_normal((5, 2 * n)))
+    data = full[:, ::2]
+    data[..., ::4099] = 0
+    data[1, 17] = np.nan
+
+    expected = np.stack(
+        [pywt.threshold_firm(band, low, high)
+         for band, low, high in zip(data, value_low, value_high)])
+    actual = pywt.threshold_firm(data, value_low, value_high)
+
+    assert_equal(actual.shape, data.shape)
+    assert_allclose(actual, expected, rtol=0, atol=1e-12, equal_nan=True)
+    assert_(np.isfinite(actual[np.isfinite(data)]).all())
+    assert_(np.isnan(actual[1, 17]))
+    assert_(np.all(actual[data == 0] == 0))
+
+
+def test_threshold_firm_boundary_limits():
+    data = np.array([-2., -1., -0.5, 0., 0.5, 1., 2., np.inf, np.nan])
+
+    for value in (0., 0.5, 1., 2.):
+        hard = pywt.threshold(data, value, 'hard')
+        soft = pywt.threshold(data, value, 'soft')
+        assert_allclose(pywt.threshold_firm(data, value, value), hard,
+                        rtol=0, atol=0, equal_nan=True)
+        assert_allclose(pywt.threshold_firm(data, value, np.inf), soft,
+                        rtol=1e-12, atol=1e-12, equal_nan=True)
+
+    finite = np.isfinite(data)
+    assert_(np.isfinite(
+        pywt.threshold_firm(data, 0.5, np.inf)[finite]).all())
+
+
+def test_threshold_firm_array_threshold_validation():
+    data = np.ones((2, 4))
+    assert_raises(ValueError, pywt.threshold_firm, data,
+                  [-0.1, 0.], [1., 1.])
+    assert_raises(ValueError, pywt.threshold_firm, data,
+                  [0., 1.], [1., 0.])

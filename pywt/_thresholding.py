@@ -13,8 +13,34 @@ import numpy as np
 __all__ = ['threshold', 'threshold_firm']
 
 
+def _broadcast_threshold(value, data):
+    """Return a threshold array broadcastable against ``data``.
+
+    A threshold whose shape exactly matches the leading axes of ``data`` is
+    treated as one value per leading-axis entry (for example, one threshold
+    per subband in an array of shape ``(n_bands, n_coeffs)``).  Other shapes
+    follow NumPy's usual trailing-axis broadcasting rules.
+    """
+    value = np.asarray(value)
+    if value.ndim == 0 or data.ndim <= value.ndim:
+        return value
+
+    if value.shape == data.shape[:value.ndim]:
+        return value.reshape(value.shape + (1,) * (data.ndim - value.ndim))
+    return value
+
+
+def _threshold_dtypes(data):
+    """Dtypes used for threshold arithmetic while preserving ``data`` dtype."""
+    if np.issubdtype(data.dtype, np.inexact):
+        return np.empty((), dtype=data.dtype).real.dtype
+    return np.dtype(np.float64)
+
+
 def soft(data, value, substitute=0):
     data = np.asarray(data)
+    value = np.asarray(_broadcast_threshold(value, data),
+                       dtype=_threshold_dtypes(data))
     magnitude = np.absolute(data)
 
     with np.errstate(divide='ignore', invalid='ignore'):
@@ -24,7 +50,7 @@ def soft(data, value, substitute=0):
         thresholded.clip(min=0, max=None, out=thresholded)
         thresholded = data * thresholded
     # Keep dtype; sign(0) is undefined, but soft-threshold(0) is 0 for any λ≥0.
-    thresholded[magnitude == 0] = 0
+    thresholded = np.where(magnitude == 0, 0, thresholded)
 
     if substitute == 0:
         return thresholded
@@ -36,6 +62,8 @@ def soft(data, value, substitute=0):
 def nn_garrote(data, value, substitute=0):
     """Non-negative Garrote."""
     data = np.asarray(data)
+    value = np.asarray(_broadcast_threshold(value, data),
+                       dtype=_threshold_dtypes(data))
     magnitude = np.absolute(data)
 
     with np.errstate(divide='ignore', invalid='ignore'):
@@ -44,7 +72,7 @@ def nn_garrote(data, value, substitute=0):
         thresholded = (1 - value**2/magnitude**2)
         thresholded.clip(min=0, max=None, out=thresholded)
         thresholded = data * thresholded
-    thresholded[magnitude == 0] = 0
+    thresholded = np.where(magnitude == 0, 0, thresholded)
 
     if substitute == 0:
         return thresholded
@@ -55,6 +83,7 @@ def nn_garrote(data, value, substitute=0):
 
 def hard(data, value, substitute=0):
     data = np.asarray(data)
+    value = _broadcast_threshold(value, data)
     cond = np.less(np.absolute(data), value)
     return np.where(cond, substitute, data)
 
@@ -63,6 +92,7 @@ def greater(data, value, substitute=0):
     data = np.asarray(data)
     if np.iscomplexobj(data):
         raise ValueError("greater thresholding only supports real data")
+    value = _broadcast_threshold(value, data)
     return np.where(np.less(data, value), substitute, data)
 
 
@@ -70,6 +100,7 @@ def less(data, value, substitute=0):
     data = np.asarray(data)
     if np.iscomplexobj(data):
         raise ValueError("less thresholding only supports real data")
+    value = _broadcast_threshold(value, data)
     return np.where(np.greater(data, value), substitute, data)
 
 
@@ -114,8 +145,11 @@ def threshold(data, value, mode='soft', substitute=0):
     ----------
     data : array_like
         Numeric data.
-    value : scalar
-        Thresholding value.
+    value : scalar or array_like
+        Thresholding value(s).  An array whose shape matches the leading axes
+        of `data` supplies one threshold per leading-axis entry (for example,
+        one per subband); other arrays are broadcast against `data` using
+        NumPy's trailing-axis rules.
     mode : {'soft', 'hard', 'garrote', 'greater', 'less'}
         Decides the type of thresholding to be applied on input data. Default
         is 'soft'.
@@ -188,9 +222,9 @@ def threshold_firm(data, value_low, value_high):
     ----------
     data : array-like
         The data to threshold.  This can be either real or complex-valued.
-    value_low : float
+    value_low : float or array_like
         Any values smaller then `value_low` will be set to zero.
-    value_high : float
+    value_high : float or array_like
         Any values larger than `value_high` will not be modified.
 
     Notes
@@ -212,6 +246,16 @@ def threshold_firm(data, value_low, value_high):
     If ``value_high == value_low`` this function becomes hard-thresholding.
     If ``value_high`` is infinity, this function becomes soft-thresholding.
 
+    Threshold arrays whose shape exactly matches the leading axes of `data`
+    are treated as one threshold per leading-axis entry; for example,
+    ``value_low.shape == (n_bands,)`` applies one threshold to each row of
+    data with shape ``(n_bands, n_coeffs)``.  Other threshold arrays follow
+    NumPy's usual trailing-axis broadcasting rules.
+
+    Thresholding is based on the magnitude of `data`.  Exact zeros map to zero
+    for any valid thresholds, the phase of complex values is preserved, and
+    NaNs in `data` propagate to the result.
+
     Returns
     -------
     val_new : array-like
@@ -231,26 +275,48 @@ def threshold_firm(data, value_low, value_high):
         DOI:10.1117/12.217582
     """
 
-    if value_low < 0:
+    data = np.asarray(data)
+    value_low = _broadcast_threshold(value_low, data)
+    value_high = _broadcast_threshold(value_high, data)
+
+    if np.any(value_low < 0):
         raise ValueError("value_low must be non-negative.")
 
-    if value_high < value_low:
+    if np.any(value_high < value_low):
         raise ValueError(
             "value_high must be greater than or equal to value_low.")
 
-    data = np.asarray(data)
-    magnitude = np.absolute(data)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        # divide by zero okay as np.inf values get clipped, so ignore warning.
-        # 0/0 (value_low==0 and data==0) is invalid and yields NaN; zero those below.
-        vdiff = value_high - value_low
-        thresholded = value_high * (1 - value_low/magnitude) / vdiff
-        thresholded.clip(min=0, max=None, out=thresholded)
-        thresholded = data * thresholded
-    thresholded[magnitude == 0] = 0
+    threshold_dtype = _threshold_dtypes(data)
+    value_low = np.asarray(value_low, dtype=threshold_dtype)
+    value_high = np.asarray(value_high, dtype=threshold_dtype)
 
-    # restore hard-thresholding behavior for values > value_high
-    large_vals = np.where(magnitude > value_high)
-    if np.any(large_vals[0]):
-        thresholded[large_vals] = data[large_vals]
+    magnitude = np.absolute(data)
+    if not np.issubdtype(magnitude.dtype, np.floating):
+        magnitude = magnitude.astype(threshold_dtype)
+
+    # Keep the branches separate so that inf/inf (value_high == inf) and
+    # 0/0 (value_low == value_high, or an exact zero) never leak NaNs into
+    # the result.  The equal-bounds branch is exactly hard thresholding and
+    # the infinite-upper-bound branch is exactly soft thresholding.
+    equal_bounds = value_low == value_high
+    infinite_high = np.isposinf(value_high) & ~equal_bounds
+
+    below_low = magnitude < value_low
+    zero_mask = ((magnitude <= value_low)
+                 & (~equal_bounds | below_low))
+    keep_data_mask = ((equal_bounds & ~below_low)
+                      | (~equal_bounds & ~infinite_high
+                         & (magnitude >= value_high)))
+
+    with np.errstate(divide='ignore', invalid='ignore'):
+        vdiff = value_high - value_low
+        factor = np.asarray(value_high / vdiff)
+        np.copyto(factor, 1, where=infinite_high)
+        scale = np.asarray(1 - value_low/magnitude)
+        scale *= factor
+        np.clip(scale, 0, None, out=scale)
+        thresholded = np.asarray(data * scale)
+
+    np.copyto(thresholded, 0, where=zero_mask)
+    np.copyto(thresholded, data, where=keep_data_mask)
     return thresholded
