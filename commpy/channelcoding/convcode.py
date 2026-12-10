@@ -7,6 +7,8 @@ from __future__ import division
 
 import functools
 import math
+from collections import deque
+from typing import NamedTuple
 from warnings import warn
 
 import matplotlib.colors as mcolors
@@ -18,7 +20,8 @@ from matplotlib.collections import PatchCollection
 
 from commpy.utilities import dec2bitarray, bitarray2dec, hamming_dist, euclid_dist
 
-__all__ = ['Trellis', 'conv_encode', 'viterbi_decode']
+__all__ = ['Trellis', 'conv_encode', 'viterbi_decode', 'puncturing', 'depuncturing',
+           'PuncturingStream', 'DepuncturingStream']
 
 class Trellis:
     """
@@ -749,7 +752,27 @@ def viterbi_decode(coded_bits, trellis, tb_depth=None, decoding_type='hard'):
     return decoded_bits[:L]
 
 
-def puncturing(message: np.ndarray, punct_vec: np.ndarray) -> np.ndarray:
+def _period_mask(punct_vec):
+    """Validate and return the one-dimensional periodic puncture rule."""
+    mask = np.asarray(punct_vec)
+    if mask.ndim != 1:
+        raise ValueError('punct_vec must be a one-dimensional bit sequence')
+    if mask.size == 0:
+        raise ValueError('punct_vec must not be empty')
+    return mask
+
+
+def _nonnegative_integer(value, name):
+    try:
+        result = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('{} must be an integer'.format(name)) from exc
+    if result < 0:
+        raise ValueError('{} must be nonnegative'.format(name))
+    return result
+
+
+def puncturing(message, punct_vec, offset=0):
     """
     Applying of the punctured procedure.
     Parameters
@@ -763,18 +786,21 @@ def puncturing(message: np.ndarray, punct_vec: np.ndarray) -> np.ndarray:
     punctured : 1D ndarray
         Output punctured vector {0,1} bit array.
     """
-    shift = 0
-    N = len(punct_vec)
+    mask = _period_mask(punct_vec)
+    offset = _nonnegative_integer(offset, 'offset')
+    message_array = np.asarray(message)
+    period = mask.size
     punctured = []
-    for idx, item in enumerate(message):
-        if punct_vec[idx-shift*N] == 1:
+
+    for index, item in enumerate(message_array):
+        phase = (offset + index) % period
+        if mask[phase] == 1:
             punctured.append(item)
-        if idx%N == 0:
-            shift = shift + 1
-    return np.array(punctured)
+
+    return np.asarray(punctured)
 
 
-def depuncturing(punctured: np.ndarray, punct_vec: np.ndarray, shouldbe: int) -> np.ndarray:
+def depuncturing(punctured, punct_vec, shouldbe, offset=0):
     """
     Applying of the inserting zeros procedure.
     Parameters
@@ -790,15 +816,333 @@ def depuncturing(punctured: np.ndarray, punct_vec: np.ndarray, shouldbe: int) ->
     depunctured : 1D ndarray
         Output vector {0,1} bit array.
     """
-    shift = 0
-    shift2 = 0
-    N = len(punct_vec)
-    depunctured = np.zeros((shouldbe,))
-    for idx, item in enumerate(depunctured):
-        if punct_vec[idx - shift*N] == 1:
-            depunctured[idx] = float(punctured[idx-shift2])
-        else:
-            shift2 = shift2 + 1
-        if idx%N == 0:
-            shift = shift + 1
+    mask = _period_mask(punct_vec)
+    shouldbe = _nonnegative_integer(shouldbe, 'shouldbe')
+    offset = _nonnegative_integer(offset, 'offset')
+    punctured_array = np.asarray(punctured)
+    period = mask.size
+    depunctured = np.zeros(shouldbe, dtype=float)
+    source_index = 0
+
+    for slot in range(shouldbe):
+        phase = (offset + slot) % period
+        if mask[phase] == 1:
+            if source_index >= punctured_array.size:
+                raise IndexError(
+                    'punctured input contains fewer bits than the periodic mask requires')
+            depunctured[slot] = float(punctured_array[source_index])
+            source_index += 1
+
     return depunctured
+
+
+class PunctureBatch(NamedTuple):
+    """One bounded forward batch and the global source positions it retained."""
+    bits: np.ndarray
+    start: int
+    stop: int
+    positions: np.ndarray
+
+
+class ReadbackBatch(NamedTuple):
+    """One bounded readback batch with filled and blank global positions."""
+    bits: np.ndarray
+    start: int
+    stop: int
+    filled_positions: np.ndarray
+    blank_positions: np.ndarray
+
+
+class PuncturingStream:
+    """
+    Stateful periodic deletion over one logical bit sequence.
+
+    Chunk boundaries do not reset the period. Feed arbitrary arrays with
+    feed and call read to receive at most max_batch retained bits per batch;
+    the scanner advances through only the source positions needed to fill
+    that result. The cursor returned by checkpoint can be used with
+    from_checkpoint after a pause.
+    """
+
+    def __init__(self, punct_vec, max_batch=4096):
+        self.mask = _period_mask(punct_vec)
+        self.period = int(self.mask.size)
+        self.max_batch = _nonnegative_integer(max_batch, 'max_batch')
+        if self.max_batch == 0:
+            raise ValueError('max_batch must be positive')
+        self.input_position = 0
+        self.output_count = 0
+        self._chunks = deque()
+        self._chunk = None
+        self._chunk_index = 0
+
+    def feed(self, bits):
+        """Add one input chunk without changing the global period phase."""
+        self._chunks.append(bits)
+        return self
+
+    @property
+    def eof(self):
+        return self._chunk is None and not self._chunks
+
+    def _read(self, limit, record_positions):
+        start = self.input_position
+        output = bytearray()
+        positions = [] if record_positions else None
+        scanned = 0
+
+        while len(output) < limit:
+            if self._chunk is None:
+                if not self._chunks:
+                    break
+                self._chunk = self._chunks.popleft()
+                self._chunk_index = 0
+
+            chunk = self._chunk
+            try:
+                chunk_length = len(chunk)
+            except TypeError as exc:
+                raise TypeError('each fed chunk must support len() and indexing') from exc
+
+            while (self._chunk_index < chunk_length and
+                   len(output) < limit):
+                global_position = start + scanned
+                if self.mask[global_position % self.period] == 1:
+                    output.append(int(chunk[self._chunk_index]))
+                    self.output_count += 1
+                    if record_positions:
+                        positions.append(global_position)
+                self._chunk_index += 1
+                scanned += 1
+
+            if self._chunk_index >= chunk_length:
+                self._chunk = None
+                self._chunk_index = 0
+
+        self.input_position = start + scanned
+        batch = np.asarray(output, dtype=np.int8)
+        if record_positions:
+            return PunctureBatch(
+                batch, start, self.input_position,
+                np.asarray(positions, dtype=np.int64))
+        return batch
+
+    def read(self, max_bits=None):
+        """Return the next batch, with at most max_bits retained bits."""
+        limit = self.max_batch if max_bits is None else _nonnegative_integer(
+            max_bits, 'max_bits')
+        return self._read(limit, False)
+
+    def read_batch(self, max_bits=None):
+        """Return a PunctureBatch including global retained positions."""
+        limit = self.max_batch if max_bits is None else _nonnegative_integer(
+            max_bits, 'max_bits')
+        return self._read(limit, True)
+
+    def iter_batches(self, max_bits=None):
+        """Yield non-empty bounded output batches until all fed chunks are read."""
+        while not self.eof:
+            batch = self.read(max_bits)
+            if batch.size:
+                yield batch
+
+    def checkpoint(self):
+        """Return a JSON-serializable cursor for pausing and resuming."""
+        return {
+            'format': 'commpy.periodic_puncture.stream/v1',
+            'direction': 'puncture',
+            'punct_vec': self.mask.tolist(),
+            'max_batch': self.max_batch,
+            'input_position': self.input_position,
+            'output_count': self.output_count,
+        }
+
+    @classmethod
+    def from_checkpoint(cls, checkpoint, punct_vec=None):
+        """Create a stream at a checkpoint; feed the remaining chunks next."""
+        state = dict(checkpoint)
+        mask = state.get('punct_vec') if punct_vec is None else punct_vec
+        if mask is None:
+            raise ValueError('checkpoint does not contain a puncture rule')
+        stream = cls(mask, max_batch=state.get('max_batch', 4096))
+        stream.input_position = _nonnegative_integer(
+            state.get('input_position', 0), 'input_position')
+        stream.output_count = _nonnegative_integer(
+            state.get('output_count', 0), 'output_count')
+        return stream
+
+
+class DepuncturingStream:
+    """
+    Stateful inverse of PuncturingStream.
+
+    original_length is the length of the complete logical sequence before
+    deletion. Expanded batches contain the copied retained bits and explicit
+    zero slots at periodic deletion positions. The mask phase is derived from
+    the global output position, so chunk and batch boundaries are irrelevant.
+    """
+
+    def __init__(self, punct_vec, original_length=None, max_batch=4096):
+        self.mask = _period_mask(punct_vec)
+        self.period = int(self.mask.size)
+        self.max_batch = _nonnegative_integer(max_batch, 'max_batch')
+        if self.max_batch == 0:
+            raise ValueError('max_batch must be positive')
+        self.original_length = (
+            None if original_length is None
+            else _nonnegative_integer(original_length, 'original_length'))
+        self.position = 0
+        self.compressed_count = 0
+        self._chunks = deque()
+        self._chunk = None
+        self._chunk_index = 0
+
+    def feed(self, punctured_bits):
+        """Add one chunk of compressed or retained bits."""
+        self._chunks.append(punctured_bits)
+        return self
+
+    @property
+    def eof(self):
+        if self.original_length is not None:
+            return self.position >= self.original_length
+        return self._chunk is None and not self._chunks
+
+    def _next_compressed_bit(self):
+        while self._chunk is None or self._chunk_index >= len(self._chunk):
+            if not self._chunks:
+                raise ValueError(
+                    'depuncturing received fewer retained bits than the mask requires')
+            self._chunk = self._chunks.popleft()
+            self._chunk_index = 0
+        bit = int(self._chunk[self._chunk_index])
+        self._chunk_index += 1
+        if self._chunk_index >= len(self._chunk):
+            self._chunk = None
+            self._chunk_index = 0
+        return bit
+
+    def _read(self, limit, record_positions):
+        start = self.position
+        if self.original_length is None:
+            slot_count = limit
+        else:
+            slot_count = max(0, min(limit, self.original_length - start))
+
+        expanded = bytearray()
+        filled_positions = [] if record_positions else None
+        blank_positions = [] if record_positions else None
+
+        for _ in range(slot_count):
+            global_position = self.position
+            if self.mask[global_position % self.period] == 1:
+                expanded.append(self._next_compressed_bit())
+                self.compressed_count += 1
+                if record_positions:
+                    filled_positions.append(global_position)
+            else:
+                expanded.append(0)
+                if record_positions:
+                    blank_positions.append(global_position)
+            self.position += 1
+
+        batch = np.asarray(expanded, dtype=np.int8)
+        if record_positions:
+            return ReadbackBatch(
+                batch, start, self.position,
+                np.asarray(filled_positions, dtype=np.int64),
+                np.asarray(blank_positions, dtype=np.int64))
+        return batch
+
+    def read(self, max_bits=None):
+        """Return the next expanded batch, with at most max_bits slots."""
+        limit = self.max_batch if max_bits is None else _nonnegative_integer(
+            max_bits, 'max_bits')
+        return self._read(limit, False)
+
+    def read_batch(self, max_bits=None):
+        """Return a ReadbackBatch with filled and blank global positions."""
+        limit = self.max_batch if max_bits is None else _nonnegative_integer(
+            max_bits, 'max_bits')
+        return self._read(limit, True)
+
+    def iter_batches(self, max_bits=None):
+        """Yield bounded expanded batches until the original length is reached."""
+        while not self.eof:
+            batch = self.read(max_bits)
+            if batch.size:
+                yield batch
+
+    def checkpoint(self):
+        """Return a JSON-serializable cursor for pausing and resuming."""
+        return {
+            'format': 'commpy.periodic_puncture.stream/v1',
+            'direction': 'depuncture',
+            'punct_vec': self.mask.tolist(),
+            'max_batch': self.max_batch,
+            'original_length': self.original_length,
+            'position': self.position,
+            'compressed_count': self.compressed_count,
+        }
+
+    @classmethod
+    def from_checkpoint(cls, checkpoint, punct_vec=None):
+        """Create a readback stream at a checkpoint; feed remaining retained bits."""
+        state = dict(checkpoint)
+        mask = state.get('punct_vec') if punct_vec is None else punct_vec
+        if mask is None:
+            raise ValueError('checkpoint does not contain a puncture rule')
+        stream = cls(
+            mask,
+            original_length=state.get('original_length'),
+            max_batch=state.get('max_batch', 4096))
+        stream.position = _nonnegative_integer(state.get('position', 0), 'position')
+        stream.compressed_count = _nonnegative_integer(
+            state.get('compressed_count', 0), 'compressed_count')
+        return stream
+
+
+def puncture_stream(chunks, punct_vec, max_batch=4096):
+    """Create a PuncturingStream and feed an iterable of input chunks."""
+    stream = PuncturingStream(punct_vec, max_batch=max_batch)
+    for chunk in chunks:
+        stream.feed(chunk)
+    return stream
+
+
+def depuncture_stream(punctured_chunks, punct_vec, original_length, max_batch=4096):
+    """Create a DepuncturingStream and feed retained-bit chunks."""
+    stream = DepuncturingStream(
+        punct_vec, original_length=original_length, max_batch=max_batch)
+    for chunk in punctured_chunks:
+        stream.feed(chunk)
+    return stream
+
+
+def puncture_segments(segments, punct_vec):
+    """Puncture segments as slices of one sequence, preserving global phase."""
+    pieces = []
+    offset = 0
+    for segment in segments:
+        segment_array = np.asarray(segment)
+        pieces.append(puncturing(segment_array, punct_vec, offset=offset))
+        offset += len(segment_array)
+    if not pieces:
+        return np.empty(0, dtype=np.int8)
+    return np.concatenate(pieces)
+
+
+def depuncture_segments(punctured_segments, punct_vec, original_length, max_batch=4096):
+    """Expand retained chunks as one sequence and return all bounded batches."""
+    stream = depuncture_stream(
+        punctured_segments, punct_vec, original_length, max_batch=max_batch)
+    batches = list(stream.iter_batches(max_batch))
+    if not batches:
+        return np.empty(0, dtype=np.int8)
+    return np.concatenate(batches)
+
+
+PeriodicPuncturer = PuncturingStream
+PeriodicDepuncturer = DepuncturingStream
+StreamingPuncturer = PuncturingStream
+StreamingDepuncturer = DepuncturingStream

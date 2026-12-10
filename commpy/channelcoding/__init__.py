@@ -31,6 +31,10 @@ Convolutional Codes
     Trellis          -- Class representing convolutional code trellis.
     conv_encode      -- Convolutional Encoder.
     viterbi_decode   -- Convolutional Decoder using the Viterbi algorithm.
+    puncturing       -- Periodic bit deletion with one global sequence phase.
+    depuncturing     -- Insert readback zero slots at periodic mask positions.
+    PuncturingStream -- Bounded resumable forward puncturing stream.
+    DepuncturingStream -- Bounded resumable readback stream.
 
 
 Turbo Codes
@@ -63,7 +67,9 @@ Interleavers and De-interleavers
 """
 
 from commpy.channelcoding.algcode import *
-from commpy.channelcoding.convcode import Trellis, conv_encode, viterbi_decode
+from commpy.channelcoding.convcode import (
+    Trellis, conv_encode, viterbi_decode, puncturing, depuncturing,
+    PuncturingStream, DepuncturingStream)
 from commpy.channelcoding.gfields import *
 from commpy.channelcoding.interleavers import *
 from commpy.channelcoding.ldpc import get_ldpc_code_params, ldpc_bp_decode, triang_ldpc_systematic_encode, \
