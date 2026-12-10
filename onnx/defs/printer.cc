@@ -1,0 +1,717 @@
+// Copyright (c) ONNX Project Contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include "onnx/defs/printer.h"
+
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include "onnx/defs/tensor_proto_util.h"
+
+namespace ONNX_NAMESPACE {
+namespace {
+
+using StringStringEntryProtos = google::protobuf::RepeatedPtrField<StringStringEntryProto>;
+
+// Widen a decoded raw_data element to the field type the printer emits.
+template <typename Element, typename Widened>
+std::vector<Widened> ParseRawIntData(const TensorProto& tensor) {
+  const std::vector<Element> elements = ParseRawData<Element>(tensor, /*exact_fit=*/true);
+  return std::vector<Widened>(elements.begin(), elements.end());
+}
+
+// Apple's libc++ only provides floating-point to_chars from macOS 13.3 and
+// iOS 16.3.
+#if defined(__APPLE__) &&                                        \
+    ((defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) &&  \
+      __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 130300) || \
+     (defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) && \
+      __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__ < 160300))
+constexpr bool kHasFloatingPointToChars = false;
+#else
+constexpr bool kHasFloatingPointToChars = true;
+#endif
+
+// Format numbers with std::to_chars: locale-independent and, for floating
+// point, the shortest form that round-trips through the parser.
+template <typename T>
+void PrintNumber(std::ostream& os, T value) {
+  if constexpr (std::is_floating_point_v<T>) {
+    // Normalize NaN: MSVC's to_chars emits payload forms like "nan(ind)"
+    // that the parser does not accept.
+    if (std::isnan(value)) {
+      os << (std::signbit(value) ? "-nan" : "nan");
+      return;
+    }
+  }
+  if constexpr (std::is_floating_point_v<T> && !kHasFloatingPointToChars) {
+    // Fall back to a classic-locale stream with enough digits to round-trip.
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream << std::setprecision(std::numeric_limits<T>::max_digits10) << value;
+    os << stream.str();
+  } else {
+    std::array<char, 32> buf{};
+    const auto res = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+    os.write(buf.data(), res.ptr - buf.data());
+  }
+}
+
+bool IsValidIdentifier(std::string_view str) {
+  // Check if str is a valid identifier
+  if (str.empty())
+    return false; // empty string is not a valid identifier
+  if (!IsAlpha(str.front()) && str.front() != '_')
+    return false; // first character must be a letter or '_'
+  str.remove_prefix(1);
+  for (char ch : str) {
+    if (!IsAlnum(ch) && ch != '_')
+      return false;
+  }
+  return true;
+}
+
+bool IsValidDotIdentifier(std::string_view str) {
+  if (str.empty())
+    return false;
+  while (true) {
+    const auto dot = str.find('.');
+    if (!IsValidIdentifier(str.substr(0, dot)))
+      return false;
+    if (dot == std::string_view::npos)
+      return true;
+    str.remove_prefix(dot + 1);
+  }
+}
+
+class ProtoPrinter {
+ public:
+  explicit ProtoPrinter(std::ostream& os) : output_(os) {}
+
+  void print(const TensorShapeProto_Dimension& dim);
+
+  void print(const TensorShapeProto& shape);
+
+  void print(const TypeProto_Tensor& tensortype);
+
+  void print(const TypeProto& type);
+
+  void print(const TypeProto_Sequence& seqType);
+
+  void print(const TypeProto_Map& mapType);
+
+  void print(const TypeProto_Optional& optType);
+
+  void print(const TypeProto_SparseTensor& sparseType);
+
+  void print(const TypeProto_Opaque& opaqueType);
+
+  void print(const TensorProto& tensor, bool is_initializer = false);
+
+  void print(const ValueInfoProto& value_info);
+
+  void print(const ValueInfoList& vilist);
+
+  void print(const AttributeProto& attr);
+
+  void print(const AttrList& attrlist);
+
+  void print(const NodeProto& node);
+
+  void print(const NodeList& nodelist);
+
+  void print(const GraphProto& graph);
+
+  void print(const FunctionProto& fn);
+
+  void print(const ModelProto& model);
+
+  void print(const OperatorSetIdProto& opset);
+
+  void print(const OpsetIdList& opsets);
+
+  void print(const StringStringEntryProtos& stringStringProtos) {
+    printSet("[", ", ", "]", stringStringProtos);
+  }
+
+  void print(const StringStringEntryProto& metadata) {
+    printQuoted(metadata.key());
+    output_ << ": ";
+    printQuoted(metadata.value());
+  }
+
+ private:
+  void printId(std::string_view str) {
+    if (IsValidIdentifier(str))
+      output_ << str;
+    else
+      printQuoted(str);
+  }
+
+  void printDotId(std::string_view str) {
+    if (IsValidDotIdentifier(str))
+      output_ << str;
+    else
+      printQuoted(str);
+  }
+
+  template <typename T>
+  void print(const T& prim) {
+    if constexpr (std::is_arithmetic_v<T>) {
+      PrintNumber(output_, prim);
+    } else {
+      output_ << prim;
+    }
+  }
+
+  void printQuoted(std::string_view str) {
+    output_ << '"';
+    for (auto pos = str.find_first_of("\\\""); pos != std::string_view::npos; pos = str.find_first_of("\\\"")) {
+      output_ << str.substr(0, pos) << '\\' << str[pos];
+      str.remove_prefix(pos + 1);
+    }
+    output_ << str << '"';
+  }
+
+  template <typename T>
+  void printKeyValuePair(KeyWordMap::KeyWord key, const T& val, bool addsep = true) {
+    if (addsep)
+      output_ << "," << '\n';
+    output_ << std::setw(indent_level) << ' ' << KeyWordMap::ToString(key) << ": ";
+    print(val);
+  }
+
+  void printKeyValuePair(KeyWordMap::KeyWord key, const std::string& val) {
+    output_ << "," << '\n';
+    output_ << std::setw(indent_level) << ' ' << KeyWordMap::ToString(key) << ": ";
+    printQuoted(val);
+  }
+
+  template <typename Collection>
+  void printSet(const char* open, const char* separator, const char* close, const Collection& coll) {
+    const char* sep = "";
+    output_ << open;
+    for (auto& elt : coll) {
+      output_ << sep;
+      print(elt);
+      sep = separator;
+    }
+    output_ << close;
+  }
+
+  template <typename Collection>
+  void printIdSet(const char* open, const char* separator, const char* close, const Collection& coll) {
+    const char* sep = "";
+    output_ << open;
+    for (auto& elt : coll) {
+      output_ << sep;
+      printId(elt);
+      sep = separator;
+    }
+    output_ << close;
+  }
+
+  std::ostream& output_;
+  int indent_level = 3;
+
+  void indent() {
+    indent_level += 3;
+  }
+
+  void outdent() {
+    indent_level -= 3;
+  }
+};
+
+void ProtoPrinter::print(const TensorShapeProto_Dimension& dim) {
+  if (dim.has_dim_value()) {
+    print(dim.dim_value());
+  } else if (dim.has_dim_param()) {
+    if (IsValidIdentifier(dim.dim_param()))
+      output_ << dim.dim_param();
+    else
+      printQuoted(dim.dim_param());
+  } else {
+    output_ << "?";
+  }
+}
+
+void ProtoPrinter::print(const TensorShapeProto& shape) {
+  printSet("[", ",", "]", shape.dim());
+}
+
+void ProtoPrinter::print(const TypeProto_Tensor& tensortype) {
+  output_ << PrimitiveTypeNameMap::ToString(tensortype.elem_type());
+  if (tensortype.has_shape()) {
+    if (tensortype.shape().dim_size() > 0) {
+      print(tensortype.shape());
+    }
+  } else {
+    output_ << "[]";
+  }
+}
+
+void ProtoPrinter::print(const TypeProto_Sequence& seqType) {
+  output_ << "seq(";
+  print(seqType.elem_type());
+  output_ << ")";
+}
+
+void ProtoPrinter::print(const TypeProto_Map& mapType) {
+  output_ << "map(" << PrimitiveTypeNameMap::ToString(mapType.key_type()) << ", ";
+  print(mapType.value_type());
+  output_ << ")";
+}
+
+void ProtoPrinter::print(const TypeProto_Optional& optType) {
+  output_ << "optional(";
+  print(optType.elem_type());
+  output_ << ")";
+}
+
+void ProtoPrinter::print(const TypeProto_SparseTensor& sparseType) {
+  output_ << "sparse_tensor(" << PrimitiveTypeNameMap::ToString(sparseType.elem_type());
+  if (sparseType.has_shape()) {
+    if (sparseType.shape().dim_size() > 0) {
+      print(sparseType.shape());
+    }
+  } else {
+    output_ << "[]";
+  }
+
+  output_ << ")";
+}
+
+void ProtoPrinter::print(const TypeProto_Opaque& opaqueType) {
+  // Mirrors the grammar accepted by the parser:
+  //   opaque()
+  //   opaque(name)
+  //   opaque(domain,name)
+  output_ << "opaque(";
+  const bool has_domain = opaqueType.has_domain() && !opaqueType.domain().empty();
+  if (has_domain) {
+    printDotId(opaqueType.domain());
+    output_ << ",";
+  }
+  if (opaqueType.has_name() && !opaqueType.name().empty()) {
+    printDotId(opaqueType.name());
+  }
+  output_ << ")";
+}
+
+void ProtoPrinter::print(const TypeProto& type) {
+  if (type.has_tensor_type())
+    print(type.tensor_type());
+  else if (type.has_sequence_type())
+    print(type.sequence_type());
+  else if (type.has_map_type())
+    print(type.map_type());
+  else if (type.has_optional_type())
+    print(type.optional_type());
+  else if (type.has_sparse_tensor_type())
+    print(type.sparse_tensor_type());
+  else if (type.has_opaque_type())
+    print(type.opaque_type());
+}
+
+void ProtoPrinter::print(const TensorProto& tensor, bool is_initializer) {
+  output_ << PrimitiveTypeNameMap::ToString(tensor.data_type());
+  if (tensor.dims_size() > 0)
+    printSet("[", ",", "]", tensor.dims());
+
+  if (!tensor.name().empty()) {
+    output_ << " ";
+    printId(tensor.name());
+  }
+  if (is_initializer) {
+    output_ << " = ";
+  }
+  // TODO(ONNX): does not yet handle all types
+  if (tensor.has_data_location() && tensor.data_location() == TensorProto_DataLocation_EXTERNAL) {
+    print(tensor.external_data());
+  } else if (tensor.has_raw_data()) {
+    switch (static_cast<TensorProto::DataType>(tensor.data_type())) {
+      case TensorProto::DataType::TensorProto_DataType_INT8:
+        printSet(" {", ",", "}", ParseRawIntData<int8_t, int32_t>(tensor));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_UINT8:
+      case TensorProto::DataType::TensorProto_DataType_BOOL:
+      // FLOAT8 types print their unsigned byte pattern, as FLOAT16 does below.
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E4M3FN:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E4M3FNUZ:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E5M2:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E5M2FNUZ:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E8M0:
+        printSet(" {", ",", "}", ParseRawIntData<uint8_t, int32_t>(tensor));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_INT16:
+        printSet(" {", ",", "}", ParseRawIntData<int16_t, int32_t>(tensor));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_UINT16:
+      // FLOAT16/BFLOAT16 print the unsigned 16-bit pattern, which the parser accepts.
+      case TensorProto::DataType::TensorProto_DataType_FLOAT16:
+      case TensorProto::DataType::TensorProto_DataType_BFLOAT16:
+        printSet(" {", ",", "}", ParseRawIntData<uint16_t, int32_t>(tensor));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_INT32:
+        printSet(" {", ",", "}", ParseRawData<int32_t>(tensor, /*exact_fit=*/true));
+        break;
+      // UINT32/UINT64 print into uint64_data, matching the non-raw branch.
+      case TensorProto::DataType::TensorProto_DataType_UINT32:
+        printSet(" {", ",", "}", ParseRawIntData<uint32_t, uint64_t>(tensor));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_INT64:
+        printSet(" {", ",", "}", ParseRawData<int64_t>(tensor, /*exact_fit=*/true));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_UINT64:
+        printSet(" {", ",", "}", ParseRawData<uint64_t>(tensor, /*exact_fit=*/true));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_FLOAT:
+        printSet(" {", ",", "}", ParseRawData<float>(tensor, /*exact_fit=*/true));
+        break;
+      case TensorProto::DataType::TensorProto_DataType_DOUBLE:
+        printSet(" {", ",", "}", ParseRawData<double>(tensor, /*exact_fit=*/true));
+        break;
+      default:
+        // Sub-byte packed types need an element count sizeof() cannot express;
+        // complex and string need a different element form.
+        output_ << "...";
+        break;
+    }
+  } else {
+    switch (static_cast<TensorProto::DataType>(tensor.data_type())) {
+      case TensorProto::DataType::TensorProto_DataType_INT8:
+      case TensorProto::DataType::TensorProto_DataType_INT16:
+      case TensorProto::DataType::TensorProto_DataType_INT32:
+      case TensorProto::DataType::TensorProto_DataType_UINT8:
+      case TensorProto::DataType::TensorProto_DataType_UINT16:
+      case TensorProto::DataType::TensorProto_DataType_BOOL:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT16:
+      case TensorProto::DataType::TensorProto_DataType_BFLOAT16:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E4M3FN:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E4M3FNUZ:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E5M2:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E5M2FNUZ:
+      case TensorProto::DataType::TensorProto_DataType_FLOAT8E8M0:
+        printSet(" {", ",", "}", tensor.int32_data());
+        break;
+      case TensorProto::DataType::TensorProto_DataType_INT64:
+        printSet(" {", ",", "}", tensor.int64_data());
+        break;
+      case TensorProto::DataType::TensorProto_DataType_UINT32:
+      case TensorProto::DataType::TensorProto_DataType_UINT64:
+        printSet(" {", ",", "}", tensor.uint64_data());
+        break;
+      case TensorProto::DataType::TensorProto_DataType_FLOAT:
+        printSet(" {", ",", "}", tensor.float_data());
+        break;
+      case TensorProto::DataType::TensorProto_DataType_DOUBLE:
+        printSet(" {", ",", "}", tensor.double_data());
+        break;
+      case TensorProto::DataType::TensorProto_DataType_STRING: {
+        const char* sep = "{";
+        for (const auto& elt : tensor.string_data()) {
+          output_ << sep;
+          printQuoted(elt);
+          sep = ", ";
+        }
+        output_ << "}";
+        break;
+      }
+      default:
+        output_ << "...";
+        break;
+    }
+  }
+}
+
+void ProtoPrinter::print(const ValueInfoProto& value_info) {
+  print(value_info.type());
+  output_ << " ";
+  printId(value_info.name());
+}
+
+void ProtoPrinter::print(const ValueInfoList& vilist) {
+  printSet("(", ", ", ")", vilist);
+}
+
+AttributeProto_AttributeType InferAttributeType(const AttributeProto& attr) {
+  if (attr.type() != AttributeProto_AttributeType_UNDEFINED) {
+    return attr.type();
+  }
+  if (attr.has_f())
+    return AttributeProto_AttributeType_FLOAT;
+  if (attr.has_i())
+    return AttributeProto_AttributeType_INT;
+  if (attr.has_s())
+    return AttributeProto_AttributeType_STRING;
+  if (attr.has_t())
+    return AttributeProto_AttributeType_TENSOR;
+  if (attr.has_g())
+    return AttributeProto_AttributeType_GRAPH;
+  if (attr.has_tp())
+    return AttributeProto_AttributeType_TYPE_PROTO;
+  if (attr.has_sparse_tensor())
+    return AttributeProto_AttributeType_SPARSE_TENSOR;
+  if (attr.floats_size() > 0)
+    return AttributeProto_AttributeType_FLOATS;
+  if (attr.ints_size() > 0)
+    return AttributeProto_AttributeType_INTS;
+  if (attr.strings_size() > 0)
+    return AttributeProto_AttributeType_STRINGS;
+  if (attr.tensors_size() > 0)
+    return AttributeProto_AttributeType_TENSORS;
+  if (attr.graphs_size() > 0)
+    return AttributeProto_AttributeType_GRAPHS;
+  if (attr.sparse_tensors_size() > 0)
+    return AttributeProto_AttributeType_SPARSE_TENSORS;
+  if (attr.type_protos_size() > 0)
+    return AttributeProto_AttributeType_TYPE_PROTOS;
+  return AttributeProto_AttributeType_UNDEFINED;
+}
+
+void ProtoPrinter::print(const AttributeProto& attr) {
+  const auto attr_type = InferAttributeType(attr);
+  // Special case of attr-ref:
+  if (attr.has_ref_attr_name()) {
+    printId(attr.name());
+    if (attr_type != AttributeProto_AttributeType_UNDEFINED) {
+      output_ << ": " << AttributeTypeNameMap::ToString(attr_type);
+    }
+    output_ << " = @";
+    printId(attr.ref_attr_name());
+    return;
+  }
+  // General case:
+  printId(attr.name());
+  output_ << ": " << AttributeTypeNameMap::ToString(attr_type) << " = ";
+  switch (attr_type) {
+    case AttributeProto_AttributeType_INT:
+      print(attr.i());
+      break;
+    case AttributeProto_AttributeType_INTS:
+      printSet("[", ", ", "]", attr.ints());
+      break;
+    case AttributeProto_AttributeType_FLOAT:
+      print(attr.f());
+      break;
+    case AttributeProto_AttributeType_FLOATS:
+      printSet("[", ", ", "]", attr.floats());
+      break;
+    case AttributeProto_AttributeType_STRING:
+      printQuoted(attr.s());
+      break;
+    case AttributeProto_AttributeType_STRINGS: {
+      const char* sep = "[";
+      for (const auto& elt : attr.strings()) {
+        output_ << sep;
+        printQuoted(elt);
+        sep = ", ";
+      }
+      output_ << "]";
+      break;
+    }
+    case AttributeProto_AttributeType_GRAPH:
+      indent();
+      print(attr.g());
+      outdent();
+      break;
+    case AttributeProto_AttributeType_GRAPHS:
+      indent();
+      printSet("[", ", ", "]", attr.graphs());
+      outdent();
+      break;
+    case AttributeProto_AttributeType_TENSOR:
+      print(attr.t());
+      break;
+    case AttributeProto_AttributeType_TENSORS:
+      printSet("[", ", ", "]", attr.tensors());
+      break;
+    case AttributeProto_AttributeType_TYPE_PROTO:
+      print(attr.tp());
+      break;
+    case AttributeProto_AttributeType_TYPE_PROTOS:
+      printSet("[", ", ", "]", attr.type_protos());
+      break;
+    default:
+      break;
+  }
+}
+
+void ProtoPrinter::print(const AttrList& attrlist) {
+  printSet(" <", ", ", ">", attrlist);
+}
+
+void ProtoPrinter::print(const NodeProto& node) {
+  output_ << std::setw(indent_level) << ' ';
+  if (node.has_name()) {
+    output_ << "[";
+    printId(node.name());
+    output_ << "] ";
+  }
+  printIdSet("", ", ", "", node.output());
+  output_ << " = ";
+  if (!node.domain().empty()) {
+    printDotId(node.domain());
+    output_ << ".";
+  }
+  printId(node.op_type());
+  if (!node.overload().empty()) {
+    output_ << ":";
+    printId(node.overload());
+  }
+  bool has_subgraph = false;
+  for (const auto& attr : node.attribute())
+    if (attr.has_g() || (attr.graphs_size() > 0))
+      has_subgraph = true;
+  if ((!has_subgraph) && (node.attribute_size() > 0))
+    print(node.attribute());
+  printIdSet(" (", ", ", ")", node.input());
+  if (has_subgraph && (node.attribute_size() > 0))
+    print(node.attribute());
+  output_ << "\n";
+}
+
+void ProtoPrinter::print(const NodeList& nodelist) {
+  output_ << "{\n";
+  for (const auto& node : nodelist) {
+    print(node);
+  }
+  if (indent_level > 3)
+    output_ << std::setw(indent_level - 3) << "   ";
+  output_ << "}";
+}
+
+void ProtoPrinter::print(const GraphProto& graph) {
+  printId(graph.name());
+  output_ << " " << graph.input() << " => " << graph.output() << " ";
+  if ((graph.initializer_size() > 0) || (graph.value_info_size() > 0)) {
+    output_ << '\n' << std::setw(indent_level) << ' ' << '<';
+    const char* sep = "";
+    for (const auto& init : graph.initializer()) {
+      output_ << sep;
+      print(init, true);
+      sep = ", ";
+    }
+    for (const auto& vi : graph.value_info()) {
+      output_ << sep;
+      print(vi);
+      sep = ", ";
+    }
+    output_ << ">" << '\n';
+  }
+  print(graph.node());
+}
+
+void ProtoPrinter::print(const ModelProto& model) {
+  output_ << "<\n";
+  printKeyValuePair(KeyWordMap::KeyWord::IR_VERSION, model.ir_version(), false);
+  printKeyValuePair(KeyWordMap::KeyWord::OPSET_IMPORT, model.opset_import());
+  if (model.has_producer_name())
+    printKeyValuePair(KeyWordMap::KeyWord::PRODUCER_NAME, model.producer_name());
+  if (model.has_producer_version())
+    printKeyValuePair(KeyWordMap::KeyWord::PRODUCER_VERSION, model.producer_version());
+  if (model.has_domain())
+    printKeyValuePair(KeyWordMap::KeyWord::DOMAIN_KW, model.domain());
+  if (model.has_model_version())
+    printKeyValuePair(KeyWordMap::KeyWord::MODEL_VERSION, model.model_version());
+  if (model.has_doc_string())
+    printKeyValuePair(KeyWordMap::KeyWord::DOC_STRING, model.doc_string());
+  if (model.metadata_props_size() > 0)
+    printKeyValuePair(KeyWordMap::KeyWord::METADATA_PROPS, model.metadata_props());
+  output_ << '\n' << ">" << '\n';
+
+  print(model.graph());
+  for (const auto& fn : model.functions()) {
+    output_ << '\n';
+    print(fn);
+  }
+}
+
+void ProtoPrinter::print(const OperatorSetIdProto& opset) {
+  printQuoted(opset.domain());
+  output_ << " : ";
+  print(opset.version());
+}
+
+void ProtoPrinter::print(const OpsetIdList& opsets) {
+  printSet("[", ", ", "]", opsets);
+}
+
+void ProtoPrinter::print(const FunctionProto& fn) {
+  output_ << "<\n";
+  output_ << "  " << "domain: ";
+  printQuoted(fn.domain());
+  output_ << ",\n";
+  if (!fn.overload().empty()) {
+    output_ << "  " << "overload: ";
+    printQuoted(fn.overload());
+    output_ << ",\n";
+  }
+
+  output_ << "  " << "opset_import: ";
+  printSet("[", ",", "]", fn.opset_import());
+  output_ << "\n>\n";
+  printId(fn.name());
+  output_ << " ";
+  if (fn.attribute_size() > 0)
+    printIdSet("<", ",", ">", fn.attribute());
+  printIdSet("(", ", ", ")", fn.input());
+  output_ << " => ";
+  printIdSet("(", ", ", ")", fn.output());
+  output_ << "\n";
+  print(fn.node());
+}
+
+} // namespace
+
+// The parameter name must match the declaration in printer.h.
+// NOLINTBEGIN(bugprone-macro-parentheses) `param` is a declarator, it cannot be parenthesized
+#define DEF_OP(T, param)                                       \
+  std::ostream& operator<<(std::ostream& os, const T& param) { \
+    ProtoPrinter printer(os);                                  \
+    printer.print(param);                                      \
+    return os;                                                 \
+  }
+// NOLINTEND(bugprone-macro-parentheses)
+
+DEF_OP(TensorShapeProto_Dimension, dim)
+
+DEF_OP(TensorShapeProto, shape)
+
+DEF_OP(TypeProto_Tensor, tensortype)
+
+DEF_OP(TypeProto, type)
+
+DEF_OP(TensorProto, tensor)
+
+DEF_OP(ValueInfoProto, value_info)
+
+DEF_OP(ValueInfoList, vilist)
+
+DEF_OP(AttributeProto, attr)
+
+DEF_OP(AttrList, attrlist)
+
+DEF_OP(NodeProto, node)
+
+DEF_OP(NodeList, nodelist)
+
+DEF_OP(GraphProto, graph)
+
+DEF_OP(FunctionProto, fn)
+
+DEF_OP(ModelProto, model)
+
+} // namespace ONNX_NAMESPACE
