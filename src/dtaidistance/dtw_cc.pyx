@@ -549,8 +549,9 @@ def warping_path_lowmem(seq_t[:] s1, seq_t[:] s2, int switch_to_full=1000, **kwa
     python_path = []
     for i in range(path.length):
         python_path.append((path.array[i].i, path.array[i].j))
+    distance = path.distance
     dtaidistancec_globals.dd_path_free(&path)
-    return python_path, path.distance
+    return python_path, distance
 
 def warping_path_lowmem_ndim(seq_t[:, :] s1, seq_t[:, :] s2, int switch_to_full=1000, int ndim=1, **kwargs):
     # Assumes C contiguous
@@ -559,8 +560,9 @@ def warping_path_lowmem_ndim(seq_t[:, :] s1, seq_t[:, :] s2, int switch_to_full=
     python_path = []
     for i in range(path.length):
         python_path.append((path.array[i].i, path.array[i].j))
+    distance = path.distance
     dtaidistancec_globals.dd_path_free(&path)
-    return python_path, path.distance
+    return python_path, distance
 
 def wps_negativize_value(DTWWps p, seq_t[:, :] wps, Py_ssize_t l1, Py_ssize_t l2, Py_ssize_t r, Py_ssize_t c):
     dtaidistancec_dtw.dtw_wps_negativize_value(&p._wps, &wps[0,0], l1, l2, r, c)

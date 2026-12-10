@@ -23,6 +23,7 @@ We make the distinction between three operations:
 import math
 import numbers
 import logging
+import sys
 from enum import Enum
 from abc import ABC
 from typing import Union
@@ -55,6 +56,103 @@ except ImportError:
 
 logger = logging.getLogger("be.kuleuven.dtai.distance")
 default = 'squared euclidean'
+
+
+def series_scale_status(s1, s2, use_ndim=False, max_steps=None):
+    """Return a positive scale for coordinate differences and a status flag.
+
+    The scale is 1 when raw squared costs cannot overflow.  Otherwise it is
+    the largest coordinate range, keeping all normalised differences in
+    [-1, 1].  The status is ``None`` for finite input, ``"nan"`` when a
+    missing value is present, and ``"inf"`` for values outside the finite
+    floating point range.
+    """
+    if max_steps is None:
+        max_steps = len(s1) + len(s2) + 1
+    if np is not None:
+        a = np.asarray(s1)
+        b = np.asarray(s2)
+        if a.size == 0 or b.size == 0:
+            return 1.0, None
+        if np.isnan(a).any() or np.isnan(b).any():
+            return 1.0, "nan"
+        if np.isinf(a).any() or np.isinf(b).any():
+            return 1.0, "inf"
+        if use_ndim and a.ndim > 1 and b.ndim > 1:
+            imax = np.maximum(np.max(a, axis=0), np.max(b, axis=0))
+            imin = np.minimum(np.min(a, axis=0), np.min(b, axis=0))
+            ranges = imax - imin
+            if np.isinf(ranges).any():
+                return 1.0, "inf"
+            max_range = float(np.max(ranges))
+        else:
+            max_range = float(np.maximum(np.max(a), np.max(b)) -
+                              np.minimum(np.min(a), np.min(b)))
+            if math.isinf(max_range):
+                return 1.0, "inf"
+    else:
+        if use_ndim:
+            ndim = len(s1[0]) if len(s1) > 0 else (len(s2[0]) if len(s2) > 0 else 0)
+            ranges = []
+            for dim in range(ndim):
+                vals = [row[dim] for row in s1] + [row[dim] for row in s2]
+                if any(isinstance(v, float) and math.isnan(v) for v in vals):
+                    return 1.0, "nan"
+                if any(isinstance(v, float) and math.isinf(v) for v in vals):
+                    return 1.0, "inf"
+                ranges.append(max(vals) - min(vals))
+            if any(math.isinf(v) for v in ranges):
+                return 1.0, "inf"
+            max_range = max(ranges) if ranges else 0.0
+        else:
+            vals = list(s1) + list(s2)
+            if any(isinstance(v, float) and math.isnan(v) for v in vals):
+                return 1.0, "nan"
+            if any(isinstance(v, float) and math.isinf(v) for v in vals):
+                return 1.0, "inf"
+            max_range = max(vals) - min(vals) if vals else 0.0
+            if math.isinf(max_range):
+                return 1.0, "inf"
+    if max_range <= 0:
+        return 1.0, None
+    ndim = 1
+    if use_ndim:
+        ndim = len(s1[0]) if len(s1) > 0 else (len(s2[0]) if len(s2) > 0 else 1)
+    denom = max(1, int(max_steps)) * max(1, int(ndim))
+    safe_range = math.sqrt(sys.float_info.max / denom) * 0.5
+    safe_small_range = math.sqrt(sys.float_info.min) * 0.5
+    if safe_small_range <= max_range <= safe_range:
+        return 1.0, None
+    return float(max_range), None
+
+
+def rescale_series(s1, s2, scale, use_ndim=False):
+    """Divide two series by a common positive scale."""
+    if scale == 1.0:
+        return s1, s2
+    if np is not None:
+        return (np.asarray(s1, dtype=np.double) / scale,
+                np.asarray(s2, dtype=np.double) / scale)
+    inv = 1.0 / scale
+    if use_ndim:
+        return ([[v * inv for v in row] for row in s1],
+                [[v * inv for v in row] for row in s2])
+    return [v * inv for v in s1], [v * inv for v in s2]
+
+
+def scaled_settings_kwargs(kwargs, scale):
+    """Rescale distance-space settings for series divided by ``scale``."""
+    if scale == 1.0:
+        return kwargs
+    result = dict(kwargs)
+    result["use_c"] = False
+    # The effective pruning bound is already expressed in original units.
+    result["use_pruning"] = False
+    for key in ("max_dist", "max_step", "penalty"):
+        value = result.get(key)
+        if value is not None and isinstance(value, numbers.Real):
+            result[key] = value / scale
+    return result
 
 
 class InnerDistType(util.DDType):

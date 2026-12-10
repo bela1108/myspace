@@ -13,6 +13,7 @@ Dynamic Time Warping (DTW)
 import logging
 import array
 import math
+import sys
 
 from . import ed
 from . import util
@@ -353,6 +354,16 @@ def distance(s1, s2, **kwargs) -> float:
             logger.warning("C-library not available, using the Python version")
         else:
             return distance_fast(s1, s2, **s.kwargs())
+    scale, numeric_status = innerdistance.series_scale_status(
+        s1, s2, use_ndim=s.use_ndim, max_steps=len(s1) + len(s2) + 1)
+    if numeric_status == "nan":
+        return math.nan
+    if numeric_status == "inf":
+        return inf
+    if scale != 1.0:
+        s1n, s2n = innerdistance.rescale_series(s1, s2, scale, use_ndim=s.use_ndim)
+        scaled_kwargs = innerdistance.scaled_settings_kwargs(s.kwargs(), scale)
+        return distance(s1n, s2n, **scaled_kwargs) * scale
     idist_fn, result_fn, ival_fn = innerdistance.inner_dist_fns(s.inner_dist, use_ndim=s.use_ndim)
     r, c = len(s1), len(s2)
     if s.adj_max_length_diff is not None and abs(r - c) > s.adj_max_length_diff:
@@ -468,6 +479,35 @@ def _distance_c_with_params_ndim(t):
     return dtw_cc.distance_ndim(t[0], t[1], **t[2])
 
 
+def _rescale_distance(value, scale, keep_int_repr=False):
+    if value is None:
+        return None
+    if not keep_int_repr:
+        return value * scale
+    if not math.isfinite(value) or value <= 0:
+        return value
+    log_value = math.log(value) + 2 * math.log(scale)
+    if log_value >= math.log(sys.float_info.max):
+        return inf
+    return math.exp(log_value)
+
+
+def _rescale_wps(wps, scale, keep_int_repr=False):
+    if wps is None or scale == 1.0:
+        return wps
+    if not keep_int_repr:
+        wps[wps > 0] *= scale
+        return wps
+    mask = wps > 0
+    if mask.any():
+        logs = np.log(wps[mask]) + 2 * math.log(scale)
+        log_max = math.log(sys.float_info.max)
+        values = np.exp(np.minimum(logs, log_max))
+        values[logs >= log_max] = inf
+        wps[mask] = values
+    return wps
+
+
 def warping_paths(s1, s2, psi_neg=True, keep_int_repr=False,
                   second_matrix=None, **kwargs):
     """
@@ -491,6 +531,28 @@ def warping_paths(s1, s2, psi_neg=True, keep_int_repr=False,
                                   **s.kwargs())
     if np is None:
         raise NumpyException("Numpy is required for the warping_paths method")
+    scale, numeric_status = innerdistance.series_scale_status(
+        s1, s2, use_ndim=s.use_ndim, max_steps=len(s1) + len(s2) + 1)
+    if numeric_status is not None:
+        value = math.nan if numeric_status == "nan" else inf
+        return value, np.full((len(s1) + 1, len(s2) + 1), value)
+    if scale != 1.0:
+        s1n, s2n = innerdistance.rescale_series(s1, s2, scale, use_ndim=s.use_ndim)
+        scaled_kwargs = innerdistance.scaled_settings_kwargs(s.kwargs(), scale)
+        if second_matrix is not None:
+            b1, b2 = innerdistance.rescale_series(
+                second_matrix[0], second_matrix[1], scale, use_ndim=s.use_ndim)
+            second_matrix = (b1, b2)
+        result = warping_paths(s1n, s2n, psi_neg=psi_neg,
+                               keep_int_repr=keep_int_repr,
+                               second_matrix=second_matrix, **scaled_kwargs)
+        if second_matrix is not None:
+            d, wps, wps2 = result
+            return (_rescale_distance(d, scale, keep_int_repr),
+                    _rescale_wps(wps, scale, keep_int_repr),
+                    _rescale_wps(wps2, scale, keep_int_repr))
+        d, wps = result
+        return _rescale_distance(d, scale, keep_int_repr), _rescale_wps(wps, scale, keep_int_repr)
     cost, result_fn, _ = innerdistance.inner_dist_fns(s.inner_dist, use_ndim=s.use_ndim)
     r, c = len(s1), len(s2)
     if s.adj_max_length_diff is not None and abs(r - c) > s.adj_max_length_diff:
@@ -635,6 +697,8 @@ def warping_paths_fast(s1, s2, psi_neg=True, keep_int_repr=False,
             d = dtw_cc.warping_paths_compact_ndim(wps_compact, s1, s2, psi_neg, keep_int_repr, **settings.c_kwargs())
         else:
             d = dtw_cc.warping_paths_compact(wps_compact, s1, s2, psi_neg, keep_int_repr, **settings.c_kwargs())
+        if np.isnan(d):
+            wps_compact.fill(np.nan)
         return d, wps_compact
 
     dtw = np.full((r + 1, c + 1), inf)
@@ -654,6 +718,8 @@ def warping_paths_fast(s1, s2, psi_neg=True, keep_int_repr=False,
         d = dtw_cc.warping_paths_ndim(dtw, s1, s2, psi_neg, keep_int_repr, **settings.c_kwargs())
     else:
         d = dtw_cc.warping_paths(dtw, s1, s2, psi_neg, keep_int_repr, **settings.c_kwargs())
+    if np.isnan(d):
+        dtw.fill(np.nan)
     return d, dtw
 
 
@@ -1113,7 +1179,8 @@ def warping_path_fast(from_s, to_s, include_distance=False, use_lowmem=False,
                 ndim=ndim, **settings_kwargs)
         if include_distance:
             result = path, d
-        result = path
+        else:
+            result = path
     elif ndim > 1:
         result = dtw_cc.warping_path_ndim(
             from_s, to_s, ndim=ndim, include_distance=include_distance,
@@ -1313,4 +1380,3 @@ def warping_path_args_to_c(s1, s2, **kwargs):
     settings_kwargs = {key: get(key) for key in
                        ['window', 'max_dist', 'max_step', 'max_length_diff', 'penalty', 'psi']}
     return s1, s2, settings_kwargs
-

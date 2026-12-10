@@ -11,6 +11,7 @@ Euclidean Distance (ED)
 
 """
 import logging
+import math
 
 from . import util_numpy
 from . import innerdistance
@@ -61,6 +62,14 @@ def distance(s1, s2, inner_dist=innerdistance.default, use_ndim=False):
     :param use_ndim: Use n-dimensional methods
     :return: Euclidean distance
     """
+    scale, numeric_status = innerdistance.series_scale_status(
+        s1, s2, use_ndim=use_ndim, max_steps=len(s1) + len(s2) + 1)
+    if numeric_status == "nan":
+        return math.nan
+    if numeric_status == "inf":
+        return float("inf")
+    if scale != 1.0:
+        s1, s2 = innerdistance.rescale_series(s1, s2, scale, use_ndim=use_ndim)
     idist_fn, result_fn, _inner_val = innerdistance.inner_dist_fns(inner_dist=inner_dist, use_ndim=use_ndim)
     n = min(len(s1), len(s2))
     ub = 0
@@ -76,7 +85,7 @@ def distance(s1, s2, inner_dist=innerdistance.default, use_ndim=False):
         v1 = s1[n-1]
         for v2 in s2[n:]:
             ub += idist_fn(v1, v2)  # (v1 - v2)**2
-    return result_fn(ub)  # math.sqrt(ub)
+    return result_fn(ub) * scale  # math.sqrt(ub)
 
 
 def distance_fast(s1, s2, inner_dist=innerdistance.default):

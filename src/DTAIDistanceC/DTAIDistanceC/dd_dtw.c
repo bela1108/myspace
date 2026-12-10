@@ -87,6 +87,11 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
     }
     assert(settings->psi_1b <= l1 && settings->psi_1e <= l1 &&
            settings->psi_2b <= l2 && settings->psi_2e <= l2);
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(s1, l1, s2, l2, 1, l1 + l2 + 1, &scale_status);
+    if (scale_status == 1) return NAN;
+    if (scale_status == 2) return INFINITY;
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
     idx_t ldiff;
     idx_t dl;
     // DTWPruned
@@ -108,10 +113,10 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
     if (max_dist == 0) {
         max_dist = INFINITY;
     } else {
-        max_dist = pow(max_dist, 2);
+        max_dist = pow(max_dist * inv_scale, 2);
     }
     if (settings->use_pruning) {
-        max_dist2 = ub_euclidean(s1, l1, s2, l2);
+        max_dist2 = euclidean_distance_scaled(s1, l1, s2, l2, inv_scale);
         max_dist = MIN(max_dist, pow(max_dist2, 2));
     }
     if (l1 > l2) {
@@ -130,9 +135,9 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
     if (max_step == 0) {
         max_step = INFINITY;
     } else {
-        max_step = pow(max_step, 2);
+        max_step = pow(max_step * inv_scale, 2);
     }
-    penalty = pow(penalty, 2);
+    penalty = pow(penalty * inv_scale, 2);
     // rows is for series 1, columns is for series 2
     idx_t length = MIN(l2+1, ldiff + 2*window + 1);
     assert(length > 0);
@@ -218,7 +223,7 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
             #ifdef DTWDEBUG
             printf("ri=%zu,ci=%zu, s1[i] = s1[%zu] = %f , s2[j] = s2[%zu] = %f\n", i, j, i, s1[i], j, s2[j]);
             #endif
-            d = SEDIST(s1[i], s2[j]);
+            d = SEDIST_SCALED(s1[i], s2[j], inv_scale);
             if (d > max_step) {
                 // Let the value be INFINITY as initialized
                 continue;
@@ -299,7 +304,7 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
         result = INFINITY;
     }
     result = sqrt(result);
-    return result;
+    return result * scale;
 }
 
 
@@ -323,6 +328,11 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
     }
     assert(settings->psi_1b <= l1 && settings->psi_1e <= l1 &&
            settings->psi_2b <= l2 && settings->psi_2e <= l2);
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(s1, l1, s2, l2, ndim, l1 + l2 + 1, &scale_status);
+    if (scale_status == 1) return NAN;
+    if (scale_status == 2) return INFINITY;
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
     idx_t ldiff;
     idx_t dl;
     // DTWPruned
@@ -344,10 +354,10 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
     if (max_dist == 0) {
         max_dist = INFINITY;
     } else {
-        max_dist = pow(max_dist, 2);
+        max_dist = pow(max_dist * inv_scale, 2);
     }
     if (settings->use_pruning) {
-        max_dist2 = ub_euclidean_ndim(s1, l1, s2, l2, ndim);
+        max_dist2 = euclidean_distance_ndim_scaled(s1, l1, s2, l2, ndim, inv_scale);
         max_dist = MIN(max_dist, pow(max_dist2, 2));
     }
     if (l1 > l2) {
@@ -366,9 +376,9 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
     if (max_step == 0) {
         max_step = INFINITY;
     } else {
-        max_step = pow(max_step, 2);
+        max_step = pow(max_step * inv_scale, 2);
     }
-    penalty = pow(penalty, 2);
+    penalty = pow(penalty * inv_scale, 2);
     // rows is for series 1, columns is for series 2
     idx_t length = MIN(l2+1, ldiff + 2*window + 1);
     assert(length > 0);
@@ -460,7 +470,7 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
             #endif
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[i_idx + d_i], s2[j_idx + d_i]);
+                d += SEDIST_SCALED(s1[i_idx + d_i], s2[j_idx + d_i], inv_scale);
             }
             if (d > max_step) {
                 // Let the value be INFINITY as initialized
@@ -542,7 +552,7 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
         result = INFINITY;
     }
     result = sqrt(result);
-    return result;
+    return result * scale;
 }
 
 
@@ -562,6 +572,11 @@ seq_t dtw_distance_euclidean(seq_t *s1, idx_t l1,
                       DTWSettings *settings) {
     assert(settings->psi_1b <= l1 && settings->psi_1e <= l1 &&
            settings->psi_2b <= l2 && settings->psi_2e <= l2);
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(s1, l1, s2, l2, 1, l1 + l2 + 1, &scale_status);
+    if (scale_status == 1) return NAN;
+    if (scale_status == 2) return INFINITY;
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
     idx_t ldiff;
     idx_t dl;
     // DTWPruned
@@ -583,9 +598,10 @@ seq_t dtw_distance_euclidean(seq_t *s1, idx_t l1,
     if (max_dist == 0) {
         max_dist = INFINITY;
     } else {
+        max_dist *= inv_scale;
     }
     if (settings->use_pruning) {
-        max_dist2 = ub_euclidean_euclidean(s1, l1, s2, l2);
+        max_dist2 = euclidean_distance_euclidean_scaled(s1, l1, s2, l2, inv_scale);
         max_dist = MIN(max_dist, max_dist2);
     }
     if (l1 > l2) {
@@ -604,9 +620,9 @@ seq_t dtw_distance_euclidean(seq_t *s1, idx_t l1,
     if (max_step == 0) {
         max_step = INFINITY;
     } else {
-        max_step = pow(max_step, 2);
+        max_step = pow(max_step * inv_scale, 2);
     }
-    penalty = pow(penalty, 2);
+    penalty = pow(penalty * inv_scale, 2);
     // rows is for series 1, columns is for series 2
     idx_t length = MIN(l2+1, ldiff + 2*window + 1);
     assert(length > 0);
@@ -692,7 +708,7 @@ seq_t dtw_distance_euclidean(seq_t *s1, idx_t l1,
             #ifdef DTWDEBUG
             printf("ri=%zu,ci=%zu, s1[i] = s1[%zu] = %f , s2[j] = s2[%zu] = %f\n", i, j, i, s1[i], j, s2[j]);
             #endif
-            d = fabs(s1[i] - s2[j]);
+            d = fabs((s1[i] - s2[j]) * inv_scale);
             if (d > max_step) {
                 // Let the value be INFINITY as initialized
                 continue;
@@ -772,7 +788,7 @@ seq_t dtw_distance_euclidean(seq_t *s1, idx_t l1,
         // DTWPruned keeps the last value larger than max_dist. Correct for this.
         result = INFINITY;
     }
-    return result;
+    return result * scale;
 }
 
 
@@ -793,6 +809,11 @@ seq_t dtw_distance_ndim_euclidean(seq_t *s1, idx_t l1,
                       DTWSettings *settings) {
     assert(settings->psi_1b <= l1 && settings->psi_1e <= l1 &&
            settings->psi_2b <= l2 && settings->psi_2e <= l2);
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(s1, l1, s2, l2, ndim, l1 + l2 + 1, &scale_status);
+    if (scale_status == 1) return NAN;
+    if (scale_status == 2) return INFINITY;
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
     idx_t ldiff;
     idx_t dl;
     // DTWPruned
@@ -814,9 +835,10 @@ seq_t dtw_distance_ndim_euclidean(seq_t *s1, idx_t l1,
     if (max_dist == 0) {
         max_dist = INFINITY;
     } else {
+        max_dist *= inv_scale;
     }
     if (settings->use_pruning) {
-        max_dist2 = ub_euclidean_ndim_euclidean(s1, l1, s2, l2, ndim);
+        max_dist2 = euclidean_distance_ndim_euclidean_scaled(s1, l1, s2, l2, ndim, inv_scale);
         max_dist = MIN(max_dist, max_dist2);
     }
     if (l1 > l2) {
@@ -835,9 +857,9 @@ seq_t dtw_distance_ndim_euclidean(seq_t *s1, idx_t l1,
     if (max_step == 0) {
         max_step = INFINITY;
     } else {
-        max_step = pow(max_step, 2);
+        max_step = pow(max_step * inv_scale, 2);
     }
-    penalty = pow(penalty, 2);
+    penalty = pow(penalty * inv_scale, 2);
     // rows is for series 1, columns is for series 2
     idx_t length = MIN(l2+1, ldiff + 2*window + 1);
     assert(length > 0);
@@ -929,7 +951,7 @@ seq_t dtw_distance_ndim_euclidean(seq_t *s1, idx_t l1,
             #endif
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[i_idx + d_i], s2[j_idx + d_i]);
+                d += SEDIST_SCALED(s1[i_idx + d_i], s2[j_idx + d_i], inv_scale);
             }
             d = sqrt(d);
             if (d > max_step) {
@@ -1011,7 +1033,7 @@ seq_t dtw_distance_ndim_euclidean(seq_t *s1, idx_t l1,
         // DTWPruned keeps the last value larger than max_dist. Correct for this.
         result = INFINITY;
     }
-    return result;
+    return result * scale;
 }
 
 
@@ -1058,6 +1080,12 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
         return dtw_warping_paths_ndim_euclidean(wps, s1, l1, s2, l2,
                 return_dtw, keep_int_repr, psi_neg, ndim, settings);
     }
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(s1, l1, s2, l2, ndim, l1 + l2 + 1, &scale_status);
+    if (scale_status == 1) return NAN;
+    if (scale_status == 2) return INFINITY;
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
+
     // DTWPruned
     idx_t sc = 0;
     idx_t ec = 0;
@@ -1065,13 +1093,14 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
     bool smaller_found;
 
     DTWWps p = dtw_wps_parts(l1, l2, settings);
+    if (scale != 1.0) {
+        p.max_step = settings->max_step == 0 ? INFINITY : pow(settings->max_step * inv_scale, 2);
+        p.penalty = pow(settings->penalty * inv_scale, 2);
+        p.max_dist = settings->max_dist == 0 ? INFINITY : pow(settings->max_dist * inv_scale, 2);
+    }
     seq_t max_dist2 = INFINITY;
     if (settings->use_pruning) {
-        if (ndim == 1) {
-            max_dist2 = ub_euclidean(s1, l1, s2, l2);
-        } else {
-            max_dist2 = ub_euclidean_ndim(s1, l1, s2, l2, ndim);
-        }
+        max_dist2 = euclidean_distance_ndim_scaled(s1, l1, s2, l2, ndim, inv_scale);
         max_dist2 = pow(max_dist2, 2);
         p.max_dist = MIN(max_dist2, p.max_dist);
     }
@@ -1132,7 +1161,7 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
             wps[ri_width + wpsi] = d + MIN3(wps[ri_width  + wpsi - 1] + p.penalty,
@@ -1181,7 +1210,7 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
             // B-region assumes wps has the same column indices in the previous row
@@ -1231,7 +1260,7 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
             // C-region assumes wps has the column indices in the previous row shifted by one
@@ -1291,7 +1320,7 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
             // D-region assumes wps has the same column indices in the previous row
@@ -1399,12 +1428,12 @@ seq_t dtw_warping_paths_ndim(seq_t *wps,
     if (!keep_int_repr) {
         for (idx_t i=0; i<p.length ; i++) {
             if (wps[i] > 0) {
-                wps[i] = sqrt(wps[i]);
+                wps[i] = sqrt(wps[i]) * scale;
             }
         }
         if (return_dtw) {
             if (rvalue > 0) {
-                rvalue = sqrt(rvalue);
+                rvalue = sqrt(rvalue) * scale;
             }
         }
     }
@@ -1432,6 +1461,11 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
                         bool return_dtw, bool keep_int_repr, bool psi_neg,
                         int ndim,
                         DTWSettings *settings) {
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(s1, l1, s2, l2, ndim, l1 + l2 + 1, &scale_status);
+    if (scale_status == 1) return NAN;
+    if (scale_status == 2) return INFINITY;
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
     // DTWPruned
     idx_t sc = 0;
     idx_t ec = 0;
@@ -1439,13 +1473,14 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
     bool smaller_found;
 
     DTWWps p = dtw_wps_parts(l1, l2, settings);
+    if (scale != 1.0) {
+        if (isfinite(p.max_step)) p.max_step *= inv_scale;
+        if (isfinite(p.penalty)) p.penalty *= inv_scale;
+        if (isfinite(p.max_dist)) p.max_dist *= inv_scale;
+    }
     seq_t max_dist2 = INFINITY;
     if (settings->use_pruning) {
-        if (ndim == 1) {
-            max_dist2 = ub_euclidean(s1, l1, s2, l2);
-        } else {
-            max_dist2 = ub_euclidean_ndim(s1, l1, s2, l2, ndim);
-        }
+        max_dist2 = euclidean_distance_ndim_euclidean_scaled(s1, l1, s2, l2, ndim, inv_scale);
         p.max_dist = MIN(max_dist2, p.max_dist);
     }
 
@@ -1505,7 +1540,7 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             d = sqrt(d);
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
@@ -1555,7 +1590,7 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             d = sqrt(d);
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
@@ -1606,7 +1641,7 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             d = sqrt(d);
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
@@ -1667,7 +1702,7 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
             ci_idx = ci * ndim;
             d = 0;
             for (int d_i=0; d_i<ndim; d_i++) {
-                d += SEDIST(s1[ri_idx + d_i], s2[ci_idx + d_i]);
+                d += SEDIST_SCALED(s1[ri_idx + d_i], s2[ci_idx + d_i], inv_scale);
             }
             d = sqrt(d);
             if (d > p.max_step) { wps[ri_width + wpsi] = INFINITY; wpsi++; continue;}
@@ -1772,6 +1807,17 @@ seq_t dtw_warping_paths_ndim_euclidean(seq_t *wps,
     if (p.max_dist > 0 && rvalue > p.max_dist) {
         // DTWPruned keeps the last value larger than max_dist. Correct for this.
         rvalue = INFINITY;
+    }
+
+    if (scale != 1.0) {
+        for (idx_t i=0; i<p.length; i++) {
+            if (wps[i] > 0) {
+                wps[i] *= scale;
+            }
+        }
+        if (return_dtw && rvalue > 0) {
+            rvalue *= scale;
+        }
     }
 
     return rvalue;
@@ -4096,10 +4142,14 @@ seq_t dtw_warping_path_ndim(seq_t *from_s, idx_t from_l, seq_t* to_s, idx_t to_l
     }
     seq_t d;
     if (settings->inner_dist == 1) {
-        d = dtw_warping_paths_ndim_euclidean(wps, from_s, from_l, to_s, to_l, true, true, true,                        ndim, settings);
+        d = dtw_warping_paths_ndim_euclidean(wps, from_s, from_l, to_s, to_l, true, true, true, ndim, settings);
     } else {
-        d = dtw_warping_paths_ndim(wps, from_s, from_l, to_s, to_l, true, true, true,                        ndim, settings);
-        d = sqrt(d);
+        int scale_status = 0;
+        seq_t scale = ed_scale_ndim(from_s, from_l, to_s, to_l, ndim, from_l + to_l + 1, &scale_status);
+        if (scale_status == 1) { free(wps); return NAN; }
+        if (scale_status == 2) { free(wps); return INFINITY; }
+        d = dtw_warping_paths_ndim(wps, from_s, from_l, to_s, to_l, true, true, true, ndim, settings);
+        d = sqrt(d) * scale;
     }
     *length_i = dtw_best_path(wps, from_i, to_i, from_l, to_l, settings);
     free(wps);
@@ -4386,6 +4436,16 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
     assert(settings->psi_2b == 0 && settings->psi_2e == 0);
     assert(settings->max_step == 0);
     assert(settings->max_length_diff == 0);
+
+    int scale_status = 0;
+    seq_t scale = ed_scale_ndim(f_s, f_l, t_s, t_l, ndim, f_l + t_l + 1, &scale_status);
+    if (scale_status != 0) {
+        DDPath error_path;
+        dd_path_init(&error_path, 1);
+        error_path.distance = scale_status == 1 ? NAN : INFINITY;
+        return error_path;
+    }
+    seq_t inv_scale = scale == 1.0 ? 1.0 : 1.0 / scale;
     
     const idx_t inf_cols = 1;
     const idx_t inf_rows = 1;
@@ -4397,25 +4457,26 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
     }
     // Set max_cost
     if (settings->use_pruning) {
-        max_cost = ub_euclidean(f_s, f_l, t_s, t_l);
-        if (settings->max_dist != 0 && max_cost >= settings->max_dist) {
-            max_cost = settings->max_dist;
+        max_cost = euclidean_distance_ndim_scaled(f_s, f_l, t_s, t_l, ndim, inv_scale);
+        if (settings->max_dist != 0 && max_cost >= settings->max_dist * inv_scale) {
+            max_cost = settings->max_dist * inv_scale;
         }
         max_cost *= max_cost;
     } else {
         if (settings->max_dist == 0) {
             max_cost = INFINITY;
         } else {
-            max_cost = settings->max_dist*settings->max_dist;
+            max_cost = (settings->max_dist * inv_scale) * (settings->max_dist * inv_scale);
         }
     }
     const DTWHSettings hsettings = {
         .ndim = ndim,
         .window =settings->window == 0 ? MAX(f_l, t_l): settings->window,
         .window_type = settings->window_type,
-        .penalty = settings->penalty*settings->penalty,
+        .penalty = (settings->penalty * inv_scale) * (settings->penalty * inv_scale),
         .max_cost = max_cost,
-        .switch_to_full = switch_to_full // 1000 would be 7.6MiB for 64bit
+        .switch_to_full = switch_to_full, // 1000 would be 7.6MiB for 64bit
+        .inv_scale = inv_scale
     };
     
     DDPath path;
@@ -4563,7 +4624,7 @@ DDPath dtw_wph_sqeuc_typei(seq_t *f_s, idx_t f_l,
     free(lastline_u);
     free(lastline_b);
     free(stack);
-    path.distance = sqrt(path.distance);
+    path.distance = sqrt(path.distance) * scale;
     return path;
 }
 
@@ -4643,8 +4704,8 @@ void dtw_wph_llf_sqeuc_typei(seq_t** lines, seq_t* lastline,
             j_c = t_i0+j;
             d = 0;
             for (int d_i=0; d_i<settings->ndim; d_i++) {
-                d += SEDIST(f_s[i_c*settings->ndim+d_i],
-                            t_s[j_c*settings->ndim+d_i]);
+                d += SEDIST_SCALED(f_s[i_c*settings->ndim+d_i],
+                                   t_s[j_c*settings->ndim+d_i], settings->inv_scale);
             }
             //printf("d = d(f[%zu],t[%zu]) = d(%f,%f) = %f\n",
             //       f_i0+i, t_i0+j, f_s[f_i0+i], t_s[t_i0+j], d);
@@ -4761,8 +4822,8 @@ void dtw_wph_llr_sqeuc_typei(seq_t** lines, seq_t* lastline,
             j_c = t_i0+j;
             d = 0;
             for (int d_i=0; d_i<settings->ndim; d_i++) {
-                d += SEDIST(f_s[i_c*settings->ndim+d_i],
-                            t_s[j_c*settings->ndim+d_i]);
+                d += SEDIST_SCALED(f_s[i_c*settings->ndim+d_i],
+                                   t_s[j_c*settings->ndim+d_i], settings->inv_scale);
             }
             // d = SEDIST(f_s[f_i_b+dir*i], t_s[t_i_b+dir*j]);
             #ifdef DTWHDEBUG
@@ -4903,8 +4964,8 @@ DDPath dtw_wph_wp_sqeuc_typei(idx_t f_i0, idx_t f_il,
             j_c = t_i0+j;
             d = 0;
             for (int d_i=0; d_i<settings->ndim; d_i++) {
-                d += SEDIST(f_s[i_c*settings->ndim+d_i],
-                            t_s[j_c*settings->ndim+d_i]);
+                d += SEDIST_SCALED(f_s[i_c*settings->ndim+d_i],
+                                   t_s[j_c*settings->ndim+d_i], settings->inv_scale);
             }
             // d = SEDIST(f_s[f_i0+i], t_s[t_i0+j]);
             minv = rows[inf_rows+i-1][inf_cols+j-1];
