@@ -18,8 +18,10 @@ from ..standard import (
     KalmanFilter,
     _arg_or_default,
     _em,
+    _has_time_varying_parameters,
     _last_dims,
     _loglikelihoods,
+    _resolve_update_timestep,
     _smooth,
     _smooth_pair,
 )
@@ -28,6 +30,7 @@ from ..utils import get_params
 
 def _reconstruct_covariances(covariance2s):
     """Reconstruct covariance matrices given their cholesky factors."""
+    single = len(covariance2s.shape) == 2
     if len(covariance2s.shape) == 2:
         covariance2s = covariance2s[np.newaxis, :, :]
 
@@ -38,6 +41,8 @@ def _reconstruct_covariances(covariance2s):
         M = covariance2s[t]
         covariances[t] = M.dot(M.T)
 
+    if single:
+        return covariances[0]
     return covariances
 
 
@@ -405,6 +410,11 @@ class CholeskyKalmanFilter(KalmanFilter):
             filtered_state_covariance2s
         )
 
+        self.n_timesteps = Z.shape[0]
+        if Z.shape[0] > 0:
+            self._last_filtered_state_mean = filtered_state_means[-1]
+            self._last_filtered_state_covariance = filtered_state_covariances[-1]
+
         return (filtered_state_means, filtered_state_covariances)
 
     def filter_update(
@@ -418,6 +428,8 @@ class CholeskyKalmanFilter(KalmanFilter):
         observation_matrix=None,
         observation_offset=None,
         observation_covariance=None,
+        n_timesteps=None,
+        **kwargs,
     ):
         r"""Update a Kalman Filter state estimate.
 
@@ -457,6 +469,12 @@ class CholeskyKalmanFilter(KalmanFilter):
         observation_covariance : optional, [n_dim_obs, n_dim_obs] array
             observation covariance at time t+1.  If unspecified,
             `self.observation_covariance` will be used.
+        n_timesteps : optional, int
+            Number of observations already consumed, i.e. the index of
+            ``observation`` in the full measurement sequence.  When the model
+            parameters are time-varying this selects the corresponding rows of
+            the parameter arrays.  If omitted, the value tracked by the last
+            call to :func:`filter` / :func:`filter_update` is used.
 
         Returns
         -------
@@ -478,23 +496,77 @@ class CholeskyKalmanFilter(KalmanFilter):
             initial_state_mean,
             initial_state_covariance,
         ) = self._initialize_parameters()
+        if (
+            n_timesteps is None
+            and transition_matrix is not None
+            and np.ndim(transition_matrix) == 0
+        ):
+            n_timesteps = transition_matrix
+            transition_matrix = None
+        update_t = _resolve_update_timestep(n_timesteps, kwargs)
+        if update_t is None:
+            update_t = self.n_timesteps
+            if update_t is None and _has_time_varying_parameters(
+                [
+                    (transition_matrices, 2)
+                    if transition_matrix is None
+                    else (None, 2),
+                    (transition_offsets, 1) if transition_offset is None else (None, 1),
+                    (transition_cov, 2) if transition_covariance is None else (None, 2),
+                    (observation_matrices, 2)
+                    if observation_matrix is None
+                    else (None, 2),
+                    (observation_offsets, 1)
+                    if observation_offset is None
+                    else (None, 1),
+                    (observation_cov, 2)
+                    if observation_covariance is None
+                    else (None, 2),
+                ]
+            ):
+                update_t = 0
+        transition_t = None if update_t is None else max(update_t - 1, 0)
         transition_offset = _arg_or_default(
-            transition_offset, transition_offsets, 1, "transition_offset"
+            transition_offset,
+            transition_offsets,
+            1,
+            "transition_offset",
+            t=transition_t,
         )
         observation_offset = _arg_or_default(
-            observation_offset, observation_offsets, 1, "observation_offset"
+            observation_offset,
+            observation_offsets,
+            1,
+            "observation_offset",
+            t=update_t,
         )
         transition_matrix = _arg_or_default(
-            transition_matrix, transition_matrices, 2, "transition_matrix"
+            transition_matrix,
+            transition_matrices,
+            2,
+            "transition_matrix",
+            t=transition_t,
         )
         observation_matrix = _arg_or_default(
-            observation_matrix, observation_matrices, 2, "observation_matrix"
+            observation_matrix,
+            observation_matrices,
+            2,
+            "observation_matrix",
+            t=update_t,
         )
         transition_covariance = _arg_or_default(
-            transition_covariance, transition_cov, 2, "transition_covariance"
+            transition_covariance,
+            transition_cov,
+            2,
+            "transition_covariance",
+            t=transition_t,
         )
         observation_covariance = _arg_or_default(
-            observation_covariance, observation_cov, 2, "observation_covariance"
+            observation_covariance,
+            observation_cov,
+            2,
+            "observation_covariance",
+            t=update_t,
         )
 
         # Make a masked observation if necessary
@@ -513,13 +585,17 @@ class CholeskyKalmanFilter(KalmanFilter):
         )
 
         # predict
-        predicted_state_mean, predicted_state_covariance2 = _filter_predict(
-            transition_matrix,
-            transition_covariance2,
-            transition_offset,
-            filtered_state_mean,
-            filtered_state_covariance2,
-        )
+        if update_t == 0:
+            predicted_state_mean = filtered_state_mean
+            predicted_state_covariance2 = filtered_state_covariance2
+        else:
+            predicted_state_mean, predicted_state_covariance2 = _filter_predict(
+                transition_matrix,
+                transition_covariance2,
+                transition_offset,
+                filtered_state_mean,
+                filtered_state_covariance2,
+            )
 
         # correct
         (next_filtered_state_mean, next_filtered_state_covariance2) = _filter_correct(
@@ -535,6 +611,11 @@ class CholeskyKalmanFilter(KalmanFilter):
         next_filtered_state_covariance = _reconstruct_covariances(
             next_filtered_state_covariance2
         )
+
+        if update_t is not None:
+            self.n_timesteps = update_t + 1
+        self._last_filtered_state_mean = next_filtered_state_mean
+        self._last_filtered_state_covariance = next_filtered_state_covariance
 
         return (next_filtered_state_mean, next_filtered_state_covariance)
 

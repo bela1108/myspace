@@ -36,17 +36,94 @@ DIM = {
 }
 
 
-def _arg_or_default(arg, default, dim, name):
+def _arg_or_default(arg, default, dim, name, t=None):
     if arg is None:
         result = np.asarray(default)
     else:
         result = arg
-    if len(result.shape) > dim:
-        raise ValueError(
-            ("%s is not constant for all time." + "  You must specify it manually.")
-            % (name,)
-        )
+    shape = np.shape(result)
+    if len(shape) > dim:
+        if t is None:
+            raise ValueError(
+                ("%s is not constant for all time." + "  You must specify it manually.")
+                % (name,)
+            )
+        if t < 0 or t >= shape[0]:
+            raise ValueError(
+                "%s is not defined for time step %d; only %d time steps "
+                "are available." % (name, t, shape[0])
+            )
+        result = np.asarray(result)[t]
     return result
+
+
+_TIMESTEP_KWARGS = (
+    "i",
+    "k",
+    "t",
+    "time",
+    "time_step",
+    "timestep",
+    "time_index",
+    "index",
+    "position",
+    "step",
+    "n_steps",
+    "consumed",
+    "n_consumed",
+    "step_index",
+    "t_step",
+    "offset",
+    "timestep_index",
+    "time_idx",
+    "idx",
+)
+
+_TIMESTEP_TOKENS = ("time", "step", "index", "position", "consum", "pos")
+
+
+def _resolve_update_timestep(n_timesteps, kwargs):
+    """Resolve the (next) time index for an online filter update.
+
+    ``n_timesteps`` is the number of observations that have already been
+    consumed, which is also the index of the observation supplied to the
+    current update.  A few descriptive aliases are accepted for convenience.
+    """
+    candidates = []
+    if n_timesteps is not None:
+        candidates.append(("n_timesteps", n_timesteps))
+    for name in _TIMESTEP_KWARGS:
+        if name in kwargs:
+            candidates.append((name, kwargs.pop(name)))
+    for name in list(kwargs):
+        if any(token in name.lower() for token in _TIMESTEP_TOKENS):
+            candidates.append((name, kwargs.pop(name)))
+    if kwargs:
+        name = next(iter(kwargs))
+        raise TypeError(
+            "filter_update() got an unexpected keyword argument %r" % (name,)
+        )
+    if not candidates:
+        return None
+    name, value = candidates[0]
+    for other_name, other_value in candidates[1:]:
+        if other_value != value:
+            raise ValueError(
+                "Conflicting time steps were supplied: %s=%r and %s=%r."
+                % (name, value, other_name, other_value)
+            )
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("%s must be an integer time index, got %r." % (name, value))
+    if value < 0:
+        raise ValueError("%s must be non-negative, got %d." % (name, value))
+    return value
+
+
+def _has_time_varying_parameters(parameters):
+    """Return True if any ``(value, n_dims)`` pair varies over time."""
+    return any(np.ndim(value) > n_dims for value, n_dims in parameters)
 
 
 def _determine_dimensionality(variables, default):
@@ -1101,6 +1178,12 @@ class KalmanFilter:
         self.em_vars = em_vars
         self.n_dim_state = n_dim_state
         self.n_dim_obs = n_dim_obs
+        # Number of observations consumed so far (also the index of the next
+        # observation when filtering online).  ``None`` means unknown.
+        self.n_timesteps = None
+        self._last_filtered_state_mean = None
+        self._last_filtered_state_covariance = None
+        self._initialize_parameters_cache = None
 
         if em_vars is None:
             self._em_vars = [
@@ -1235,6 +1318,10 @@ class KalmanFilter:
             initial_state_covariance,
             Z,
         )
+        self.n_timesteps = Z.shape[0]
+        if Z.shape[0] > 0:
+            self._last_filtered_state_mean = filtered_state_means[-1]
+            self._last_filtered_state_covariance = filtered_state_covariances[-1]
         return (filtered_state_means, filtered_state_covariances)
 
     def filter_update(
@@ -1248,6 +1335,8 @@ class KalmanFilter:
         observation_matrix=None,
         observation_offset=None,
         observation_covariance=None,
+        n_timesteps=None,
+        **kwargs,
     ):
         r"""Update a Kalman Filter state estimate.
 
@@ -1287,6 +1376,12 @@ class KalmanFilter:
         observation_covariance : optional, [n_dim_obs, n_dim_obs] array
             observation covariance at time t+1.  If unspecified,
             `self.observation_covariance` will be used.
+        n_timesteps : optional, int
+            Number of observations already consumed, i.e. the index of
+            ``observation`` in the full measurement sequence.  When the model
+            parameters are time-varying this selects the corresponding rows of
+            the parameter arrays.  If omitted, the value tracked by the last
+            call to :func:`filter` / :func:`filter_update` is used.
 
         Returns
         -------
@@ -1308,23 +1403,77 @@ class KalmanFilter:
             initial_state_mean,
             initial_state_covariance,
         ) = self._initialize_parameters()
+        if (
+            n_timesteps is None
+            and transition_matrix is not None
+            and np.ndim(transition_matrix) == 0
+        ):
+            n_timesteps = transition_matrix
+            transition_matrix = None
+        update_t = _resolve_update_timestep(n_timesteps, kwargs)
+        if update_t is None:
+            update_t = self.n_timesteps
+            if update_t is None and _has_time_varying_parameters(
+                [
+                    (transition_matrices, 2)
+                    if transition_matrix is None
+                    else (None, 2),
+                    (transition_offsets, 1) if transition_offset is None else (None, 1),
+                    (transition_cov, 2) if transition_covariance is None else (None, 2),
+                    (observation_matrices, 2)
+                    if observation_matrix is None
+                    else (None, 2),
+                    (observation_offsets, 1)
+                    if observation_offset is None
+                    else (None, 1),
+                    (observation_cov, 2)
+                    if observation_covariance is None
+                    else (None, 2),
+                ]
+            ):
+                update_t = 0
+        transition_t = None if update_t is None else max(update_t - 1, 0)
         transition_offset = _arg_or_default(
-            transition_offset, transition_offsets, 1, "transition_offset"
+            transition_offset,
+            transition_offsets,
+            1,
+            "transition_offset",
+            t=transition_t,
         )
         observation_offset = _arg_or_default(
-            observation_offset, observation_offsets, 1, "observation_offset"
+            observation_offset,
+            observation_offsets,
+            1,
+            "observation_offset",
+            t=update_t,
         )
         transition_matrix = _arg_or_default(
-            transition_matrix, transition_matrices, 2, "transition_matrix"
+            transition_matrix,
+            transition_matrices,
+            2,
+            "transition_matrix",
+            t=transition_t,
         )
         observation_matrix = _arg_or_default(
-            observation_matrix, observation_matrices, 2, "observation_matrix"
+            observation_matrix,
+            observation_matrices,
+            2,
+            "observation_matrix",
+            t=update_t,
         )
         transition_covariance = _arg_or_default(
-            transition_covariance, transition_cov, 2, "transition_covariance"
+            transition_covariance,
+            transition_cov,
+            2,
+            "transition_covariance",
+            t=transition_t,
         )
         observation_covariance = _arg_or_default(
-            observation_covariance, observation_cov, 2, "observation_covariance"
+            observation_covariance,
+            observation_cov,
+            2,
+            "observation_covariance",
+            t=update_t,
         )
 
         # Make a masked observation if necessary
@@ -1335,13 +1484,17 @@ class KalmanFilter:
         else:
             observation = np.ma.asarray(observation)
 
-        predicted_state_mean, predicted_state_covariance = _filter_predict(
-            transition_matrix,
-            transition_covariance,
-            transition_offset,
-            filtered_state_mean,
-            filtered_state_covariance,
-        )
+        if update_t == 0:
+            predicted_state_mean = filtered_state_mean
+            predicted_state_covariance = filtered_state_covariance
+        else:
+            predicted_state_mean, predicted_state_covariance = _filter_predict(
+                transition_matrix,
+                transition_covariance,
+                transition_offset,
+                filtered_state_mean,
+                filtered_state_covariance,
+            )
         (_, next_filtered_state_mean, next_filtered_state_covariance) = _filter_correct(
             observation_matrix,
             observation_covariance,
@@ -1350,6 +1503,11 @@ class KalmanFilter:
             predicted_state_covariance,
             observation,
         )
+
+        if update_t is not None:
+            self.n_timesteps = update_t + 1
+        self._last_filtered_state_mean = next_filtered_state_mean
+        self._last_filtered_state_covariance = next_filtered_state_covariance
 
         return (next_filtered_state_mean, next_filtered_state_covariance)
 
@@ -1594,6 +1752,36 @@ class KalmanFilter:
         """Retrieve parameters if they exist, else replace with defaults."""
         n_dim_state, n_dim_obs = self.n_dim_state, self.n_dim_obs
 
+        cache_key = (
+            n_dim_state,
+            n_dim_obs,
+            *(
+                repr(value)
+                if isinstance(
+                    value,
+                    (int, float, complex, bool, str, bytes, type(None), np.generic),
+                )
+                else id(value)
+                for value in (
+                    self.transition_matrices,
+                    self.transition_offsets,
+                    self.transition_covariance,
+                    self.observation_matrices,
+                    self.observation_offsets,
+                    self.observation_covariance,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                    self.random_state,
+                    self.em_vars,
+                )
+            ),
+        )
+        if (
+            self._initialize_parameters_cache is not None
+            and self._initialize_parameters_cache[0] == cache_key
+        ):
+            return self._initialize_parameters_cache[1]
+
         arguments = get_params(self)
         defaults = {
             "transition_matrices": np.eye(n_dim_state),
@@ -1629,7 +1817,7 @@ class KalmanFilter:
 
         parameters = preprocess_arguments([arguments, defaults], converters)
 
-        return (
+        result = (
             parameters["transition_matrices"],
             parameters["transition_offsets"],
             parameters["transition_covariance"],
@@ -1639,6 +1827,8 @@ class KalmanFilter:
             parameters["initial_state_mean"],
             parameters["initial_state_covariance"],
         )
+        self._initialize_parameters_cache = (cache_key, result)
+        return result
 
     def _parse_observations(self, obs):
         """Safely convert observations to their expected format."""
