@@ -1,0 +1,331 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - v1.**
+  pull_request:
+    branches:
+      - main
+      - v1.**
+
+permissions:
+  contents: read # to fetch code (actions/checkout)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # Coloured output for GitHub Actions
+  FORCE_COLOR: 3
+  # Some common environment variables for both GNU/Linux and macOS jobs
+  MPLBACKEND: Agg
+  NUMPY_MIN: numpy==2.0.0
+  CYTHON_MIN: cython==3.2.5
+  MESON_MIN: meson==1.4.0
+  MESON_PYTHON_MIN: meson-python==0.18.0
+
+jobs:
+  test_pywavelets_linux:
+    name: ${{ matrix.runs-on }}-cp${{ matrix.python-version }}-${{ matrix.OPTIONS_NAME }}
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      # Ensure that a wheel builder finishes even if another fails
+      fail-fast: false
+      matrix:
+        runs-on: [ubuntu-latest] # Arm runner tested separately, see below
+        python-version: ["3.12", "3.14"]
+        MINIMUM_REQUIREMENTS: [0]
+        USE_SDIST: [0]
+        REFGUIDE_CHECK: [1]
+        INSTALL_MATPLOTLIB: [1]
+        PIP_FLAGS: [""]
+        OPTIONS_NAME: ["default"]
+        include:
+          # Linux arm64
+          - runs-on: ubuntu-22.04-arm
+            python-version: "3.14"
+          # Linux arm64, MSVC-style struct complex types forced, to exercise
+          # the operator-free complex code path on a C99-complex compiler
+          # (see PYWT_TEST_STRUCT_COMPLEX in pywt/_extensions/c/common.h)
+          - runs-on: ubuntu-22.04-arm
+            python-version: "3.14"
+            OPTIONS_NAME: "struct-complex"
+          # Linux amd64
+          - runs-on: ubuntu-latest
+            python-version: "3.12"
+            MINIMUM_REQUIREMENTS: 1
+            OPTIONS_NAME: "minimum-req"
+          - runs-on: ubuntu-latest
+            python-version: "3.12"
+          - runs-on: ubuntu-latest
+            python-version: "3.15-dev"
+            USE_SDIST: 1
+            INSTALL_MATPLOTLIB: 0
+            OPTIONS_NAME: "install-from-sdist"
+          - runs-on: ubuntu-latest
+            python-version: "3.14"
+            PIP_FLAGS: "--pre"
+            OPTIONS_NAME: "pre-releases"
+          - runs-on: ubuntu-latest
+            python-version: "3.14"
+            OPTIONS_NAME: "editable-install"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version}}
+          allow-prereleases: true
+
+      - name: Build package
+        env:
+          VERSION: ${{ matrix.python-version }}
+          MINIMUM_REQUIREMENTS: ${{ matrix.MINIMUM_REQUIREMENTS }}
+          PIP_FLAGS: ${{ matrix.PIP_FLAGS }}
+          USE_SDIST: ${{ matrix.USE_SDIST }}
+          REFGUIDE_CHECK: ${{ matrix.REFGUIDE_CHECK }}
+          INSTALL_MATPLOTLIB: ${{ matrix.INSTALL_MATPLOTLIB }}
+          OPTIONS_NAME: ${{ matrix.OPTIONS_NAME }}
+        run: |
+          uname -a
+          df -h
+          ulimit -a
+          # ccache -s
+          which python
+          python --version
+          # sudo apt-get install libatlas-base-dev
+          pip install --upgrade pip build
+          # Set numpy version first, other packages link against it
+          if [ "${MINIMUM_REQUIREMENTS}" == "1" ]; then
+              pip install ${MESON_MIN} ${MESON_PYTHON_MIN} ninja
+              pip install ${CYTHON_MIN} ${NUMPY_MIN}
+          else
+              pip install ${PIP_FLAGS} cython
+              pip install ${PIP_FLAGS} numpy
+          fi
+          pip install ${PIP_FLAGS} pytest
+          if [ "${INSTALL_MATPLOTLIB}" != "0" ]; then
+              pip install ${PIP_FLAGS} matplotlib
+          fi
+
+            set -o pipefail
+            if [ "${USE_SDIST}" == "1" ]; then
+                python -m build --sdist
+                pip install dist/pyw*.tar.gz -v
+            elif [ "${REFGUIDE_CHECK}" == "1" ]; then
+                pip install sphinx numpydoc scipy-doctest
+                pip install . -v
+            elif [ "${MINIMUM_REQUIREMENTS}" == "1" ]; then
+                pip install . -v --no-build-isolation
+            elif [ "${OPTIONS_NAME}" == "struct-complex" ]; then
+                pip install . -v -Csetup-args=-Dc_args=-DPYWT_TEST_STRUCT_COMPLEX
+            else
+                pip install . -v
+            fi
+
+          if [ "${OPTIONS_NAME}" == "editable-install" ]; then
+              pip install meson-python>=0.16.0 matplotlib pytest ninja
+              pip install -e . --no-build-isolation
+          fi
+
+      - name: Run tests
+        env:
+          USE_SDIST: ${{ matrix.USE_SDIST }}
+          REFGUIDE_CHECK: ${{ matrix.REFGUIDE_CHECK }}
+          OPTIONS_NAME: ${{ matrix.OPTIONS_NAME }}
+        run: |
+          set -o pipefail
+          # Move out of source directory to avoid finding local pywt
+          pushd demo
+          if [ "${USE_SDIST}" == "1" ]; then
+              pytest --pyargs pywt
+              python ../pywt/tests/test_doc.py
+          elif [ "${REFGUIDE_CHECK}" == "1" ]; then
+              # doctest docstrings
+              pytest --doctest-modules --pyargs pywt -v  --doctest-collect=api
+              # Run Sphinx HTML docs builder, converting warnings to errors
+              # Move back out of demo/ to root directory
+              cd ..
+              pip install -r util/readthedocs/requirements.txt
+              sphinx-build -b html -W --keep-going -d _build/doctrees doc/source doc/build
+          else
+              pytest --pyargs pywt
+          fi
+          popd
+
+  test_pywavelets_linux_free_threaded:
+    name: linux-cp${{ matrix.python-version }}-default
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.14t", "3.15t-dev"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version}}
+
+      - name: Build package
+        run: |
+          pip install --upgrade pip build
+          pip install cython numpy meson-python ninja pytest
+          pip install . -v --no-build-isolation
+
+      - name: Run tests
+        run: |
+          # Move out of source directory to avoid finding local pywt
+          cd demo
+          pytest --pyargs pywt
+
+  test_pywavelets_macos:
+    name: macos-cp${{ matrix.python-version }}-${{ matrix.OPTIONS_NAME }}
+    runs-on: macos-latest
+    strategy:
+      # Ensure that a wheel builder finishes even if another fails
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
+        MINIMUM_REQUIREMENTS: [0]
+        USE_SDIST: [0]
+        REFGUIDE_CHECK: [0]
+        PIP_FLAGS: [""]
+        OPTIONS_NAME: ["default"]
+        include:
+          - python-version: "3.12"
+            MINIMUM_REQUIREMENTS: 1
+            OPTIONS_NAME: "osx-minimum-req"
+          - python-version: "3.14"
+            PIP_FLAGS: "--pre"
+            OPTIONS_NAME: "pre-releases"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version}}
+          allow-prereleases: true
+
+      - name: Build package
+        env:
+          VERSION: ${{ matrix.python-version }}
+          MINIMUM_REQUIREMENTS: ${{ matrix.MINIMUM_REQUIREMENTS }}
+          PIP_FLAGS: ${{ matrix.PIP_FLAGS }}
+          USE_SDIST: ${{ matrix.USE_SDIST }}
+          REFGUIDE_CHECK: ${{ matrix.REFGUIDE_CHECK }}
+          CC: /usr/bin/clang
+          CXX: /usr/bin/clang++
+        run: |
+          uname -a
+          df -h
+          ulimit -a
+          which python
+          python --version
+          pip install --upgrade pip build
+          # Set numpy version first, other packages link against it
+          if [ "${MINIMUM_REQUIREMENTS}" == "1" ]; then
+              pip install ${MESON_MIN} ${MESON_PYTHON_MIN} ninja
+              pip install ${CYTHON_MIN} ${NUMPY_MIN}
+          else
+              pip install ${PIP_FLAGS} cython numpy
+          fi
+          pip install ${PIP_FLAGS} matplotlib pytest
+
+            set -o pipefail
+            if [ "${USE_SDIST}" == "1" ]; then
+                python -m build --sdist
+                pip install pywavelets* -v
+            elif [ "${REFGUIDE_CHECK}" == "1" ]; then
+                pip install sphinx numpydoc scipy-doctest
+                pip install . -v
+            elif [ "${MINIMUM_REQUIREMENTS}" == "1" ]; then
+                pip install . -v --no-build-isolation
+            else
+                pip install . -v
+            fi
+
+      - name: Run tests
+        env:
+          PIP_FLAGS: ${{ matrix.PIP_FLAGS }}
+          USE_SDIST: ${{ matrix.USE_SDIST }}
+          REFGUIDE_CHECK: ${{ matrix.REFGUIDE_CHECK }}
+        run: |
+          # Move out of source directory to avoid finding local pywt
+          pushd demo
+          if [ "${USE_SDIST}" == "1" ]; then
+              pytest --pyargs pywt
+              python ../pywt/tests/test_doc.py
+          elif [ "${REFGUIDE_CHECK}" == "1" ]; then
+              # doctests docstrings
+              pytest --doctest-modules --doctest-only-doctests=true --pyargs pywt -v  --doctest-collect=api
+              pytest --doctest-modules --doctest-only-doctests=true --pyargs pywt.data -v
+          else
+              pytest --pyargs pywt
+          fi
+          popd
+
+  clang_ASan_UBSan:
+    name: Test under ASan and UBSan
+    runs-on: ubuntu-latest
+    container:
+      # Prebuilt ASan-instrumented CPython 3.14 + clang-21, from
+      # https://github.com/nascheme/cpython_sanity. To refresh the digest:
+      #   docker pull ghcr.io/nascheme/cpython-asan:3.14 && \
+      #   docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/nascheme/cpython-asan:3.14
+      image: ghcr.io/nascheme/cpython-asan:3.14@sha256:5e7cfa58bbaff0a31efc199d7d39902b80f99ab526c9c74104cd909ff075fd0a
+      options: --shm-size=2g
+    env:
+      # LeakSanitizer is on by default under ASan on Linux (unlike on macOS, where it is
+      # unsupported). Without this, every Python subprocess spawned during the build exits
+      # non-zero over small leaks in CPython's own startup/import code - which breaks meson's
+      # `run_command(py, ..., check: true)` probe for numpy's include dir. Leak checking for
+      # the test run itself is configured in the "Test" step below.
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Trust working directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install NumPy dependencies from PyPI
+        run: |
+          pip install meson-python ninja cython
+
+      - name: Build NumPy with ASan
+        run: |
+          pip install numpy --no-binary numpy --no-build-isolation -Csetup-args="-Db_sanitize=address" -v
+          # pyenv only creates shims for newly installed scripts on rehash; without this
+          # `numpy-config` is not on PATH and meson falls back to probing the interpreter
+          pyenv rehash
+
+      - name: Install dependencies from PyPI
+        run: |
+          pip install spin pytest pytest-timeout
+
+      - name: Build PyWavelets with ASan and UBSan
+        run: |
+          export CFLAGS=-fno-sanitize=function  # suppressed upstream, see cython#7437
+          # -j2 rather than -j4: ASan builds are memory-hungry and OOM in CI otherwise
+          spin build -j2 -- -Db_sanitize=address,undefined -Db_lundef=false
+
+      - name: Test
+        run: |
+          # pass -s to pytest to see ASAN errors and warnings, otherwise pytest captures them
+          export ASAN_OPTIONS=detect_leaks=0:symbolize=1:strict_init_order=true:allocator_may_return_null=1:use_sigaltstack=0
+          export UBSAN_OPTIONS=halt_on_error=1
+          # test_swt2_iswt2_integration takes ~3.5 minutes under ASan and adds little here:
+          # it loops swt2/iswt2 over every discrete wavelet, but the same C code is already
+          # covered by test_swt2_iswt2_quick and test_swtn_iswtn_integration
+          spin test -- -v -s --timeout=600 --durations=10 \
+            -k "not test_swt2_iswt2_integration"
