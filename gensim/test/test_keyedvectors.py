@@ -10,6 +10,7 @@ Automated tests for checking the poincare module from the models package.
 """
 
 import functools
+import io
 import logging
 import unittest
 
@@ -494,6 +495,60 @@ class LoadWord2VecFormatTest(unittest.TestCase):
                     "\n\ndef": [7, 8, 9]}
         self.verify_load2vec_binary_result(w2v_dict, binary_chunk_size=5, limit=None)
         self.verify_load2vec_binary_result(w2v_dict, binary_chunk_size=5, limit=1)
+
+
+class Word2VecTextStreamingTest(unittest.TestCase):
+
+    class NonSeekableStream:
+        def __init__(self, data):
+            self.data = data
+            self.position = 0
+            self.bytes_read = 0
+
+        def read(self, size=-1):
+            chunk = self.data[self.position:self.position + size]
+            self.position += len(chunk)
+            self.bytes_read += len(chunk)
+            return chunk
+
+    def test_whitespace_names_quotes_unicode_and_tabs(self):
+        data = (
+            b'4 2\n'
+            b'plain 1 2\n'
+            b'New York 3 4\n'
+            b'"\xe4\xb8\xad\xe6\x96\x87 \xe8\xaf\x8d\\nline" 5 6\n'
+            b'"a\\u0020b"\t7\t8\n'
+        )
+        kv = KeyedVectors.load_word2vec_format(io.BytesIO(data), binary=False)
+        self.assertEqual(kv.index_to_key, ['plain', 'New York', '\u4e2d\u6587 \u8bcd\nline', 'a b'])
+        self.assertEqual(kv['New York'].tolist(), [3.0, 4.0])
+
+    def test_chunk_boundaries_and_first_records(self):
+        data = b'16100 2\n' + b''.join(f'w{i} {i} {i + 1}\n'.encode() for i in range(16100))
+        stream = self.NonSeekableStream(data)
+        records = iter(gensim.models.keyedvectors.iter_word2vec_format(stream, read_chunk_size=97))
+        first = [next(records) for _ in range(50)]
+        self.assertEqual([record.word for record in first], [f'w{i}' for i in range(50)])
+        self.assertLess(stream.bytes_read, len(data))
+        self.assertEqual(len(first) + len(list(records)), 16100)
+
+    def test_record_locations_are_stable(self):
+        data = b'2 2\n"x y" 1 2\nab 3 4'
+        records = list(gensim.models.keyedvectors.iter_word2vec_format(io.BytesIO(data)))
+        self.assertEqual([(r.word, r.index, r.start, r.end) for r in records], [('x y', 0, 4, 14), ('ab', 1, 14, 20)])
+        self.assertEqual(data[records[0].start:records[0].end], records[0].raw)
+        self.assertEqual(data[records[1].start:records[1].end], records[1].raw)
+
+    def test_malformed_columns_and_truncated_tail(self):
+        with self.assertRaises(gensim.models.keyedvectors.Word2VecFormatError) as raised:
+            KeyedVectors.load_word2vec_format(io.BytesIO(b'2 2\na 1 2 3\nb 4 5\n'), binary=False)
+        self.assertEqual(raised.exception.line_number, 2)
+        self.assertEqual(raised.exception.expected_size, 2)
+        self.assertEqual(raised.exception.actual_size, 3)
+
+        with self.assertRaises(EOFError) as raised:
+            KeyedVectors.load_word2vec_format(io.BytesIO(b'2 2\na 1 2\nb 3'), binary=False)
+        self.assertIsInstance(raised.exception, gensim.models.keyedvectors.Word2VecTruncatedError)
 
 
 if __name__ == '__main__':
