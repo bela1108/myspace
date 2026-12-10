@@ -17,7 +17,16 @@ from ..._utils import consume_sync_iterator, consume_async_iterator
 from ..._compat import cached_property
 from ..._models import construct_type, construct_type_unchecked
 from .._tracing import share_message_snapshot, withhold_message_snapshot
-from ._messages import build
+from ._messages import (
+    build,
+    _larger,
+    _is_stopped,
+    _FIRST_DELTA,
+    _mark_stopped,
+    _merge_counted,
+    _merge_iterations,
+    _apply_stop_fields,
+)
 from ._beta_types import (
     BetaCitationEvent,
     BetaThinkingEvent,
@@ -525,6 +534,9 @@ def accumulate_event(
 
         raise RuntimeError(f'Unexpected event order, got {event.type} before "message_start"')
 
+    if _is_stopped(current_snapshot):
+        return current_snapshot
+
     if event.type == "content_block_start":
         current_snapshot.content.append(
             cast(
@@ -587,35 +599,79 @@ def accumulate_event(
         if content_block.type == "text" and is_given(output_format):
             content_block.parsed_output = parse_text(content_block.text, output_format)
     elif event.type == "message_delta":
-        current_snapshot.stop_reason = event.delta.stop_reason
-        current_snapshot.stop_sequence = event.delta.stop_sequence
-        current_snapshot.stop_details = event.delta.stop_details
-        if event.delta.container is not None:
-            current_snapshot.container = event.delta.container
-        current_snapshot.usage.output_tokens = event.usage.output_tokens
-        if event.context_management is not None:
-            current_snapshot.context_management = event.context_management
-        # only sent on `message_delta` after a mid-stream fallback, in which case it
-        # replaces the `message_start` value; otherwise that value must survive
-        if event.input_transformations is not None:
-            current_snapshot.input_transformations = event.input_transformations
-
-        # Usage counts on a message_delta are cumulative totals, so they overwrite rather
-        # than add; optional ones are omitted when not applicable, in which case the
-        # message_start value must survive.
-        if event.usage.input_tokens is not None:
-            current_snapshot.usage.input_tokens = event.usage.input_tokens
-        if event.usage.cache_creation_input_tokens is not None:
-            current_snapshot.usage.cache_creation_input_tokens = event.usage.cache_creation_input_tokens
-        if event.usage.cache_read_input_tokens is not None:
-            current_snapshot.usage.cache_read_input_tokens = event.usage.cache_read_input_tokens
-        if event.usage.server_tool_use is not None:
-            current_snapshot.usage.server_tool_use = event.usage.server_tool_use
-        if event.usage.output_tokens_details is not None:
-            current_snapshot.usage.output_tokens_details = event.usage.output_tokens_details
-        if event.usage.iterations is not None:
-            current_snapshot.usage.iterations = event.usage.iterations
-        if event.usage.fallback_credit is not None:
-            current_snapshot.usage.fallback_credit = event.usage.fallback_credit
+        _apply_beta_message_delta(current_snapshot, event)
+    elif event.type == "message_stop":
+        _mark_stopped(current_snapshot)
 
     return current_snapshot
+
+
+def _apply_beta_message_delta(message: Any, event: Any) -> None:
+    first = not cast(bool, getattr(message, _FIRST_DELTA, False))
+    authoritative = first or event.delta.stop_reason is not None
+    usage = message.usage
+    incoming = event.usage
+
+    if authoritative:
+        if incoming.output_tokens is not None:
+            usage.output_tokens = incoming.output_tokens
+        if incoming.output_tokens_details is not None:
+            usage.output_tokens_details = _merge_counted(
+                usage.output_tokens_details,
+                incoming.output_tokens_details,
+                ("thinking_tokens",),
+                authoritative=True,
+            )
+        if incoming.input_tokens is not None:
+            usage.input_tokens = incoming.input_tokens
+        if incoming.cache_creation_input_tokens is not None:
+            usage.cache_creation_input_tokens = incoming.cache_creation_input_tokens
+        if incoming.cache_read_input_tokens is not None:
+            usage.cache_read_input_tokens = incoming.cache_read_input_tokens
+        if incoming.server_tool_use is not None:
+            usage.server_tool_use = _merge_counted(
+                usage.server_tool_use,
+                incoming.server_tool_use,
+                ("web_fetch_requests", "web_search_requests"),
+                authoritative=True,
+            )
+        if incoming.iterations is not None:
+            usage.iterations = _merge_iterations(usage.iterations, incoming.iterations, authoritative=True)
+    else:
+        usage.output_tokens = _larger(usage.output_tokens, incoming.output_tokens)
+        if incoming.output_tokens_details is not None:
+            usage.output_tokens_details = _merge_counted(
+                usage.output_tokens_details,
+                incoming.output_tokens_details,
+                ("thinking_tokens",),
+            )
+        if incoming.input_tokens is not None:
+            usage.input_tokens = _larger(usage.input_tokens, incoming.input_tokens)
+        if incoming.cache_creation_input_tokens is not None:
+            usage.cache_creation_input_tokens = _larger(
+                usage.cache_creation_input_tokens, incoming.cache_creation_input_tokens
+            )
+        if incoming.cache_read_input_tokens is not None:
+            usage.cache_read_input_tokens = _larger(usage.cache_read_input_tokens, incoming.cache_read_input_tokens)
+        if incoming.server_tool_use is not None:
+            usage.server_tool_use = _merge_counted(
+                usage.server_tool_use,
+                incoming.server_tool_use,
+                ("web_fetch_requests", "web_search_requests"),
+            )
+        if incoming.iterations is not None:
+            usage.iterations = _merge_iterations(usage.iterations, incoming.iterations)
+    if incoming.fallback_credit is not None and (first or usage.fallback_credit is None):
+        usage.fallback_credit = incoming.fallback_credit
+
+    _apply_stop_fields(message, event.delta)
+    # only sent on `message_delta` after a mid-stream fallback, in which case it
+    # replaces the `message_start` value; otherwise that value must survive
+    if event.context_management is not None and (authoritative or message.context_management is None):
+        message.context_management = event.context_management
+    if event.input_transformations is not None and (authoritative or message.input_transformations is None):
+        message.input_transformations = event.input_transformations
+
+    object.__setattr__(message, _FIRST_DELTA, True)
+    if event.delta.stop_reason is not None:
+        _mark_stopped(message)

@@ -24,7 +24,7 @@ from ._types import (
 from ...types import RawMessageStreamEvent
 from ..._types import NotGiven, not_given
 from ..._utils import consume_sync_iterator, consume_async_iterator
-from ..._compat import PYDANTIC_V1, cached_property
+from ..._compat import PYDANTIC_V1, cached_property, model_copy
 from ..._models import construct_type, construct_type_unchecked
 from .._tracing import share_message_snapshot, withhold_message_snapshot
 from ..._streaming import Stream, AsyncStream
@@ -505,6 +505,9 @@ def accumulate_event(
 
         raise RuntimeError(f'Unexpected event order, got {event.type} before "message_start"')
 
+    if _is_stopped(current_snapshot):
+        return current_snapshot
+
     if event.type == "content_block_start":
         current_snapshot.content.append(
             cast(
@@ -554,25 +557,210 @@ def accumulate_event(
         if content_block.type == "text" and is_given(output_format):
             content_block.parsed_output = parse_text(content_block.text, output_format)
     elif event.type == "message_delta":
-        current_snapshot.stop_reason = event.delta.stop_reason
-        current_snapshot.stop_sequence = event.delta.stop_sequence
-        current_snapshot.stop_details = event.delta.stop_details
-        if event.delta.container is not None:
-            current_snapshot.container = event.delta.container
-        current_snapshot.usage.output_tokens = event.usage.output_tokens
-
-        # Usage counts on a message_delta are cumulative totals, so they overwrite rather
-        # than add; optional ones are omitted when not applicable, in which case the
-        # message_start value must survive.
-        if event.usage.input_tokens is not None:
-            current_snapshot.usage.input_tokens = event.usage.input_tokens
-        if event.usage.cache_creation_input_tokens is not None:
-            current_snapshot.usage.cache_creation_input_tokens = event.usage.cache_creation_input_tokens
-        if event.usage.cache_read_input_tokens is not None:
-            current_snapshot.usage.cache_read_input_tokens = event.usage.cache_read_input_tokens
-        if event.usage.server_tool_use is not None:
-            current_snapshot.usage.server_tool_use = event.usage.server_tool_use
-        if event.usage.output_tokens_details is not None:
-            current_snapshot.usage.output_tokens_details = event.usage.output_tokens_details
+        _apply_message_delta(current_snapshot, event)
+    elif event.type == "message_stop":
+        _mark_stopped(current_snapshot)
 
     return current_snapshot
+
+
+_FIRST_DELTA = "_anthropic_first_message_delta"
+_STOPPED = "_anthropic_message_stopped"
+
+
+def _is_stopped(message: object) -> bool:
+    return cast(bool, getattr(message, _STOPPED, False))
+
+
+def _mark_stopped(message: object) -> None:
+    object.__setattr__(message, _STOPPED, True)
+
+
+def _apply_message_delta(message: Any, event: Any) -> None:
+    """Fold one `message_delta` into `message` without letting late events walk values back.
+
+    The first and terminal deltas are authoritative. Between them the counters only grow,
+    so a duplicate or late packet cannot walk one back. An omitted field keeps the value
+    that is already known, including an explicit zero.
+    """
+    first = not cast(bool, getattr(message, _FIRST_DELTA, False))
+    authoritative = first or event.delta.stop_reason is not None
+    usage = message.usage
+    incoming = event.usage
+
+    if authoritative:
+        if incoming.output_tokens is not None:
+            usage.output_tokens = incoming.output_tokens
+        if incoming.output_tokens_details is not None:
+            usage.output_tokens_details = _merge_counted(
+                usage.output_tokens_details,
+                incoming.output_tokens_details,
+                ("thinking_tokens",),
+                authoritative=True,
+            )
+        if incoming.input_tokens is not None:
+            usage.input_tokens = incoming.input_tokens
+        if incoming.cache_creation_input_tokens is not None:
+            usage.cache_creation_input_tokens = incoming.cache_creation_input_tokens
+        if incoming.cache_read_input_tokens is not None:
+            usage.cache_read_input_tokens = incoming.cache_read_input_tokens
+        if incoming.server_tool_use is not None:
+            usage.server_tool_use = _merge_counted(
+                usage.server_tool_use,
+                incoming.server_tool_use,
+                ("web_fetch_requests", "web_search_requests"),
+                authoritative=True,
+            )
+    else:
+        usage.output_tokens = _larger(usage.output_tokens, incoming.output_tokens)
+        if incoming.output_tokens_details is not None:
+            usage.output_tokens_details = _merge_counted(
+                usage.output_tokens_details,
+                incoming.output_tokens_details,
+                ("thinking_tokens",),
+            )
+        if incoming.input_tokens is not None:
+            usage.input_tokens = _larger(usage.input_tokens, incoming.input_tokens)
+        if incoming.cache_creation_input_tokens is not None:
+            usage.cache_creation_input_tokens = _larger(
+                usage.cache_creation_input_tokens, incoming.cache_creation_input_tokens
+            )
+        if incoming.cache_read_input_tokens is not None:
+            usage.cache_read_input_tokens = _larger(usage.cache_read_input_tokens, incoming.cache_read_input_tokens)
+        if incoming.server_tool_use is not None:
+            usage.server_tool_use = _merge_counted(
+                usage.server_tool_use,
+                incoming.server_tool_use,
+                ("web_fetch_requests", "web_search_requests"),
+            )
+
+    _apply_stop_fields(message, event.delta)
+    object.__setattr__(message, _FIRST_DELTA, True)
+    if event.delta.stop_reason is not None:
+        _mark_stopped(message)
+
+
+def _apply_stop_fields(message: Any, delta: Any) -> None:
+    """Keep the first confirmed end state; a later packet with `None` must not erase it."""
+    if delta.stop_reason is not None and message.stop_reason is None:
+        message.stop_reason = delta.stop_reason
+        message.stop_sequence = delta.stop_sequence
+        message.stop_details = delta.stop_details
+    if delta.container is not None and message.container is None:
+        message.container = delta.container
+
+
+def _larger(current: Any, incoming: Any) -> Any:
+    if current is None:
+        return incoming
+    if incoming is None or incoming <= current:
+        return current
+    return incoming
+
+
+def _merge_counted(current: Any, incoming: Any, fields: tuple[str, ...], *, authoritative: bool = False) -> Any:
+    """The same counted object with `incoming`'s provided fields, or only their growth."""
+    if current is None:
+        return incoming
+
+    changed = False
+    for name in fields:
+        value = getattr(incoming, name, None)
+        previous = getattr(current, name, None)
+        next_value = value if authoritative else _larger(previous, value)
+        if value is not None and (previous is None or next_value != previous):
+            changed = True
+            break
+    if not changed:
+        return current
+
+    merged = model_copy(current)
+    for name in fields:
+        value = getattr(incoming, name, None)
+        if value is not None:
+            previous = getattr(merged, name, None)
+            setattr(merged, name, value if authoritative else _larger(previous, value))
+    return merged
+
+
+_ITERATION_COUNTS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+)
+
+
+def _merge_iterations(current: Any, incoming: Any, *, authoritative: bool = False) -> Any:
+    """Merge per-iteration counts by position and identity; a shorter late list cannot shrink it."""
+    if current is None:
+        return incoming
+    if incoming is None:
+        return current
+    if len(incoming) < len(current) and not authoritative:
+        return current
+
+    merged = list(current)
+    changed = False
+    for index, entry in enumerate(incoming):
+        if index >= len(merged):
+            merged.append(entry)
+            changed = True
+            continue
+
+        existing = merged[index]
+        if getattr(existing, "type", None) != getattr(entry, "type", None) or getattr(
+            existing, "model", None
+        ) != getattr(entry, "model", None):
+            merged[index] = entry
+            changed = True
+            continue
+
+        updated = _merge_iteration(existing, entry, authoritative=authoritative)
+        if updated is not existing:
+            merged[index] = updated
+            changed = True
+
+    return merged if changed else current
+
+
+def _merge_iteration(current: Any, incoming: Any, *, authoritative: bool = False) -> Any:
+    changed = False
+    for name in _ITERATION_COUNTS:
+        value = getattr(incoming, name, None)
+        previous = getattr(current, name, None)
+        next_value = value if authoritative else _larger(previous, value)
+        if value is not None and (previous is None or next_value != previous):
+            changed = True
+            break
+
+    incoming_cache_creation = getattr(incoming, "cache_creation", None)
+    current_cache_creation = getattr(current, "cache_creation", None)
+    if incoming_cache_creation is not None:
+        if current_cache_creation is None:
+            changed = True
+        else:
+            for name in ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"):
+                value = getattr(incoming_cache_creation, name, None)
+                previous = getattr(current_cache_creation, name, None)
+                next_value = value if authoritative else _larger(previous, value)
+                if value is not None and (previous is None or next_value != previous):
+                    changed = True
+                    break
+
+    if not changed:
+        return current
+
+    merged = model_copy(current)
+    for name in _ITERATION_COUNTS:
+        value = getattr(incoming, name, None)
+        if value is not None:
+            previous = getattr(merged, name, None)
+            setattr(merged, name, value if authoritative else _larger(previous, value))
+    merged.cache_creation = _merge_counted(
+        getattr(merged, "cache_creation", None),
+        incoming_cache_creation,
+        ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"),
+        authoritative=authoritative,
+    )
+    return merged

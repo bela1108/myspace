@@ -82,7 +82,12 @@ class StreamedMessage:
             elif event_type == "message_start" and self._shared_snapshot is None:
                 self._accumulate = accumulator(event, self._request_headers)
 
-            if self._accumulate is not None and event_type in ("message_start", "content_block_start", "message_delta"):
+            if self._accumulate is not None and event_type in (
+                "message_start",
+                "content_block_start",
+                "message_delta",
+                "message_stop",
+            ):
                 self._snapshot = self._accumulate(event, self._snapshot)
             # After the accumulation, which can fail and leave the snapshot without what the event has.
             if event_type == "message_delta":
