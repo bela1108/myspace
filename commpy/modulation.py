@@ -23,6 +23,7 @@ Modulation Demodulation (:mod:`commpy.modulation`)
 from bisect import insort
 
 import matplotlib.pyplot as plt
+import numpy as np
 from numpy import arange, array, zeros, pi, sqrt, log2, argmin, \
     hstack, repeat, tile, dot, shape, concatenate, exp, \
     log, vectorize, empty, eye, kron, inf, full, abs, newaxis, minimum, clip, fromiter
@@ -34,6 +35,51 @@ from commpy.utilities import bitarray2dec, dec2bitarray, signal_power
 
 __all__ = ['PSKModem', 'QAMModem', 'ofdm_tx', 'ofdm_rx', 'mimo_ml', 'kbest', 'best_first_detector',
            'bit_lvl_repr', 'max_log_approx']
+
+
+def _soft_group_metrics(squared_distance, bit_mask, inverse_noise_var):
+    group_distance = squared_distance[:, bit_mask]
+    minimum_distance = group_distance.min(axis=1)
+    relative_distance = group_distance - minimum_distance[:, newaxis]
+
+    with np.errstate(over='ignore', under='ignore', invalid='ignore'):
+        likelihood_terms = exp(-relative_distance * inverse_noise_var)
+
+    log_sum_correction = log(likelihood_terms.sum(axis=1))
+    return minimum_distance, log_sum_correction
+
+
+def _soft_bit_llrs(input_symbols, constellation, num_bits_symbol, noise_var):
+    received_symbols = np.asarray(input_symbols)
+    constellation = np.asarray(constellation)
+    num_symbols = received_symbols.shape[0]
+    llrs = empty((num_symbols, num_bits_symbol), dtype=float)
+    inverse_noise_var = 1.0 / float(noise_var)
+    bit_masks = [
+        ((arange(constellation.size) >> bit_index) & 1).astype(bool)
+        for bit_index in range(num_bits_symbol)
+    ]
+    chunk_size = max(1, min(512, 8192 // constellation.size))
+
+    for start in range(0, num_symbols, chunk_size):
+        stop = min(start + chunk_size, num_symbols)
+        received_chunk = received_symbols[start:stop]
+        real_distance = received_chunk.real[:, newaxis] - constellation.real[newaxis, :]
+        imag_distance = received_chunk.imag[:, newaxis] - constellation.imag[newaxis, :]
+        squared_distance = real_distance * real_distance + imag_distance * imag_distance
+
+        for bit_index, bit_mask in enumerate(bit_masks):
+            one_minimum, one_log_correction = _soft_group_metrics(
+                squared_distance, bit_mask, inverse_noise_var)
+            zero_mask = ~bit_mask
+            zero_minimum, zero_log_correction = _soft_group_metrics(
+                squared_distance, zero_mask, inverse_noise_var)
+
+            llr = ((zero_minimum - one_minimum) * inverse_noise_var
+                   + one_log_correction - zero_log_correction)
+            llrs[start:stop, num_bits_symbol - 1 - bit_index] = llr
+
+    return llrs.ravel()
 
 
 class Modem:
@@ -123,18 +169,11 @@ class Modem:
             demod_bits = dec2bitarray(index_list, self.num_bits_symbol)
 
         elif demod_type == 'soft':
-            demod_bits = zeros(len(input_symbols) * self.num_bits_symbol)
-            for i in arange(len(input_symbols)):
-                current_symbol = input_symbols[i]
-                for bit_index in arange(self.num_bits_symbol):
-                    llr_num = 0
-                    llr_den = 0
-                    for bit_value, symbol in enumerate(self._constellation):
-                        if (bit_value >> bit_index) & 1:
-                            llr_num += exp((-abs(current_symbol - symbol) ** 2) / noise_var)
-                        else:
-                            llr_den += exp((-abs(current_symbol - symbol) ** 2) / noise_var)
-                    demod_bits[i * self.num_bits_symbol + self.num_bits_symbol - 1 - bit_index] = log(llr_num / llr_den)
+            noise_variance = float(noise_var)
+            if not np.isfinite(noise_variance) or noise_variance <= 0.0:
+                raise ValueError('noise_var must be a finite positive number for soft demodulation')
+            demod_bits = _soft_bit_llrs(
+                input_symbols, self._constellation, self.num_bits_symbol, noise_variance)
         else:
             raise ValueError('demod_type must be "hard" or "soft"')
 
