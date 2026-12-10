@@ -38,11 +38,25 @@ class ComplexCircle(RiemannianSubmanifold):
     def norm(self, point, tangent_vector):
         return self.backend.linalg_norm(tangent_vector)
 
+    def _relative_point(self, point_a, point_b):
+        relative_point = self.backend.conjugate(point_a) * point_b
+        return relative_point
+
+    def _antipodal_mask(self, relative_point):
+        return (
+            self.backend.abs(self.backend.imag(relative_point))
+            <= self.backend.sqrt(self.backend.eps())
+        ) & (self.backend.real(relative_point) < 0.0)
+
+    def relative_phase(self, point_a, point_b):
+        relative_point = self._relative_point(point_a, point_b)
+        ambiguity = self._antipodal_mask(relative_point)
+        angle = self.backend.angle(relative_point)
+        return self.backend.where(ambiguity, self.backend.pi, angle)
+
     def dist(self, point_a, point_b):
         return self.backend.linalg_norm(
-            self.backend.arccos(
-                (self.backend.conjugate(point_a) * point_b).real
-            )
+            self.backend.abs(self.relative_phase(point_a, point_b))
         )
 
     @property
@@ -68,7 +82,7 @@ class ComplexCircle(RiemannianSubmanifold):
         tangent_vector_abs = self.backend.abs(tangent_vector)
         mask = tangent_vector_abs > 0
         not_mask = self.backend.logical_not(mask)
-        tangent_vector_new = self.backend.zeros(self._dimension)
+        tangent_vector_new = self.backend.zeros(point.shape)
         tangent_vector_new[mask] = point[mask] * self.backend.cos(
             tangent_vector_abs[mask]
         ) + tangent_vector[mask] * (
@@ -81,15 +95,42 @@ class ComplexCircle(RiemannianSubmanifold):
     def retraction(self, point, tangent_vector):
         return self._normalize(point + tangent_vector)
 
-    def log(self, point_a, point_b):
-        v = self.projection(point_a, point_b - point_a)
-        abs_v = self.backend.abs(v)
-        di = self.backend.arccos(
-            (self.backend.conjugate(point_a) * point_b).real
+    def antipodal_mask(self, point_a, point_b):
+        return self._antipodal_mask(self._relative_point(point_a, point_b))
+
+    def _direction_sign(self, direction):
+        if direction is None:
+            return None
+        direction_sign = self.backend.array(direction)
+        return self.backend.where(
+            direction_sign < 0,
+            -self.backend.ones(direction_sign.shape),
+            self.backend.ones(direction_sign.shape),
         )
-        factors = di / abs_v
-        factors[di <= 1e-6] = 1
-        return v * factors
+
+    def directed_log(self, point_a, point_b, direction=None):
+        relative_point = self._relative_point(point_a, point_b)
+        ambiguity = self._antipodal_mask(relative_point)
+        angle = self.backend.angle(relative_point)
+        direction_sign = self._direction_sign(direction)
+        if direction_sign is not None:
+            angle = self.backend.where(
+                ambiguity,
+                direction_sign * self.backend.pi,
+                angle,
+            )
+        else:
+            angle = self.backend.where(
+                ambiguity,
+                self.backend.pi,
+                angle,
+            )
+        tangent_vector = 1j * angle * point_a
+        return tangent_vector, ambiguity
+
+    def log(self, point_a, point_b):
+        tangent_vector, _ = self.directed_log(point_a, point_b)
+        return tangent_vector
 
     def random_point(self):
         dimension = self._dimension

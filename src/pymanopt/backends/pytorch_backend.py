@@ -155,6 +155,9 @@ class PytorchBackend(Backend):
         array_a, array_b = torch.broadcast_tensors(array_a, array_b)
         return torch.allclose(array_a, array_b, rtol=rtol, atol=atol)
 
+    def angle(self, array: torch.Tensor) -> torch.Tensor:
+        return torch.angle(array)
+
     def any(self, array: torch.Tensor) -> bool:
         return bool(torch.any(torch.as_tensor(array, dtype=torch.bool)).item())
 

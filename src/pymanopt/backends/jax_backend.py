@@ -155,6 +155,9 @@ class JaxBackend(Backend):
     ) -> bool:
         return jnp.allclose(array_a, array_b, rtol=rtol, atol=atol).item()
 
+    def angle(self, array: jnp.ndarray) -> jnp.ndarray:
+        return jnp.angle(array)
+
     def any(self, array: jnp.ndarray) -> bool:
         return jnp.any(jnp.array(array, dtype=bool)).item()
 

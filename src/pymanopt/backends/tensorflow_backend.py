@@ -177,6 +177,9 @@ class TensorflowBackend(Backend):
             )
         )
 
+    def angle(self, array: tf.Tensor) -> tf.Tensor:
+        return tf.math.angle(array)
+
     def any(self, array: tf.Tensor) -> bool:
         return tf.reduce_any(tf.constant(array, dtype=tf.bool)).numpy().item()
 

@@ -214,6 +214,10 @@ class Backend(ABC):
         """Test closeness with rtol and atol, like :func:`numpy.allclose`."""
 
     @not_implemented
+    def angle(self, array: array_t) -> array_t:
+        """Principal argument of complex values, like :func:`numpy.angle`."""
+
+    @not_implemented
     def any(self, array: array_t) -> Optional[bool]:
         """Test whether any element is true, like :func:`numpy.any`."""
 

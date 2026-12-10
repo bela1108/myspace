@@ -107,6 +107,9 @@ class NumpyBackend(Backend):
     ) -> bool:
         return np.allclose(array_a, array_b, rtol, atol)
 
+    def angle(self, array: np.ndarray) -> np.ndarray:
+        return np.angle(array)
+
     def any(self, array: np.ndarray) -> bool:
         return np.any(array).item()
 
