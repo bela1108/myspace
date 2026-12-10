@@ -1,7 +1,117 @@
+import numpy as np
 import pytest
 
 from pymanopt.backends import Backend
+from pymanopt.backends.numpy_backend import NumpyBackend
 from pymanopt.manifolds import SpecialOrthogonalGroup, UnitaryGroup
+
+
+def _rotation(axis, angle):
+    axis = np.asarray(axis, dtype=np.float64)
+    axis = axis / np.linalg.norm(axis)
+    skew = np.array(
+        [
+            [0.0, -axis[2], axis[1]],
+            [axis[2], 0.0, -axis[0]],
+            [-axis[1], axis[0], 0.0],
+        ]
+    )
+    return (
+        np.eye(3)
+        + np.sin(angle) * skew
+        + (1.0 - np.cos(angle)) * (skew @ skew)
+    )
+
+
+class TestSpecialOrthogonalGroupSO3Log:
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.backend = NumpyBackend(np.float64)
+        self.manifold = SpecialOrthogonalGroup(3, backend=self.backend)
+
+    @pytest.mark.parametrize("angle", [0.0, 1e-12, 1e-8, 1e-4, 0.3])
+    def test_small_angle_preserves_direction(self, angle):
+        axis = np.array([0.3, -0.5, 0.81])
+        rotation = _rotation(axis, angle)
+        tangent = self.manifold.log(np.eye(3), rotation)
+        rotation_vector = np.array(
+            [tangent[2, 1], tangent[0, 2], tangent[1, 0]]
+        )
+        assert np.isrealobj(tangent)
+        np.testing.assert_allclose(
+            rotation_vector,
+            angle * axis / np.linalg.norm(axis),
+            atol=1e-12,
+        )
+
+    @pytest.mark.parametrize("offset", [0.0, 1e-12, 1e-8, 1e-4])
+    def test_both_sides_of_pi_reconstruct(self, offset):
+        axis = np.array([0.2, 0.5, 0.84])
+        for angle in (np.pi - offset, np.pi + offset):
+            rotation = _rotation(axis, angle)
+            tangent = self.manifold.log(np.eye(3), rotation)
+            reconstructed = self.manifold.exp(np.eye(3), tangent)
+            assert np.isrealobj(tangent)
+            np.testing.assert_allclose(
+                reconstructed, rotation, atol=1e-9
+            )
+
+    def test_ambiguity_is_reported(self):
+        axis = np.array([1.0, 0.0, 0.0])
+        rotation = _rotation(axis, np.pi)
+        tangent, ambiguous = self.manifold.log(
+            np.eye(3), rotation, return_ambiguity=True
+        )
+        assert ambiguous
+        np.testing.assert_allclose(
+            self.manifold.exp(np.eye(3), tangent), rotation, atol=1e-9
+        )
+
+    def test_batch_trajectory_stays_continuous_across_pi(self):
+        axis = np.array([0.2, -0.3, 0.93])
+        angles = np.linspace(np.pi - 0.2, np.pi + 0.2, 201)
+        base = np.broadcast_to(np.eye(3), (len(angles), 3, 3)).copy()
+        rotations = np.array([_rotation(axis, angle) for angle in angles])
+        tangent = self.manifold.log(base, rotations)
+        vectors = np.stack(
+            [tangent[:, 2, 1], tangent[:, 0, 2], tangent[:, 1, 0]], axis=1
+        )
+        norms = np.linalg.norm(vectors, axis=1)
+        directions = vectors / norms[:, None]
+        np.testing.assert_allclose(norms, angles, atol=1e-9)
+        np.testing.assert_allclose(
+            directions,
+            np.broadcast_to(axis / np.linalg.norm(axis), directions.shape),
+            atol=1e-9,
+        )
+        np.testing.assert_allclose(
+            self.manifold.exp(base, tangent), rotations, atol=1e-9
+        )
+
+    def test_batch_and_coordinate_change(self):
+        rng = np.random.default_rng(7)
+        axes = rng.normal(size=(20, 3))
+        axes /= np.linalg.norm(axes, axis=1)[:, None]
+        angles = np.concatenate(
+            [rng.uniform(0.0, 1e-6, 10), np.pi - rng.uniform(0.0, 1e-8, 10)]
+        )
+        base = np.broadcast_to(np.eye(3), (20, 3, 3)).copy()
+        rotations = np.array(
+            [_rotation(axis, angle) for axis, angle in zip(axes, angles)]
+        )
+        frame = _rotation([0.1, 0.7, -0.2], 0.6)
+        tangent = self.manifold.log(base, rotations)
+        frame_tangent = self.manifold.log(
+            frame.T @ base @ frame,
+            frame.T @ rotations @ frame,
+        )
+        reconstructed = self.manifold.exp(base, tangent)
+        np.testing.assert_allclose(reconstructed, rotations, atol=1e-9)
+        np.testing.assert_allclose(
+            frame_tangent,
+            frame.T[None] @ tangent @ frame[None],
+            atol=1e-9,
+        )
 
 
 class TestSpecialOrthogonalGroup:
