@@ -1,0 +1,47 @@
+name: Build release version
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "*.*.*"
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.12
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          python-version: 3.12
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --extra ci
+
+      - name: Build release artifacts
+        run: uv run python -m build
+
+      - name: Verify tag name
+        uses: nowsprinting/check-version-format-action@v3
+        id: tag
+
+      - name: Publish tag to pypi
+        if: >
+          startsWith(github.ref, 'refs/tags/') &&
+          steps.tag.outputs.is_valid == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
