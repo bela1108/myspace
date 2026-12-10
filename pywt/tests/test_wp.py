@@ -241,3 +241,144 @@ def test_wavelet_packet_pickle(tmpdir):
     with open(filename, 'rb') as f:
         packet2 = pickle.load(f)
     assert isinstance(packet2, pywt.WaveletPacket)
+
+
+def _restore_test_frame(n_frames=32, seed=21):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n_frames, 57))
+
+
+def _freq_packets(x, wavelet='db3', level=4, axis=1):
+    wp = pywt.WaveletPacket(x, wavelet, axis=axis, maxlevel=level)
+    nodes = wp.get_level(level, order='freq')
+    paths = [node.path for node in nodes]
+    coefficients = {node.path: node.data.copy() for node in nodes}
+    return wp, paths, coefficients
+
+
+def _masked_level_reference(x, selected, wavelet='db3', level=4, axis=1):
+    ref = pywt.WaveletPacket(x, wavelet, axis=axis, maxlevel=level)
+    nodes = ref.get_level(level, order='freq')
+    selected = set(selected)
+    for node in nodes:
+        if node.path not in selected:
+            node.data[:] = 0.0
+    return ref.reconstruct(update=False)
+
+
+def test_coefficient_only_packet_restoration_keeps_source_length():
+    x = _restore_test_frame(n_frames=4)
+    _, paths, coefficients = _freq_packets(x)
+    records = list(reversed(list(coefficients.items())))
+
+    restored = pywt.restore_wavelet_packets(
+        records, 'db3', axis=1, level=4, shape=x.shape)
+    assert_equal(restored.shape, x.shape)
+    assert_allclose(restored, x, atol=1e-9, rtol=1e-9)
+
+    packet = pywt.WaveletPacket(
+        None, 'db3', axis=1, maxlevel=4, source_shape=x.shape)
+    for path in paths:
+        packet[path] = coefficients[path]
+    assert_allclose(packet.reconstruct(update=False), x,
+                    atol=1e-9, rtol=1e-9)
+
+
+def test_selected_packet_bands_order_and_frequency_ids():
+    x = _restore_test_frame()
+    _, paths, coefficients = _freq_packets(x)
+    selected = (paths[0], paths[-1])
+    reference = _masked_level_reference(x, selected)
+
+    info = pywt.restore_wavelet_packets(
+        [(selected[1], coefficients[selected[1]]),
+         (selected[0], coefficients[selected[0]])],
+        'db3', axis=1, level=4, shape=x.shape, return_info=True)
+    assert_equal(info.signal.shape, x.shape)
+    assert_allclose(info.signal, reference, atol=1e-9, rtol=1e-9)
+    assert_equal(info.paths, selected)
+    assert_equal(info.band_ids, (0, 15))
+    assert_equal(len(info.missing), 14)
+
+    by_id = pywt.restore_wavelet_packets(
+        {0: coefficients[paths[0]], 15: coefficients[paths[-1]]},
+        'db3', axis=1, level=4, shape=x.shape)
+    assert_equal(by_id, info.signal)
+
+    by_length = pywt.restore_wavelet_packets(
+        [(path, coefficients[path]) for path in selected],
+        'db3', axis=1, level=4, length=57)
+    assert_allclose(by_length, reference, atol=1e-9, rtol=1e-9)
+
+
+def test_missing_packet_differs_from_zero_band():
+    x = _restore_test_frame(n_frames=8)
+    _, paths, coefficients = _freq_packets(x)
+    selected = (paths[0], paths[-1])
+    zero_path = paths[2]
+    missing_path = paths[3]
+    records = [
+        (selected[0], coefficients[selected[0]]),
+        (selected[1], coefficients[selected[1]]),
+        (zero_path, np.zeros_like(coefficients[zero_path])),
+        (missing_path, None),
+    ]
+
+    info = pywt.restore_wavelet_packets(
+        records, 'db3', axis=1, level=4, shape=x.shape,
+        expected_paths=paths, return_info=True)
+    assert_(zero_path in info.zero_bands)
+    assert_(zero_path not in info.missing)
+    assert_(missing_path in info.missing)
+    reference = _masked_level_reference(x, selected)
+    assert_allclose(info.signal, reference, atol=1e-9, rtol=1e-9)
+
+
+def test_mixed_depth_packet_restoration():
+    rng = np.random.default_rng(22)
+    x = rng.normal(size=57)
+    source = pywt.WaveletPacket(x, 'db3', maxlevel=2)
+    assert source['aa'] is not None
+    assert source['ad'] is not None
+    coefficients = {
+        'aa': source['aa'].data.copy(),
+        'ad': source['ad'].data.copy(),
+        'd': source['d'].data.copy(),
+    }
+    reference = source.reconstruct(update=False)
+
+    info = pywt.restore_wavelet_packets(
+        [('d', coefficients['d']), ('aa', coefficients['aa']),
+         ('ad', coefficients['ad'])],
+        'db3', shape=(57,), return_info=True)
+    assert_equal(info.signal.shape, (57,))
+    assert_equal(info.paths, ('aa', 'ad', 'd'))
+    assert_allclose(info.signal, reference, atol=1e-9, rtol=1e-9)
+
+
+def test_packet_bundle_roundtrip_and_invalid_frontier(tmpdir):
+    x = _restore_test_frame(n_frames=8)
+    source, paths, _ = _freq_packets(x)
+    selected = paths[:2]
+    bundle = pywt.export_wavelet_packet_bundle(
+        source, paths=list(selected), level=4)
+    filename = os.path.join(tmpdir, 'packet-bundle.pkl')
+    with open(filename, 'wb') as handle:
+        pickle.dump(bundle, handle)
+    with open(filename, 'rb') as handle:
+        restored_bundle = pickle.load(handle)
+
+    reference = _masked_level_reference(x, selected)
+    assert_allclose(pywt.restore_wavelet_packets(restored_bundle),
+                    reference, atol=1e-9, rtol=1e-9)
+
+    assert_raises(
+        ValueError,
+        pywt.restore_wavelet_packets,
+        {'a': source['d'].data, 'aa': source['aa'].data},
+        'db3', shape=x.shape)
+    assert_raises(
+        ValueError,
+        pywt.restore_wavelet_packets,
+        {'aaaa': source['aaaa'].data},
+        'db3')

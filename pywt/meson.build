@@ -10,6 +10,7 @@ py.install_sources(
     '_mra.py',
     '_multidim.py',
     '_multilevel.py',
+    '_packet_restore.py',
     '_pytest.py',
     '_pytesttester.py',
     '_swt.py',

@@ -304,6 +304,33 @@ WaveletPacket and Node
                     from the reconstruction.
 
 
+Restoring coefficient-only packet caches
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A cached leaf list must retain the original transformed-axis shape (or the
+original sample count) in addition to the packet paths and coefficients.
+The inverse transform buffer can contain one boundary sample for odd-length
+frames; reconstructing several uncropped levels compounds that extension and
+can change a 57-sample frame into a 68-sample result. The restoration
+helpers attach the expected shape to every tree level and crop each inverse
+step to the same boundary coordinates used by decomposition.
+
+Packet records may be mappings from paths or frequency-band identifiers to
+arrays, (path, coefficients) pairs, or bundle dictionaries produced by
+pywt.export_wavelet_packet_bundle. Records are canonicalized by path and
+frequency order, so input order does not affect the signal or band numbering.
+An omitted band or an explicit None record means that the packet was not
+provided; an all-zero array is still a provided zero band and is reported
+separately.
+
+.. autofunction:: pywt.restore_wavelet_packets
+
+.. autofunction:: pywt.export_wavelet_packet_bundle
+
+.. autoclass:: pywt.WaveletPacketRestoreResult
+   :members:
+
+
 WaveletPacket2D and Node2D
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

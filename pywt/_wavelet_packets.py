@@ -7,14 +7,16 @@
 
 
 __all__ = ["BaseNode", "Node", "WaveletPacket", "Node2D", "WaveletPacket2D",
-           "NodeND", "WaveletPacketND"]
+           "NodeND", "WaveletPacketND", "WaveletPacketRestoreResult",
+           "restore_wavelet_packets", "reconstruct_wavelet_packets",
+           "export_wavelet_packet_bundle"]
 
 from collections import OrderedDict
 from itertools import product
 
 import numpy as np
 
-from ._dwt import dwt, dwt_max_level, idwt
+from ._dwt import dwt, dwt_coeff_len, dwt_max_level, idwt
 from ._extensions._pywt import Wavelet, _check_dtype
 from ._multidim import dwt2, dwtn, idwt2, idwtn
 
@@ -25,6 +27,33 @@ def get_graycode_order(level, x='a', y='d'):
         graycode_order = [x + path for path in graycode_order] + \
                          [y + path for path in graycode_order[::-1]]
     return graycode_order
+
+
+def _normalize_axis(axis, ndim):
+    if axis is None:
+        axis = -1
+    axis = int(axis)
+    if axis < 0:
+        axis += ndim
+    if not 0 <= axis < ndim:
+        raise ValueError(f"axis {axis} is out of range for {ndim} dimensions")
+    return axis
+
+
+def packet_level_lengths(length, wavelet, mode, levels):
+    """Coefficient length at every packet-tree depth."""
+    lengths = [int(length)]
+    for _ in range(int(levels)):
+        lengths.append(dwt_coeff_len(lengths[-1], wavelet, mode))
+    return lengths
+
+
+def _iter_packet_nodes(node):
+    yield node
+    for part in getattr(node, "PARTS", ()):
+        child = node._get_node(part)
+        if child is not None:
+            yield from _iter_packet_nodes(child)
 
 
 class BaseNode:
@@ -702,9 +731,16 @@ class WaveletPacket(Node):
         length using `pywt.dwt_max_level`.
     axis : int, optional
         The axis to transform.
+    source_shape : tuple of int, optional
+        Shape of the time-domain input represented by coefficient-only
+        packets. It restores the per-level boundary crop normally retained
+        from the original frame.
+    source_length : int, optional
+        Length along the transformed axis of the original time-domain frame.
+        Other dimensions are inferred from supplied coefficient arrays.
     """
     def __init__(self, data, wavelet, mode='symmetric', maxlevel=None,
-                 axis=-1):
+                 axis=-1, *, source_shape=None, source_length=None):
         super().__init__(None, data, "")
 
         if not isinstance(wavelet, Wavelet):
@@ -720,16 +756,81 @@ class WaveletPacket(Node):
             if not 0 <= self.axes < data.ndim:
                 raise ValueError("Axis greater than data dimensions")
             self.data_size = data.shape
+            if source_shape is None:
+                source_shape = data.shape
+            elif tuple(source_shape) != data.shape:
+                raise ValueError(
+                    "source_shape must match the shape of the supplied data")
             if maxlevel is None:
                 maxlevel = dwt_max_level(data.shape[self.axes], self.wavelet)
         else:
             self.data_size = None
+            if source_shape is not None:
+                source_shape = tuple(int(size) for size in source_shape)
 
+        self.source_shape = source_shape
+        self.source_length = (None if source_length is None
+                              else int(source_length))
+        if self.source_shape is not None:
+            self.data_size = self.source_shape
+            self._data_shape = self.source_shape
         self._maxlevel = maxlevel
 
     def __reduce__(self):
         return (WaveletPacket,
-                (self.data, self.wavelet, self.mode, self.maxlevel))
+                (self.data, self.wavelet, self.mode, self.maxlevel,
+                 self.axes),
+                {"source_shape": self.source_shape,
+                 "source_length": self.source_length})
+
+    def _resolve_source_shape(self):
+        if self.source_shape is not None:
+            return self.source_shape
+        if self.source_length is None:
+            return None
+
+        ndim = 1
+        template_shape = None
+        for node in _iter_packet_nodes(self):
+            if node.data is not None:
+                coefficient_shape = np.asarray(node.data).shape
+                ndim = max(ndim, len(coefficient_shape))
+                if template_shape is None:
+                    template_shape = coefficient_shape
+
+        axis = _normalize_axis(self.axes, ndim)
+        source_shape = list(template_shape or (1,) * ndim)
+        if len(source_shape) != ndim:
+            source_shape = [1] * ndim
+        source_shape[axis] = self.source_length
+        return tuple(source_shape)
+
+    def _apply_source_shapes(self):
+        source_shape = self._resolve_source_shape()
+        if source_shape is None:
+            return None
+
+        axis = _normalize_axis(self.axes, len(source_shape))
+        nodes = list(_iter_packet_nodes(self))
+        max_level = max(node.level for node in nodes)
+        level_lengths = packet_level_lengths(
+            source_shape[axis], self.wavelet, self.mode, max_level)
+
+        for node in nodes:
+            expected_shape = list(source_shape)
+            expected_shape[axis] = level_lengths[node.level]
+            expected_shape = tuple(expected_shape)
+            node._data_shape = expected_shape
+            if node.data is not None:
+                actual_shape = np.asarray(node.data).shape
+                if actual_shape != expected_shape:
+                    raise ValueError(
+                        f"Packet at path {node.path!r} has shape "
+                        f"{actual_shape}, but source shape {source_shape} "
+                        f"at depth {node.level} requires {expected_shape}.")
+
+        self.data_size = source_shape
+        return source_shape
 
     def reconstruct(self, update=True):
         """
@@ -741,6 +842,8 @@ class WaveletPacket(Node):
             If True (default), then data values will be replaced by
             reconstruction values, also in subnodes.
         """
+        if self.source_shape is not None or self.source_length is not None:
+            self._apply_source_shapes()
         if self.has_any_subnode:
             data = super().reconstruct(update)
             if self.data_size is not None and (data.shape != self.data_size):
@@ -1052,3 +1155,11 @@ class WaveletPacketND(NodeND):
         self.walk(collect, decompose=decompose)
 
         return result
+
+
+from ._packet_restore import (  # noqa: E402
+    WaveletPacketRestoreResult,
+    export_wavelet_packet_bundle,
+    reconstruct_wavelet_packets,
+    restore_wavelet_packets,
+)
