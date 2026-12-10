@@ -1,0 +1,12 @@
+[run]
+branch = True
+source = skopt
+parallel = True
+omit =
+    */benchmarks/*
+    **/setup.py
+
+[report]
+exclude_lines =
+   # Don't complain about packages we have installed
+   except ImportError
