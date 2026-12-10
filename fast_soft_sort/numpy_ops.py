@@ -197,9 +197,16 @@ class Projection(_Differentiable):
     self.permutation = np.argsort(self.input_theta)[::-1]
     input_s = self.input_theta[self.permutation]
 
-    self.isotonic_ = Isotonic(input_s, self.input_w, self.regularization)
+    if self.regularization == "kl" and input_s.size:
+      kl_offset = float(np.max(input_s))
+      isotonic_input = input_s - kl_offset
+    else:
+      isotonic_input = input_s
+
+    self.isotonic_ = Isotonic(
+        isotonic_input, self.input_w, self.regularization)
     dual_sol = self.isotonic_.compute()
-    primal_sol = input_s - dual_sol
+    primal_sol = isotonic_input - dual_sol
 
     self.inv_permutation = _inv_permutation(self.permutation)
     return primal_sol[self.inv_permutation]
