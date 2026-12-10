@@ -901,6 +901,18 @@ jax_multiplatform_test(
     ]),
 )
 
+jax_py_test(
+    name = "pairwise_covariance_test",
+    srcs = ["pairwise_covariance_test.py"],
+    deps = [
+        "//jax",
+        "//jax/experimental:pairwise_covariance",
+    ] + py_deps([
+        "absl/testing",
+        "numpy",
+    ]),
+)
+
 jax_multiplatform_test(
     name = "lax_numpy_indexing_test",
     srcs = ["lax_numpy_indexing_test.py"],

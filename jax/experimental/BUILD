@@ -459,6 +459,15 @@ pytype_strict_library(
 )
 
 pytype_strict_library(
+    name = "pairwise_covariance",
+    srcs = ["pairwise_covariance.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//jax/_src:numpy",
+    ],
+)
+
+pytype_strict_library(
     name = "hijax",
     srcs = ["hijax.py"],
     visibility = ["//visibility:public"],
