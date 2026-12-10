@@ -13,8 +13,10 @@
 # limitations under the License.
 
 
+from dataclasses import dataclass, replace as replace_dataclass
 from functools import partial, reduce
 import operator
+from typing import Any
 
 from jax._src import api
 from jax._src import dtypes
@@ -26,6 +28,7 @@ from jax._src.numpy import ufuncs
 from jax._src.scipy import linalg as jsp_linalg
 from jax._src.tree_util import (
     Partial,
+    register_dataclass,
     tree_leaves,
     tree_map,
     tree_reduce,
@@ -84,6 +87,115 @@ _dot_tree = partial(tree_map, _dot)
 @Partial
 def _identity(x):
   return x
+
+
+class GMRESStatus:
+  """Stable status codes returned by stateful GMRES solves."""
+
+  CONVERGED = 0
+  BUDGET_EXHAUSTED = 1
+  NUMERICAL_FAILURE = -1
+
+  @classmethod
+  def name(cls, status):
+    status = int(status)
+    if status == cls.CONVERGED:
+      return 'converged'
+    if status == cls.BUDGET_EXHAUSTED:
+      return 'budget_exhausted'
+    if status == cls.NUMERICAL_FAILURE:
+      return 'numerical_failure'
+    return f'unknown_{status}'
+
+
+@partial(register_dataclass, data_fields=(
+    'x', 'residual', 'preconditioned_residual',
+    'unit_preconditioned_residual', 'residual_norm',
+    'preconditioned_norm', 'restart_count', 'arnoldi_steps',
+    'matvec_count', 'status', 'tolerance',
+), meta_fields=())
+@dataclass(frozen=True)
+class GMRESState:
+  """Verified, resumable GMRES progress for one linear system."""
+
+  x: Any
+  residual: Any
+  preconditioned_residual: Any
+  unit_preconditioned_residual: Any
+  residual_norm: Array
+  preconditioned_norm: Array
+  restart_count: Array
+  arnoldi_steps: Array
+  matvec_count: Array
+  status: Array
+  tolerance: Array
+
+
+@partial(register_dataclass, data_fields=('state',),
+          meta_fields=('item_id',))
+@dataclass(frozen=True)
+class GMRESResult:
+  """A GMRES solution together with its independently verified status."""
+
+  state: GMRESState
+  item_id: Any = None
+
+  @property
+  def x(self):
+    return self.state.x
+
+  @property
+  def status(self):
+    return self.state.status
+
+  @property
+  def info(self):
+    return self.state.status
+
+  @property
+  def residual_norm(self):
+    return self.state.residual_norm
+
+  @property
+  def restart_count(self):
+    return self.state.restart_count
+
+  @property
+  def arnoldi_steps(self):
+    return self.state.arnoldi_steps
+
+  @property
+  def matvec_count(self):
+    return self.state.matvec_count
+
+  def status_name(self):
+    return GMRESStatus.name(self.state.status)
+
+
+@dataclass(frozen=True)
+class GMRESBatchResult:
+  """Aligned GMRES results. IDs preserve caller-provided identities."""
+
+  results: tuple[GMRESResult, ...]
+  ids: tuple[Any, ...]
+
+  def __iter__(self):
+    return iter(self.results)
+
+  def __len__(self):
+    return len(self.results)
+
+  def __getitem__(self, index):
+    return self.results[index]
+
+  def by_id(self, item_id):
+    for result, candidate_id in zip(self.results, self.ids):
+      if candidate_id == item_id:
+        return result
+    raise KeyError(item_id)
+
+  def ordered(self, ids):
+    return tuple(self.by_id(item_id) for item_id in ids)
 
 
 def _normalize_matvec(f):
@@ -326,9 +438,11 @@ def cg(A, b, x0=None, *, tol=1e-5, atol=0.0, maxiter=None, M=None):
   -------
   x : array or tree of arrays
       The converged solution. Has the same structure as ``b``.
-  info : None
-      Placeholder for convergence information. In the future, JAX will report
-      the number of iterations when convergence is not achieved, like SciPy.
+  info : jax.Array
+      Integer status code: 0 means converged, 1 means the iteration budget was
+      exhausted, and -1 means a non-finite numerical result. The status is
+      based on the original-equation residual norm norm(b - A x). Use
+      gmres_state for the full result and resumable GMRESState.
 
   Other Parameters
   ----------------
@@ -562,16 +676,18 @@ def _gmres_incremental(A, b, x0, unit_residual, residual_norm, ptol, restart, M)
   carry = (0, residual_norm, V, R, beta_vec, givens)
   carry = lax.while_loop(loop_cond, arnoldi_qr_step, carry)
   k, residual_norm, V, R, beta_vec, _ = carry
-  del k  # Until we figure out how to pass this to the user.
 
   y = jsp_linalg.solve_triangular(R[:, :-1].T, beta_vec[:-1])
   dx = tree_map(lambda X: _dot(X[..., :-1], y), V)
 
   x = _add(x0, dx)
-  residual = M(_sub(b, A(x)))
-  unit_residual, residual_norm = _safe_normalize(residual)
+  r_original = _sub(b, A(x))
+  preconditioned_residual = M(r_original)
+  unit_residual, residual_norm = _safe_normalize(
+      preconditioned_residual)
   # TODO(shoyer): "Inner loop tolerance control" on ptol, like SciPy
-  return x, unit_residual, residual_norm
+  return (x, unit_residual, residual_norm, r_original,
+          preconditioned_residual, k)
 
 
 def _lstsq(a, b):
@@ -611,7 +727,7 @@ def _gmres_batched(A, b, x0, unit_residual, residual_norm, ptol, restart, M):
     return V, H, breakdown, k + 1
 
   carry = (V, H, False, 0)
-  V, H, _, _ = lax.while_loop(loop_cond, arnoldi_process, carry)
+  V, H, _, k = lax.while_loop(loop_cond, arnoldi_process, carry)
 
   beta_vec = jnp.zeros_like(H, shape=(restart + 1,)).at[0].set(residual_norm.astype(dtype))
   y = _lstsq(H.T, beta_vec)
@@ -619,46 +735,101 @@ def _gmres_batched(A, b, x0, unit_residual, residual_norm, ptol, restart, M):
 
   x = _add(x0, dx)
 
-  residual = M(_sub(b, A(x)))
-  unit_residual, residual_norm = _safe_normalize(residual)
-  return x, unit_residual, residual_norm
+  r_original = _sub(b, A(x))
+  preconditioned_residual = M(r_original)
+  unit_residual, residual_norm = _safe_normalize(
+      preconditioned_residual)
+  return (x, unit_residual, residual_norm, r_original,
+          preconditioned_residual, k)
 
 
-def _gmres_solve(A, b, x0, atol, ptol, restart, maxiter, M, gmres_func):
+def _gmres_run_state(A, b, x0, *, tol, atol, restart, maxiter, M,
+                    gmres_func, state=None):
+  """Run GMRES restart cycles and return verified resumable state.
+
+  The state stores the original-equation residual and the preconditioned
+  Krylov carry. Resuming from it reuses the final A product from the prior
+  segment instead of recomputing that product.
   """
-  The main function call wrapped by custom_linear_solve. Repeatedly calls GMRES
-  to find the projected solution within the order-``restart``
-  Krylov space K(A, x0, restart), using the result of the previous projection
-  in place of x0 each time. Parameters are the same as in ``gmres`` except:
+  b_norm = _norm(b)
+  tolerance_dtype = dtypes.dtype(b_norm)
+  residual_tol = jnp.maximum(
+      jnp.asarray(tol, dtype=tolerance_dtype) * b_norm,
+      jnp.asarray(atol, dtype=tolerance_dtype))
 
-  atol: Tolerance for norm(A(x) - b), used between restarts.
-  ptol: Tolerance for norm(M(A(x) - b)), used within a restart.
-  gmres_func: A function performing a single GMRES restart.
+  preconditioned_b_norm = _norm(M(b))
+  tiny = dtypes.finfo(tolerance_dtype).tiny
+  safe_b_norm = jnp.maximum(
+      b_norm, jnp.asarray(tiny, dtype=tolerance_dtype))
+  inner_tol = preconditioned_b_norm * jnp.minimum(
+      1.0, residual_tol / safe_b_norm)
 
-  Returns: The solution.
-  """
-  residual = M(_sub(b, A(x0)))
-  unit_residual, residual_norm = _safe_normalize(residual)
+  def count_scalar(value):
+    return jnp.asarray(value, dtype=np.int32)
 
-  def cond_fun(value):
-    _, k, _, residual_norm = value
-    return jnp.logical_and(k < maxiter, residual_norm > atol)
+  if state is None:
+    r0 = _sub(b, A(x0))
+    z0 = M(r0)
+    unit_z0, z_norm0 = _safe_normalize(z0)
+    initial_state = GMRESState(
+        x=x0,
+        residual=r0,
+        preconditioned_residual=z0,
+        unit_preconditioned_residual=unit_z0,
+        residual_norm=_norm(r0),
+        preconditioned_norm=z_norm0,
+        restart_count=count_scalar(0),
+        arnoldi_steps=count_scalar(0),
+        matvec_count=count_scalar(1),
+        status=count_scalar(GMRESStatus.BUDGET_EXHAUSTED),
+        tolerance=residual_tol,
+    )
+  else:
+    initial_state = replace_dataclass(state, tolerance=residual_tol)
 
-  def body_fun(value):
-    x, k, unit_residual, residual_norm = value
-    x, unit_residual, residual_norm = gmres_func(
-        A, b, x, unit_residual, residual_norm, ptol, restart, M)
-    return x, k + 1, unit_residual, residual_norm
+  def cond_fun(current):
+    converged = current.residual_norm <= current.tolerance
+    finite = jnp.isfinite(current.residual_norm)
+    has_budget = current.restart_count < maxiter
+    return jnp.logical_and(
+        jnp.logical_and(jnp.logical_not(converged), finite), has_budget)
 
-  initialization = (x0, 0, unit_residual, residual_norm)
-  x_final, k, _, err = lax.while_loop(cond_fun, body_fun, initialization)
-  _ = k  # Until we can pass this out
-  _ = err
-  return x_final  # , info
+  def body_fun(current):
+    (x_new, unit_z_new, z_norm_new, r_new, z_new,
+     arnoldi_steps) = gmres_func(
+         A, b, current.x, current.unit_preconditioned_residual,
+         current.preconditioned_norm, inner_tol, restart, M)
+    return replace_dataclass(
+        current,
+        x=x_new,
+        residual=r_new,
+        preconditioned_residual=z_new,
+        unit_preconditioned_residual=unit_z_new,
+        residual_norm=_norm(r_new),
+        preconditioned_norm=z_norm_new,
+        restart_count=current.restart_count + count_scalar(1),
+        arnoldi_steps=current.arnoldi_steps + arnoldi_steps,
+        matvec_count=(
+            current.matvec_count + arnoldi_steps + count_scalar(1)),
+    )
+
+  final_state = lax.while_loop(cond_fun, body_fun, initial_state)
+  finite = jnp.isfinite(final_state.residual_norm)
+  converged = final_state.residual_norm <= final_state.tolerance
+  status = lax.select(
+      finite,
+      lax.select(
+          converged,
+          jnp.int32(GMRESStatus.CONVERGED),
+          jnp.int32(GMRESStatus.BUDGET_EXHAUSTED)),
+      jnp.int32(GMRESStatus.NUMERICAL_FAILURE),
+  )
+  return replace_dataclass(final_state, status=status)
 
 
 def gmres(A, b, x0=None, *, tol=1e-5, atol=0.0, restart=20, maxiter=None,
-          M=None, solve_method='batched'):
+          M=None, solve_method='batched', state=None,
+          return_state=False):
   """
   GMRES solves the linear system A x = b for x, given A and b.
 
@@ -720,15 +891,24 @@ def gmres(A, b, x0=None, *, tol=1e-5, atol=0.0, restart=20, maxiter=None,
       In contrast, the 'batched' solve method solves the least squares problem
       from scratch at the end of each GMRES iteration. It does not allow for
       early termination, but has much less overhead on GPUs.
+  state : GMRESState, optional
+      Verified state from a prior gmres_state call. When supplied, maxiter is
+      the cumulative restart budget and the stored original residual is reused,
+      avoiding the previous segment's final A product.
+  return_state : bool, optional
+      If true, return a GMRESResult instead of the legacy (x, info) tuple.
 
   See also
   --------
   scipy.sparse.linalg.gmres
   jax.lax.custom_linear_solve
+  gmres_state
+  continue_gmres
+  batch_gmres
   """
 
   if x0 is None:
-    x0 = tree_map(jnp.zeros_like, b)
+    x0 = state.x if state is not None else tree_map(jnp.zeros_like, b)
   if M is None:
     M = _identity
   A = _normalize_matvec(A)
@@ -739,19 +919,17 @@ def gmres(A, b, x0=None, *, tol=1e-5, atol=0.0, restart=20, maxiter=None,
 
   if maxiter is None:
     maxiter = 10 * size  # copied from scipy
-  restart = min(restart, size)
+  if not isinstance(restart, (int, np.integer)) or restart <= 0:
+    raise ValueError('restart must be a positive integer')
+  if not isinstance(maxiter, (int, np.integer)) or maxiter < 0:
+    raise ValueError('maxiter must be a non-negative integer')
+  restart = min(int(restart), size)
+  maxiter = int(maxiter)
 
   if tree_structure(x0) != tree_structure(b):
     raise ValueError(
         'x0 and b must have matching tree structure: '
         f'{tree_structure(x0)} vs {tree_structure(b)}')
-
-  b_norm = _norm(b)
-  atol = jnp.maximum(tol * b_norm, atol)
-
-  Mb = M(b)
-  Mb_norm = _norm(Mb)
-  ptol = Mb_norm * jnp.minimum(1.0, atol / b_norm)
 
   if solve_method == 'incremental':
     gmres_func = _gmres_incremental
@@ -761,13 +939,87 @@ def gmres(A, b, x0=None, *, tol=1e-5, atol=0.0, restart=20, maxiter=None,
     raise ValueError(f"invalid solve_method {solve_method}, must be either "
                      "'incremental' or 'batched'")
 
-  def _solve(A, b):
-    return _gmres_solve(A, b, x0, atol, ptol, restart, maxiter, M, gmres_func)
-  x = lax.custom_linear_solve(A, b, solve=_solve, transpose_solve=_solve)
+  state_out = _gmres_run_state(
+      A, b, x0, tol=tol, atol=atol, restart=restart, maxiter=maxiter,
+      M=M, gmres_func=gmres_func, state=state)
+  if return_state:
+    return GMRESResult(state_out)
+  return state_out.x, state_out.status
 
-  failed = jnp.isnan(_norm(x))
-  info = jnp.where(failed, -1, 0)
-  return x, info
+
+def gmres_state(A, b, x0=None, *, state=None, item_id=None, tol=1e-5,
+                atol=0.0, restart=20, maxiter=None, M=None,
+                solve_method='batched'):
+  """Run GMRES and return a verified GMRESResult."""
+  result = gmres(
+      A, b, x0, state=state, tol=tol, atol=atol, restart=restart,
+      maxiter=maxiter, M=M, solve_method=solve_method, return_state=True)
+  if item_id is not None:
+    result = replace_dataclass(result, item_id=item_id)
+  return result
+
+
+def continue_gmres(state, A, b, *, maxiter=None, additional_restarts=None,
+                  item_id=None, tol=1e-5, atol=0.0, restart=20, M=None,
+                  solve_method='batched'):
+  """Continue a verified GMRESState without recomputing its last A product."""
+  if not isinstance(state, GMRESState):
+    raise TypeError('state must be a GMRESState returned by gmres_state')
+  if additional_restarts is not None:
+    budget = int(state.restart_count) + int(additional_restarts)
+  elif maxiter is not None:
+    budget = int(maxiter)
+  else:
+    budget = int(state.restart_count) + 1
+  return gmres_state(
+      A, b, state=state, item_id=item_id, tol=tol, atol=atol,
+      restart=restart, maxiter=budget, M=M, solve_method=solve_method)
+
+
+def batch_gmres(A, b, x0=None, *, ids=None, tol=1e-5, atol=0.0,
+                restart=20, maxiter=None, M=None,
+                solve_method='batched'):
+  """Solve stacked rows of shape (batch, size) with one shared operator."""
+  b_batch = jnp.asarray(b)
+  if b_batch.ndim != 2:
+    raise ValueError('batch_gmres requires b with shape (batch, size)')
+  batch_size, size = b_batch.shape
+  if ids is None:
+    ids = tuple(range(batch_size))
+  else:
+    ids = tuple(ids)
+  if len(ids) != batch_size:
+    raise ValueError('ids must have one identity for each batch row')
+  if x0 is None:
+    x0_batch = jnp.zeros_like(b_batch)
+  else:
+    x0_batch = jnp.asarray(x0)
+  if M is None:
+    M = _identity
+  A = _normalize_matvec(A)
+  M = _normalize_matvec(M)
+  if maxiter is None:
+    maxiter = 10 * size
+  restart = min(int(restart), size)
+  if solve_method == 'incremental':
+    gmres_func = _gmres_incremental
+  elif solve_method == 'batched':
+    gmres_func = _gmres_batched
+  else:
+    raise ValueError(f"invalid solve_method {solve_method}, must be either "
+                     "'incremental' or 'batched'")
+
+  def solve_one(row_b, row_x0):
+    return _gmres_run_state(
+        A, row_b, row_x0, tol=tol, atol=atol, restart=restart,
+        maxiter=int(maxiter), M=M, gmres_func=gmres_func)
+
+  states = api.vmap(solve_one)(b_batch, x0_batch)
+  api.block_until_ready(states)
+  results = tuple(
+      GMRESResult(tree_map(lambda leaf: leaf[i], states), item_id=ids[i])
+      for i in range(batch_size))
+  return GMRESBatchResult(results=results, ids=ids)
 
 
 def bicgstab(A, b, x0=None, *, tol=1e-5, atol=0.0, maxiter=None, M=None):

@@ -156,6 +156,13 @@ jax.scipy.sparse.linalg
    bicgstab
    cg
    gmres
+   gmres_state
+   continue_gmres
+   batch_gmres
+   GMRESStatus
+   GMRESState
+   GMRESResult
+   GMRESBatchResult
 
 jax.scipy.special
 -----------------

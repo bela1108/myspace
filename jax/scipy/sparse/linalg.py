@@ -16,7 +16,14 @@
 # See PEP 484 & https://github.com/jax-ml/jax/issues/7570
 
 from jax._src.scipy.sparse.linalg import (
+  GMRESBatchResult as GMRESBatchResult,
+  GMRESResult as GMRESResult,
+  GMRESState as GMRESState,
+  GMRESStatus as GMRESStatus,
+  batch_gmres as batch_gmres,
   cg as cg,
+  continue_gmres as continue_gmres,
+  gmres_state as gmres_state,
   gmres as gmres,
   bicgstab as bicgstab,
 )

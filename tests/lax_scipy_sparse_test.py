@@ -552,6 +552,140 @@ class LaxBackedScipyTests(jtu.JaxTestCase):
     b = rng.randn(5)
     jax.jacrev(f)(b)  # doesn't crash
 
+  def test_gmres_state_status_residual_and_resume(self):
+    self.enterContext(jax.enable_x64(True))
+    n = 3200
+    weights = np.linspace(0.1, 2.0, n)
+    b = np.linspace(0.0, 1.0, n)
+
+    def A(x):
+      return 0.01 * x + weights * jnp.roll(x, 1)
+
+    first = sp_linalg.gmres_state(
+        A, b, tol=1e-12, restart=7, maxiter=1)
+    self.assertEqual(
+        int(first.status), sp_linalg.GMRESStatus.BUDGET_EXHAUSTED)
+    self.assertAlmostEqual(
+        float(first.residual_norm), 0.11713223828433637, delta=1e-12)
+    original_residual = b - np.asarray(A(np.asarray(first.x)))
+    self.assertAllClose(
+        np.linalg.norm(original_residual),
+        float(first.residual_norm), rtol=1e-12, atol=1e-12)
+    self.assertEqual(int(first.restart_count), 1)
+    self.assertEqual(int(first.arnoldi_steps), 7)
+    self.assertEqual(int(first.matvec_count), 9)
+
+    legacy_x, legacy_info = jax.scipy.sparse.linalg.gmres(
+        A, b, tol=1e-12, restart=7, maxiter=1)
+    self.assertEqual(
+        int(legacy_info), sp_linalg.GMRESStatus.BUDGET_EXHAUSTED)
+    self.assertAllClose(legacy_x, first.x, rtol=1e-12, atol=1e-12)
+
+    fresh = sp_linalg.gmres_state(
+        A, b, tol=1e-12, restart=7, maxiter=3)
+    resumed = sp_linalg.continue_gmres(
+        first.state, A, b, maxiter=3, tol=1e-12, restart=7)
+    self.assertEqual(
+        int(resumed.status), sp_linalg.GMRESStatus.BUDGET_EXHAUSTED)
+    self.assertAlmostEqual(
+        float(resumed.residual_norm), 0.06369267836472511, delta=1e-12)
+    self.assertAllClose(resumed.x, fresh.x, rtol=1e-14, atol=1e-14)
+    self.assertEqual(int(resumed.matvec_count), 25)
+    self.assertEqual(
+        int(resumed.matvec_count - first.matvec_count), 16)
+
+  def test_gmres_state_zero_rhs_and_zero_budget_resume(self):
+    self.enterContext(jax.enable_x64(True))
+    n = 16
+    A = lambda x: 3.0 * x
+    zero = sp_linalg.gmres_state(
+        A, jnp.zeros(n), restart=4, maxiter=2, tol=1e-12)
+    self.assertEqual(int(zero.status), sp_linalg.GMRESStatus.CONVERGED)
+    self.assertAllClose(zero.x, jnp.zeros(n), atol=1e-14)
+    self.assertEqual(int(zero.matvec_count), 1)
+
+    b = jnp.arange(n, dtype=jnp.float64)
+    budget = sp_linalg.gmres_state(
+        A, b, restart=2, maxiter=0, tol=1e-12)
+    self.assertEqual(
+        int(budget.status), sp_linalg.GMRESStatus.BUDGET_EXHAUSTED)
+    self.assertEqual(int(budget.restart_count), 0)
+    self.assertAllClose(budget.x, jnp.zeros(n), atol=0)
+
+    continued = sp_linalg.continue_gmres(
+        budget.state, A, b, maxiter=1, restart=2, tol=1e-12)
+    self.assertEqual(int(continued.status), sp_linalg.GMRESStatus.CONVERGED)
+    self.assertAllClose(continued.x, b / 3.0, rtol=1e-12, atol=1e-12)
+    self.assertEqual(int(continued.matvec_count), 3)
+
+  def test_gmres_state_numerical_failure_is_distinct(self):
+    result = sp_linalg.gmres_state(
+        lambda x: jnp.nan * x, jnp.zeros(4), restart=2, maxiter=1)
+    self.assertEqual(
+        int(result.status), sp_linalg.GMRESStatus.NUMERICAL_FAILURE)
+    self.assertTrue(np.isnan(float(result.residual_norm)))
+    _, info = jax.scipy.sparse.linalg.gmres(
+        lambda x: jnp.nan * x, jnp.zeros(4), restart=2, maxiter=1)
+    self.assertEqual(int(info), sp_linalg.GMRESStatus.NUMERICAL_FAILURE)
+
+  def test_gmres_state_incomplete_preconditioner(self):
+    self.enterContext(jax.enable_x64(True))
+    rng = np.random.default_rng(11)
+    n = 48
+    b = jnp.asarray(rng.normal(size=n))
+
+    def A(x):
+      return 4.0 * x - jnp.roll(x, 1) - jnp.roll(x, -1)
+
+    M = lambda x: x / 4.0
+    limited = sp_linalg.gmres_state(
+        A, b, M=M, restart=7, maxiter=1, tol=1e-12)
+    self.assertEqual(
+        int(limited.status), sp_linalg.GMRESStatus.BUDGET_EXHAUSTED)
+    self.assertGreater(float(limited.residual_norm), 1e-4)
+    checked_residual = np.linalg.norm(
+        np.asarray(A(limited.x)) - np.asarray(b))
+    self.assertAllClose(
+        checked_residual, float(limited.residual_norm),
+        rtol=1e-12, atol=1e-12)
+
+    solved = sp_linalg.gmres_state(
+        A, b, M=M, restart=7, maxiter=4, tol=1e-10)
+    self.assertEqual(int(solved.status), sp_linalg.GMRESStatus.CONVERGED)
+    A_dense = np.column_stack([
+        np.asarray(A(jnp.eye(n, dtype=jnp.float64)[:, i]))
+        for i in range(n)
+    ])
+    expected = np.linalg.solve(A_dense, np.asarray(b))
+    self.assertAllClose(solved.x, expected, rtol=1e-8, atol=1e-8)
+
+  def test_batch_gmres_preserves_ids_under_reorder(self):
+    self.enterContext(jax.enable_x64(True))
+    b = jnp.stack([
+        jnp.arange(4, dtype=jnp.float64),
+        jnp.arange(4, dtype=jnp.float64) + 10.0,
+        jnp.arange(4, dtype=jnp.float64) + 20.0,
+    ])
+    ids = ('zeta', 'alpha', 'mid')
+    result = sp_linalg.batch_gmres(
+        lambda x: 2.0 * x, b, ids=ids, restart=2, maxiter=1, tol=1e-12)
+    self.assertEqual(result.ids, ids)
+    for index, item_id in enumerate(ids):
+      item = result.by_id(item_id)
+      self.assertEqual(int(item.status), sp_linalg.GMRESStatus.CONVERGED)
+      self.assertAllClose(item.x, b[index] / 2.0, rtol=1e-12, atol=1e-12)
+
+    order = (2, 0, 1)
+    reordered = sp_linalg.batch_gmres(
+        lambda x: 2.0 * x, b[np.asarray(order)],
+        ids=tuple(ids[i] for i in order),
+        restart=2, maxiter=1, tol=1e-12)
+    self.assertEqual(reordered.ids, tuple(ids[i] for i in order))
+    for item_id in ids:
+      self.assertAllClose(
+          result.by_id(item_id).x, reordered.by_id(item_id).x,
+          rtol=1e-12, atol=1e-12)
+
 
 if __name__ == "__main__":
   absltest.main(testLoader=jtu.JaxTestLoader())
