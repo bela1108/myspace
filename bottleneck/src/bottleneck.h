@@ -30,6 +30,12 @@
 #define NPY_float32 NPY_FLOAT32
 #define NPY_int64   NPY_INT64
 #define NPY_int32   NPY_INT32
+#define NPY_int16   NPY_INT16
+#define NPY_int8    NPY_INT8
+#define NPY_uint64  NPY_UINT64
+#define NPY_uint32  NPY_UINT32
+#define NPY_uint16  NPY_UINT16
+#define NPY_uint8   NPY_UINT8
 #define NPY_intp    NPY_INTP
 #define NPY_MAX_int64 NPY_MAX_INT64
 #define NPY_MAX_int32 NPY_MAX_INT32

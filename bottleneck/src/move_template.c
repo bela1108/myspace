@@ -1,6 +1,7 @@
 // Copyright 2010-2019 Keith Goodman
 // Copyright 2019 Bottleneck Developers
 #include <stdlib.h>
+#include <string.h>
 #include "bottleneck.h"
 #include "iterators.h"
 #include "move_median/move_median.h"
@@ -54,7 +55,7 @@
 /* used by move_min and move_max */
 struct _pairs {
     double value;
-    int death;
+    npy_intp death;
 };
 typedef struct _pairs pairs;
 
@@ -507,14 +508,21 @@ MOVE(NAME, DTYPE0) {
 }
 /* dtype end */
 
-/* dtype = [['int64', 'float64'], ['int32', 'float64']] */
+/* dtype = [['int64', 'float64'], ['int32', 'float64'],
+             ['int16', 'float64'], ['int8', 'float64'],
+             ['uint64', 'float64'], ['uint32', 'float64'],
+             ['uint16', 'float64'], ['uint8', 'float64']] */
 MOVE(NAME, DTYPE0) {
     npy_DTYPE0 ai;
     npy_DTYPE1 yi_tmp;
-    pairs *extreme_pair;
-    pairs *end;
-    pairs *last;
-    pairs *ring = (pairs *)malloc(window * sizeof(pairs));
+    typedef struct {
+        npy_DTYPE0 value;
+        npy_intp death;
+    } int_pairs;
+    int_pairs *extreme_pair;
+    int_pairs *end;
+    int_pairs *last;
+    int_pairs *ring = (int_pairs *)malloc(window * sizeof(int_pairs));
     INIT(NPY_DTYPE1)
     BN_BEGIN_ALLOW_THREADS
     WHILE {
@@ -890,6 +898,26 @@ parse_args(PyObject *args,
 }
 
 
+static move_t
+extra_int_move(char *name, int type) {
+#define EXTRA_INT(DT) \
+    if (type == NPY_##DT) { \
+        if (strcmp(name, "move_min") == 0) return move_min_##DT; \
+        if (strcmp(name, "move_max") == 0) return move_max_##DT; \
+        if (strcmp(name, "move_argmin") == 0) return move_argmin_##DT; \
+        if (strcmp(name, "move_argmax") == 0) return move_argmax_##DT; \
+    }
+    EXTRA_INT(int16)
+    EXTRA_INT(int8)
+    EXTRA_INT(uint64)
+    EXTRA_INT(uint32)
+    EXTRA_INT(uint16)
+    EXTRA_INT(uint8)
+#undef EXTRA_INT
+    return NULL;
+}
+
+
 static PyObject *
 mover(char *name,
       PyObject *args,
@@ -1027,7 +1055,12 @@ mover(char *name,
     } else if (dtype == NPY_int32) {
         y = move_int32(a, window, mc, axis, ddof);
     } else {
-        y = slow(name, args, kwds);
+        move_t extra = extra_int_move(name, dtype);
+        if (extra != NULL) {
+            y = extra(a, window, mc, axis, ddof);
+        } else {
+            y = slow(name, args, kwds);
+        }
     }
 
     Py_DECREF((PyObject *)a);
