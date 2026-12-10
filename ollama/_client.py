@@ -1,6 +1,5 @@
 import contextlib
 import ipaddress
-import json
 import os
 import platform
 import sys
@@ -24,8 +23,15 @@ from typing import (
 )
 
 import anyio
+from pydantic import ValidationError
 from pydantic.json_schema import JsonSchemaValue
 
+from ollama._streaming import (
+  StreamRecordError,
+  aiter_ndjson_records,
+  iter_ndjson_records,
+  parse_ndjson_record,
+)
 from ollama._utils import convert_function_to_tool
 
 if sys.version_info < (3, 9):
@@ -194,12 +200,21 @@ class Client(BaseClient):
             raise ResponseError(e.response.text, e.response.status_code) from None
 
           done = False
-          for line in r.iter_lines():
-            part = json.loads(line)
+          for record in iter_ndjson_records(r.iter_bytes()):
+            if record.is_keepalive:
+              continue
+            part = parse_ndjson_record(record)
             if err := part.get('error'):
               raise ResponseError(err)
             done = done or part.get('done') is True
-            yield cls(**part)
+            try:
+              response = cls(**part)
+            except ValidationError as exc:
+              raise StreamRecordError(
+                f'Invalid {cls.__name__} record at line {record.line_number} (record {record.record_number}, byte offset {record.byte_offset}): {exc}',
+                record=record,
+              ) from exc
+            yield response
 
           if cls in (ChatResponse, GenerateResponse) and not done:
             raise ResponseError('Response stream ended without a final done record')
@@ -832,12 +847,21 @@ class AsyncClient(BaseClient):
             raise ResponseError(e.response.text, e.response.status_code) from None
 
           done = False
-          async for line in r.aiter_lines():
-            part = json.loads(line)
+          async for record in aiter_ndjson_records(r.aiter_bytes()):
+            if record.is_keepalive:
+              continue
+            part = parse_ndjson_record(record)
             if err := part.get('error'):
               raise ResponseError(err)
             done = done or part.get('done') is True
-            yield cls(**part)
+            try:
+              response = cls(**part)
+            except ValidationError as exc:
+              raise StreamRecordError(
+                f'Invalid {cls.__name__} record at line {record.line_number} (record {record.record_number}, byte offset {record.byte_offset}): {exc}',
+                record=record,
+              ) from exc
+            yield response
 
           if cls in (ChatResponse, GenerateResponse) and not done:
             raise ResponseError('Response stream ended without a final done record')
