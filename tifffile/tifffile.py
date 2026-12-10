@@ -4940,6 +4940,49 @@ class TiffFile:
             )
         return result
 
+    def read_physical_roi(
+        self,
+        box: (
+            tuple[float, float, float, float]
+            | Sequence[float]
+            | Mapping[str, float]
+        ),
+        /,
+        *,
+        level: int = 0,
+        series: int = 0,
+        selection: Literal['cover', 'centers'] = 'cover',
+        **kwargs: Any,
+    ) -> Any:
+        """Read a physical-coordinate ROI from a pyramid series.
+
+        See :func:`tifffile.physical_roi.read_physical_roi`.
+        """
+        from .physical_roi import read_physical_roi
+
+        return read_physical_roi(
+            self,
+            box,
+            level=level,
+            series=series,
+            selection=selection,
+            **kwargs,
+        )
+
+    def read_physical_rois(
+        self,
+        requests: Sequence[Any],
+        /,
+        **kwargs: Any,
+    ) -> Any:
+        """Read a batch of physical-coordinate ROIs.
+
+        See :func:`tifffile.physical_roi.read_physical_rois`.
+        """
+        from .physical_roi import read_physical_rois
+
+        return read_physical_rois(self, requests, **kwargs)
+
     def asxarray(
         self,
         key: int | slice | Sequence[int] | None = None,
@@ -8054,6 +8097,46 @@ class TiffPage:
             if closed:
                 fh.close()
         return result
+
+    def read_physical_roi(
+        self,
+        box: (
+            tuple[float, float, float, float]
+            | Sequence[float]
+            | Mapping[str, float]
+        ),
+        /,
+        *,
+        selection: Literal['cover', 'centers'] = 'cover',
+        **kwargs: Any,
+    ) -> Any:
+        """Read a physical-coordinate ROI from this page.
+
+        See :func:`tifffile.physical_roi.read_physical_roi`.
+        """
+        from .physical_roi import read_physical_roi
+
+        return read_physical_roi(
+            self,
+            box,
+            level=0,
+            selection=selection,
+            **kwargs,
+        )
+
+    def read_physical_rois(
+        self,
+        requests: Sequence[Any],
+        /,
+        **kwargs: Any,
+    ) -> Any:
+        """Read a batch of physical-coordinate ROIs from this page.
+
+        See :func:`tifffile.physical_roi.read_physical_rois`.
+        """
+        from .physical_roi import read_physical_rois
+
+        return read_physical_rois(self, requests, **kwargs)
 
     def asxarray(self, **kwargs: Any) -> DataArray:
         """Return image data from page as xarray DataArray.
@@ -12322,6 +12405,47 @@ class TiffPageSeries(Sequence[TiffPage | TiffFrame | None]):
         if self.transform is not None:
             result = self.transform(result)
         return result
+
+    def read_physical_roi(
+        self,
+        box: (
+            tuple[float, float, float, float]
+            | Sequence[float]
+            | Mapping[str, float]
+        ),
+        /,
+        *,
+        level: int = 0,
+        selection: Literal['cover', 'centers'] = 'cover',
+        **kwargs: Any,
+    ) -> Any:
+        """Read a physical-coordinate ROI from this pyramid series.
+
+        See :func:`tifffile.physical_roi.read_physical_roi`.
+        """
+        from .physical_roi import read_physical_roi
+
+        return read_physical_roi(
+            self,
+            box,
+            level=level,
+            selection=selection,
+            **kwargs,
+        )
+
+    def read_physical_rois(
+        self,
+        requests: Sequence[Any],
+        /,
+        **kwargs: Any,
+    ) -> Any:
+        """Read a batch of physical-coordinate ROIs from this series.
+
+        See :func:`tifffile.physical_roi.read_physical_rois`.
+        """
+        from .physical_roi import read_physical_rois
+
+        return read_physical_rois(self, requests, **kwargs)
 
     def asxarray(
         self,
