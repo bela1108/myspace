@@ -5,7 +5,9 @@ For a complete changelog, see:
 
 7.0.0.dev0 (TBD)
 
-* TBD
+* Add the optional `yaml.alias_stream` API for traceable, copy-on-write
+  consumption of YAML alias references with confirmation receipts and
+  tenant/segment lifecycle scoping.
 
 6.0.2 (2024-08-06)
 
@@ -275,4 +277,3 @@ For a complete changelog, see:
 * Initial release.  The version number reflects the codename
   of the project (PyYAML 3000) and differentiates it from
   the abandoned PyYaml module.
-

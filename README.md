@@ -45,6 +45,46 @@ To test with a specific Python version:
 
     make test PYTHON-VERSION=3.13.5
 
+## Alias snapshot streams
+
+Standard YAML aliases preserve object identity, so multiple occurrences of
+the same anchor normally share one Python value. The optional
+`yaml.alias_stream` layer provides traceable, independently mutable copies for
+streaming configuration consumers without changing default PyYAML behavior.
+
+    from yaml import AliasStream
+
+    source = """
+    defaults: &defaults
+      model: example
+      runtime:
+        timeout: 10
+    samples:
+      - config: *defaults
+      - config: *defaults
+    """
+
+    with AliasStream(segment_id="batch", tenant="model-service") as stream:
+        for record in stream.consume(source):
+            record.value["runtime"]["timeout"] = 30
+            receipt = stream.confirm(
+                record,
+                conditions={"region": "cn-east"},
+            )
+            assert receipt.verify()
+
+`AliasRecord.provenance` records the tenant, input segment, document, anchor
+location, and alias occurrence. `CowDict` and `CowList` copy only the
+root container and lazily copy nested containers when a path is mutated.
+Confirming a record stores a recursive snapshot and digest receipt, so a
+published output can be rechecked at its confirmation-time value even after
+later mutations or input segmentation changes.
+
+A 100,000-reference comparison against one-way `yaml.parse` consumption is
+available as:
+
+    PYTHONPATH=lib python tests/benchmark_alias_stream.py --n 100000
+
 ## Further Information
 
 * For more information, check the

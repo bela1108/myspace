@@ -7,6 +7,17 @@ from .nodes import *
 
 from .loader import *
 from .dumper import *
+from .alias_stream import (
+    AliasRecord,
+    AliasStream,
+    AliasStreamError,
+    AliasProvenance,
+    Confirmation,
+    CowDict,
+    CowList,
+    ChunkIterableReader,
+    iter_alias_records,
+)
 
 __version__ = '7.0.0.dev0'
 try:
@@ -387,4 +398,3 @@ class YAMLObject(metaclass=YAMLObjectMetaclass):
         """
         return dumper.represent_yaml_object(cls.yaml_tag, data, cls,
                 flow_style=cls.yaml_flow_style)
-
