@@ -1487,49 +1487,142 @@ def solve(a: ArrayLike, b: ArrayLike) -> Array:
   return jnp.vectorize(lax_linalg._solve, signature=signature)(a, b)
 
 
+def _lstsq_rcond_mask(s: Array, rcond: Array | float | None, m: int, n: int,
+                      dtype: DTypeLike) -> Array:
+  if rcond is None:
+    rcond = float(jnp.finfo(dtype).eps) * max(n, m)
+  else:
+    rcond = jnp.where(rcond < 0, jnp.finfo(dtype).eps, rcond)
+  rcond = jnp.asarray(rcond)
+  if rcond.ndim:
+    rcond = jnp.broadcast_to(rcond, s.shape[:-1])
+    cutoff = rcond[..., None] * s[..., :1]
+  else:
+    cutoff = jnp.asarray(rcond, dtype=s.dtype) * s[..., :1]
+  return (s > 0) & (s >= cutoff)
+
+
+def _lstsq_solve_parts(a: Array, b: Array, rcond: Array | float | None):
+  """Compute x, s and the factors needed by the custom JVP."""
+  m, n = a.shape[-2:]
+  dtype = a.dtype
+  u, s, vt = svd(a, full_matrices=False)
+  mask = _lstsq_rcond_mask(s, rcond, m, n, dtype)
+  safe_s = jnp.where(mask, s, 1).astype(dtype)
+  s_inv = jnp.where(mask, 1 / safe_s, 0)[..., None]
+  uTb = tensor_contractions.matmul(
+      _H(u), b, precision=lax.Precision.HIGHEST)
+  x = tensor_contractions.matmul(
+      _H(vt), s_inv * uTb, precision=lax.Precision.HIGHEST)
+  return x, s, u, s_inv, vt
+
+
+def _lstsq_solution_impl(a: Array, b: Array, rcond: Array | float | None):
+  x, s, _, _, _ = _lstsq_solve_parts(a, b, rcond)
+  return x, s
+
+
+_lstsq_solution = custom_jvp(_lstsq_solution_impl)
+
+
+@_lstsq_solution.defjvp
+def _lstsq_solution_jvp(primals, tangents):
+  a, b, rcond = primals
+  da, db, _ = tangents
+  x, s, u, s_inv, vt = _lstsq_solve_parts(a, b, rcond)
+
+  # Golub & Pereyra's fixed-rank derivative of the Moore-Penrose
+  # pseudo-inverse.  Unlike differentiating through the SVD directly, this
+  # remains well defined for rank-deficient matrices as long as the rank is
+  # held fixed by the perturbation.
+  p = tensor_contractions.matmul(
+      _H(vt), s_inv * _H(u), precision=lax.Precision.HIGHEST)
+  residual = b - tensor_contractions.matmul(
+      a, x, precision=lax.Precision.HIGHEST)
+  y = tensor_contractions.matmul(
+      _H(p), x, precision=lax.Precision.HIGHEST)
+  dx = tensor_contractions.matmul(
+      p, db - tensor_contractions.matmul(
+          da, x, precision=lax.Precision.HIGHEST),
+      precision=lax.Precision.HIGHEST)
+  correction = tensor_contractions.matmul(
+      _H(da), residual, precision=lax.Precision.HIGHEST)
+  dx += tensor_contractions.matmul(
+      tensor_contractions.matmul(p, _H(p), precision=lax.Precision.HIGHEST),
+      correction, precision=lax.Precision.HIGHEST)
+  z = tensor_contractions.matmul(
+      _H(da), y, precision=lax.Precision.HIGHEST)
+  row_projector = tensor_contractions.matmul(
+      p, a, precision=lax.Precision.HIGHEST)
+  dx += z - tensor_contractions.matmul(
+      row_projector, z, precision=lax.Precision.HIGHEST)
+
+  # For distinct singular values this is d(sigma_i) = Re(U[:, i]^H dA V[:, i]).
+  ds = ufuncs.real(jnp.diagonal(tensor_contractions.matmul(
+      tensor_contractions.matmul(
+          _H(u), da, precision=lax.Precision.HIGHEST),
+      _H(vt), precision=lax.Precision.HIGHEST), axis1=-2, axis2=-1))
+  return (x, s), (dx, ds)
+
+
 def _lstsq(a: ArrayLike, b: ArrayLike, rcond: Array | float | None, *,
            numpy_resid: bool = False) -> tuple[Array, Array, Array, Array]:
-  # TODO: add lstsq to lax_linalg and implement this function via those wrappers.
-  # TODO: add custom jvp rule for more robust lstsq differentiation
   a, b = promote_dtypes_inexact(a, b)
-  if a.shape[0] != b.shape[0]:
-    raise ValueError("Leading dimensions of input arrays must match")
-  b_orig_ndim = b.ndim
-  if b_orig_ndim == 1:
+  if a.ndim < 2:
+    raise TypeError(
+        f"{a.ndim}-dimensional array given. Array must be at least "
+        "two-dimensional")
+  m, n = a.shape[-2:]
+  batch_shape = a.shape[:-2]
+  if b.ndim == 1:
+    if b.shape[0] != m:
+      raise ValueError(
+          "Leading dimensions of input arrays must match: "
+          f"a.shape={a.shape}, b.shape={b.shape}")
     b = b[:, None]
-  if a.ndim != 2:
-    raise TypeError(
-      f"{a.ndim}-dimensional array given. Array must be two-dimensional")
-  if b.ndim != 2:
-    raise TypeError(
-      f"{b.ndim}-dimensional array given. Array must be one or two-dimensional")
-  m, n = a.shape
-  dtype = a.dtype
-  if a.size == 0:
-    s = array_creation.empty(0, dtype=a.dtype)
-    rank = jnp.array(0, dtype=int)
-    x = array_creation.zeros((n, *b.shape[1:]), dtype=a.dtype)
+    b_batch_shape = ()
+    vector_rhs = True
+  elif b.shape[-1] == m and b.shape[:-1] == batch_shape:
+    # A vector right-hand side with an explicit batch dimension, e.g.
+    # a.shape == (..., m, n), b.shape == (..., m).
+    b = b[..., None]
+    b_batch_shape = b.shape[:-2]
+    vector_rhs = True
+  elif b.shape[-2] == m:
+    # A matrix right-hand side, possibly with its own batch dimensions.
+    b_batch_shape = b.shape[:-2]
+    vector_rhs = False
+  elif b.shape[-1] == m:
+    # A vector right-hand side whose batch dimensions broadcast against a's.
+    b = b[..., None]
+    b_batch_shape = b.shape[:-2]
+    vector_rhs = True
   else:
-    if rcond is None:
-      rcond = float(jnp.finfo(dtype).eps) * max(n, m)
-    else:
-      rcond = jnp.where(rcond < 0, jnp.finfo(dtype).eps, rcond)
-    u, s, vt = svd(a, full_matrices=False)
-    mask = (s > 0) & (s >= jnp.array(rcond, dtype=s.dtype) * s[0])
-    rank = mask.sum()
-    safe_s = jnp.where(mask, s, 1).astype(a.dtype)
-    s_inv = jnp.where(mask, 1 / safe_s, 0)[:, np.newaxis]
-    uTb = tensor_contractions.matmul(u.conj().T, b, precision=lax.Precision.HIGHEST)
-    x = tensor_contractions.matmul(vt.conj().T, s_inv * uTb, precision=lax.Precision.HIGHEST)
+    raise ValueError(
+        "Leading dimensions of input arrays must match: "
+        f"a.shape={a.shape}, b.shape={b.shape}")
+  batch_shape = jnp.broadcast_shapes(batch_shape, b_batch_shape)
+  a = jnp.broadcast_to(a, batch_shape + (m, n))
+  b = jnp.broadcast_to(b, batch_shape + b.shape[-2:])
+  k = b.shape[-1]
+  dtype = a.dtype
+  if m == 0 or n == 0 or math.prod(batch_shape) == 0:
+    s = array_creation.empty(batch_shape + (min(m, n),), dtype=a.dtype)
+    rank = array_creation.zeros(batch_shape, dtype=int)
+    x = array_creation.zeros(batch_shape + (n, k), dtype=a.dtype)
+  else:
+    x, s = _lstsq_solution(a, b, rcond)
+    mask = _lstsq_rcond_mask(s, rcond, m, n, dtype)
+    rank = mask.sum(axis=-1)
   # Numpy returns empty residuals in some cases. To allow compilation, we
   # default to returning full residuals in all cases.
-  if numpy_resid and (rank < n or m <= n):
+  if numpy_resid and a.ndim == 2 and (rank < n or m <= n):
     resid = jnp.asarray([])
   else:
     b_estimate = tensor_contractions.matmul(a, x, precision=lax.Precision.HIGHEST)
-    resid = norm(b - b_estimate, axis=0) ** 2
-  if b_orig_ndim == 1:
-    x = x.ravel()
+    resid = norm(b - b_estimate, axis=-2) ** 2
+  if vector_rhs:
+    x = x[..., 0]
   return x, resid, rank, s
 
 _jit_lstsq = api.jit(partial(_lstsq, numpy_resid=False))
@@ -1544,8 +1637,11 @@ def lstsq(a: ArrayLike, b: ArrayLike, rcond: float | None = None, *,
   JAX implementation of :func:`numpy.linalg.lstsq`.
 
   Args:
-    a: array of shape ``(M, N)`` representing the coefficient matrix.
-    b: array of shape ``(M,)`` or ``(M, K)`` representing the right-hand side.
+    a: array of shape ``(..., M, N)`` representing coefficient matrices. Leading
+      dimensions are batch dimensions and are broadcast against those of ``b``.
+    b: array of shape ``(..., M)`` or ``(..., M, K)`` representing right-hand
+      sides. A leading-dimension batch is supported for both vector and matrix
+      right-hand sides.
     rcond: Cut-off ratio for small singular values. Singular values smaller than
       ``rcond * largest_singular_value`` are treated as zero. If None (default),
       the optimal value will be used to reduce floating point errors.
@@ -1556,10 +1652,14 @@ def lstsq(a: ArrayLike, b: ArrayLike, rcond: float | None = None, *,
   Returns:
     Tuple of arrays ``(x, resid, rank, s)`` where
 
-    - ``x`` is a shape ``(N,)`` or ``(N, K)`` array containing the least-squares solution.
-    - ``resid`` is the sum of squared residual of shape ``()`` or ``(K,)``.
-    - ``rank`` is the rank of the matrix ``a``.
-    - ``s`` is the singular values of the matrix ``a``.
+    - ``x`` contains the minimum-norm least-squares solution, with shape
+      ``(..., N)`` or ``(..., N, K)``.
+    - ``resid`` is the sum of squared residual with shape ``(..., 1)`` or
+      ``(..., K)``. Residuals are computed for every sample; in particular, a
+      zero residual is distinct from a sample whose rank is deficient.
+    - ``rank`` is the effective rank of each matrix ``a`` (shape ``(...)``).
+    - ``s`` contains the singular values of each matrix ``a``
+      (shape ``(..., min(M, N))``).
 
   Examples:
     >>> a = jnp.array([[1, 2],
