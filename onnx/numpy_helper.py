@@ -122,38 +122,94 @@ def _unpack_2bit(
     Returns:
         A numpy array of int8/uint8 reshaped to dims.
     """
-    result = np.empty([data.size * 4], dtype=data.dtype)
-    result[0::4] = data & 0x03
-    result[1::4] = (data >> 2) & 0x03
-    result[2::4] = (data >> 4) & 0x03
-    result[3::4] = (data >> 6) & 0x03
+    if data.ndim != 1:
+        data = data.ravel()
     expected_elements = math.prod(dims)
-    if result.size > expected_elements:
-        # handle padding due to non multiple of 4 elements
-        result = result[:expected_elements]
-    if expected_elements > result.size:
+    needed_bytes = (expected_elements + 3) // 4
+    if data.size < needed_bytes:
         raise ValueError(
-            f"Packed 2-bit data ({data.size} bytes, {result.size} elements unpacked) "
+            f"Packed 2-bit data ({data.size} bytes, {data.size * 4} elements unpacked) "
             f"is too small for the declared shape {list(dims)} "
             f"({expected_elements} elements required)."
         )
-    result.resize(dims, refcheck=False)
-    return result
+    # Ignore any trailing padding bytes; only the first `needed_bytes` encode
+    # elements covered by the declared shape.
+    if data.size > needed_bytes:
+        data = data[:needed_bytes]
+    result = np.empty([needed_bytes * 4], dtype=data.dtype)
+    if data.dtype.itemsize == 1:
+        # Expand each nibble to two bytes with the same multiply-align trick
+        # used by _pack_2bitx4, then interleave the low/high nibble results.
+        result16 = result.view("<u2")
+        chunk_bytes = 1 << 17
+        multiplier = np.uint16(0x41)
+        pair_mask = np.uint16(0x0303)
+        offset = 0
+        while offset < needed_bytes:
+            count = min(chunk_bytes, needed_bytes - offset)
+            chunk = data[offset : offset + count].astype(np.uint16)
+            low = chunk & np.uint16(0x0F)
+            high = chunk >> 4
+            np.multiply(low, multiplier, out=low)
+            np.bitwise_and(low, pair_mask, out=low)
+            result16[2 * offset : 2 * (offset + count) : 2] = low
+            np.multiply(high, multiplier, out=high)
+            np.bitwise_and(high, pair_mask, out=high)
+            result16[2 * offset + 1 : 2 * (offset + count) : 2] = high
+            offset += count
+    else:
+        result[0::4] = data & 0x03
+        result[1::4] = (data >> 2) & 0x03
+        result[2::4] = (data >> 4) & 0x03
+        result[3::4] = (data >> 6) & 0x03
+    # Trim the final partial group's unused slots before reshaping.
+    return result[:expected_elements].reshape(dims)
 
 
 def _pack_2bitx4(array: np.ndarray) -> npt.NDArray[np.uint8]:
     """Convert a numpy array to flatten, packed int2/uint2. Elements must be in the correct range."""
-    # Create a 1D copy
-    array_flat = array.ravel().view(np.uint8).copy()
-    size = array.size
-    pad_len = size % 4
-    if pad_len:
-        array_flat.resize([size + (4 - pad_len)], refcheck=False)
-    array_flat &= 0x03
-    array_flat[1::4] <<= 2
-    array_flat[2::4] <<= 4
-    array_flat[3::4] <<= 6
-    return array_flat[0::4] | array_flat[1::4] | array_flat[2::4] | array_flat[3::4]
+    flat = array.ravel()
+    if flat.dtype.itemsize != 1:
+        flat = flat.astype(np.uint8)
+    else:
+        flat = flat.view(np.uint8)
+
+    size = flat.size
+    full_groups = size // 4
+    packed = np.empty((size + 3) // 4, dtype=np.uint8)
+
+    if full_groups:
+        # Process bounded chunks so the temporaries stay small even for very
+        # large tensors, while still using word-sized operations.
+        chunk_groups = 1 << 17
+        buffer = np.empty(min(chunk_groups, full_groups), dtype="<u8")
+        multiplier = np.uint64(0x41041)
+        value_mask = np.uint32(0x03030303)
+        byte_mask = np.uint64(0xFF)
+        group_start = 0
+        while group_start < full_groups:
+            group_count = min(chunk_groups, full_groups - group_start)
+            buf = buffer[:group_count]
+            dst = packed[group_start : group_start + group_count]
+            src = flat[group_start * 4 : (group_start + group_count) * 4].view("<u4")
+            # For bytes b0..b3 (each 0..3), multiplying by
+            # 1 + 2^6 + 2^12 + 2^18 and shifting right 18 aligns
+            # b0 | b1 << 2 | b2 << 4 | b3 << 6 in the low byte.
+            np.bitwise_and(src, value_mask, out=buf, casting="unsafe")
+            np.multiply(buf, multiplier, out=buf)
+            np.right_shift(buf, 18, out=buf)
+            np.bitwise_and(buf, byte_mask, out=dst, casting="unsafe")
+            group_start += group_count
+
+    remainder = size % 4
+    if remainder:
+        last_byte = 0
+        base = full_groups * 4
+        for index in range(remainder):
+            last_byte |= (int(flat[base + index]) & 0x03) << (2 * index)
+        packed[full_groups] = last_byte
+
+    return packed
 
 
 def _pack_6bit(values: np.ndarray) -> npt.NDArray[np.uint8]:
