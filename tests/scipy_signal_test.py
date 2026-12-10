@@ -497,5 +497,118 @@ class LaxBackedScipySignalTests(jtu.JaxTestCase):
                             check_dtypes=False)
     self._CompileAndCheck(jsp_fun, args_maker, rtol=tol, atol=tol)
 
+
+class ComplexCorrelationPeakTest(jtu.JaxTestCase):
+
+  def _shifted_pair(self, n=2048, phase=0.7, seed=4):
+    rng = np.random.default_rng(seed)
+    reference = rng.standard_normal(n) + 1j * rng.standard_normal(n)
+    target = np.empty_like(reference)
+    target[:-2] = reference[2:] * np.exp(1j * phase)
+    target[-2:] = 0.0
+    return reference, target
+
+  def test_design_case_long_frames(self):
+    rng = np.random.default_rng(27)
+    n = 72000
+    reference = rng.standard_normal(n) + 1j * rng.standard_normal(n)
+    target = reference[2:] * np.exp(1j * 1.3)
+    reference[900:910] = np.nan
+
+    result = jsp_signal.complex_correlation_peak(
+        reference, target, sample_rate=1000.0, return_correlation=True
+    )
+
+    self.assertEqual(result.status, 'resolved')
+    self.assertEqual(result.lag, 2)
+    self.assertEqual(result.peak_index, len(target) - 1 + 2)
+    self.assertEqual(result.support, n - 2 - 10)
+    self.assertAllClose(result.phase, -1.3, atol=1e-8, rtol=0.0)
+    self.assertAllClose(result.time_delay, 0.002, atol=0.0, rtol=0.0)
+    self.assertAllClose(result.coherence, 1.0, atol=1e-10, rtol=0.0)
+    self.assertEqual(result.correlation.shape, (n + len(target) - 1,))
+
+  def test_unit_scale_channel_swap_and_edges(self):
+    reference, target = self._shifted_pair()
+    baseline = jsp_signal.complex_correlation_peak(reference, target)
+    self.assertEqual(baseline.lag, 2)
+    self.assertEqual(baseline.support, len(reference) - 2)
+    self.assertAllClose(baseline.phase, -0.7, atol=1e-8, rtol=0.0)
+
+    for scale in (1e-170, 1e-150, 1e-3, 1.0, 1e3, 1e150):
+      scaled = jsp_signal.complex_correlation_peak(
+          reference * scale, target * scale
+      )
+      self.assertEqual(scaled.lag, 2, msg=scale)
+      self.assertEqual(scaled.support, len(reference) - 2, msg=scale)
+      self.assertAllClose(scaled.phase, -0.7, atol=1e-8, rtol=0.0)
+
+    modified_edge = target.copy()
+    modified_edge[-2:] = [0.8 + 0.3j, -0.6 - 0.2j]
+    edge_result = jsp_signal.complex_correlation_peak(reference, modified_edge)
+    self.assertEqual(edge_result.lag, baseline.lag)
+    self.assertEqual(edge_result.support, baseline.support)
+    self.assertAllClose(edge_result.phase, baseline.phase, atol=1e-12, rtol=0.0)
+
+    nan_edge = target.copy()
+    nan_edge[-2:] = np.nan + 1j * np.nan
+    nan_edge_result = jsp_signal.complex_correlation_peak(reference, nan_edge)
+    self.assertEqual(nan_edge_result.lag, baseline.lag)
+    self.assertEqual(nan_edge_result.support, baseline.support)
+    self.assertAllClose(
+        nan_edge_result.phase, baseline.phase, atol=1e-8, rtol=0.0
+    )
+
+    swapped = jsp_signal.complex_correlation_peak(target, reference)
+    self.assertEqual(swapped.lag, -2)
+    self.assertAllClose(swapped.phase, 0.7, atol=1e-8, rtol=0.0)
+
+  def test_zero_support_zero_correlation_and_tiny_peak(self):
+    missing = jsp_signal.complex_correlation_peak(
+        np.full(32, np.nan + 1j * np.nan),
+        np.full(32, np.nan + 1j * np.nan),
+    )
+    self.assertEqual(missing.status, 'zero_support')
+    self.assertEqual(missing.support, 0)
+    self.assertTrue(np.isnan(missing.phase))
+
+    zero_correlation = jsp_signal.complex_correlation_peak(
+        np.zeros(64, dtype=np.complex128),
+        np.ones(64, dtype=np.complex128),
+    )
+    self.assertEqual(zero_correlation.status, 'zero_correlation')
+    self.assertEqual(zero_correlation.support, 64)
+    self.assertTrue(np.isnan(zero_correlation.phase))
+
+    tiny_phase = 1e-12 * np.exp(1j * 1.3)
+    tiny = jsp_signal.complex_correlation_peak(
+        np.ones(128, dtype=np.complex128),
+        np.full(128, tiny_phase, dtype=np.complex128),
+    )
+    self.assertEqual(tiny.status, 'resolved')
+    self.assertGreater(tiny.magnitude, 0.0)
+    self.assertAllClose(tiny.phase, -1.3, atol=1e-8, rtol=0.0)
+    self.assertAllClose(tiny.coherence, 1.0, atol=1e-12, rtol=0.0)
+
+  def test_calibrate_channels_layout(self):
+    reference, target = self._shifted_pair(n=256, seed=5)
+    channels = np.stack([reference, target])
+    calibration = jsp_signal.calibrate_channels(channels, reference=0)
+    self.assertEqual(calibration.reference_channel, 0)
+    self.assertEqual(calibration.time_axis, 1)
+    self.assertEqual(
+        [peak.lag for peak in calibration.peaks], [0, 2]
+    )
+    self.assertAllClose(
+        calibration.peaks[1].phase, -0.7, atol=1e-8, rtol=0.0
+    )
+
+    transposed = jsp_signal.calibrate_channels(channels.T, reference=0, axis=0)
+    self.assertEqual(transposed.time_axis, 0)
+    self.assertEqual(
+        [peak.lag for peak in transposed.peaks], [0, 2]
+    )
+
+
 if __name__ == "__main__":
     absltest.main(testLoader=jtu.JaxTestLoader())

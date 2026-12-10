@@ -42,6 +42,11 @@ When releasing, please add the new-release-boilerplate to docs/pallas/CHANGELOG.
   * Added {func}`jax.scipy.special.betaincinv`, the inverse of the regularized
     incomplete beta function in its last argument, with gradients with respect
     to that argument only, like {func}`jax.scipy.special.betainc`.
+  * Added {func}`jax.scipy.signal.complex_correlation_peak` and
+    {func}`jax.scipy.signal.calibrate_channels` for scale-invariant complex
+    correlation peak and phase calibration. The APIs report the SciPy-compatible
+    lag coordinate, jointly finite support, coherence, and separate
+    zero-support and zero-correlation statuses.
 * Breaking changes
   * JAX now requires ml_dtypes version 0.7.0 or newer.
 * Deprecations

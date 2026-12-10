@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 import math
 import operator
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 import warnings
 
 import numpy as np
@@ -386,6 +386,229 @@ def correlate(in1: Array, in2: Array, mode: ModeString = 'full', method: str = '
     Array([13., 15., 11.], dtype=float32)
   """
   return convolve(in1, jnp.flip(in2.conj()), mode, precision=precision, method=method)
+
+
+class ComplexCorrelationPeak(NamedTuple):
+  """Peak location and phase for a full complex cross-correlation.
+
+  lag uses the same coordinate as jax.scipy.signal.correlate:
+  peak_index - in2.shape[0] + 1. For lag >= 0, in1[lag:] is aligned with
+  in2; for lag < 0, in1 is aligned with in2[-lag:]. The phase is the phase
+  of the masked overlap dot product vdot(in2_overlap, in1_overlap), matching
+  the convention used by correlate.
+  """
+
+  lag: int | None
+  time_delay: float | None
+  peak_index: int | None
+  phase: float
+  peak_value: complex
+  magnitude: float
+  coherence: float
+  support: int
+  status: str
+  correlation: Array | None = None
+
+
+class ChannelCorrelationCalibration(NamedTuple):
+  """Per-channel correlation peaks against one reference channel."""
+
+  reference_channel: int | None
+  time_axis: int
+  peaks: tuple[ComplexCorrelationPeak, ...]
+
+
+def _finite_scale(values: np.ndarray, finite: np.ndarray) -> float:
+  if not np.any(finite):
+    return 1.0
+  magnitudes = np.abs(values[finite])
+  peak = float(np.max(magnitudes))
+  if not np.isfinite(peak) or peak == 0.0:
+    return 1.0
+  relative_rms = math.sqrt(float(np.mean((magnitudes / peak) ** 2)))
+  scale = peak * relative_rms
+  return scale if np.isfinite(scale) and scale > 0.0 else 1.0
+
+
+def _overlap_slices(left_size: int, right_size: int, lag: int):
+  if lag >= 0:
+    left_start = lag
+    left_end = min(left_size, lag + right_size)
+    right_start = 0
+    right_end = left_end - left_start
+  else:
+    shift = -lag
+    left_start = 0
+    left_end = min(left_size, right_size - shift)
+    right_start = shift
+    right_end = shift + left_end
+  return slice(left_start, left_end), slice(right_start, right_end)
+
+
+def complex_correlation_peak(
+    in1: ArrayLike,
+    in2: ArrayLike,
+    *,
+    sample_rate: float | None = None,
+    return_correlation: bool = False,
+) -> ComplexCorrelationPeak:
+  """Locate a correlation peak and estimate its complex phase robustly.
+
+  The FFT is used only to find the integer lag. Scale normalization makes
+  the lag and phase invariant to multiplying both inputs by a positive unit
+  scale. Non-finite samples are excluded from the overlap used for the
+  reported phase and support count; replacing them with zero before the FFT
+  prevents one invalid sample from making every FFT bin non-finite.
+
+  The result status is one of resolved, zero_correlation, or zero_support.
+  resolved means at least one jointly finite overlap sample and a nonzero
+  peak complex value; very small but nonzero peaks remain resolved.
+  zero_correlation means the overlap has support but its correlation is
+  exactly zero, so its phase is undefined. zero_support means the selected
+  coordinate has no jointly finite samples.
+
+  Args:
+    in1: First one-dimensional real or complex signal.
+    in2: Second one-dimensional real or complex signal.
+    sample_rate: Optional samples per second. When supplied, time_delay is
+      lag / sample_rate.
+    return_correlation: If true, include the scale-normalized full FFT
+      correlation array in correlation.
+  """
+  check_arraylike('complex_correlation_peak', in1, in2)
+  left = np.asarray(in1)
+  right = np.asarray(in2)
+  if left.ndim != 1 or right.ndim != 1:
+    raise ValueError('in1 and in2 must be one-dimensional signals')
+  if left.size == 0 or right.size == 0:
+    raise ValueError('in1 and in2 must be non-empty')
+  if sample_rate is not None and sample_rate <= 0:
+    raise ValueError('sample_rate must be positive')
+
+  left_finite = np.isfinite(left)
+  right_finite = np.isfinite(right)
+  left_scale = _finite_scale(left, left_finite)
+  right_scale = _finite_scale(right, right_finite)
+  left_all_finite = bool(np.all(left_finite))
+  right_all_finite = bool(np.all(right_finite))
+  if left_all_finite:
+    left_normalized = left / left_scale
+  else:
+    left_normalized = np.where(left_finite, left, 0.0) / left_scale
+  if right_all_finite:
+    right_normalized = right / right_scale
+  else:
+    right_normalized = np.where(right_finite, right, 0.0) / right_scale
+
+  full_correlation = correlate(
+      jnp.asarray(left_normalized),
+      jnp.asarray(right_normalized),
+      mode='full',
+      method='fft',
+  )
+  correlation_np = np.asarray(full_correlation)
+  peak_index = int(np.argmax(np.abs(correlation_np)))
+  if correlation_np[peak_index] == 0:
+    peak_index = right.shape[0] - 1
+  lag = peak_index - (right.shape[0] - 1)
+
+  left_slice, right_slice = _overlap_slices(
+      left.shape[0], right.shape[0], lag
+  )
+  if left_all_finite and right_all_finite:
+    support = int(left_slice.stop - left_slice.start)
+    left_terms = left_normalized[left_slice]
+    right_terms = right_normalized[right_slice]
+  else:
+    both_finite = left_finite[left_slice] & right_finite[right_slice]
+    support = int(np.count_nonzero(both_finite))
+    left_terms = left_normalized[left_slice][both_finite]
+    right_terms = right_normalized[right_slice][both_finite]
+
+  phase = float('nan')
+  peak_value = 0j
+  magnitude = 0.0
+  coherence = 0.0
+  status = 'zero_support'
+
+  if support:
+    peak_value = complex(np.vdot(right_terms, left_terms))
+    magnitude = abs(peak_value)
+    left_energy = float(np.real(np.vdot(left_terms, left_terms)))
+    right_energy = float(np.real(np.vdot(right_terms, right_terms)))
+    energy_product = math.sqrt(left_energy * right_energy)
+    if energy_product > 0.0:
+      coherence = magnitude / energy_product
+    if magnitude > 0.0 and np.isfinite(magnitude):
+      phase = float(np.angle(peak_value))
+      status = 'resolved'
+    else:
+      status = 'zero_correlation'
+
+  time_delay = None
+  if sample_rate is not None:
+    time_delay = float(lag / sample_rate)
+
+  return ComplexCorrelationPeak(
+      lag=lag,
+      time_delay=time_delay,
+      peak_index=peak_index,
+      phase=phase,
+      peak_value=peak_value,
+      magnitude=magnitude,
+      coherence=coherence,
+      support=support,
+      status=status,
+      correlation=full_correlation if return_correlation else None,
+  )
+
+
+def calibrate_channels(
+    signals: ArrayLike,
+    reference: int | ArrayLike = 0,
+    *,
+    axis: int = -1,
+    sample_rate: float | None = None,
+) -> ChannelCorrelationCalibration:
+  """Calibrate every channel in a channels-by-samples array.
+
+  The time axis defaults to the last axis. Use axis=0 for a samples-by-
+  channels array. reference may be an integer channel index or a separate
+  one-dimensional reference signal.
+  """
+  check_arraylike('calibrate_channels', signals)
+  signal_array = np.asarray(signals)
+  if signal_array.ndim < 2:
+    raise ValueError('signals must have a channel axis and a time axis')
+  time_axis = canonicalize_axis(axis, signal_array.ndim)
+  channels_last = np.moveaxis(signal_array, time_axis, -1)
+  if channels_last.ndim != 2:
+    raise ValueError(
+        'signals must contain exactly one channel axis and one time axis'
+    )
+
+  if isinstance(reference, (int, np.integer)):
+    reference_channel = int(reference)
+    if not 0 <= reference_channel < channels_last.shape[0]:
+      raise IndexError('reference channel index is out of range')
+    reference_signal = channels_last[reference_channel]
+  else:
+    reference_channel = None
+    reference_signal = np.asarray(reference)
+
+  peaks = tuple(
+      complex_correlation_peak(
+          reference_signal,
+          channel,
+          sample_rate=sample_rate,
+      )
+      for channel in channels_last
+  )
+  return ChannelCorrelationCalibration(
+      reference_channel=reference_channel,
+      time_axis=time_axis,
+      peaks=peaks,
+  )
 
 
 def correlate2d(in1: Array, in2: Array, mode: ModeString = 'full', boundary: str = 'fill',

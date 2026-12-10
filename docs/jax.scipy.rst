@@ -128,6 +128,10 @@ jax.scipy.signal
    convolve2d
    correlate
    correlate2d
+   complex_correlation_peak
+   calibrate_channels
+   ComplexCorrelationPeak
+   ChannelCorrelationCalibration
    csd
    detrend
    istft
