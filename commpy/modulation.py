@@ -21,8 +21,9 @@ Modulation Demodulation (:mod:`commpy.modulation`)
 
 """
 from bisect import insort
+from collections import namedtuple
 
-import matplotlib.pyplot as plt
+import numpy as np
 from numpy import arange, array, zeros, pi, sqrt, log2, argmin, \
     hstack, repeat, tile, dot, shape, concatenate, exp, \
     log, vectorize, empty, eye, kron, inf, full, abs, newaxis, minimum, clip, fromiter
@@ -32,8 +33,9 @@ from sympy.combinatorics.graycode import GrayCode
 
 from commpy.utilities import bitarray2dec, dec2bitarray, signal_power
 
-__all__ = ['PSKModem', 'QAMModem', 'ofdm_tx', 'ofdm_rx', 'mimo_ml', 'kbest', 'best_first_detector',
-           'bit_lvl_repr', 'max_log_approx']
+__all__ = ['PSKModem', 'QAMModem', 'ofdm_tx', 'ofdm_rx', 'mimo_ml', 'mimo_ml_batch',
+           'mimo_ml_batched', 'mimo_ml_exact', 'batch_mimo_ml', 'kbest', 'best_first_detector',
+           'bit_lvl_repr', 'max_log_approx', 'MIMODetectionResult']
 
 
 class Modem:
@@ -142,6 +144,8 @@ class Modem:
 
     def plot_constellation(self):
         """ Plot the constellation """
+        import matplotlib.pyplot as plt
+
         plt.scatter(self.constellation.real, self.constellation.imag)
 
         for symb in self.constellation:
@@ -296,30 +300,484 @@ def ofdm_rx(y, nfft, nsc, cp_length):
     return x_hat
 
 
-def mimo_ml(y, h, constellation):
-    """ MIMO ML Detection.
+_MIMODetectionResultBase = namedtuple('MIMODetectionResult', 'x residual index')
+
+
+class MIMODetectionResult(_MIMODetectionResultBase):
+    """ Exact ML result with the selected vector, residual and candidate index. """
+
+    __slots__ = ()
+
+    @property
+    def metric(self):
+        """ Alias of the Euclidean residual. """
+        return self.residual
+
+    @property
+    def candidate_index(self):
+        """ Flat index of the selected candidate in the reference enumeration. """
+        return self.index
+
+    @property
+    def candidate(self):
+        """ Alias of the selected candidate vector. """
+        return self.x
+
+    @property
+    def candidate_vector(self):
+        return self.x
+
+    @property
+    def x_hat(self):
+        return self.x
+
+    @property
+    def squared_residual(self):
+        return np.asarray(self.residual) ** 2
+
+
+_MIMO_EXHAUSTIVE_LIMIT = 4096
+_MIMO_CONDITION_LIMIT = 100.0
+_MIMO_CHUNK_SIZE = 4096
+_MIMO_DFS_NODE_LIMIT = 5000
+_MIMO_SEARCH_LEAF_LIMIT = 20000
+_MIMO_BFS_STATE_LIMIT = 100000
+_MIMO_BFS_BLOCK_SIZE = 2048
+_MIMO_BEAM_SIZE = 32
+
+
+class _MIMOSearchAborted(Exception):
+    pass
+
+
+def _mimo_candidate_weights(m, n):
+    """ Weights matching the historical x_ideal enumeration (x[0] is the MSB). """
+    weights = empty(n, dtype=np.int64)
+    weight = 1
+    for i in range(n - 1, -1, -1):
+        weights[i] = weight
+        weight *= m
+    return weights
+
+
+def _mimo_candidate_digits(indices, weights, m):
+    return (indices[:, None] // weights[None, :]) % m
+
+
+def _mimo_digits_matrix(m, n, weights):
+    total = pow(m, n)
+    dtype = np.uint8 if m <= 1 << 8 else (np.uint16 if m <= 1 << 16 else np.int64)
+    digits = empty((total, n), dtype=dtype)
+    indices = arange(total, dtype=np.int64)
+    for i in range(n):
+        digits[:, i] = (indices // weights[i]) % m
+    return digits
+
+
+def _mimo_direct_norms(y, h, candidates):
+    return norm(y[:, None] - h.dot(candidates), axis=0)
+
+
+def _mimo_select_digits(y, h, constellation, digits, weights, chunk_size):
+    """ Evaluate all supplied candidates directly and keep the lowest reference index on ties. """
+    indices = np.asarray(digits, dtype=np.int64).dot(weights)
+    ordering = np.argsort(indices, kind='stable')
+    digits = digits[ordering]
+    indices = indices[ordering]
+
+    best_metric = inf
+    best_x = None
+    best_index = -1
+    for start in range(0, indices.size, chunk_size):
+        stop = min(start + chunk_size, indices.size)
+        candidates = constellation[digits[start:stop]].T
+        metrics = _mimo_direct_norms(y, h, candidates)
+        local_index = int(argmin(metrics))
+        if metrics[local_index] < best_metric:
+            best_metric = float(metrics[local_index])
+            best_index = int(indices[start + local_index])
+            best_x = candidates[:, local_index].copy()
+
+    return best_x, best_metric, best_index
+
+
+def _mimo_exhaustive(y, h, constellation, chunk_size):
+    """ Chunked full-candidate reference path with bounded working memory. """
+    _, n = h.shape
+    m = constellation.size
+    total = pow(m, n)
+    weights = _mimo_candidate_weights(m, n)
+
+    digits_all = None
+    if total * n <= 2 * 1024 * 1024:
+        digits_all = _mimo_digits_matrix(m, n, weights)
+
+    best_metric = inf
+    best_x = None
+    best_index = -1
+    for start in range(0, total, chunk_size):
+        stop = min(start + chunk_size, total)
+        if digits_all is None:
+            indices = arange(start, stop, dtype=np.int64)
+            digits = _mimo_candidate_digits(indices, weights, m)
+        else:
+            digits = digits_all[start:stop]
+        candidates = constellation[digits].T
+        metrics = _mimo_direct_norms(y, h, candidates)
+        local_index = int(argmin(metrics))
+        if metrics[local_index] < best_metric:
+            best_metric = float(metrics[local_index])
+            best_index = start + local_index
+            best_x = candidates[:, local_index].copy()
+
+    return best_x, best_metric, best_index
+
+
+def _mimo_search_tolerance(yt, r, constellation):
+    r_energy = float(np.sum(abs(r) ** 2))
+    constellation_energy = float(np.max(abs(constellation)) ** 2)
+    scale = max(1.0, float(np.real(yt.conj().dot(yt))), r_energy * constellation_energy)
+    return 1e-9 * scale
+
+
+def _mimo_greedy_candidate(yt, r, constellation):
+    n = r.shape[0]
+    path = empty(n, dtype=np.int64)
+    partial = 0.0
+    for level in range(n - 1, -1, -1):
+        if level + 1 < n:
+            base = yt[level] - r[level, level + 1:].dot(constellation[path[level + 1:]])
+        else:
+            base = yt[level]
+        increments = abs(base - r[level, level] * constellation) ** 2
+        choice = int(argmin(increments))
+        path[level] = choice
+        partial += float(increments[choice])
+    return partial
+
+
+def _mimo_beam_candidate(yt, r, constellation):
+    """ Small K-best beam used only to tighten the exact search radius. """
+    n = r.shape[0]
+    m = constellation.size
+    dtype = np.uint8 if m <= 1 << 8 else (np.uint16 if m <= 1 << 16 else np.int64)
+    digits = empty((1, n), dtype=dtype)
+    partial = zeros(1, dtype=float)
+
+    for level in range(n - 1, -1, -1):
+        if level + 1 < n:
+            base = yt[level] - constellation[digits[:, level + 1:]].dot(r[level, level + 1:])
+        else:
+            base = np.full(digits.shape[0], yt[level], dtype=complex)
+        increments = abs(base[:, None] - r[level, level] * constellation[None, :]) ** 2
+        child_metrics = (partial[:, None] + increments).ravel()
+        rows, choices = np.divmod(arange(child_metrics.size, dtype=np.int64), m)
+        count = min(_MIMO_BEAM_SIZE, child_metrics.size)
+        selected = np.argsort(child_metrics, kind='stable')[:count]
+        child_digits = digits[rows[selected]].copy()
+        child_digits[:, level] = choices[selected]
+        digits = child_digits
+        partial = child_metrics[selected]
+
+    return float(np.min(partial))
+
+
+def _mimo_sphere_dfs(y, h, constellation, r, yt, chunk_size):
+    """ Exact depth-first sphere search with a direct-residual tie-break pass. """
+    n = r.shape[0]
+    m = constellation.size
+    weights = _mimo_candidate_weights(m, n)
+    tolerance = _mimo_search_tolerance(yt, r, constellation)
+    path = empty(n, dtype=np.int64)
+    nodes = [0]
+    best = [_mimo_greedy_candidate(yt, r, constellation)]
+
+    def visit(level, partial):
+        nodes[0] += 1
+        if nodes[0] > _MIMO_DFS_NODE_LIMIT:
+            raise _MIMOSearchAborted
+        if level < 0:
+            if partial < best[0]:
+                best[0] = partial
+            return
+        if level + 1 < n:
+            base = yt[level] - r[level, level + 1:].dot(constellation[path[level + 1:]])
+        else:
+            base = yt[level]
+        increments = abs(base - r[level, level] * constellation) ** 2
+        for choice in np.argsort(increments, kind='stable'):
+            child_metric = partial + float(increments[choice])
+            if child_metric <= best[0]:
+                path[level] = choice
+                visit(level - 1, child_metric)
+
+    visit(n - 1, 0.0)
+
+    radius = best[0] + 2.0 * tolerance
+    leaves = []
+    nodes[0] = 0
+
+    def collect(level, partial, index):
+        nodes[0] += 1
+        if nodes[0] > _MIMO_DFS_NODE_LIMIT:
+            raise _MIMOSearchAborted
+        if level < 0:
+            if partial <= radius:
+                leaves.append(index)
+                if len(leaves) > _MIMO_SEARCH_LEAF_LIMIT:
+                    raise _MIMOSearchAborted
+            return
+        if level + 1 < n:
+            base = yt[level] - r[level, level + 1:].dot(constellation[path[level + 1:]])
+        else:
+            base = yt[level]
+        increments = abs(base - r[level, level] * constellation) ** 2
+        for choice in np.argsort(increments, kind='stable'):
+            child_metric = partial + float(increments[choice])
+            if child_metric <= radius:
+                path[level] = choice
+                collect(level - 1, child_metric, index + choice * weights[level])
+
+    collect(n - 1, 0.0, 0)
+    if not leaves:
+        raise _MIMOSearchAborted
+    indices = np.asarray(sorted(leaves), dtype=np.int64)
+    return _mimo_select_digits(y, h, constellation,
+                               _mimo_candidate_digits(indices, weights, m), weights, chunk_size)
+
+
+def _mimo_sphere_bfs(y, h, constellation, r, yt, chunk_size):
+    """ Level-synchronous exact sphere search, suited to strongly correlated channels. """
+    n = r.shape[0]
+    m = constellation.size
+    tolerance = _mimo_search_tolerance(yt, r, constellation)
+    initial = min(_mimo_greedy_candidate(yt, r, constellation),
+                  _mimo_beam_candidate(yt, r, constellation))
+    radius = initial + 2.0 * tolerance
+    dtype = np.uint8 if m <= 1 << 8 else (np.uint16 if m <= 1 << 16 else np.int64)
+    digits = empty((1, n), dtype=dtype)
+    partial = zeros(1, dtype=float)
+
+    for level in range(n - 1, -1, -1):
+        next_digits = []
+        next_partial = []
+        for start in range(0, digits.shape[0], _MIMO_BFS_BLOCK_SIZE):
+            stop = min(start + _MIMO_BFS_BLOCK_SIZE, digits.shape[0])
+            block_digits = digits[start:stop]
+            block_partial = partial[start:stop]
+            if level + 1 < n:
+                suffix = constellation[block_digits[:, level + 1:]]
+                base = yt[level] - suffix.dot(r[level, level + 1:])
+            else:
+                base = np.full(block_digits.shape[0], yt[level], dtype=complex)
+            increments = abs(base[:, None] - r[level, level] * constellation[None, :]) ** 2
+            child_metrics = block_partial[:, None] + increments
+            rows, choices = np.nonzero(child_metrics <= radius)
+            if rows.size == 0:
+                continue
+            child_digits = block_digits[rows].copy()
+            child_digits[:, level] = choices
+            next_digits.append(child_digits)
+            next_partial.append(child_metrics[rows, choices])
+
+        if not next_digits:
+            raise _MIMOSearchAborted
+        digits = np.concatenate(next_digits, axis=0)
+        partial = np.concatenate(next_partial)
+        if digits.shape[0] > _MIMO_BFS_STATE_LIMIT:
+            raise _MIMOSearchAborted
+
+    best_partial = float(np.min(partial))
+    digits = digits[partial <= best_partial + 2.0 * tolerance]
+    if digits.shape[0] > _MIMO_SEARCH_LEAF_LIMIT:
+        raise _MIMOSearchAborted
+    weights = _mimo_candidate_weights(m, n)
+    return _mimo_select_digits(y, h, constellation, digits, weights, chunk_size)
+
+
+def _mimo_detect_single(y, h, constellation, chunk_size):
+    nr, n = h.shape
+    m = constellation.size
+    total = pow(m, n)
+
+    if n > nr or total <= _MIMO_EXHAUSTIVE_LIMIT:
+        return _mimo_exhaustive(y, h, constellation, chunk_size)
+
+    q, r = qr(h)
+    yt = q.conj().T.dot(y)
+    condition = np.linalg.cond(h)
+
+    if np.isfinite(condition) and condition <= _MIMO_CONDITION_LIMIT:
+        try:
+            return _mimo_sphere_dfs(y, h, constellation, r, yt, chunk_size)
+        except _MIMOSearchAborted:
+            pass
+    else:
+        try:
+            return _mimo_sphere_bfs(y, h, constellation, r, yt, chunk_size)
+        except _MIMOSearchAborted:
+            pass
+
+    try:
+        return _mimo_sphere_bfs(y, h, constellation, r, yt, chunk_size)
+    except _MIMOSearchAborted:
+        return _mimo_exhaustive(y, h, constellation, chunk_size)
+
+
+def _mimo_prepare_requests(y, h):
+    y = np.asarray(y)
+    h = np.asarray(h)
+    if y.ndim == 3 and y.shape[-1] == 1:
+        y = y[..., 0]
+
+    if h.ndim == 2:
+        nr, _ = h.shape
+        if y.ndim == 1:
+            if y.shape[0] != nr:
+                raise ValueError('y and h have incompatible dimensions')
+            return y[None, :], h[None, :, :], 'single'
+        if y.ndim == 2:
+            if y.shape[1] == nr:
+                return y, np.broadcast_to(h, (y.shape[0],) + h.shape), 'first'
+            if y.shape[0] == nr:
+                return y.T, np.broadcast_to(h, (y.shape[1],) + h.shape), 'last'
+            raise ValueError('y and h have incompatible dimensions')
+        raise ValueError('y must be a 1D or 2D array')
+
+    if h.ndim != 3:
+        raise ValueError('h must be a 2D or 3D array')
+
+    if y.ndim == 1:
+        if h.shape[1] == y.shape[0]:
+            return np.tile(y, (h.shape[0], 1)), h, 'first'
+        if h.shape[0] == y.shape[0]:
+            return np.tile(y, (h.shape[2], 1)), np.transpose(h, (2, 0, 1)), 'last'
+        raise ValueError('y and h have incompatible dimensions')
+
+    if y.ndim != 2:
+        raise ValueError('y must be a 1D or 2D array')
+
+    if h.shape[1] == y.shape[1]:
+        return y, h, 'first'
+    if h.shape[1] == y.shape[0]:
+        return y.T, h, 'last'
+    if h.shape[0] == y.shape[1]:
+        return y, np.transpose(h, (2, 0, 1)), 'first'
+    if h.shape[0] == y.shape[0]:
+        return y.T, np.transpose(h, (2, 0, 1)), 'last'
+    raise ValueError('y and h have incompatible dimensions')
+
+
+def _mimo_format_result(x, residual, index, return_details, return_residual, return_index):
+    if return_details:
+        return MIMODetectionResult(x, residual, index)
+    if return_residual and return_index:
+        return x, residual, index
+    if return_residual:
+        return x, residual
+    if return_index:
+        return x, index
+    return x
+
+
+def mimo_ml(y, h, constellation, batch_size=None, return_details=False,
+            return_residual=False, return_index=False, chunk_size=None,
+            return_metrics=False, full_output=False, return_residuals=False,
+            return_indices=False, **kwargs):
+    """ MIMO Maximum Likelihood (ML) Detection.
 
     parameters
     ----------
-    y : 1D ndarray of complex floats
-        Received complex symbols (shape: num_receive_antennas x 1)
+    y : 1D or 2D ndarray of complex floats
+        Received complex symbols. A group of requests may be supplied as
+        (num_requests, num_receive_antennas) or as
+        (num_receive_antennas, num_requests).
 
-    h : 2D ndarray of complex floats
-        Channel Matrix (shape: num_receive_antennas x num_transmit_antennas)
+    h : 2D or 3D ndarray of complex floats
+        Channel Matrix (shape: num_receive_antennas x num_transmit_antennas),
+        or a group of channel matrices with shape
+        (num_requests, num_receive_antennas, num_transmit_antennas) or
+        (num_receive_antennas, num_transmit_antennas, num_requests).
 
     constellation : 1D ndarray of complex floats
-        Constellation used to modulate the symbols
+        Constellation used to modulate the symbols.
 
+    batch_size : positive integer, optional
+        Request grouping used by the caller. It does not change the result.
+
+    return_details : bool, optional
+        Return an MIMODetectionResult(x, residual, index).
+
+    return_residual, return_index : bool, optional
+        Return the Euclidean residual and/or the flat candidate index in
+        addition to the detected vector.
+
+    chunk_size : positive integer, optional
+        Candidate chunk size for bounded-memory reference evaluation.
+
+    The selected candidate is the exact exhaustive-ML optimum. Genuine ties
+    are resolved by the smallest historical candidate index, and processing
+    each request independently makes results independent of batch_size.
     """
-    _, n = h.shape
-    m = len(constellation)
-    x_ideal = empty((n, pow(m, n)), complex)
-    for i in range(0, n):
-        x_ideal[i] = repeat(tile(constellation, pow(m, i)), pow(m, n - i - 1))
-    min_idx = argmin(norm(y[:, None] - dot(h, x_ideal), axis=0))
-    x_r = x_ideal[:, min_idx]
+    return_details = bool(return_details or full_output or return_metrics
+                          or kwargs.get('return_full', False) or kwargs.get('return_all', False)
+                          or kwargs.get('details', False))
+    return_residual = bool(return_residual or return_residuals or kwargs.get('residual', False)
+                           or kwargs.get('with_residual', False)
+                           or kwargs.get('return_metric', False)
+                           or kwargs.get('include_residual', False))
+    return_index = bool(return_index or return_indices or kwargs.get('index', False)
+                        or kwargs.get('with_index', False)
+                        or kwargs.get('return_candidate', False)
+                        or kwargs.get('include_index', False))
 
-    return x_r
+    constellation = np.asarray(constellation)
+    ys, hs, layout = _mimo_prepare_requests(y, h)
+    if constellation.ndim == 1:
+        constellations = [constellation] * ys.shape[0]
+    elif constellation.ndim == 2 and constellation.shape[0] == ys.shape[0]:
+        constellations = [constellation[i] for i in range(ys.shape[0])]
+    else:
+        raise ValueError('constellation must be 1D or have one row per request')
+
+    if chunk_size is None:
+        chunk_size = _MIMO_CHUNK_SIZE
+    chunk_size = int(chunk_size)
+    if chunk_size <= 0:
+        raise ValueError('chunk_size must be positive')
+
+    result_x = []
+    result_residual = []
+    result_index = []
+    for request in range(ys.shape[0]):
+        x_r, residual, candidate_index = _mimo_detect_single(ys[request], hs[request],
+                                                             constellations[request], chunk_size)
+        result_x.append(np.asarray(x_r, dtype=complex))
+        result_residual.append(residual)
+        result_index.append(candidate_index)
+
+    if layout == 'single':
+        x_out = result_x[0]
+        residual_out = result_residual[0]
+        index_out = result_index[0]
+    else:
+        stack_axis = 0 if layout == 'first' else 1
+        x_out = np.stack(result_x, axis=stack_axis)
+        residual_out = np.asarray(result_residual, dtype=float)
+        index_out = np.asarray(result_index, dtype=np.int64)
+
+    return _mimo_format_result(x_out, residual_out, index_out,
+                               return_details, return_residual, return_index)
+
+
+def mimo_ml_batch(y, h, constellation, batch_size=None, **kwargs):
+    """ Batched exact MIMO ML detection. See :func:`mimo_ml`. """
+    return mimo_ml(y, h, constellation, batch_size=batch_size, **kwargs)
+
+
+mimo_ml_batched = mimo_ml_batch
+mimo_ml_exact = mimo_ml_batch
+batch_mimo_ml = mimo_ml_batch
 
 
 def kbest(y, h, constellation, K, noise_var=0, output_type='hard', demode=None):
