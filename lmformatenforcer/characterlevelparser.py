@@ -35,6 +35,16 @@ class CharacterLevelParserConfig:
                                                        DEFAULT_MAX_JSON_ARRAY_LENGTH)
     """What is the maximum json array length if not specified by the schema. Helps the LLM
     avoid infinite loops."""
+    mode: Optional[str] = None
+    """Optional tool/object mode used to apply JSON Schema readOnly / writeOnly annotations.
+    Use 'read' (or 'response') to reject writeOnly properties, and 'write' (or 'request') to
+    reject readOnly properties. The default (None) leaves annotations unenforced."""
+    tool_mode: Optional[str] = None
+    """Alias for mode, for callers that configure a tool read/write mode."""
+    read_only: Optional[bool] = None
+    """When true, behave as mode='read' (response shape)."""
+    write_only: Optional[bool] = None
+    """When true, behave as mode='write' (request shape)."""
 
 
 class CharacterLevelParser(abc.ABC):
@@ -188,5 +198,3 @@ class SequenceParser(CharacterLevelParser):
         if all(key is not None for key in all_cache_keys):
             return ('sequence', all_cache_keys)
         return None
-
-

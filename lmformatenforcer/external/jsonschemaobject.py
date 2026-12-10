@@ -224,6 +224,7 @@ class JsonSchemaObject(BaseModel):
     anyOf: List[JsonSchemaObject] = []
     allOf: List[JsonSchemaObject] = []
     enum: List[Any] = []
+    readOnly: Optional[bool] = None
     writeOnly: Optional[bool] = None
     properties: Optional[Dict[str, Union[JsonSchemaObject, bool]]] = None
     required: List[str] = []
