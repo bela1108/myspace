@@ -577,7 +577,54 @@ class EvalFactor(object):
 
         return len(pass_bins)
 
+    def _record_data_bindings(self, state, data):
+        # Remember which names came from the data and how long the training
+        # data was.  A serialized DesignInfo must not drag a whole training
+        # column along with it, but small parameters that happen to be passed
+        # in the data dict (for example `C(a, Poly(scores))`) may still be
+        # needed at prediction time.  The actual filtering happens when the
+        # factor state is serialized.
+        if getattr(self, "_frozen", False) or not hasattr(data, "keys"):
+            return
+        try:
+            data_keys = set(data.keys())
+        except (TypeError, ValueError):
+            return
+        if not data_keys:
+            return
+        state.setdefault("_data_keys", set()).update(data_keys)
+        num_rows = None
+        shape = getattr(data, "shape", None)
+        if shape is not None and len(shape) >= 1:
+            try:
+                num_rows = int(shape[0])
+            except (TypeError, ValueError):
+                num_rows = None
+        if num_rows is None and hasattr(data, "values"):
+            lengths = []
+            try:
+                values = data.values()
+            except TypeError:
+                values = []
+            for value in values:
+                try:
+                    lengths.append(len(value))
+                except TypeError:
+                    pass
+            if lengths:
+                num_rows = max(lengths)
+        if num_rows is None:
+            try:
+                num_rows = len(data)
+            except TypeError:
+                num_rows = None
+        if num_rows is not None:
+            previous = state.get("_max_data_rows")
+            if previous is None or num_rows > previous:
+                state["_max_data_rows"] = num_rows
+
     def _eval(self, code, memorize_state, data):
+        self._record_data_bindings(memorize_state, data)
         inner_namespace = VarLookupDict([data, memorize_state["transforms"]])
         return call_and_wrap_exc(
             "Error evaluating factor",

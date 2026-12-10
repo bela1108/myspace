@@ -263,6 +263,297 @@ def test_SubtermInfo():
     pytest.raises(ValueError, SubtermInfo, ["a", "x"], {}, 1.5)
 
 
+# DesignInfo is the only object that we promise can be frozen and moved to a
+# fresh process.  The object graph behind it contains factor objects, terms,
+# contrast matrices, and the fitted state of stateful transforms.  Serialize
+# that graph explicitly instead of relying on the child classes' own pickling
+# hooks (most of them are deliberately not picklable).
+_SERIALIZED_DESIGN_INFO_VERSION = 1
+
+
+def _origin_to_record(origin):
+    if origin is None:
+        return None
+    from patsy.origin import Origin
+
+    if isinstance(origin, Origin):
+        return ("origin", origin.code, origin.start, origin.end)
+    # Origins are normally Origin instances, but tests and third-party factor
+    # implementations occasionally use opaque values here.
+    return ("raw", origin)
+
+
+def _origin_from_record(record):
+    if record is None:
+        return None
+    if record[0] == "origin":
+        from patsy.origin import Origin
+
+        return Origin(record[1], record[2], record[3])
+    return record[1]
+
+
+def _factor_to_record(factor):
+    from patsy.eval import EvalFactor
+
+    if isinstance(factor, EvalFactor):
+        return ("eval", factor.code, _origin_to_record(factor.origin))
+
+    try:
+        from patsy.user_util import LookupFactor
+    except ImportError:  # pragma: no cover
+        LookupFactor = ()
+    if LookupFactor and isinstance(factor, LookupFactor):
+        return (
+            "lookup",
+            factor._varname,
+            factor._force_categorical,
+            factor._contrast,
+            factor._levels,
+            _origin_to_record(factor.origin),
+        )
+
+    # Custom factors are supported if they can be pickled themselves.  Keep
+    # the failure mode of the old code (NotImplementedError) for unsupported
+    # objects such as local test helper classes.
+    import pickle
+
+    try:
+        pickle.dumps(factor)
+    except Exception:
+        raise NotImplementedError(
+            "Cannot freeze a DesignInfo containing an unpicklable factor %r"
+            % (factor,)
+        )
+    return ("object", factor)
+
+
+def _factor_from_record(record):
+    if record[0] == "eval":
+        from patsy.eval import EvalFactor
+
+        return EvalFactor(record[1], _origin_from_record(record[2]))
+    if record[0] == "lookup":
+        from patsy.user_util import LookupFactor
+
+        return LookupFactor(
+            record[1],
+            force_categorical=record[2],
+            contrast=record[3],
+            levels=record[4],
+            origin=_origin_from_record(record[5]),
+        )
+    return record[1]
+
+
+def _looks_like_training_data(value, name, data_keys, max_rows):
+    # Small parameters (for example the scores passed to Poly) may be needed
+    # later, but anything this large that also came in through the data is
+    # training data rather than a reusable model parameter.
+    _LARGE_ENV_VALUE = 1024
+    if isinstance(value, np.ndarray) and value.ndim >= 1:
+        if name in data_keys and value.shape[0] >= _LARGE_ENV_VALUE:
+            return True
+    try:
+        import pandas
+
+        if isinstance(value, (pandas.DataFrame, pandas.Series)):
+            if len(value) >= _LARGE_ENV_VALUE:
+                return True
+    except ImportError:  # pragma: no cover
+        pass
+    if max_rows is None or max_rows < 2:
+        return False
+    if name in data_keys:
+        try:
+            return len(value) >= max_rows
+        except TypeError:
+            return False
+    # Locals such as a training DataFrame are not necessarily referenced by
+    # name in the formula, so also recognize data-sized array-like values.
+    try:
+        import pandas
+
+        if isinstance(value, (pandas.DataFrame, pandas.Series)):
+            return len(value) == max_rows
+    except ImportError:  # pragma: no cover
+        pass
+    return False
+
+
+def _environment_to_record(env, data_keys=(), max_rows=None):
+    if env is None:
+        return None
+    namespaces = []
+    for namespace in env._namespaces:
+        # Stateful transform wrappers are rewritten to concrete objects in
+        # eval_code while fitting, so the wrapper itself is not needed for
+        # prediction (and its __wrapped__ name is not picklable by reference).
+        namespaces.append(
+            {
+                name: value
+                for name, value in namespace.items()
+                if not hasattr(value, "__patsy_stateful_transform__")
+                and not _looks_like_training_data(
+                    value, name, data_keys, max_rows
+                )
+            }
+        )
+    return (int(getattr(env, "flags", 0)), namespaces)
+
+
+def _environment_from_record(record):
+    if record is None:
+        return None
+    from patsy.eval import EvalEnvironment
+
+    flags, namespaces = record
+    return EvalEnvironment(namespaces, flags)
+
+
+def _factor_state_to_record(state):
+    if not isinstance(state, dict):
+        return state
+    data_keys = state.get("_data_keys", ())
+    max_rows = state.get("_max_data_rows")
+    record = {}
+    for key, value in state.items():
+        if key in ("_data_keys", "_max_data_rows"):
+            continue
+        if key == "eval_env":
+            record[key] = _environment_to_record(value, data_keys, max_rows)
+        elif key == "transforms":
+            record[key] = dict(value)
+        elif key == "pass_bins":
+            record[key] = [set(pass_bin) for pass_bin in value]
+        else:
+            record[key] = value
+    return record
+
+
+def _factor_state_from_record(record):
+    if not isinstance(record, dict):
+        return record
+    state = dict(record)
+    if "eval_env" in state:
+        state["eval_env"] = _environment_from_record(state["eval_env"])
+    if "pass_bins" in state:
+        state["pass_bins"] = [set(pass_bin) for pass_bin in state["pass_bins"]]
+    return state
+
+
+def _design_info_to_record(design_info):
+    if design_info.factor_infos is None:
+        return {
+            "version": _SERIALIZED_DESIGN_INFO_VERSION,
+            "column_names": list(design_info.column_names),
+            "factor_infos": None,
+            "term_codings": None,
+        }
+
+    factor_items = list(design_info.factor_infos.items())
+    factor_by_id = {id(factor): i for i, (factor, _) in enumerate(factor_items)}
+    factor_by_value = {factor: i for i, (factor, _) in enumerate(factor_items)}
+
+    def factor_index(factor):
+        index = factor_by_id.get(id(factor))
+        if index is None:
+            index = factor_by_value[factor]
+        return index
+
+    factor_records = []
+    for factor, factor_info in factor_items:
+        factor_records.append(
+            {
+                "factor": _factor_to_record(factor),
+                "type": factor_info.type,
+                "state": _factor_state_to_record(factor_info.state),
+                "num_columns": factor_info.num_columns,
+                "categories": factor_info.categories,
+            }
+        )
+
+    term_records = []
+    for term, subterms in design_info.term_codings.items():
+        subterm_records = []
+        for subterm in subterms:
+            contrast_records = {}
+            for factor, contrast in subterm.contrast_matrices.items():
+                contrast_records[factor_index(factor)] = (
+                    np.asarray(contrast.matrix),
+                    list(contrast.column_suffixes),
+                )
+            subterm_records.append(
+                {
+                    "factors": [factor_index(factor) for factor in subterm.factors],
+                    "contrast_matrices": contrast_records,
+                    "num_columns": subterm.num_columns,
+                }
+            )
+        term_records.append(
+            {
+                "factors": [factor_index(factor) for factor in term.factors],
+                "subterms": subterm_records,
+            }
+        )
+
+    return {
+        "version": _SERIALIZED_DESIGN_INFO_VERSION,
+        "column_names": list(design_info.column_names),
+        "factor_infos": factor_records,
+        "term_codings": term_records,
+    }
+
+
+def _design_info_from_record(cls, record):
+    version = record.get("version")
+    if version != _SERIALIZED_DESIGN_INFO_VERSION:
+        raise ValueError(
+            "Unsupported serialized DesignInfo version %r" % (version,)
+        )
+    column_names = record["column_names"]
+    if record["factor_infos"] is None:
+        return cls(column_names)
+
+    factors = []
+    factor_infos = {}
+    for factor_record in record["factor_infos"]:
+        factor = _factor_from_record(factor_record["factor"])
+        try:
+            factor._frozen = True
+        except AttributeError:
+            pass
+        factors.append(factor)
+        factor_infos[factor] = FactorInfo(
+            factor,
+            factor_record["type"],
+            _factor_state_from_record(factor_record["state"]),
+            num_columns=factor_record["num_columns"],
+            categories=factor_record["categories"],
+        )
+
+    term_codings = OrderedDict()
+    for term_record in record["term_codings"]:
+        term = Term([factors[i] for i in term_record["factors"]])
+        subterms = []
+        for subterm_record in term_record["subterms"]:
+            contrast_matrices = {}
+            for index, (matrix, suffixes) in subterm_record[
+                "contrast_matrices"
+            ].items():
+                contrast_matrices[factors[index]] = ContrastMatrix(matrix, suffixes)
+            subterms.append(
+                SubtermInfo(
+                    [factors[i] for i in subterm_record["factors"]],
+                    contrast_matrices,
+                    subterm_record["num_columns"],
+                )
+            )
+        term_codings[term] = subterms
+
+    return cls(column_names, factor_infos=factor_infos, term_codings=term_codings)
+
+
 class DesignInfo(object):
     """A DesignInfo object holds metadata about a design matrix.
 
@@ -712,7 +1003,11 @@ class DesignInfo(object):
             column_names = ["%s%s" % (default_column_prefix, i) for i in columns]
         return DesignInfo(column_names)
 
-    __getstate__ = no_pickling
+    def __reduce__(self):
+        return (
+            _design_info_from_record,
+            (self.__class__, _design_info_to_record(self)),
+        )
 
 
 def test_DesignInfo():

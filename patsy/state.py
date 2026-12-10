@@ -32,8 +32,6 @@ from patsy.util import (
     pandas_friendly_reshape,
     wide_dtype_for,
     safe_issubdtype,
-    no_pickling,
-    assert_no_pickling,
 )
 
 # These are made available in the patsy.* namespace
@@ -102,16 +100,35 @@ class Center(object):
     def __init__(self):
         self._sum = None
         self._count = 0
+        # Counts are per-column so that missing values in one column do not
+        # change the center of any other column.
+        self._counts = None
 
     def memorize_chunk(self, x):
         x = atleast_2d_column_default(x)
         self._count += x.shape[0]
-        this_total = np.sum(x, 0, dtype=wide_dtype_for(x))
+        if safe_issubdtype(x.dtype, np.floating) or safe_issubdtype(
+            x.dtype, np.complexfloating
+        ):
+            missing = np.isnan(x)
+            if np.any(missing):
+                this_total = np.sum(
+                    np.where(missing, 0, x), 0, dtype=wide_dtype_for(x)
+                )
+                this_counts = np.sum(~missing, axis=0)
+            else:
+                this_total = np.sum(x, 0, dtype=wide_dtype_for(x))
+                this_counts = np.full(x.shape[1], x.shape[0], dtype=np.intp)
+        else:
+            this_total = np.sum(x, 0, dtype=wide_dtype_for(x))
+            this_counts = np.full(x.shape[1], x.shape[0], dtype=np.intp)
         # This is to handle potentially multi-column x's:
         if self._sum is None:
             self._sum = this_total
+            self._counts = this_counts
         else:
             self._sum += this_total
+            self._counts += this_counts
 
     def memorize_finish(self):
         pass
@@ -126,12 +143,11 @@ class Center(object):
             dt = float
         else:
             dt = x_arr.dtype
-        mean_val = np.asarray(self._sum / self._count, dtype=dt)
+        counts = self._counts if self._counts is not None else self._count
+        with np.errstate(divide="ignore", invalid="ignore"):
+            mean_val = np.asarray(self._sum / counts, dtype=dt)
         centered = atleast_2d_column_default(x, preserve_pandas=True) - mean_val
         return pandas_friendly_reshape(centered, x.shape)
-
-    __getstate__ = no_pickling
-
 
 center = stateful_transform(Center)
 
@@ -162,18 +178,48 @@ class Standardize(object):
         self.current_n = 0
         self.current_mean = None
         self.current_M2 = None
+        self._counts = None
 
     def memorize_chunk(self, x, center=True, rescale=True, ddof=0):
         x = atleast_2d_column_default(x)
         if self.current_mean is None:
             self.current_mean = np.zeros(x.shape[1], dtype=wide_dtype_for(x))
             self.current_M2 = np.zeros(x.shape[1], dtype=wide_dtype_for(x))
-        # XX this can surely be vectorized but I am feeling lazy:
-        for i in range(x.shape[0]):
-            self.current_n += 1
-            delta = x[i, :] - self.current_mean
-            self.current_mean += delta / self.current_n
-            self.current_M2 += delta * (x[i, :] - self.current_mean)
+            self._counts = np.zeros(x.shape[1], dtype=np.intp)
+        if safe_issubdtype(x.dtype, np.floating) or safe_issubdtype(
+            x.dtype, np.complexfloating
+        ):
+            missing = np.isnan(x)
+        else:
+            missing = None
+        if missing is None or not np.any(missing):
+            if np.all(self._counts == self.current_n):
+                self._counts += x.shape[0]
+                # XX this can surely be vectorized but I am feeling lazy:
+                for i in range(x.shape[0]):
+                    self.current_n += 1
+                    delta = x[i, :] - self.current_mean
+                    self.current_mean += delta / self.current_n
+                    self.current_M2 += delta * (x[i, :] - self.current_mean)
+            else:
+                for i in range(x.shape[0]):
+                    self.current_n += 1
+                    self._counts += 1
+                    delta = x[i, :] - self.current_mean
+                    self.current_mean += delta / self._counts
+                    self.current_M2 += delta * (x[i, :] - self.current_mean)
+        else:
+            for i in range(x.shape[0]):
+                self.current_n += 1
+                valid = ~missing[i]
+                if not np.any(valid):
+                    continue
+                self._counts[valid] += 1
+                row = x[i, valid]
+                counts = self._counts[valid]
+                delta = row - self.current_mean[valid]
+                self.current_mean[valid] += delta / counts
+                self.current_M2[valid] += delta * (row - self.current_mean[valid])
 
     def memorize_finish(self):
         pass
@@ -188,11 +234,10 @@ class Standardize(object):
         if center:
             x_2d -= self.current_mean
         if rescale:
-            x_2d /= np.sqrt(self.current_M2 / (self.current_n - ddof))
+            counts = self._counts if self._counts is not None else self.current_n
+            with np.errstate(divide="ignore", invalid="ignore"):
+                x_2d /= np.sqrt(self.current_M2 / (counts - ddof))
         return pandas_friendly_reshape(x_2d, x.shape)
-
-    __getstate__ = no_pickling
-
 
 standardize = stateful_transform(Standardize)
 # R compatibility:
