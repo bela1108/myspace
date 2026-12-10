@@ -174,6 +174,21 @@ compress pickle, e.g ``gzip.GzipFile``, ``bz2.BZ2File``, ``lzma.LZMAFile``:
   ...    joblib.load(fo)
   [('a', [1, 2, 3]), ('b', array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))]
 
+Compressed files also support read-only memory mapping.  Passing
+``mmap_mode="r"`` (or ``"c"``) streams the decompressed checkpoint into a
+temporary backing file, validates the complete compressed stream, and maps the
+requested arrays from that file.  The backing file is reused by later loads of
+the same checkpoint, so slicing rows does not require expanding the full array
+in memory each time:
+
+  >>> reloaded = joblib.load(filename + '.gz', mmap_mode='r')
+  >>> reloaded[1][1][2:5].tolist()
+  [2, 3, 4]
+
+Write modes such as ``"r+"`` and ``"w+"`` are still ignored for compressed
+files, because writes would only reach the temporary backing file and would not
+be persisted in the compressed checkpoint.
+
 If the ``lz4`` package is installed, this compression method is automatically
 available with the dump function.
 

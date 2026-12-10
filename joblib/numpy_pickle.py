@@ -4,9 +4,12 @@
 # Copyright (c) 2009 Gael Varoquaux
 # License: BSD Style, 3 clauses.
 
+import atexit
 import io
 import os
 import pickle
+import tempfile
+import threading
 import warnings
 
 from .backports import make_memmap
@@ -36,7 +39,9 @@ from .numpy_pickle_utils import (
     BUFFER_SIZE,
     Pickler,
     Unpickler,
+    _detect_compressor,
     _ensure_native_byte_order,
+    _is_raw_file,
     _read_bytes,
     _reconstruct,
     _validate_fileobject_and_memmap,
@@ -234,14 +239,43 @@ class NumpyArrayWrapper(object):
         if unpickler.mmap_mode == "w+":
             unpickler.mmap_mode = "r+"
 
-        marray = make_memmap(
-            unpickler.filename,
-            dtype=self.dtype,
-            shape=self.shape,
-            order=self.order,
-            mode=unpickler.mmap_mode,
-            offset=offset,
-        )
+        cache_key = None
+        if (
+            getattr(unpickler, "cache_mmap_objects", False)
+            and unpickler.mmap_mode == "r"
+        ):
+            cache_key = (
+                unpickler.filename,
+                offset,
+                self.dtype,
+                tuple(int(dimension) for dimension in self.shape),
+                self.order,
+            )
+            with _CACHED_MMAP_OBJECTS_LOCK:
+                cached_marray = _CACHED_MMAP_OBJECTS.get(cache_key)
+            if (
+                cached_marray is not None
+                and cached_marray._mmap is not None
+                and not cached_marray._mmap.closed
+            ):
+                unpickler.file_handle.seek(offset + cached_marray.nbytes)
+                return cached_marray
+
+        try:
+            marray = make_memmap(
+                unpickler.filename,
+                dtype=self.dtype,
+                shape=self.shape,
+                order=self.order,
+                mode=unpickler.mmap_mode,
+                offset=offset,
+            )
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"Cannot memory-map array with shape={self.shape} and "
+                f"dtype={self.dtype} from {unpickler.filename!r}: the "
+                f"checkpoint is truncated or corrupted ({exc})"
+            ) from exc
         # update the offset so that it corresponds to the end of the read array
         unpickler.file_handle.seek(offset + marray.nbytes)
 
@@ -260,6 +294,10 @@ class NumpyArrayWrapper(object):
                 "for more details"
             )
             warnings.warn(message)
+
+        if cache_key is not None:
+            with _CACHED_MMAP_OBJECTS_LOCK:
+                _CACHED_MMAP_OBJECTS[cache_key] = marray
 
         return marray
 
@@ -424,12 +462,20 @@ class NumpyUnpickler(Unpickler):
 
     dispatch = Unpickler.dispatch.copy()
 
-    def __init__(self, filename, file_handle, ensure_native_byte_order, mmap_mode=None):
+    def __init__(
+        self,
+        filename,
+        file_handle,
+        ensure_native_byte_order,
+        mmap_mode=None,
+        cache_mmap_objects=False,
+    ):
         # The next line is for backward compatibility with pickle generated
         # with joblib versions less than 0.10.
         self._dirname = os.path.dirname(filename)
 
         self.mmap_mode = mmap_mode
+        self.cache_mmap_objects = cache_mmap_objects
         self.file_handle = file_handle
         # filename is required for numpy mmap mode.
         self.filename = filename
@@ -625,7 +671,13 @@ def dump(value, filename, compress=0, protocol=None):
     return [filename]
 
 
-def _unpickle(fobj, ensure_native_byte_order, filename="", mmap_mode=None):
+def _unpickle(
+    fobj,
+    ensure_native_byte_order,
+    filename="",
+    mmap_mode=None,
+    cache_mmap_objects=False,
+):
     """Internal unpickling function."""
     # We are careful to open the file handle early and keep it open to
     # avoid race-conditions on renames.
@@ -634,7 +686,11 @@ def _unpickle(fobj, ensure_native_byte_order, filename="", mmap_mode=None):
     # will create a race when joblib tries to access the companion
     # files.
     unpickler = NumpyUnpickler(
-        filename, fobj, ensure_native_byte_order, mmap_mode=mmap_mode
+        filename,
+        fobj,
+        ensure_native_byte_order,
+        mmap_mode=mmap_mode,
+        cache_mmap_objects=cache_mmap_objects,
     )
     obj = None
     try:
@@ -679,6 +735,253 @@ def load_temporary_memmap(filename, mmap_mode, unlink_on_gc_collect):
     return obj
 
 
+# Read-only mmap support for compressed checkpoints.
+#
+# Compressed streams cannot be memory mapped directly.  Instead, the full
+# (decompressed) pickle stream is written once to a temporary backing file and
+# subsequent loads map that file.  The cache is keyed by the source file
+# identity so that a second request does not pay the decompression cost again.
+_DECOMPRESSED_MMAP_CACHE = {}
+_DECOMPRESSED_MMAP_CACHE_LOCK = threading.RLock()
+_CACHED_MMAP_OBJECTS = {}
+_CACHED_MMAP_OBJECTS_LOCK = threading.RLock()
+_MMAP_COPY_BUFFER_SIZE = 64 * 1024
+
+
+def _get_mmap_temp_folder():
+    folder = os.environ.get("JOBLIB_TEMP_FOLDER")
+    if folder:
+        folder = os.path.abspath(os.path.expanduser(folder))
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            pass
+        else:
+            return folder
+    return tempfile.gettempdir()
+
+
+def _clear_decompressed_mmap_cache():
+    with _DECOMPRESSED_MMAP_CACHE_LOCK:
+        cached_filenames = list(_DECOMPRESSED_MMAP_CACHE.values())
+        _DECOMPRESSED_MMAP_CACHE.clear()
+    with _CACHED_MMAP_OBJECTS_LOCK:
+        _CACHED_MMAP_OBJECTS.clear()
+    for cached_filename in cached_filenames:
+        try:
+            os.unlink(cached_filename)
+        except OSError:
+            # The backing file might have been removed by the caller or be
+            # kept alive by an already closed memmap on some platforms.
+            pass
+
+
+atexit.register(_clear_decompressed_mmap_cache)
+
+
+def _compressed_source_cache_key(filename):
+    """Return a cache key identifying an on-disk checkpoint.
+
+    The key contains the inode metadata so that rewriting a checkpoint in
+    place invalidates the decompressed backing file.
+    """
+    stat = os.stat(filename)
+    return (
+        os.path.realpath(filename),
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_size,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
+    )
+
+
+def _get_cached_decompressed_file(cache_key):
+    with _DECOMPRESSED_MMAP_CACHE_LOCK:
+        cached_filename = _DECOMPRESSED_MMAP_CACHE.get(cache_key)
+    if cached_filename is not None and os.path.exists(cached_filename):
+        return cached_filename
+    return None
+
+
+def _store_decompressed_file(cache_key, filename):
+    """Register a decompressed backing file, removing a stale duplicate."""
+    with _DECOMPRESSED_MMAP_CACHE_LOCK:
+        cached_filename = _DECOMPRESSED_MMAP_CACHE.get(cache_key)
+        if cached_filename is not None and os.path.exists(cached_filename):
+            # Another thread/process populated the cache while we were
+            # decompressing.  Keep the existing file to avoid invalidating
+            # memmaps that might already point to it.
+            try:
+                os.unlink(filename)
+            except OSError:
+                pass
+            return cached_filename
+        _DECOMPRESSED_MMAP_CACHE[cache_key] = filename
+        return filename
+
+
+def _forget_cached_decompressed_file(cache_key, filename):
+    with _DECOMPRESSED_MMAP_CACHE_LOCK:
+        if _DECOMPRESSED_MMAP_CACHE.get(cache_key) == filename:
+            del _DECOMPRESSED_MMAP_CACHE[cache_key]
+    with _CACHED_MMAP_OBJECTS_LOCK:
+        for mmap_key in [
+            key for key in _CACHED_MMAP_OBJECTS if key[0] == filename
+        ]:
+            del _CACHED_MMAP_OBJECTS[mmap_key]
+    try:
+        os.unlink(filename)
+    except OSError:
+        pass
+
+
+def _copy_to_backing_file(source_file, filename):
+    """Copy a (possibly compressed) pickle stream to a temporary file."""
+    try:
+        descriptor, backing_filename = tempfile.mkstemp(
+            prefix="joblib-mmap-", suffix=".pkl", dir=_get_mmap_temp_folder()
+        )
+    except OSError:
+        descriptor, backing_filename = tempfile.mkstemp(
+            prefix="joblib-mmap-", suffix=".pkl"
+        )
+    decompressor = None
+    try:
+        compressor = _detect_compressor(source_file)
+        if compressor in _COMPRESSORS:
+            decompressor = _COMPRESSORS[compressor].decompressor_file(source_file)
+            decompressed_file = decompressor
+        else:
+            decompressed_file = source_file
+
+        with os.fdopen(descriptor, "wb") as backing_file:
+            descriptor = None
+            while True:
+                chunk = decompressed_file.read(_MMAP_COPY_BUFFER_SIZE)
+                if not chunk:
+                    break
+                backing_file.write(chunk)
+            backing_file.flush()
+    except Exception as exc:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            os.unlink(backing_filename)
+        except OSError:
+            pass
+        raise ValueError(
+            f"Could not fully decompress {filename!r}: the checkpoint is "
+            f"truncated or corrupted ({exc})"
+        ) from exc
+    finally:
+        if decompressor is not None:
+            try:
+                decompressor.close()
+            except Exception:
+                pass
+
+    return backing_filename
+
+
+def _decompress_to_backing_file(filename):
+    """Stream a compressed checkpoint into a temporary raw pickle file.
+
+    The source is read until the compression stream terminator (and therefore
+    its checksum) has been validated.  A truncated or corrupted stream never
+    produces a usable backing file.
+    """
+    cache_key = _compressed_source_cache_key(filename)
+    cached_filename = _get_cached_decompressed_file(cache_key)
+    if cached_filename is not None:
+        return cache_key, cached_filename
+
+    with open(filename, "rb") as source_file:
+        backing_filename = _copy_to_backing_file(source_file, filename)
+    return cache_key, _store_decompressed_file(cache_key, backing_filename)
+
+
+def _decompress_fileobj_to_backing_file(fileobj, filename):
+    """Copy a decompressing file object into a raw backing file."""
+    cache_key = None
+    if isinstance(filename, str) and filename:
+        try:
+            cache_key = _compressed_source_cache_key(filename)
+        except OSError:
+            cache_key = None
+    if cache_key is not None:
+        cached_filename = _get_cached_decompressed_file(cache_key)
+        if cached_filename is not None:
+            return cache_key, cached_filename
+    else:
+        # Keep uncached backing files alive until interpreter shutdown so that
+        # memmaps returned to the caller remain valid.
+        cache_key = ("<fileobj>", id(fileobj), len(_DECOMPRESSED_MMAP_CACHE))
+
+    try:
+        fileobj.seek(0)
+    except (AttributeError, OSError, io.UnsupportedOperation):
+        pass
+    backing_filename = _copy_to_backing_file(fileobj, filename)
+    return cache_key, _store_decompressed_file(cache_key, backing_filename)
+
+
+def _is_decompressing_fileobj(fileobj):
+    """Whether a file object wraps a compressed on-disk checkpoint."""
+    filename = getattr(fileobj, "name", None)
+    if not isinstance(filename, (str, bytes)):
+        return False
+    try:
+        with open(filename, "rb") as raw_file:
+            return _detect_compressor(raw_file) in _COMPRESSORS
+    except OSError:
+        return False
+
+
+def _unpickle_compressed_mmap(filename, mmap_mode):
+    """Unpickle a compressed checkpoint backed by a raw memmap-able file."""
+    cache_key, backing_filename = _decompress_to_backing_file(filename)
+    try:
+        with open(backing_filename, "rb") as backing_file:
+            return _unpickle(
+                backing_file,
+                ensure_native_byte_order=False,
+                filename=backing_filename,
+                mmap_mode=mmap_mode,
+                cache_mmap_objects=True,
+            )
+    except (EOFError, pickle.UnpicklingError) as exc:
+        # The compression stream was complete but the pickle payload was not.
+        # Do not leave a poisoned backing file behind for the next request.
+        _forget_cached_decompressed_file(cache_key, backing_filename)
+        raise ValueError(
+            f"Could not load {filename!r}: the checkpoint is truncated or "
+            f"corrupted ({exc})"
+        ) from exc
+
+
+def _unpickle_fileobj_mmap(fileobj, filename, mmap_mode):
+    """Unpickle a compressed or buffered file object using mmap."""
+    cache_key, backing_filename = _decompress_fileobj_to_backing_file(
+        fileobj, filename
+    )
+    try:
+        with open(backing_filename, "rb") as backing_file:
+            return _unpickle(
+                backing_file,
+                ensure_native_byte_order=False,
+                filename=backing_filename,
+                mmap_mode=mmap_mode,
+                cache_mmap_objects=True,
+            )
+    except (EOFError, pickle.UnpicklingError) as exc:
+        _forget_cached_decompressed_file(cache_key, backing_filename)
+        raise ValueError(
+            f"Could not load {filename!r}: the checkpoint is truncated or "
+            f"corrupted ({exc})"
+        ) from exc
+
+
 def load(filename, mmap_mode=None, ensure_native_byte_order="auto"):
     """Reconstruct a Python object from a file persisted with joblib.dump.
 
@@ -693,10 +996,14 @@ def load(filename, mmap_mode=None, ensure_native_byte_order="auto"):
     filename: str, os.PathLike, or file object.
         The file object or path of the file from which to load the object
     mmap_mode: {None, 'r+', 'r', 'w+', 'c'}, optional
-        If not None, the arrays are memory-mapped from the disk. This
-        mode has no effect for compressed files. Note that in this
-        case the reconstructed object might no longer match exactly
-        the originally pickled object.
+        If not None, the arrays are memory-mapped from the disk. For
+        compressed files, read-only modes ('r' and 'c') stream the
+        decompressed pickle into a temporary backing file which is then
+        memory-mapped and cached for subsequent loads. Write modes are not
+        supported for compressed files because they would silently write to
+        the temporary backing file instead of the original checkpoint. Note
+        that the reconstructed object might no longer match exactly the
+        originally pickled object.
     ensure_native_byte_order: bool, or 'auto', default=='auto'
         If True, ensures that the byte order of the loaded arrays matches the
         native byte ordering (or _endianness_) of the host system. This is not
@@ -717,10 +1024,11 @@ def load(filename, mmap_mode=None, ensure_native_byte_order="auto"):
     -----
 
     This function can load numpy array files saved separately during the
-    dump. If the mmap_mode argument is given, it is passed to np.load and
-    arrays are loaded as memmaps. As a consequence, the reconstructed
-    object might not match the original pickled object. Note that if the
-    file was saved with compression, the arrays cannot be memmapped.
+    dump. If the mmap_mode argument is given, arrays are loaded as memmaps.
+    As a consequence, the reconstructed object might not match the original
+    pickled object. Compressed files support read-only memory mapping by
+    transparently decompressing them to a temporary backing file; the
+    decompressed data is validated and reused across loads.
     """
     if ensure_native_byte_order == "auto":
         ensure_native_byte_order = mmap_mode is None
@@ -737,9 +1045,21 @@ def load(filename, mmap_mode=None, ensure_native_byte_order="auto"):
     if hasattr(filename, "read"):
         fobj = filename
         filename = getattr(fobj, "name", "")
+        if mmap_mode in ("r", "c"):
+            compressor = _detect_compressor(fobj)
+            if compressor in _COMPRESSORS or (
+                not _is_raw_file(fobj) and _is_decompressing_fileobj(fobj)
+            ):
+                return _unpickle_fileobj_mmap(fobj, filename, mmap_mode)
         with _validate_fileobject_and_memmap(fobj, filename, mmap_mode) as (fobj, _):
             obj = _unpickle(fobj, ensure_native_byte_order=ensure_native_byte_order)
     else:
+        with open(filename, "rb") as f:
+            compressor = _detect_compressor(f)
+
+        if compressor in _COMPRESSORS and mmap_mode in ("r", "c"):
+            return _unpickle_compressed_mmap(filename, mmap_mode)
+
         with open(filename, "rb") as f:
             with _validate_fileobject_and_memmap(f, filename, mmap_mode) as (
                 fobj,

@@ -4,6 +4,13 @@ Release Notes
 In Development
 --------------
 
+- Support read-only ``mmap_mode`` (``"r"`` and ``"c"``) for compressed
+  checkpoints.  The compressed stream is validated and streamed once to a
+  temporary backing file which is reused by subsequent loads, so row windows
+  can be read without expanding the whole array in memory.  Truncated or
+  partially written compressed streams now raise instead of returning partial
+  data.
+
 .. note::
    This version changes the way functions defined in jupyter notebook are hashed.
    This invalidates existing cache and will automatically clear them in these cases.

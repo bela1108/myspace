@@ -387,6 +387,15 @@ class BinaryZlibFile(io.BufferedIOBase):
                 if not rawblock:
                     raise EOFError
             except EOFError:
+                # A complete compressed stream ends with an explicit
+                # end-of-stream marker.  Reaching the end of the underlying
+                # file without that marker means the stream was truncated or
+                # only partially written.
+                if not self._decompressor.eof:
+                    raise EOFError(
+                        "Compressed file ended before the end-of-stream "
+                        "marker was reached"
+                    )
                 # End-of-stream marker and end of file. We're good.
                 self._mode = _MODE_READ_EOF
                 self._size = self._pos

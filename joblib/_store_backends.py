@@ -643,12 +643,13 @@ class FileSystemStoreBackend(StoreBackendBase, StoreBackendMixin):
         # FileSystemStoreBackend can be used with mmap_mode options under
         # certain conditions.
         mmap_mode = backend_options.get("mmap_mode")
-        if self.compress and mmap_mode is not None:
+        if self.compress and mmap_mode in ("r+", "w+"):
             warnings.warn(
-                "Compressed items cannot be memmapped in a "
-                "filesystem store. Option will be ignored.",
+                "Compressed items can only be memmapped read-only in a "
+                f"filesystem store. mmap_mode={mmap_mode!r} will be ignored.",
                 stacklevel=2,
             )
+            mmap_mode = None
 
         self.mmap_mode = mmap_mode
         self.verbose = verbose

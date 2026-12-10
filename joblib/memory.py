@@ -388,8 +388,9 @@ class MemorizedFunc(Logger):
     compress: boolean, integer or 2-tuple, optional
         Whether to zip the stored data on disk. If an integer is
         given, it should be between 1 and 9, and sets the amount
-        of compression. Note that compressed arrays cannot be
-        read by memmapping. If a 2-tuple is given, the first
+        of compression. Compressed arrays can be memmapped read-only
+        (``mmap_mode`` set to ``'r'`` or ``'c'``); write modes are
+        ignored. If a 2-tuple is given, the first
         element must be a string corresponding to a compression
         method (e.g 'zlib', 'gzip', 'bz2', 'lzma' or 'xz') and
         the second element must be an integer from 0 to 9,
@@ -990,8 +991,9 @@ class Memory(Logger):
     compress: boolean, integer or 2-tuple, optional
         Whether to zip the stored data on disk. If an integer is
         given, it should be between 1 and 9, and sets the amount
-        of compression. Note that compressed arrays cannot be
-        read by memmapping. If a 2-tuple is given, the first
+        of compression. Compressed arrays can be memmapped read-only
+        (``mmap_mode`` set to ``'r'`` or ``'c'``); write modes are
+        ignored. If a 2-tuple is given, the first
         element must be a string corresponding to a compression
         method (e.g 'zlib', 'gzip', 'bz2', 'lzma' or 'xz') and
         the second element must be an integer from 0 to 9,
@@ -1029,8 +1031,12 @@ class Memory(Logger):
             backend_options = {}
         self.backend_options = backend_options
 
-        if compress and mmap_mode is not None:
-            warnings.warn("Compressed results cannot be memmapped", stacklevel=2)
+        if compress and mmap_mode in ("r+", "w+"):
+            warnings.warn(
+                "Compressed results can only be memmapped read-only; "
+                f"mmap_mode={mmap_mode!r} will be ignored",
+                stacklevel=2,
+            )
 
         self.location = location
         if isinstance(location, str):
