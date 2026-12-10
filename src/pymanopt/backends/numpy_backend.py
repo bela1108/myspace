@@ -199,6 +199,9 @@ class NumpyBackend(Backend):
     def iscomplexobj(self, array: np.ndarray) -> bool:
         return np.iscomplexobj(array)
 
+    def isfinite(self, array: np.ndarray) -> np.ndarray:
+        return np.isfinite(array)
+
     def isnan(self, array: np.ndarray) -> np.ndarray:
         return np.isnan(array)
 
@@ -312,11 +315,17 @@ class NumpyBackend(Backend):
     def log10(self, array: np.ndarray) -> np.ndarray:
         return np.log10(array)
 
+    def log1p(self, array: np.ndarray) -> np.ndarray:
+        return np.log1p(array)
+
     def logical_not(self, array: np.ndarray) -> np.ndarray:
         return np.logical_not(array)
 
     def logspace(self, start: float, stop: float, num: int) -> np.ndarray:
         return np.logspace(start, stop, num, dtype=self.dtype)
+
+    def max(self, array: np.ndarray) -> np.ndarray:
+        return np.max(array)
 
     def ndim(self, array: np.ndarray) -> int:
         return array.ndim

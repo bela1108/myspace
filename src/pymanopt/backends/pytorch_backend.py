@@ -272,6 +272,10 @@ class PytorchBackend(Backend):
         return array.dtype in {torch.complex64, torch.complex128}
 
     @elementary_math_function
+    def isfinite(self, array: torch.Tensor) -> torch.Tensor:
+        return torch.isfinite(array)
+
+    @elementary_math_function
     def isnan(self, array: torch.Tensor) -> torch.Tensor:
         return torch.isnan(array)
 
@@ -399,11 +403,18 @@ class PytorchBackend(Backend):
     def log10(self, array: torch.Tensor) -> torch.Tensor:
         return torch.log10(array)
 
+    @elementary_math_function
+    def log1p(self, array: torch.Tensor) -> torch.Tensor:
+        return torch.log1p(array)
+
     def logical_not(self, array: torch.Tensor) -> torch.Tensor:
         return torch.logical_not(array)
 
     def logspace(self, start: float, stop: float, num: int) -> torch.Tensor:
         return torch.logspace(start, stop, num, dtype=self.dtype)
+
+    def max(self, array: torch.Tensor) -> torch.Tensor:
+        return torch.max(array)
 
     def ndim(self, array: torch.Tensor) -> int:
         return array.ndim

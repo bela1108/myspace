@@ -80,9 +80,13 @@ class Positive(Manifold):
     to_tangent_space = projection
 
     def norm(self, point, tangent_vector):
-        return self.backend.sqrt(
-            self.inner_product(point, tangent_vector, tangent_vector)
-        )
+        bk = self.backend
+        ratio = tangent_vector / point
+        scale = bk.max(bk.abs(ratio))
+        safe_scale = bk.where(scale > 0.0, scale, 1.0)
+        scaled = ratio / safe_scale
+        norm = scale * bk.sqrt(bk.tensordot(scaled, scaled, axes=scaled.ndim))
+        return bk.where(bk.isfinite(scale), norm, scale)
 
     def random_point(self):
         point = self.backend.exp(
@@ -100,7 +104,7 @@ class Positive(Manifold):
         return self.backend.zeros(point.shape)
 
     def dist(self, point_a, point_b):
-        log_ratio = self.backend.log(point_a) - self.backend.log(point_b)
+        log_ratio = self._log_ratio(point_a, point_b)
         return self.backend.sqrt(
             self.backend.tensordot(log_ratio, log_ratio, axes=point_a.ndim)
         )
@@ -117,15 +121,27 @@ class Positive(Manifold):
         )
 
     def exp(self, point, tangent_vector):
-        return point * self.backend.exp(tangent_vector / point)
+        bk = self.backend
+        return bk.exp(bk.log(point) + tangent_vector / point)
 
     def log(self, point_a, point_b):
-        return point_a * (
-            self.backend.log(point_b) - self.backend.log(point_a)
-        )
+        return point_a * self._log_ratio(point_a, point_b)
 
     def retraction(self, point, tangent_vector):
-        return point + tangent_vector + tangent_vector**2 / point / 2
+        ratio = tangent_vector / point
+        return point * (1.0 + ratio + ratio**2 / 2.0)
+
+    def _log_ratio(self, point_a, point_b):
+        bk = self.backend
+        difference = point_b - point_a
+        near_identity = bk.abs(difference) <= 0.5 * point_a
+        safe_point_a = bk.where(near_identity, point_a, 1.0)
+        delta = bk.where(near_identity, difference / safe_point_a, 0.0)
+        return bk.where(
+            near_identity,
+            bk.log1p(delta),
+            bk.log(point_b) - bk.log(point_a),
+        )
 
     def _transporter(self, point_a, point_b, tangent_vector_a):
         return tangent_vector_a

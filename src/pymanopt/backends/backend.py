@@ -334,6 +334,10 @@ class Backend(ABC):
         """Test for a complex dtype, like :func:`numpy.iscomplexobj`."""
 
     @not_implemented
+    def isfinite(self, array: array_t) -> array_t:
+        """Element-wise test for finiteness, like :func:`numpy.isfinite`."""
+
+    @not_implemented
     def isnan(self, array: array_t) -> array_t:
         """Element-wise test for NaN, like :func:`numpy.isnan`."""
 
@@ -464,6 +468,10 @@ class Backend(ABC):
         """Element-wise base-10 logarithm, like :func:`numpy.log10`."""
 
     @not_implemented
+    def log1p(self, array: array_t) -> array_t:
+        """Element-wise ``log(1 + array)``, like :func:`numpy.log1p`."""
+
+    @not_implemented
     def logical_not(self, array: array_t) -> array_t:
         """Element-wise logical negation, like :func:`numpy.logical_not`."""
 
@@ -478,6 +486,10 @@ class Backend(ABC):
     def matmul(self, A: array_t, B: array_t) -> array_t:
         """Matrix product, broadcasting batches, like :func:`numpy.matmul`."""
         return A @ B
+
+    @not_implemented
+    def max(self, array: array_t) -> array_t:
+        """Maximum value over all elements, like :func:`numpy.max`."""
 
     def multieye(self, k: int, n: int) -> array_t:
         """Stack k identity matrices into shape ``(k, n, n)``."""

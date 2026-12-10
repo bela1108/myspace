@@ -255,6 +255,9 @@ class JaxBackend(Backend):
     def iscomplexobj(self, array: jnp.ndarray) -> bool:
         return jnp.iscomplexobj(array)
 
+    def isfinite(self, array: jnp.ndarray) -> jnp.ndarray:
+        return jnp.isfinite(array)
+
     def isnan(self, array: jnp.ndarray) -> jnp.ndarray:
         return jnp.isnan(array)
 
@@ -375,11 +378,17 @@ class JaxBackend(Backend):
     def log10(self, array: jnp.ndarray) -> jnp.ndarray:
         return jnp.log10(array)
 
+    def log1p(self, array: jnp.ndarray) -> jnp.ndarray:
+        return jnp.log1p(array)
+
     def logical_not(self, array: jnp.ndarray) -> jnp.ndarray:
         return jnp.logical_not(array)
 
     def logspace(self, start: float, stop: float, num: int) -> jnp.ndarray:
         return jnp.logspace(start, stop, num, dtype=self.dtype)
+
+    def max(self, array: jnp.ndarray) -> jnp.ndarray:
+        return jnp.max(array)
 
     def ndim(self, array: jnp.ndarray) -> int:
         return array.ndim

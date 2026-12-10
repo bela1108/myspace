@@ -291,6 +291,10 @@ class TensorflowBackend(Backend):
         return tf.experimental.numpy.iscomplexobj(array)
 
     @elementary_math_function
+    def isfinite(self, array: tf.Tensor) -> tf.Tensor:
+        return tf.math.is_finite(array)
+
+    @elementary_math_function
     def isnan(self, array: tf.Tensor) -> tf.Tensor:
         return tf.math.is_nan(array)
 
@@ -409,6 +413,10 @@ class TensorflowBackend(Backend):
     def log10(self, array: tf.Tensor) -> tf.Tensor:
         return tf.math.log(array) / tf.math.log(tf.constant(10.0))
 
+    @elementary_math_function
+    def log1p(self, array: tf.Tensor) -> tf.Tensor:
+        return tf.math.log1p(array)
+
     def logical_not(self, array: tf.Tensor) -> tf.Tensor:
         return tf.logical_not(array)
 
@@ -419,6 +427,9 @@ class TensorflowBackend(Backend):
 
     def matmul(self, A: tf.Tensor, B: tf.Tensor) -> tf.Tensor:
         return tf.matmul(A, B)
+
+    def max(self, array: tf.Tensor) -> tf.Tensor:
+        return tf.reduce_max(array)
 
     def multieye(self, k: int, n: int) -> tf.Tensor:
         return tf.eye(n, batch_shape=[k], dtype=self.dtype)
