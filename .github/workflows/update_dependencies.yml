@@ -1,0 +1,71 @@
+name: Auto-update Dependencies
+
+on:
+  schedule:
+    # Runs weekly on Monday at 00:00 UTC
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      - name: Check and update dependency versions
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+          UPDATE_SUMMARY_PATH: ${{ runner.temp }}/update_summary.txt
+        run: |
+          python3 .github/scripts/update_dependencies.py
+          if [ -f "$UPDATE_SUMMARY_PATH" ]; then
+            echo "UPDATED=true" >> "$GITHUB_OUTPUT"
+            SUMMARY=$(tr '\r\n' '  ' < "$UPDATE_SUMMARY_PATH")
+            {
+              echo "SUMMARY<<EOF"
+              echo "$SUMMARY"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "UPDATED=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update MODULE.bazel.lock
+        if: steps.update.outputs.UPDATED == 'true'
+        run: |
+          if command -v bazel &> /dev/null; then
+            bazel mod deps || true
+          fi
+
+      - name: Create Pull Request
+        if: steps.update.outputs.UPDATED == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        with:
+          token: ${{ secrets.BOT_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+          commit-message: "build: update dependencies (${{ steps.update.outputs.SUMMARY }})"
+          branch: "auto-update-dependencies"
+          delete-branch: true
+          title: "build: update dependencies"
+          body: |
+            Automated weekly update for dependencies in `CMakeLists.txt`, `lite/CMakeLists.txt`, and `MODULE.bazel`:
+
+            ${{ steps.update.outputs.SUMMARY }}
+
+            ---
+            *Note: Please verify that CI builds and tests pass across all platforms before merging.*
+          labels: |
+            dependencies
+            automated-pr
