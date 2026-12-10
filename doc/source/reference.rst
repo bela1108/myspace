@@ -119,6 +119,8 @@ axis.
 
 .. autofunction:: bottleneck.argpartition
 
+.. autofunction:: bottleneck.nanargtopk
+
 ------------
 
 .. autofunction:: bottleneck.push

@@ -1,6 +1,7 @@
 // Copyright 2010-2019 Keith Goodman
 // Copyright 2019 Bottleneck Developers
 #include <stdlib.h>
+#include <string.h>
 #include "bottleneck.h"
 #include "iterators.h"
 
@@ -194,6 +195,400 @@ NRA(argpartition, DTYPE0) {
 /* dtype end */
 
 NRA_MAIN(argpartition, PARSE_PARTITION)
+
+
+/* deterministic nanargtopk --------------------------------------------- */
+
+#define TOPK_ENTRY(dtype0, dtype1) \
+    struct topk_entry_##dtype0##_##dtype1
+
+#define TOPK_ENTRY_DEF(dtype0, dtype1) \
+    TOPK_ENTRY(dtype0, dtype1) { \
+        npy_##dtype0 score; \
+        npy_##dtype1 sample_id; \
+        npy_intp position; \
+    }
+
+#define TOPK_IS_VALID(score) ((score) == (score))
+
+#define TOPK_LE(dtype0, dtype1, left, right) \
+    ((left)->score < (right)->score || \
+     ((left)->score == (right)->score && \
+      ((left)->sample_id < (right)->sample_id || \
+       ((left)->sample_id == (right)->sample_id && \
+        (left)->position < (right)->position))))
+
+#define TOPK_SWAP(dtype0, dtype1, entries, left, right) \
+    do { \
+        TOPK_ENTRY(dtype0, dtype1) topk_tmp = (entries)[left]; \
+        (entries)[left] = (entries)[right]; \
+        (entries)[right] = topk_tmp; \
+    } while (0)
+
+#define TOPK_SIFT_DOWN(dtype0, dtype1, entries, count, index) \
+    do { \
+        npy_intp topk_parent = (index); \
+        while (topk_parent * 2 + 1 < (count)) { \
+            npy_intp topk_child = topk_parent * 2 + 1; \
+            npy_intp topk_right = topk_child + 1; \
+            if (topk_right < (count) && \
+                TOPK_LE(dtype0, dtype1, &(entries)[topk_child], \
+                        &(entries)[topk_right])) { \
+                topk_child = topk_right; \
+            } \
+            if (!TOPK_LE(dtype0, dtype1, &(entries)[topk_parent], \
+                         &(entries)[topk_child])) { \
+                break; \
+            } \
+            TOPK_SWAP(dtype0, dtype1, entries, topk_parent, topk_child); \
+            topk_parent = topk_child; \
+        } \
+    } while (0)
+
+#define TOPK_PUSH(dtype0, dtype1, entries, count, capacity, entry) \
+    do { \
+        if ((count) < (capacity)) { \
+            npy_intp topk_child = (count); \
+            (entries)[topk_child] = (entry); \
+            (count)++; \
+            while (topk_child > 0) { \
+                npy_intp topk_parent = (topk_child - 1) / 2; \
+                if (!TOPK_LE(dtype0, dtype1, &(entries)[topk_parent], \
+                             &(entries)[topk_child])) { \
+                    break; \
+                } \
+                TOPK_SWAP(dtype0, dtype1, entries, topk_parent, topk_child); \
+                topk_child = topk_parent; \
+            } \
+        } else if (TOPK_LE(dtype0, dtype1, &(entry), &(entries)[0])) { \
+            (entries)[0] = (entry); \
+            TOPK_SIFT_DOWN(dtype0, dtype1, entries, count, 0); \
+        } \
+    } while (0)
+
+#define TOPK_SORT(dtype0, dtype1, entries, count) \
+    do { \
+        npy_intp topk_count = (count); \
+        while (topk_count > 1) { \
+            topk_count--; \
+            TOPK_SWAP(dtype0, dtype1, entries, 0, topk_count); \
+            TOPK_SIFT_DOWN(dtype0, dtype1, entries, topk_count, 0); \
+        } \
+    } while (0)
+
+/* dtype = [['float64', 'int64'], ['float64', 'int32'],
+            ['float32', 'int64'], ['float32', 'int32'],
+            ['int64',   'int64'], ['int64',   'int32'],
+            ['int32',   'int64'], ['int32',   'int32']] */
+static PyObject *nanargtopk_DTYPE0_DTYPE1(PyArrayObject *a,
+                                   PyArrayObject *id_array,
+                                   PyArrayObject *valid,
+                                   PyArrayObject *y,
+                                   PyArrayObject *z,
+                                   int n) {
+    TOPK_ENTRY_DEF(DTYPE0, DTYPE1);
+
+    npy_intp axis_length = PyArray_DIM(a, PyArray_NDIM(a) - 1);
+    npy_intp row_count = PyArray_SIZE(a) / (axis_length ? axis_length : 1);
+    npy_intp result_width = n < axis_length ? n : axis_length;
+    npy_intp row, position;
+    npy_intp output_stride = result_width ? result_width : 1;
+
+    npy_DTYPE0 *scores = (npy_DTYPE0 *)PyArray_DATA(a);
+    npy_DTYPE1 *ids = (npy_DTYPE1 *)PyArray_DATA(id_array);
+    npy_DTYPE1 *output_ids = (npy_DTYPE1 *)PyArray_DATA(y);
+    char *count_data = (char *)PyArray_DATA(z);
+    npy_bool *valid_values = NULL;
+    TOPK_ENTRY(DTYPE0, DTYPE1) *entries = NULL;
+
+    if (valid != NULL) valid_values = (npy_bool *)PyArray_DATA(valid);
+    if (result_width > 0) {
+        entries = malloc((size_t)result_width * sizeof(*entries));
+        if (entries == NULL) {
+            MEMORY_ERR("Could not allocate memory for nanargtopk");
+            return NULL;
+        }
+    } else {
+        entries = malloc(1);
+        if (entries == NULL) {
+            MEMORY_ERR("Could not allocate memory for nanargtopk");
+            return NULL;
+        }
+    }
+
+    for (row = 0; row < row_count; row++) {
+        npy_intp count = 0;
+        npy_intp valid_count = 0;
+        const npy_DTYPE0 *row_scores = scores + row * axis_length;
+        const npy_DTYPE1 *row_ids = ids + row * axis_length;
+        const npy_bool *row_valid = valid_values == NULL ?
+            NULL : valid_values + row * axis_length;
+
+        for (position = 0; position < axis_length; position++) {
+            npy_DTYPE0 score = row_scores[position];
+            TOPK_ENTRY(DTYPE0, DTYPE1) entry;
+            if (!TOPK_IS_VALID(score)) continue;
+            if (row_valid != NULL && !row_valid[position]) continue;
+
+            entry.score = score;
+            entry.sample_id = row_ids[position];
+            entry.position = position;
+            valid_count++;
+            TOPK_PUSH(DTYPE0, DTYPE1, entries, count, result_width, entry);
+        }
+
+        TOPK_SORT(DTYPE0, DTYPE1, entries, count);
+        *(npy_intp *)(count_data + row * sizeof(npy_intp)) = valid_count;
+        for (position = 0; position < result_width; position++) {
+            output_ids[row * output_stride + position] =
+                (npy_DTYPE1)-1;
+            if (position < count) {
+                output_ids[row * output_stride + position] =
+                    entries[position].sample_id;
+            }
+        }
+    }
+    free(entries);
+
+    return (PyObject *)z;
+}
+/* dtype end */
+
+
+static PyObject *
+nanargtopk(PyObject *self, PyObject *args, PyObject *kwds);
+
+static PyObject *
+nanargtopk(PyObject *self, PyObject *args, PyObject *kwds)
+{
+    static char *keywords[] = {
+        "scores", "sample_id", "k", "valid", "axis", NULL
+    };
+    PyObject *scores_obj = NULL;
+    PyObject *sample_id_obj = NULL;
+    PyObject *k_obj = NULL;
+    PyObject *valid_obj = NULL;
+    PyObject *axis_obj = NULL;
+    PyArrayObject *scores = NULL;
+    PyArrayObject *sample_id = NULL;
+    PyObject *valid_input = NULL;
+    PyArrayObject *valid = NULL;
+    PyArrayObject *moved_scores = NULL;
+    PyArrayObject *moved_sample_id = NULL;
+    PyArrayObject *moved_valid = NULL;
+    PyArrayObject *contiguous_scores = NULL;
+    PyArrayObject *contiguous_sample_id = NULL;
+    PyArrayObject *contiguous_valid = NULL;
+    PyArrayObject *output = NULL;
+    PyArrayObject *counts = NULL;
+    npy_intp dimensions[NPY_MAXDIMS];
+    npy_intp count_dimensions[NPY_MAXDIMS];
+    npy_intp axis_length;
+    npy_intp permutation_array[NPY_MAXDIMS];
+    PyArray_Dims permutation;
+    int ndim;
+    int axis;
+    int output_ndim;
+    int result_axis;
+    int k;
+    int score_dtype;
+    int id_dtype;
+    int dimension;
+    PyObject *result = NULL;
+
+    valid_obj = Py_None;
+    axis_obj = Py_None;
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "OOO|OO:nanargtopk",
+                                     keywords, &scores_obj, &sample_id_obj,
+                                     &k_obj, &valid_obj, &axis_obj)) {
+        return NULL;
+    }
+    if (axis_obj == NULL) axis_obj = Py_None;
+    if (valid_obj == NULL) valid_obj = Py_None;
+    if (valid_obj != Py_None) valid_input = valid_obj;
+
+    scores = (PyArrayObject *)PyArray_FROM_OTF(scores_obj, NPY_NOTYPE,
+                                               NPY_ARRAY_IN_ARRAY);
+    if (scores == NULL) return NULL;
+    sample_id = (PyArrayObject *)PyArray_FROM_OTF(sample_id_obj, NPY_NOTYPE,
+                                                  NPY_ARRAY_IN_ARRAY);
+    if (sample_id == NULL) goto error;
+    if (PyArray_NDIM(scores) == 0) {
+        VALUE_ERR("`scores` must be at least one-dimensional");
+        goto error;
+    }
+    if (!PyArray_CompareLists(PyArray_DIMS(scores), PyArray_DIMS(sample_id),
+                              PyArray_NDIM(scores))) {
+        VALUE_ERR("`sample_id` and `scores` must have the same shape");
+        goto error;
+    }
+    if (!PyTypeNum_ISSIGNED(PyArray_TYPE(sample_id))) {
+        TYPE_ERR("`sample_id` must have a signed integer dtype");
+        goto error;
+    }
+
+    if (valid_input != NULL) {
+        valid = (PyArrayObject *)PyArray_FROM_OTF(valid_input, NPY_BOOL,
+                                                  NPY_ARRAY_IN_ARRAY);
+        if (valid == NULL) goto error;
+        if (!PyArray_CompareLists(PyArray_DIMS(scores), PyArray_DIMS(valid),
+                                  PyArray_NDIM(scores))) {
+            VALUE_ERR("`valid` and `scores` must have the same shape");
+            goto error;
+        }
+    }
+
+    k = PyArray_PyIntAsInt(k_obj);
+    if (error_converting(k)) {
+        TYPE_ERR("`k` must be a nonnegative integer");
+        goto error;
+    }
+    if (k < 0) {
+        VALUE_ERR("`k` must be nonnegative");
+        goto error;
+    }
+
+    ndim = PyArray_NDIM(scores);
+    if (axis_obj == NULL || axis_obj == Py_None) {
+        axis = ndim - 1;
+    } else {
+        axis = PyArray_PyIntAsInt(axis_obj);
+        if (error_converting(axis)) {
+            TYPE_ERR("`axis` must be an integer or None");
+            goto error;
+        }
+        if (axis < 0) axis += ndim;
+        if (axis < 0 || axis >= ndim) {
+            PyErr_Format(PyExc_ValueError, "axis(=%d) out of bounds", axis);
+            goto error;
+        }
+    }
+    score_dtype = PyArray_TYPE(scores);
+    id_dtype = PyArray_TYPE(sample_id);
+    if (PyArray_ISBYTESWAPPED(scores) || PyArray_ISBYTESWAPPED(sample_id) ||
+        (valid != NULL && PyArray_ISBYTESWAPPED(valid)) ||
+        (score_dtype != NPY_FLOAT64 && score_dtype != NPY_FLOAT32 &&
+         score_dtype != NPY_INT64 && score_dtype != NPY_INT32) ||
+        (id_dtype != NPY_INT64 && id_dtype != NPY_INT32)) {
+        result = slow("nanargtopk", args, kwds);
+        if (result == NULL) goto error;
+        Py_DECREF(scores);
+        Py_DECREF(sample_id);
+        Py_XDECREF(valid);
+        return result;
+    }
+
+    for (dimension = 0; dimension < NPY_MAXDIMS; dimension++) {
+        permutation_array[dimension] = dimension;
+    }
+    for (dimension = 0; dimension < ndim - 1; dimension++) {
+        permutation_array[dimension] = dimension < axis ? dimension : dimension + 1;
+    }
+    permutation_array[ndim - 1] = axis;
+    permutation.ptr = permutation_array;
+    permutation.len = ndim;
+    if (axis == ndim - 1) {
+        moved_scores = scores;
+        moved_sample_id = sample_id;
+        moved_valid = valid;
+        Py_INCREF((PyObject *)moved_scores);
+        Py_INCREF((PyObject *)moved_sample_id);
+        if (moved_valid != NULL) Py_INCREF((PyObject *)moved_valid);
+    } else {
+        moved_scores = (PyArrayObject *)PyArray_Transpose(scores, &permutation);
+        if (moved_scores == NULL) goto error;
+        moved_sample_id = (PyArrayObject *)PyArray_Transpose(sample_id,
+                                                              &permutation);
+        if (moved_sample_id == NULL) goto error;
+        if (valid != NULL) {
+            moved_valid = (PyArrayObject *)PyArray_Transpose(valid, &permutation);
+            if (moved_valid == NULL) goto error;
+        }
+    }
+
+    axis_length = PyArray_DIM(moved_scores, ndim - 1);
+    output_ndim = ndim;
+    result_axis = ndim - 1;
+    for (dimension = 0; dimension < ndim - 1; dimension++) {
+        dimensions[dimension] = PyArray_DIM(moved_scores, dimension);
+    }
+    dimensions[result_axis] = k < axis_length ? k : axis_length;
+    output = (PyArrayObject *)PyArray_EMPTY(output_ndim, dimensions, id_dtype, 0);
+    if (output == NULL) goto error;
+
+    for (dimension = 0; dimension < output_ndim - 1; dimension++) {
+        count_dimensions[dimension] = dimensions[dimension];
+    }
+    counts = (PyArrayObject *)PyArray_ZEROS(output_ndim - 1,
+                                            count_dimensions, NPY_INTP, 0);
+    if (counts == NULL) goto error;
+    memset(PyArray_DATA(counts), 0, PyArray_NBYTES(counts));
+    contiguous_scores = (PyArrayObject *)PyArray_GETCONTIGUOUS(moved_scores);
+    if (contiguous_scores == NULL) goto error;
+    contiguous_sample_id =
+        (PyArrayObject *)PyArray_GETCONTIGUOUS(moved_sample_id);
+    if (contiguous_sample_id == NULL) goto error;
+    if (moved_valid != NULL) {
+        contiguous_valid = (PyArrayObject *)PyArray_GETCONTIGUOUS(moved_valid);
+        if (contiguous_valid == NULL) goto error;
+    }
+    if (score_dtype == NPY_FLOAT64 && id_dtype == NPY_INT64) {
+        result = nanargtopk_float64_int64(contiguous_scores, contiguous_sample_id,
+                                          contiguous_valid, output, counts, k);
+    } else if (score_dtype == NPY_FLOAT64 && id_dtype == NPY_INT32) {
+        result = nanargtopk_float64_int32(contiguous_scores, contiguous_sample_id,
+                                          contiguous_valid, output, counts, k);
+    } else if (score_dtype == NPY_FLOAT32 && id_dtype == NPY_INT64) {
+        result = nanargtopk_float32_int64(contiguous_scores, contiguous_sample_id,
+                                          contiguous_valid, output, counts, k);
+    } else if (score_dtype == NPY_FLOAT32 && id_dtype == NPY_INT32) {
+        result = nanargtopk_float32_int32(contiguous_scores, contiguous_sample_id,
+                                          contiguous_valid, output, counts, k);
+    } else if (score_dtype == NPY_INT64 && id_dtype == NPY_INT64) {
+        result = nanargtopk_int64_int64(contiguous_scores, contiguous_sample_id,
+                                        contiguous_valid, output, counts, k);
+    } else if (score_dtype == NPY_INT64 && id_dtype == NPY_INT32) {
+        result = nanargtopk_int64_int32(contiguous_scores, contiguous_sample_id,
+                                        contiguous_valid, output, counts, k);
+    } else if (score_dtype == NPY_INT32 && id_dtype == NPY_INT64) {
+        result = nanargtopk_int32_int64(contiguous_scores, contiguous_sample_id,
+                                        contiguous_valid, output, counts, k);
+    } else {
+        result = nanargtopk_int32_int32(contiguous_scores, contiguous_sample_id,
+                                        contiguous_valid, output, counts, k);
+    }
+    if (result == NULL) goto error;
+
+    Py_XDECREF(moved_valid);
+    Py_XDECREF(moved_sample_id);
+    Py_XDECREF(moved_scores);
+    Py_XDECREF(contiguous_valid);
+    Py_XDECREF(contiguous_sample_id);
+    Py_XDECREF(contiguous_scores);
+    Py_XDECREF(valid);
+    Py_XDECREF(sample_id);
+    Py_XDECREF(scores);
+    result = Py_BuildValue("(NN)", (PyObject *)output, (PyObject *)counts);
+    if (result == NULL) {
+        Py_DECREF((PyObject *)output);
+        Py_DECREF((PyObject *)counts);
+    }
+    return result;
+
+error:
+    Py_XDECREF(counts);
+    Py_XDECREF(output);
+    Py_XDECREF(moved_valid);
+    Py_XDECREF(moved_sample_id);
+    Py_XDECREF(moved_scores);
+    Py_XDECREF(contiguous_valid);
+    Py_XDECREF(contiguous_sample_id);
+    Py_XDECREF(contiguous_scores);
+    Py_XDECREF(valid);
+    Py_XDECREF(sample_id);
+    Py_XDECREF(scores);
+    return NULL;
+}
 
 
 /* rankdata -------------------------------------------------------------- */
@@ -891,6 +1286,42 @@ array([10, 0, 20, 40, 30])
 
 MULTILINE STRING END */
 
+static char nanargtopk_doc[] =
+/* MULTILINE STRING BEGIN
+nanargtopk(scores, sample_id, k, valid=None, axis=-1)
+
+Return the deterministic lowest-scoring sample IDs and valid counts.
+
+NaN scores are invalid. Infinite scores are valid. If `valid` is given,
+only True entries are eligible. Equal scores are resolved by sample ID,
+then by the logical position along `axis`; therefore duplicate sample IDs
+have a well-defined order. Each output row contains at most `k` IDs, with
+unused positions filled by -1. The second result contains the number of
+valid input entries in each row.
+
+Parameters
+----------
+scores : array_like
+    Scores to select. Accelerated dtypes are float32, float64, int32,
+    and int64.
+sample_id : array_like
+    Caller-provided signed integer sample IDs with the same shape as `scores`.
+k : int
+    Maximum number of IDs to return per row. Must be nonnegative.
+valid : array_like of bool, optional
+    Optional validity mask with the same shape as `scores`.
+axis : int, optional
+    Axis along which selection is performed. Defaults to the last axis.
+
+Returns
+-------
+selected : ndarray
+    Selected sample IDs. The selected axis has length min(k, scores.shape[axis]).
+count : ndarray
+    Number of valid entries along the selected axis.
+
+MULTILINE STRING END */
+
 static char rankdata_doc[] =
 /* MULTILINE STRING BEGIN
 rankdata(a, axis=None)
@@ -1026,6 +1457,7 @@ static PyMethodDef
 nra_methods[] = {
     {"partition",    (PyCFunction)partition,    VARKEY, partition_doc},
     {"argpartition", (PyCFunction)argpartition, VARKEY, argpartition_doc},
+    {"nanargtopk",   (PyCFunction)nanargtopk,   VARKEY, nanargtopk_doc},
     {"rankdata",     (PyCFunction)rankdata,     VARKEY, rankdata_doc},
     {"nanrankdata",  (PyCFunction)nanrankdata,  VARKEY, nanrankdata_doc},
     {"push",         (PyCFunction)push,         VARKEY, push_doc},

@@ -1,7 +1,14 @@
 import numpy as np
 from numpy import argpartition, partition
 
-__all__ = ["rankdata", "nanrankdata", "partition", "argpartition", "push"]
+__all__ = [
+    "rankdata",
+    "nanrankdata",
+    "partition",
+    "argpartition",
+    "nanargtopk",
+    "push",
+]
 
 
 def rankdata(a, axis=None):
@@ -67,6 +74,69 @@ def push(a, n=None, axis=-1):
     if ndim == 1:
         return y[0]
     return y
+
+
+def nanargtopk(scores, sample_id, k, valid=None, axis=None):
+    "Slow deterministic Top-K selector used for unaccelerated dtypes."
+    scores = np.asarray(scores)
+    sample_id = np.asarray(sample_id)
+    if scores.ndim == 0:
+        raise ValueError("`scores` must be at least one-dimensional")
+    if sample_id.shape != scores.shape:
+        raise ValueError("`sample_id` and `scores` must have the same shape")
+    if not np.issubdtype(sample_id.dtype, np.signedinteger):
+        raise TypeError("`sample_id` must have a signed integer dtype")
+    if not np.isfinite(k) or int(k) != k:
+        raise TypeError("`k` must be a nonnegative integer")
+    k = int(k)
+    if k < 0:
+        raise ValueError("`k` must be nonnegative")
+
+    ndim = scores.ndim
+    axis = ndim - 1 if axis is None else axis
+    if axis < 0:
+        axis += ndim
+    if not 0 <= axis < ndim:
+        raise np.exceptions.AxisError(axis, ndim)
+
+    if valid is None:
+        if np.issubdtype(scores.dtype, np.inexact):
+            valid_mask = ~np.isnan(scores)
+        else:
+            valid_mask = np.ones(scores.shape, dtype=bool)
+    else:
+        valid_mask = np.asarray(valid, dtype=bool)
+        if valid_mask.shape != scores.shape:
+            raise ValueError("`valid` and `scores` must have the same shape")
+        if np.issubdtype(scores.dtype, np.inexact):
+            valid_mask &= ~np.isnan(scores)
+
+    moved_scores = np.moveaxis(scores, axis, -1)
+    moved_ids = np.moveaxis(sample_id, axis, -1)
+    moved_valid = np.moveaxis(valid_mask, axis, -1)
+    row_shape = moved_scores.shape[:-1]
+    row_count = int(np.prod(row_shape)) if row_shape else 1
+    width = moved_scores.shape[-1]
+    result_width = min(k, width)
+    output = np.full(row_shape + (result_width,), -1, dtype=sample_id.dtype)
+    counts = np.empty(row_shape, dtype=np.intp)
+
+    flat_scores = moved_scores.reshape(row_count, width)
+    flat_ids = moved_ids.reshape(row_count, width)
+    flat_valid = moved_valid.reshape(row_count, width)
+    flat_output = output.reshape(row_count, result_width)
+    flat_counts = counts.reshape(row_count)
+
+    for row in range(row_count):
+        positions = np.flatnonzero(flat_valid[row])
+        row_scores = flat_scores[row, positions]
+        row_ids = flat_ids[row, positions]
+        order = np.lexsort((positions, row_ids, row_scores))
+        selected = order[:k]
+        flat_output[row, : selected.size] = row_ids[selected]
+        flat_counts[row] = positions.size
+
+    return output, counts
 
 
 # ---------------------------------------------------------------------------

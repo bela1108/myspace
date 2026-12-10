@@ -17,7 +17,14 @@ from .move import (
     move_var,
 )
 from .nonreduce import replace
-from .nonreduce_axis import argpartition, nanrankdata, partition, push, rankdata
+from .nonreduce_axis import (
+    argpartition,
+    nanargtopk,
+    nanrankdata,
+    partition,
+    push,
+    rankdata,
+)
 from .reduce import (
     allnan,
     anynan,

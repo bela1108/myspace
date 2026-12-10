@@ -140,6 +140,122 @@ def test_transpose():
     assert_equal(actual, desired, "partition transpose test")
 
 
+@pytest.mark.parametrize("score_dtype", (np.float64, np.float32, np.int64, np.int32))
+@pytest.mark.parametrize("id_dtype", (np.int64, np.int32))
+def test_nanargtopk_matches_reference(score_dtype, id_dtype):
+    rs = np.random.RandomState([4, 5, 6])
+    scores = rs.normal(size=(24, 17)).astype(score_dtype)
+    if np.issubdtype(scores.dtype, np.floating):
+        scores[rs.random(scores.shape) < 0.18] = np.nan
+    sample_id = rs.randint(-9, 10, size=scores.shape).astype(id_dtype)
+    valid = rs.random(scores.shape) > 0.25
+
+    for axis in (0, 1, -1):
+        actual = bn.nanargtopk(scores, sample_id, 5, valid=valid, axis=axis)
+        desired = bn.slow.nanargtopk(scores, sample_id, 5, valid=valid, axis=axis)
+        assert_array_equal(actual[0], desired[0])
+        assert_array_equal(actual[1], desired[1])
+
+
+def test_nanargtopk_deterministic_ties_and_invalid_count():
+    scores = np.array([np.nan, 1.0, 1.0, 0.0, 0.0, np.inf])
+    sample_id = np.array([9, 2, 1, 1, 1, 8], dtype=np.int64)
+    valid = np.array([0, 1, 0, 1, 1, 1], dtype=bool)
+
+    selected, count = bn.nanargtopk(scores, sample_id, 10, valid=valid)
+    assert_array_equal(selected, np.array([1, 1, 2, 8, -1, -1]))
+    assert count.shape == ()
+    assert_equal(count, 4)
+
+    shuffled = np.array([4, 0, 2, 5, 1, 3])
+    shuffled_selected, shuffled_count = bn.nanargtopk(
+        scores[shuffled], sample_id[shuffled], 10, valid=valid[shuffled]
+    )
+    assert_array_equal(shuffled_selected, selected)
+    assert_equal(shuffled_count, count)
+
+
+def test_nanargtopk_zero_and_empty_results():
+    scores = np.array([np.nan, np.nan, 1.0], dtype=np.float32)
+    sample_id = np.array([3, 2, 1], dtype=np.int32)
+
+    selected, count = bn.nanargtopk(scores, sample_id, 0)
+    assert selected.shape == (0,)
+    assert selected.dtype == np.int32
+    assert_equal(count, 3)
+
+    selected, count = bn.nanargtopk(scores[:2], sample_id[:2], 4)
+    assert_array_equal(selected, np.array([-1, -1], dtype=np.int32))
+    assert count.shape == ()
+    assert_equal(count, 0)
+
+
+def test_nanargtopk_negative_stride_and_axes():
+    scores = np.array(
+        [[np.nan, 2.0, 0.0], [1.0, np.nan, 0.0], [3.0, 1.0, np.nan]]
+    )
+    sample_id = np.array([[10, 11, 12], [20, 21, 22], [30, 31, 32]])
+
+    forward = bn.nanargtopk(scores, sample_id, 2, axis=0)
+    reversed_view = bn.nanargtopk(scores[::-1], sample_id[::-1], 2, axis=0)
+    assert_array_equal(reversed_view[0], forward[0])
+    assert_array_equal(reversed_view[1], forward[1])
+
+    transposed = bn.nanargtopk(scores.T, sample_id.T, 2, axis=1)
+    assert_array_equal(transposed[0], forward[0])
+    assert_array_equal(transposed[1], forward[1])
+
+
+def test_nanargtopk_shard_merge_boundary():
+    rs = np.random.RandomState(7)
+    scores = np.repeat(np.array([1.0, 2.0, 3.0]), 8)
+    sample_id = rs.permutation(np.arange(scores.size, dtype=np.int64))
+    shards = np.array_split(np.arange(scores.size), 4)
+    k = 6
+
+    candidates = []
+    for shard in shards:
+        selected = bn.nanargtopk(scores[shard], sample_id[shard], k)[0]
+        for selected_id in selected:
+            position = shard[np.flatnonzero(sample_id[shard] == selected_id)[0]]
+            candidates.append((scores[position], selected_id, position))
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+    merged = np.array([item[1] for item in candidates[:k]], dtype=np.int64)
+    desired = bn.nanargtopk(scores, sample_id, k)[0]
+    assert_array_equal(merged, desired)
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    (
+        (dict(sample_id=np.arange(1)), "same shape"),
+        (dict(valid=np.ones(1, dtype=bool)), "same shape"),
+        (dict(k=-1), "nonnegative"),
+        (dict(axis=2), "out of bounds"),
+    ),
+)
+def test_nanargtopk_validation(kwargs, message):
+    scores = np.array([1.0, np.nan])
+    sample_id = np.array([0, 1], dtype=np.int64)
+    options = dict(valid=None, k=1, axis=-1)
+    options.update(kwargs)
+    with pytest.raises((ValueError, np.exceptions.AxisError), match=message):
+        bn.nanargtopk(scores, sample_id, options["k"],
+                      valid=options["valid"], axis=options["axis"])
+
+
+def test_nanargtopk_rejects_floating_sample_id():
+    with pytest.raises(TypeError, match="integer"):
+        bn.slow.nanargtopk(np.array([1.0]), np.array([1]), 1)
+
+
+def test_nanargtopk_rejects_unsigned_sample_id():
+    with pytest.raises(TypeError, match="signed integer"):
+        bn.nanargtopk(
+            np.array([1.0]), np.array([1], dtype=np.uint64), 1
+        )
+
+
 # ---------------------------------------------------------------------------
 # rankdata, nanrankdata, push
 
