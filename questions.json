@@ -1,0 +1,110 @@
+[
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-019",
+    "prompt_sha256": "3b04358bb4a1f5e8833869f14b92a980920e4d58ab09849f6086ddf1ef5f97e0",
+    "original_repo_url": "https://github.com/networkx/networkx",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3dc5b00d5ff1c9eaffb5504321c6213204c4aced",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, NetworkX, NumPy, SciPy",
+    "user_prompt": "图特征后台把带标签的小片与没有标签的片合在一起，长链远端现在会被归到第一个类，尽管最近一处有标签的节点属于另一类。只有两个点的小孤岛也得到第一个类。 已有标注作为固定观测。各个连通分量跑模型时，已标注节点和真正能由它们支持的分类，得与独立有限图参照的结果相符。无标注分量明确为未知，桥边接上后才出现相应的置信度。节点或图块重排不能改变对应节点的概率，误差小于 1e-8。 测 5,000 点稀疏图，各片局部变化后正常长链更新的预热时间控制在同机当前一次全图分类的四倍以内，临时分配不能超过 8 MiB。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-020",
+    "prompt_sha256": "9b8f6254675eb442649b391455a1bd01fc1c295385a1779695c84ed7be4c5cdd",
+    "original_repo_url": "https://github.com/networkx/networkx",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3dc5b00d5ff1c9eaffb5504321c6213204c4aced",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, NetworkX, NumPy, SciPy",
+    "user_prompt": "图的边有两种不同强度，弱的那类负责把主体接在一起。传给特征任务的一条 490 点链，两个端点的读数报成 4.54，而逐段核对加起来是 245 左右。 从一条实际边到多个图分支，端点阻抗须与已知串联、并联及独立小图求解相符。边权统一换单位、小图拼接到远处、节点重编号前后，仍能用同一套端点对得到可复算的值，正常项相对误差 1e-7。对完全没有路径的查询单独给结果。 490 点图中同时查 96 对端点，单线程新增内存低于 8 MiB，热态中位耗时至少比当前按对查询快五倍。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-021",
+    "prompt_sha256": "510d60108212fa0cf3e5e4369bf4d980097ed5e85b4b8b3b00b8562505df4066",
+    "original_repo_url": "https://github.com/networkx/networkx",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3dc5b00d5ff1c9eaffb5504321c6213204c4aced",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "功能优化",
+    "difficulty": "地狱",
+    "language_framework": "Python, NetworkX, NumPy, SciPy",
+    "user_prompt": "召回服务想在行为稀疏时放大多跳连接，衰减调到 0.9997 后，小图也开始报 100 步不收敛。把步数临时开大能出值，但多个先验挨个复算会超过响应预算。 有无出边、连通和弱连通的节点都要参与概率核对，自定义悬点分配必须生效。数值非负且总量接近 1，每个先验的固定点残差在 1e-10 内，重新排列节点及同图批查时，输出按原 ID 对应。断开的几条先验可声明支持为空。 12,000 个稀疏节点上切换三次先验，固定单线程和同图热态，至少比现有满足同精度的逐次运行快四倍，新增空间不超过 8 MiB。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-022",
+    "prompt_sha256": "e9386a3e14b3fef562993ca4e8ea61dd9202f5eb7c903051770724fde6ce58da",
+    "original_repo_url": "https://github.com/pymanopt/pymanopt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/2ed9f0a929fcebf6fcde56ea792a132f390562a2",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, Pymanopt, NumPy, SciPy",
+    "user_prompt": "姿态拟合每隔一段会把设备翻到将近半圈的位置。输入全是实旋转矩阵，到了这一批的某些位置，对数步进里冒出复数，按返回值算出来的姿态也偏离了预期。 成批的三维实旋转必须给出可回代的实切向量，传输坐标系后的回代姿态与参照误差不超过 1e-9。几乎零角、从两侧接近半圈及真正歧义的点都覆盖，前两类的连续轨迹要维持方向、角度和相邻采样顺序，确实无法唯一挑方向时须单独记明。 单线程处理 600 条混合小角和半圈姿态，预热后中位用时低于逐项通用矩阵对数的一半，不能靠删除近半圈条目达成。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-023",
+    "prompt_sha256": "c00d81c963ef96532a72ca9dc927cbc66a55bf698b12ac0d414608565dd59b29",
+    "original_repo_url": "https://github.com/pymanopt/pymanopt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/2ed9f0a929fcebf6fcde56ea792a132f390562a2",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "Bugfix",
+    "difficulty": "困难",
+    "language_framework": "Python, Pymanopt, NumPy, SciPy",
+    "user_prompt": "做低秩特征对照时，几个本来相隔约 1e-10 的子空间在界面上被合成了完全重合。把同一候选换一组基以后，离线拟合还要靠这点差别找敏感方向。 验收会混排接近一致、一般转角和近正交的子空间。距离和往返回代应对正交基的不同表示等价，接近一致时仍要分辨非零差别，绝对误差不超过 1e-12。到真正不可分辨的方向时应给出可观测状态，正常候选的方向和可回代范围不受影响。 3,500 对 7×2 基在单核处理，预热后距离与独立对照用时不超过当前一次批距离的三倍，空间不应扩张成各对之间交叉比较。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-024",
+    "prompt_sha256": "5e83ddbd70b1af1d4aaecac2b1b4a79c2bcf0b4496aba928a207ca57c7fe8cd3",
+    "original_repo_url": "https://github.com/PyWavelets/pywt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7200facd8b20776b976ea165ebaa9093e5621c60",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "task_type": "功能优化",
+    "difficulty": "地狱",
+    "language_framework": "Python, PyWavelets, NumPy, Cython, C",
+    "user_prompt": "离线增强只给少数小波子带加了相位。单独回放子带都正常，把整批系数打包后再恢复，增强过的那组虚部没了，图像差值能到 0.66。 可交换的系数批应同时保留复子带与原本的实精度，还有未改坐标、各尺度和切片位置，按任意已有读取入口恢复后与原系数逐带相符。只读取一块时也要能定位原来的复相位和有效范围，重建结果误差不超过 1e-8。 1200 份 15×9 输入走连续和反步长布局，剔除最终交付的系数存储后，额外峰值不超过一份原输入大小，常规全实批保留原生路径的 75% 吞吐。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-025",
+    "prompt_sha256": "c3d2e1b9e83ef8cb9df57b8f9abd5b21a22ec6d2803e6b22a4352a07ff9ee076",
+    "original_repo_url": "https://github.com/PyWavelets/pywt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7200facd8b20776b976ea165ebaa9093e5621c60",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "功能开发",
+    "difficulty": "地狱",
+    "language_framework": "Python, PyWavelets, NumPy, Cython, C",
+    "user_prompt": "项目把不同尺度的小波系数分别存进几个文件。合并未改动的全套系数时完全正常，单独拿深两层重建就看到了不该出现在低频那边的能量。 已经确认的每个完整尺度都有自己的重建坐标。只给任意一组层时，结果要和把整套提供给离线参照且屏蔽其他层的结果逐点相符，误差不超过 1e-9。循环平移、分块读取、相邻尺度重名和切换归一选项后，仍能识别相同尺度的频带。 固定 1,200 条长度 128 的输入，不额外保存未选层，输出之外峰值不超过 3 MiB，普通的两层重建预热后用时至多是同机当前两层逆变换的三倍。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-026",
+    "prompt_sha256": "2031ec2cfd5433196bd2b507ba5b0f5158e07be1143eebb89999376d2e7de46f",
+    "original_repo_url": "https://github.com/PyWavelets/pywt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7200facd8b20776b976ea165ebaa9093e5621c60",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "功能开发",
+    "difficulty": "地狱",
+    "language_framework": "Python, PyWavelets, NumPy, Cython, C",
+    "user_prompt": "一批长度 57 的声音帧做了分解，只存频包发给下游。缓存还带原帧时重建也是 57 个点，重开进程从缓存恢复频包就变成 68 个点，后面录音的起始时间全被错后了。 同一份系数按任意顺序恢复时应得到相同的真实采样长度及频带编号，支持完整分解、不同深度的包混用及明确缺带三种输入。合法的投影与完整时域参照误差不超过 1e-9，还要能辨别某一包未提供和该频带确实为零。 3,500 条长度 57 的帧中只取两支频带重建，新增峰值不超过 5 MiB，完整重建的预热中位用时与现有带原帧的路径相比最多增加一倍。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-027",
+    "prompt_sha256": "66e2db96106bcd308b75c534b079fe0f8c67f47f81fb0890fbf6ebcf4f7d093e",
+    "original_repo_url": "https://github.com/PyWavelets/pywt",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7200facd8b20776b976ea165ebaa9093e5621c60",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "C/C++/Rust 极限性能优化",
+    "task_type": "功能优化",
+    "difficulty": "地狱",
+    "language_framework": "Python, PyWavelets, NumPy, Cython, C",
+    "user_prompt": "在线频谱一批有上百个短帧，输入有些是逆序的。频带分析跑得快时和精度高的离线参照差约 0.0026，改走离线方案几乎要多用十几倍时间。 同一信号换通道排列、反步长视图或拆成小批以后，分别核对每个尺度的复响应、主峰频带和时间位置。基准用显式双精度逐通道计算，常规复输入的相对误差小于 1e-5，真实近零量另按绝对误差 1e-7 检查。 110 个 512 点复帧、39 层尺度验证原生快路径。工作集扣除输入输出后不能超过 20 MiB，预热中位用时低于当前双精度离线计算的五分之一。"
+  }
+]
