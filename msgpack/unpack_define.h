@@ -78,6 +78,9 @@ typedef enum {
     ACS_RAW_VALUE,
     ACS_BIN_VALUE,
     ACS_EXT_VALUE,
+
+    /* Skip-only state: discard the remaining payload in bounded windows. */
+    CS_SKIP_DRAIN,
 } msgpack_unpack_state;
 
 

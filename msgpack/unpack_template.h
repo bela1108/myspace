@@ -36,6 +36,8 @@ struct unpack_context {
     unsigned int cs;
     unsigned int trail;
     unsigned int top;
+    /* Remaining payload bytes to discard while in CS_SKIP_DRAIN. */
+    unsigned int skip_remain;
     /* Completed result and the operation to resume after incomplete input. */
     PyObject* result;
     execute_fn execute;
@@ -54,6 +56,7 @@ static inline void unpack_init(unpack_context* ctx)
     ctx->cs = CS_HEADER;
     ctx->trail = 0;
     ctx->top = 0;
+    ctx->skip_remain = 0;
     ctx->result = NULL;
     ctx->execute = NULL;
 }
@@ -84,6 +87,7 @@ static inline int unpack_execute(bool construct, unpack_context* ctx, const char
     unsigned int trail = ctx->trail;
     unsigned int cs = ctx->cs;
     unsigned int top = ctx->top;
+    unsigned int skip_remain = ctx->skip_remain;
     unpack_stack* stack = ctx->stack;
     unpack_user* user = &ctx->user;
 
@@ -145,6 +149,25 @@ static inline int unpack_execute(bool construct, unpack_context* ctx, const char
     if(p == pe) { goto _out; }
     do {
         switch(cs) {
+        case CS_SKIP_DRAIN: {
+            /* Discard as many pending payload bytes as the current window
+               holds; resume here after the Cython buffer is refilled. */
+            size_t avail = (size_t)(pe - p);
+            unsigned int take = skip_remain;
+            if ((size_t)take > avail) {
+                take = (unsigned int)avail;
+            }
+            p += take;
+            skip_remain -= take;
+            if (skip_remain != 0) {
+                goto _out;
+            }
+            /* p is one past the final discarded byte; step back so the
+               normal value-completion path advances by exactly one. */
+            --p;
+            cs = CS_HEADER;
+            goto _push;
+        }
         case CS_HEADER:
             SWITCH_RANGE_BEGIN
             SWITCH_RANGE(0x00, 0x7f)  // Positive Fixnum
@@ -223,6 +246,20 @@ static inline int unpack_execute(bool construct, unpack_context* ctx, const char
             ++p;
 
         default:
+            if (!construct &&
+                (cs == ACS_RAW_VALUE || cs == ACS_BIN_VALUE ||
+                 cs == ACS_EXT_VALUE) &&
+                (size_t)(pe - p) < trail) {
+                /* Skip mode never materializes the payload: drain the bytes
+                   currently buffered and continue in CS_SKIP_DRAIN, keeping
+                   the parser window bounded instead of waiting for the
+                   whole (possibly tens-of-mebibyte) value. */
+                size_t avail = (size_t)(pe - p);
+                skip_remain = (unsigned int)(trail - avail);
+                cs = CS_SKIP_DRAIN;
+                p = pe;
+                goto _out;
+            }
             if((size_t)(pe - p) < trail) { goto _out; }
             n = p;  p += trail - 1;
             switch(cs) {
@@ -391,6 +428,7 @@ _end:
     ctx->cs = cs;
     ctx->trail = trail;
     ctx->top = top;
+    ctx->skip_remain = skip_remain;
     *off = p - (const unsigned char*)data;
 
     return ret;

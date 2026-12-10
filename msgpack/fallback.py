@@ -50,6 +50,7 @@ else:
 
 from .exceptions import BufferFull, ExtraData, FormatError, OutOfData, StackError
 from .ext import ExtType, Timestamp
+from .skip_engine import BoundedSkipMixin
 
 EX_SKIP = 0
 EX_CONSTRUCT = 1
@@ -138,7 +139,7 @@ _MSGPACK_HEADERS = {
 }
 
 
-class Unpacker:
+class Unpacker(BoundedSkipMixin):
     """Streaming unpacker.
 
     Arguments:
@@ -315,6 +316,15 @@ class Unpacker:
         self._max_ext_len = max_ext_len
         self._stream_offset = 0
 
+        # Persistent state for the bounded, transport-chunk-safe skip engine.
+        # It survives ``OutOfData`` so one logical skip interval can span
+        # arbitrary ``feed()``/``read()`` splits without restarting the
+        # interval or retaining its already discarded payload.
+        self._sk_active = False
+        self._sk_phase = "header"  # "header" or "drain"
+        self._sk_stack = []
+        self._sk_drain_left = 0
+
         if list_hook is not None and not callable(list_hook):
             raise TypeError("`list_hook` is not callable")
         if object_hook is not None and not callable(object_hook):
@@ -356,6 +366,8 @@ class Unpacker:
     def read_bytes(self, n):
         if n < 0:
             raise ValueError("nbytes must be non-negative")
+        if self._skip_pending:
+            raise ValueError("Cannot switch unpacking methods while a skip interval is incomplete")
         ret = self._read(n, raise_outofdata=False)
         self._consume()
         # The C extension returns bytes. A bytearray slice cannot be a dict key.
@@ -586,6 +598,8 @@ class Unpacker:
         return self
 
     def __next__(self):
+        if self._skip_pending:
+            raise ValueError("Cannot switch unpacking methods while a skip interval is incomplete")
         try:
             ret = self._unpack(EX_CONSTRUCT)
             self._consume()
@@ -598,14 +612,9 @@ class Unpacker:
 
     next = __next__
 
-    def skip(self):
-        try:
-            self._unpack(EX_SKIP)
-        except RecursionError:
-            raise StackError
-        self._consume()
-
     def unpack(self):
+        if self._skip_pending:
+            raise ValueError("Cannot switch unpacking methods while a skip interval is incomplete")
         try:
             ret = self._unpack(EX_CONSTRUCT)
         except RecursionError:
@@ -614,11 +623,15 @@ class Unpacker:
         return ret
 
     def read_array_header(self):
+        if self._skip_pending:
+            raise ValueError("Cannot switch unpacking methods while a skip interval is incomplete")
         ret = self._unpack(EX_READ_ARRAY_HEADER)
         self._consume()
         return ret
 
     def read_map_header(self):
+        if self._skip_pending:
+            raise ValueError("Cannot switch unpacking methods while a skip interval is incomplete")
         ret = self._unpack(EX_READ_MAP_HEADER)
         self._consume()
         return ret
