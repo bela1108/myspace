@@ -20,6 +20,7 @@ import operator
 from typing import Any
 
 import numpy as np
+from numpy.polynomial import legendre as _np_legendre
 
 from jax._src import api_util
 from jax._src import config
@@ -3538,6 +3539,19 @@ def sph_harm_y(n: Array,
 # https://fossies.org/dox/cephes-math-28/ei_8c_source.html
 # https://fossies.org/dox/cephes-math-28/expn_8c_source.html
 
+# E_n(x) is evaluated with a fixed-length power series for 0 < x <= 2 and
+# Gauss-Legendre quadrature for x > 2. Both paths have data-independent work,
+# so batching does not make every element wait for the slowest element's
+# continued-fraction iteration count.
+_EXPN_POWER_SERIES_TERMS = 32
+_EXPN_POWER_SERIES_XMAX = 2.0
+_EXPN_QUADRATURE_ORDER = 32
+_EXPN_QUADRATURE_LOG_SCALE = 60.0
+_EXPN_QUADRATURE_NODES, _EXPN_QUADRATURE_WEIGHTS = _np_legendre.leggauss(
+    _EXPN_QUADRATURE_ORDER)
+_EXPN_QUADRATURE_NODES = 0.5 * (_EXPN_QUADRATURE_NODES + 1.0)
+_EXPN_QUADRATURE_WEIGHTS = 0.5 * _EXPN_QUADRATURE_WEIGHTS
+
 
 def _expint1(x: Array) -> Array:
   # 0 < x <= 2
@@ -4092,116 +4106,57 @@ def _cosm1_jvp(primals, tangents):
 
 
 def _expn1(x: Array, n: Array) -> Array:
-  # 0 < x <= 1 and 1 <= n < 5000 (power series expansion, DLMF 8.19.8)
+  # 0 < x <= 2 and 1 <= n < 5000 (power series expansion, DLMF 8.19.8).
+  # The series is truncated at a fixed length so that vectorized evaluation
+  # does not branch on a per-element convergence test.
   _c = _lax_const
-  MACHEP = dtypes.finfo(x.dtype).eps
-
   zero = _c(x, 0.0)
   one = _c(x, 1.0)
-  in_domain = (x > zero) & (x <= one) & (n >= one) & (n < _c(n, 5000))
+  x_max = _c(x, _EXPN_POWER_SERIES_XMAX)
+  in_domain = (x > zero) & (x <= x_max) & (n >= one) & (n < _c(n, 5000))
   x_safe = jnp.where(in_domain, x, one)
   n_safe = jnp.where(in_domain, n, one)
-  psi = -np.euler_gamma - jnp.log(x_safe)
-  psi = lax.fori_loop(_c(n, 1), n_safe, lambda i, psi: psi + one / i, psi)
+  # The harmonic sum in the power series is
+  #   -gamma - log(x) + H_{n-1} = digamma(n) - log(x).
+  psi = digamma(n_safe) - jnp.log(x_safe)
   n1 = jnp.where(n_safe == _c(n, 1), one + one, n_safe)
-  init = dict(
-    x=x,
-    n=n,
-    z=-x_safe,
-    xk=zero,
-    yk=one,
-    pk=one - n_safe,
-    ans=jnp.where(n_safe == _c(n, 1), zero, one / (one - n1)),
-    t=_c(x, np.inf),
-  )
-
-  def body(d):
-    d["xk"] += one
-    d["yk"] *= d["z"] / d["xk"]
-    d["pk"] += one
-    d["ans"] += jnp.where(d["pk"] != zero, d["yk"] / d["pk"], zero)
-    d["t"] = jnp.where(d["ans"] != zero, abs(d["yk"] / d["ans"]), one)
-    return d
-
-  def cond(d):
-    # jnp.piecewise evaluates every branch, so bound this one to its domain.
-    return (
-      (d["x"] > zero)
-      & (d["x"] <= one)
-      & (d["n"] >= one)
-      & (d["n"] < _c(d["n"], 5000))
-      & (d["t"] > MACHEP)
-    )
-
-  d = lax.while_loop(cond, body, init)
+  ans = jnp.where(n_safe == _c(n, 1), zero, one / (one - n1))
+  yk = one
+  z = -x_safe
+  pk = one - n_safe
+  for k in range(1, _EXPN_POWER_SERIES_TERMS + 1):
+    yk *= z / _c(x, float(k))
+    pk += one
+    ans += jnp.where(pk != zero, yk / pk, zero)
   r = n_safe - one
   sign = jnp.where(r % _c(r, 2) == zero, one, -one)
   log_term = sign * jnp.exp(r * jnp.log(x_safe) - gammaln(n_safe)) * psi
-  return log_term - d["ans"]
+  return log_term - ans
 
 
 def _expn2(x: Array, n: Array) -> Array:
-  # x > 1 and 1 <= n < 5000 (continued fraction, DLMF 8.19.17)
+  # 2 < x <= MAXLOG and 1 <= n < 5000.
+  #
+  # E_n(x) = e^{-x}/x * integral_0^inf exp(-t) (1 + t/x)^{-n} dt.
+  # With U = L*x/(x+n) and the substitution t = U*s, the integrand at s=1 is
+  # approximately exp(-L) for every n and x, so a fixed Gauss-Legendre rule on
+  # [0, 1] resolves the remaining integral uniformly in both parameters.
   _c = _lax_const
-  BIG = _c(x, 1.44115188075855872e17)
-  MACHEP = dtypes.finfo(x.dtype).eps
   MAXLOG = _c(x, np.log(dtypes.finfo(x.dtype).max))
   zero = _c(x, 0.0)
   one = _c(x, 1.0)
-  in_domain = (x > one) & (x <= MAXLOG) & (n >= one) & (n < _c(n, 5000))
-  x_safe = jnp.where(in_domain, x, one + one)
+  x_min = _c(x, _EXPN_POWER_SERIES_XMAX)
+  in_domain = (x > x_min) & (x <= MAXLOG) & (n >= one) & (n < _c(n, 5000))
+  x_safe = jnp.where(in_domain, x, x_min + one)
   n_safe = jnp.where(in_domain, n, one)
-
-  init = dict(
-    k=_c(n, 1),
-    pkm2=one,
-    qkm2=x_safe,
-    pkm1=one,
-    qkm1=x_safe + n_safe,
-    ans=one / (x_safe + n_safe),
-    t=_c(x, np.inf),
-    r=zero,
-    x=x,
-    n=n,
-  )
-
-  def body(d):
-    x = d["x"]
-    n = d["n"]
-    d["k"] += _c(d["k"], 1)
-    k = d["k"]
-    odd = k % _c(k, 2) == _c(k, 1)
-    yk = jnp.where(odd, one, x)
-    xk = jnp.where(odd, n + (k - _c(k, 1)) / _c(k, 2), k / _c(k, 2))
-    pk = d["pkm1"] * yk + d["pkm2"] * xk
-    qk = d["qkm1"] * yk + d["qkm2"] * xk
-    nz = qk != zero
-    d["r"] = r = jnp.where(nz, pk / qk, d["r"])
-    d["t"] = jnp.where(nz, abs((d["ans"] - r) / r), one)
-    d["ans"] = jnp.where(nz, r, d["ans"])
-    d["pkm2"] = d["pkm1"]
-    d["pkm1"] = pk
-    d["qkm2"] = d["qkm1"]
-    d["qkm1"] = qk
-    is_big = abs(pk) > BIG
-    for s in "pq":
-      for i in "12":
-        key = s + "km" + i
-        d[key] = jnp.where(is_big, d[key] / BIG, d[key])
-    return d
-
-  def cond(d):
-    # jnp.piecewise evaluates every branch, so bound this one to its domain.
-    return (
-      (d["x"] > one)
-      & (d["x"] <= MAXLOG)
-      & (d["n"] >= one)
-      & (d["n"] < _c(d["n"], 5000))
-      & (d["t"] > MACHEP)
-    )
-
-  d = lax.while_loop(cond, body, init)
-  return d["ans"] * jnp.exp(-x_safe)
+  u = _c(x, _EXPN_QUADRATURE_LOG_SCALE) * x_safe / (x_safe + n_safe)
+  nodes = np.asarray(_EXPN_QUADRATURE_NODES, dtype=x.dtype)
+  weights = np.asarray(_EXPN_QUADRATURE_WEIGHTS, dtype=x.dtype)
+  total = zero
+  for node, weight in zip(nodes, weights):
+    exponent = u * node + n_safe * jnp.log1p(u * node / x_safe)
+    total += weight * jnp.exp(-exponent)
+  return jnp.exp(-x_safe) / x_safe * u * total
 
 
 def _expn3(x: Array, n: Array) -> Array:
@@ -4257,6 +4212,7 @@ def _expn(n: Array, x: Array) -> Array:
   zero = _c(x, 0)
   one = _c(x, 1)
   MAXLOG = _c(x, np.log(dtypes.finfo(x.dtype).max))
+  POWER_SERIES_XMAX = _c(x, _EXPN_POWER_SERIES_XMAX)
   # TODO(jakevdp): mark non-integers as invalid rather than truncating
   n = jnp.floor(n)
   invalid = (
@@ -4270,7 +4226,8 @@ def _expn(n: Array, x: Array) -> Array:
     valid & (n == _c(n, 0)) & (x > zero),
     valid & (n > _c(n, 0)) & (x > MAXLOG),
     valid & (n >= _c(n, 5000)) & (x > zero) & (x <= MAXLOG),
-    valid & (n > _c(n, 0)) & (n < _c(n, 5000)) & (x > one) & (x <= MAXLOG),
+    valid & (n > _c(n, 0)) & (n < _c(n, 5000))
+    & (x > POWER_SERIES_XMAX) & (x <= MAXLOG),
   ]
   n_minus_one = jnp.where(valid & (n >= _c(n, 2)), n - one, one)
   x_safe = jnp.where(valid & (x > zero), x, one)
