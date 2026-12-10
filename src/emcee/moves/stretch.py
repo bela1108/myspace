@@ -30,4 +30,13 @@ class StretchMove(RedBlueMove):
         zz = ((self.a - 1.0) * random.rand(Ns) + 1) ** 2.0 / self.a
         factors = (ndim - 1.0) * np.log(zz)
         rint = random.randint(Nc, size=(Ns,))
-        return c[rint] - (c[rint] - s) * zz[:, None], factors
+        q = c[rint] - (c[rint] - s) * zz[:, None]
+
+        # When the stretch factor is exactly one the proposal is the current
+        # position.  Returning it by assignment makes that in-place result
+        # exact instead of leaving a one-ulp subtraction residue.
+        in_place = zz == 1.0
+        if np.any(in_place):
+            q[in_place] = s[in_place]
+
+        return q, factors

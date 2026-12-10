@@ -6,6 +6,24 @@ from .red_blue import RedBlueMove
 
 __all__ = ["DESnookerMove"]
 
+_TINY_NORM = np.sqrt(np.finfo(np.float32).tiny)
+
+
+def _norm(x):
+    """Euclidean norm that does not overflow or underflow for finite inputs."""
+    norm = np.linalg.norm(x)
+    if norm >= _TINY_NORM and np.isfinite(norm):
+        # The common case is exactly the original implementation.  Only fall
+        # back when squaring the components would lose useful precision.
+        return norm
+
+    scale = np.max(np.abs(x))
+    if not np.isfinite(scale):
+        return norm
+    if scale == 0:
+        return 0.0
+    return scale * np.linalg.norm(x / scale)
+
 
 class DESnookerMove(RedBlueMove):
     """A snooker proposal using differential evolution.
@@ -39,8 +57,17 @@ class DESnookerMove(RedBlueMove):
             random.shuffle(w)
             z, z1, z2 = w
             delta = s[i] - z
-            norm = np.linalg.norm(delta)
+            norm = _norm(delta)
+
+            # A selected point can coincide with the current position.  The
+            # snooker direction is then undefined, so keep the walker in place
+            # while still consuming the same random draws for every walker.
+            if norm == 0:
+                q[i] = s[i]
+                metropolis[i] = 0.0
+                continue
+
             u = delta / norm
             q[i] = s[i] + u * self.gammas * (np.dot(u, z1) - np.dot(u, z2))
-            metropolis[i] = np.log(np.linalg.norm(q[i] - z)) - np.log(norm)
+            metropolis[i] = np.log(_norm(q[i] - z)) - np.log(norm)
         return q, (ndim - 1.0) * metropolis

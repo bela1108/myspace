@@ -664,13 +664,30 @@ def walkers_independent(coords):
 
 
 def walkers_independent_cov(coords):
-    C = np.cov(coords, rowvar=False)
+    coords = np.asarray(coords)
+    if not np.all(np.isfinite(coords)):
+        return False
+
+    # The covariance scales as the square of the coordinates, which overflows
+    # (or underflows) for perfectly valid, very large (or small) inputs.  The
+    # condition number is invariant to a common rescaling, so remove that
+    # scale before forming the covariance.
+    centered = coords - np.mean(coords, axis=0)[None, :]
+    scale = np.max(np.abs(centered))
+    if scale == 0:
+        return False
+    C = np.cov(centered / scale, rowvar=False)
     if np.any(np.isnan(C)):
         return False
     return _scaled_cond(np.atleast_2d(C)) <= 1e8
 
 
 def _scaled_cond(a):
+    a = np.asarray(a)
+    scale = np.max(np.abs(a))
+    if not np.isfinite(scale) or scale == 0:
+        return np.inf
+    a = a / scale
     asum = np.sqrt((a**2).sum(axis=0))[None, :]
     if np.any(asum == 0):
         return np.inf
