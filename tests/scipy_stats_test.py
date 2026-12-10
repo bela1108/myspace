@@ -99,7 +99,14 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
   def testWrappedCauchyPdf(self, shapes, dtypes):
     rng = jtu.rand_default(self.rng())
     rng_uniform = jtu.rand_uniform(self.rng(), low=1e-3, high=1 - 1e-3)
-    scipy_fun = osp_stats.wrapcauchy.pdf
+
+    def reference_fun(x, c):
+      # scipy's direct formula loses precision near the peak for c close to 1.
+      x, c = np.asarray(x, np.float64), np.asarray(c, np.float64)
+      r = x - np.round(x / (2 * np.pi)) * (2 * np.pi)
+      one_minus_c = 1 - c
+      denominator = one_minus_c**2 + 4 * c * np.sin(r / 2)**2
+      return one_minus_c * (1 + c) / (2 * np.pi * denominator)
     lax_fun = lsp_stats.wrapcauchy.pdf
 
     def args_maker():
@@ -112,7 +119,7 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
         np.float64: 1e-11,
     }
     with jtu.strict_promotion_if_dtypes_match(dtypes):
-      self._CheckAgainstNumpy(scipy_fun, lax_fun, args_maker,
+      self._CheckAgainstNumpy(reference_fun, lax_fun, args_maker,
                               check_dtypes=False, tol=tol)
       self._CompileAndCheck(lax_fun, args_maker, tol=tol)
 
@@ -120,7 +127,15 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
   def testWrappedCauchyLogPdf(self, shapes, dtypes):
     rng = jtu.rand_default(self.rng())
     rng_uniform = jtu.rand_uniform(self.rng(), low=1e-3, high=1 - 1e-3)
-    scipy_fun = osp_stats.wrapcauchy.logpdf
+
+    def reference_fun(x, c):
+      # scipy's direct formula loses precision near the peak for c close to 1.
+      x, c = np.asarray(x, np.float64), np.asarray(c, np.float64)
+      r = x - np.round(x / (2 * np.pi)) * (2 * np.pi)
+      one_minus_c = 1 - c
+      denominator = one_minus_c**2 + 4 * c * np.sin(r / 2)**2
+      return (np.log(one_minus_c * (1 + c)) -
+              np.log(2 * np.pi * denominator))
     lax_fun = lsp_stats.wrapcauchy.logpdf
 
     def args_maker():
@@ -133,9 +148,54 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
         np.float64: 1e-11,
     }
     with jtu.strict_promotion_if_dtypes_match(dtypes):
-      self._CheckAgainstNumpy(scipy_fun, lax_fun, args_maker,
+      self._CheckAgainstNumpy(reference_fun, lax_fun, args_maker,
                               check_dtypes=False, tol=tol)
       self._CompileAndCheck(lax_fun, args_maker, tol=tol)
+
+  def testWrappedCauchyPeriodic(self):
+    x = np.array([-9.0, -2 * np.pi - 0.3, 0.3, np.pi, 2 * np.pi + 0.3, 10.0])
+    c = 0.5
+    grad_fn = jax.vmap(jax.grad(lambda z: lsp_stats.wrapcauchy.pdf(z, c)))
+    base_pdf = lsp_stats.wrapcauchy.pdf(x, c)
+    base_grad = grad_fn(x)
+    for k in (-3, -1, 1, 3):
+      shifted = x + 2 * np.pi * k
+      self.assertAllClose(lsp_stats.wrapcauchy.pdf(shifted, c), base_pdf,
+                          check_dtypes=False, rtol=1e-5, atol=1e-6)
+      self.assertAllClose(grad_fn(shifted), base_grad, check_dtypes=False,
+                          rtol=1e-4, atol=1e-5)
+
+  def testWrappedCauchySharpPeak(self):
+    c = 0.999
+    eps = 1e-2
+    x = np.array([-eps, 0.0, eps])
+    pdf = lsp_stats.wrapcauchy.pdf(x, c)
+    self.assertTrue(np.all(np.isfinite(pdf)))
+    self.assertAllClose(pdf[0], pdf[2], check_dtypes=False)
+    self.assertGreater(pdf[1], pdf[0])
+    grad_fn = jax.vmap(jax.grad(lambda z: lsp_stats.wrapcauchy.pdf(z, c)))
+    grad = grad_fn(x)
+    self.assertGreater(grad[0], 0)
+    self.assertAllClose(grad[1], 0.0, check_dtypes=False, atol=1e-6)
+    self.assertLess(grad[2], 0)
+
+  def testWrappedCauchyPdfIntegratesToOne(self):
+    x = np.linspace(0, 2 * np.pi, 18000)
+    c = 0.99
+    mass = jnp.trapezoid(lsp_stats.wrapcauchy.pdf(x, c), x)
+    self.assertAllClose(mass, 1.0, check_dtypes=False, rtol=1e-4)
+
+  def testWrappedCauchyInvalidParametersDoNotAffectValidOnes(self):
+    x = np.array([0.2, 1.0, 2.5, 4.0, 5.5, 6.0])
+    c = np.array([0.5, -0.1, 0.8, 0.0, 1.5, 0.3])
+    valid = (c > 0) & (c < 1)
+    expected = lsp_stats.wrapcauchy.pdf(x[valid], c[valid])
+    actual = lsp_stats.wrapcauchy.pdf(x, c)
+    self.assertTrue(np.all(np.isnan(actual[~valid])))
+    self.assertAllClose(actual[valid], expected, check_dtypes=False)
+    perm = np.array([5, 1, 4, 0, 3, 2])
+    reordered = lsp_stats.wrapcauchy.pdf(x[perm], c[perm])
+    self.assertAllClose(reordered, actual[perm], check_dtypes=False)
 
   @genNamedParametersNArgs(3)
   def testPoissonLogPmf(self, shapes, dtypes):
