@@ -1,3 +1,5 @@
+import numpy as np
+
 import bottleneck as bn
 
 from .reduce import get_cached_rand_array
@@ -28,3 +30,8 @@ class Time1DNonreduceAxis:
 
     def time_push(self, dtype, shape):
         bn.push(self.arr)
+
+    def time_push_state(self, dtype, shape):
+        state = bn.PushState(n=37)
+        for chunk in np.array_split(self.arr, 7):
+            state.push(chunk)

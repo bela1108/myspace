@@ -36,8 +36,12 @@ def _nanrankdata_1d(a):
     return y
 
 
-def push(a, n=None, axis=-1):
+def push(a, n=None, axis=-1, **kwargs):
     "Slow push used for unaccelerated dtypes."
+    if kwargs:
+        from bottleneck._push_state import push as _push
+
+        return _push(a, n, axis, **kwargs)
     if n is None:
         n = np.inf
     y = np.array(a)

@@ -148,6 +148,15 @@ def prepare_modules():
             extra_compile_args=["-O2"],
         )
     ]
+    ext += [
+        Extension(
+            "bottleneck._push_ext",
+            sources=["bottleneck/src/push_ext.c"],
+            depends=base_includes,
+            define_macros=define_macros,
+            extra_compile_args=["-O2"],
+        )
+    ]
     return ext
 
 

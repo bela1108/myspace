@@ -4,6 +4,27 @@ from bottleneck.tests.util import get_functions
 
 from . import slow
 from ._pytesttester import PytestTester
+from ._push_state import (
+    Push,
+    PushAccumulator,
+    PushContext,
+    PushPartitionState,
+    PushResult,
+    PushState,
+    StatefulPush,
+    partition_push,
+    push,
+    push_chunked,
+    push_chunks,
+    push_channels,
+    push_fill,
+    push_partition,
+    push_partitioned,
+    push_state,
+    push_stream,
+    push_update,
+    push_with_state,
+)
 from .move import (
     move_argmax,
     move_argmin,
@@ -17,7 +38,8 @@ from .move import (
     move_var,
 )
 from .nonreduce import replace
-from .nonreduce_axis import argpartition, nanrankdata, partition, push, rankdata
+from . import nonreduce_axis as _nonreduce_axis
+from .nonreduce_axis import argpartition, nanrankdata, partition, rankdata
 from .reduce import (
     allnan,
     anynan,
@@ -36,6 +58,9 @@ from .reduce import (
 
 test = PytestTester(__name__)
 del PytestTester
+
+_c_push = _nonreduce_axis.push
+_nonreduce_axis.push = push
 
 from ._version import get_versions  # noqa: E402
 

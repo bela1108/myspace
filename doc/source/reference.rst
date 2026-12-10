@@ -123,6 +123,34 @@ axis.
 
 .. autofunction:: bottleneck.push
 
+Stateful push
+-------------
+
+Forward filling with an explicit lookback limit and per-channel continuation
+state for callers that receive a logical series in several chunks.
+
+------------
+
+.. autoclass:: bottleneck.PushState
+   :members:
+
+------------
+
+.. autoclass:: bottleneck.PushResult
+   :members:
+
+------------
+
+.. autofunction:: bottleneck.push_partition
+
+------------
+
+.. autofunction:: bottleneck.push_stream
+
+------------
+
+.. autofunction:: bottleneck.push_channels
+
 
 Moving window functions
 -----------------------
