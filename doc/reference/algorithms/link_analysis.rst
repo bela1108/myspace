@@ -11,6 +11,7 @@ PageRank
 
    pagerank
    google_matrix
+   PersonalizedPageRank
 
 Hits
 ----
