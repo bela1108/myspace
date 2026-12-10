@@ -46,6 +46,10 @@ When releasing, please add the new-release-boilerplate to docs/pallas/CHANGELOG.
   * JAX now requires ml_dtypes version 0.7.0 or newer.
 * Deprecations
 * Changes
+  * {func}`jax.scipy.stats.gaussian_kde` now evaluates scores and gradients
+    relative to the (weighted) mean of the dataset, so results are accurate
+    for globally-shifted coordinates, and it raises distinct errors for empty
+    and degenerate (singular-covariance) support.
   * Operations in {func}`jax.custom_vjp` backward rules now include their
     backward-rule source frames ahead of the forward call site.
   * Rewrote {mod}`jax.scipy.stats.truncnorm` (`logpdf`, `pdf`, `logcdf`, `cdf`,

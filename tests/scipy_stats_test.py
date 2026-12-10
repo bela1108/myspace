@@ -22,6 +22,7 @@ import scipy.stats as osp_stats
 
 import jax
 import jax.numpy as jnp
+from jax._src import config
 from jax._src import test_util as jtu
 from jax.scipy import stats as lsp_stats
 from jax.scipy.special import expit
@@ -2820,6 +2821,78 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
     kde2 = jax.tree.unflatten(treedef, leaves)
     jax.tree.map(lambda a, b: self.assertAllClose(a, b), kde, kde2)
     self.assertAllClose(evaluate_kde(kde, x), kde.evaluate(x))
+
+  def testKdeTranslationInvariance(self):
+    # A KDE score depends only on the coordinates visible to it: adding a
+    # large global offset to the dataset and the query points must not
+    # change per-query scores or gradients with respect to position.
+    if not config.enable_x64.value:
+      raise absltest.SkipTest("translation invariance test requires x64")
+    rng = jtu.rand_default(self.rng())
+    d, n, m = 2, 300, 40
+    dataset = rng((d, n), np.float64)
+    weights = np.abs(rng((n,), np.float64))
+    points = rng((d, m), np.float64)
+    shift = np.array([[1e8], [-2e8]])
+
+    shifted_dataset = dataset + shift
+    shifted_points = points + shift
+    shifted_kde = lsp_stats.gaussian_kde(shifted_dataset, weights=weights)
+    # Reference scores for the shifted frame: the exact result for the
+    # stored (visible) coordinates, recovered by exact subtraction.
+    visible_kde = lsp_stats.gaussian_kde(shifted_dataset - shift,
+                                         weights=weights)
+    visible_points = shifted_points - shift
+
+    for func in ("evaluate", "logpdf"):
+      expected = getattr(visible_kde, func)(visible_points)
+      actual = getattr(shifted_kde, func)(shifted_points)
+      self.assertAllClose(expected, actual, atol=1e-8, rtol=1e-8)
+
+      expected_grad = jax.grad(lambda p: getattr(visible_kde, func)(p).sum()
+                               )(visible_points)
+      actual_grad = jax.grad(lambda p: getattr(shifted_kde, func)(p).sum()
+                             )(shifted_points)
+      self.assertAllClose(expected_grad, actual_grad, atol=1e-8, rtol=1e-8)
+
+  @jtu.sample_product(
+    dtype=jtu.dtypes.floating,
+  )
+  def testKdeZeroWeightAndQueryPermutation(self, dtype):
+    # Zero-weight observations and query batch order must not affect scores.
+    rng = jtu.rand_default(self.rng())
+    d, n, m = 2, 30, 15
+    dataset = rng((d, n), dtype)
+    weights = np.abs(rng((n,), dtype))
+    points = rng((d, m), dtype)
+    tol = {np.float32: 1e-5, np.float64: 1e-12}
+
+    kde = lsp_stats.gaussian_kde(dataset, weights=weights)
+    result = kde.logpdf(points)
+
+    padded_dataset = np.concatenate(
+        [dataset, rng((d, 7), dtype)], axis=1)
+    padded_weights = np.concatenate(
+        [weights, np.zeros(7, dtype=dtype)])
+    padded_kde = lsp_stats.gaussian_kde(padded_dataset, weights=padded_weights)
+    self.assertAllClose(result, padded_kde.logpdf(points),
+                        atol=tol[dtype], rtol=tol[dtype])
+
+    perm = np.random.RandomState(17).permutation(m)
+    self.assertAllClose(result[perm], kde.logpdf(points[:, perm]),
+                        atol=tol[dtype], rtol=tol[dtype])
+
+  def testKdeEmptyAndDegenerateSupport(self):
+    # Empty support and degenerate support must raise distinguishable errors.
+    with self.assertRaisesRegex(ValueError, "multiple elements"):
+      lsp_stats.gaussian_kde(jnp.zeros((2, 0)))
+    with self.assertRaisesRegex(ValueError, "support of the dataset is empty"):
+      lsp_stats.gaussian_kde(jnp.ones((2, 5)), weights=jnp.zeros(5))
+    with self.assertRaisesRegex(ValueError, "degenerate"):
+      lsp_stats.gaussian_kde(jnp.ones((2, 5)))
+    with self.assertRaisesRegex(ValueError, "degenerate"):
+      lsp_stats.gaussian_kde(
+          jnp.stack([jnp.arange(5.0), 2 * jnp.arange(5.0)]))
 
   @jtu.sample_product(
     [dict(shape=shape, axis=axis)

@@ -20,6 +20,7 @@ from collections.abc import Callable
 import numpy as np
 
 from jax._src import api
+from jax._src import core
 from jax._src import dtypes
 from jax._src import lax
 from jax._src import numpy as jnp
@@ -64,6 +65,11 @@ class gaussian_kde:
       check_arraylike("gaussian_kde", weights)
       dataset, weights = promote_dtypes_inexact(dataset, weights)
       weights = jnp.atleast_1d(weights)
+      if (not isinstance(weights, core.Tracer)
+          and not bool(jnp.sum(weights) > 0)):
+        raise ValueError(
+            "`weights` must contain at least one positive entry; the "
+            "effective support of the dataset is empty.")
       weights /= jnp.sum(weights)
       if weights.ndim != 1:
         raise ValueError("`weights` input should be one-dimensional.")
@@ -91,9 +97,17 @@ class gaussian_kde:
           "`bw_method` should be 'scott', 'silverman', a scalar, or a callable."
       )
 
+    # Translate the dataset near the origin before estimating the covariance
+    # so that the estimate does not depend on the coordinate frame origin.
     data_covariance = jnp.atleast_2d(
-        jnp.cov(dataset, rowvar=True, bias=False, aweights=weights))
+        jnp.cov(dataset - dataset[:, :1], rowvar=True, bias=False,
+                aweights=weights))
     data_inv_cov = jnp.linalg.inv(data_covariance)
+    if not isinstance(data_inv_cov, core.Tracer) and not bool(
+        jnp.all(jnp.isfinite(data_inv_cov))):
+      raise ValueError(
+          "gaussian_kde covariance is singular: the support of `dataset` is "
+          "degenerate (e.g. duplicate or collinear observations).")
     covariance = data_covariance * factor**2
     inv_cov = data_inv_cov / factor**2
     self._setattr("covariance", covariance)
@@ -264,8 +278,13 @@ def _gaussian_kernel_eval(in_log, points, values, xi, precision):
     raise ValueError("precision matrix must match data dims")
 
   whitening = linalg.cholesky(precision, lower=True)
-  points = jnp.dot(points, whitening)
-  xi = jnp.dot(xi, whitening)
+  # Evaluate all coordinates relative to the (weighted) mean of the training
+  # points. The KDE is invariant to this shift, and subtracting it before
+  # whitening ensures that a large global offset of the coordinate frame
+  # cancels exactly instead of degrading the whitened squared distances.
+  center = jnp.sum(points * values, axis=0) / jnp.sum(values)
+  points = jnp.dot(points - center, whitening)
+  xi = jnp.dot(xi - center, whitening)
   log_norm = jnp.sum(jnp.log(
       jnp.diag(whitening))) - 0.5 * d * jnp.log(2 * np.pi)
 
