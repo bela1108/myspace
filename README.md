@@ -113,6 +113,43 @@ I am fly@@ ing to <country>Switzerland</country> at no@@ on .
   use bytes as basic units. This can be enabled with the argument `--bytes` for `subword-nmt learn-bpe`.
   When applying BPE with `subword-nmt apply-bpe`, no argument is necessary: whether characters or bytes are the basic units is stored in the first line of the BPE file.
 
+## Streaming segmentation
+
+For data that arrives in arbitrary chunks (pipes, sockets, or incremental
+file reads), use `StreamingBPE` with an existing BPE model:
+
+    import codecs
+    from subword_nmt.apply_bpe import BPE
+    from subword_nmt.streaming import StreamingBPE
+
+    with codecs.open("bpe.codes", encoding="utf-8") as codes_file:
+        bpe = BPE(codes_file)
+
+    stream = StreamingBPE(bpe)
+    encoded = stream.feed(chunk)
+    encoded += stream.finish()
+
+The stream follows the repository's existing corpus convention: ASCII spaces
+separate words, while tabs and UTF-8 whitespace such as NBSP remain part of a
+word and are passed through BPE. CR, CRLF and LF are preserved as line
+breaks. Chunk boundaries may split a UTF-8 sequence or the two characters of
+CRLF without changing the token sequence, source coordinates, or line breaks.
+Only the current unfinished word and a small whitespace/decoder tail are
+buffered.
+
+Use `StreamingTokenizer` when token coordinates are required. Its `feed` and
+`finish` methods return `StreamToken` records with `kind`, emitted `text`,
+source character and byte spans, and 1-based line/column coordinates.
+`tokenize_text` and `tokenize_stream` provide one-call and chunk-iterable
+convenience wrappers.
+
+The command-line interface can use the same incremental path:
+
+    subword-nmt apply-bpe -c bpe.codes --stream --stream-chunk-size 65536 \
+        < mixed-whitespace.txt > mixed-whitespace.bpe
+
+The default line-oriented path remains unchanged when `--stream` is omitted.
+
 PUBLICATIONS
 ------------
 

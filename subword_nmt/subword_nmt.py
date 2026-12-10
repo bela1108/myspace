@@ -73,10 +73,26 @@ learn-joint-bpe-and-vocab: executes recommended workflow for joint BPE.""")
         else:
             vocabulary = None
 
+        if not is_bytes and isinstance(args.separator, bytes):
+            args.separator = args.separator.decode('UTF-8')
+
         bpe = BPE(args.codes, args.merges, args.separator, vocabulary, args.glossaries, is_bytes)
 
-        for line in args.input:
-            args.output.write(bpe.process_line(line, args.dropout))
+        if getattr(args, 'stream', False):
+            if is_bytes:
+                raise NotImplementedError('--stream supports UTF-8 character BPE; use line mode for --byte codes')
+            from .streaming import StreamingBPE
+            streamer = StreamingBPE(bpe=bpe, dropout=args.dropout)
+            chunk_size = max(1, getattr(args, 'stream_chunk_size', 65536))
+            while True:
+                chunk = args.input.read(chunk_size)
+                if not chunk:
+                    break
+                args.output.write(streamer.feed(chunk))
+            args.output.write(streamer.finish())
+        else:
+            for line in args.input:
+                args.output.write(bpe.process_line(line, args.dropout))
 
     elif args.command == 'get-vocab':
         if args.input.name != '<stdin>':

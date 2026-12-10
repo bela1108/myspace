@@ -271,6 +271,14 @@ def create_parser(subparsers=None):
         '--num-workers', type=int, default=1,
         help="Number of processors to process texts, only supported in Python3. If -1, set `multiprocessing.cpu_count()`. (default: %(default)s)")
 
+    parser.add_argument(
+        '--stream', action='store_true',
+        help="Process UTF-8 input as an incremental stream with bounded word buffering.")
+    parser.add_argument(
+        '--stream-chunk-size', type=int, default=65536,
+        metavar="CHARS",
+        help="Maximum number of characters read per streaming chunk (default: %(default)s).")
+
     return parser
 
 def encode(orig, bpe_codes, bpe_codes_reverse, vocab, separator, version, cache, glossaries_regex=None, is_bytes=False, dropout=0):
@@ -504,7 +512,24 @@ if __name__ == '__main__':
 
     bpe = BPE(args.codes, args.merges, args.separator, vocabulary, args.glossaries, is_bytes)
 
-    if args.input.name == '<stdin>' or args.num_workers == 1:
+    if getattr(args, 'stream', False):
+        if is_bytes:
+            raise NotImplementedError('--stream supports UTF-8 character BPE; use line mode for byte-level codes')
+        try:
+            from streaming import StreamingBPE
+        except ImportError:
+            sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+            from streaming import StreamingBPE
+
+        streamer = StreamingBPE(bpe=bpe, dropout=args.dropout)
+        chunk_size = max(1, args.stream_chunk_size)
+        while True:
+            chunk = args.input.read(chunk_size)
+            if not chunk:
+                break
+            args.output.write(streamer.feed(chunk))
+        args.output.write(streamer.finish())
+    elif args.input.name == '<stdin>' or args.num_workers == 1:
         if args.num_workers > 1:
             warnings.warn("In parallel mode, the input cannot be STDIN. Using 1 processor instead.")
         for line in args.input:
