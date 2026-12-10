@@ -823,6 +823,72 @@ def dba_ndim(cur, seq_t[:, :] c, unsigned char[:] mask, int nb_prob_samples, int
     return c
 
 
+cdef long long dba_accumulate_matrix(double[:, ::1] sequences,
+                                      double[::1] center,
+                                      double[::1] sums,
+                                      double[::1] denominators,
+                                      double[::1] weights,
+                                      DTWSettings settings):
+    cdef Py_ssize_t nb_rows = sequences.shape[0]
+    cdef Py_ssize_t nb_cols = sequences.shape[1]
+    cdef Py_ssize_t center_len = center.shape[0]
+    cdef Py_ssize_t wps_length = dtaidistancec_dtw.dtw_settings_wps_length(
+        center_len, nb_cols, &settings._settings)
+    cdef double *wps = <double *>malloc(<size_t>wps_length * sizeof(double))
+    cdef Py_ssize_t *ci = <Py_ssize_t *>malloc(
+        <size_t>(center_len + nb_cols) * sizeof(Py_ssize_t))
+    cdef Py_ssize_t *mi = <Py_ssize_t *>malloc(
+        <size_t>(center_len + nb_cols) * sizeof(Py_ssize_t))
+    cdef Py_ssize_t row, path_index, path_length, center_index, sequence_index
+    cdef long long alignment_count = 0
+    cdef double sample_weight
+
+    if wps is NULL or ci is NULL or mi is NULL:
+        free(wps)
+        free(ci)
+        free(mi)
+        raise MemoryError("Could not allocate DBA accumulation workspace")
+
+    try:
+        for row in range(nb_rows):
+            sample_weight = weights[row]
+            if sample_weight == 0.0:
+                continue
+            dtaidistancec_dtw.dtw_warping_paths_ndim(
+                wps,
+                &center[0], center_len,
+                &sequences[row, 0], nb_cols,
+                False, True, True, 1,
+                &settings._settings)
+            path_length = dtaidistancec_dtw.dtw_best_path(
+                wps, ci, mi, center_len, nb_cols, &settings._settings)
+            for path_index in range(path_length):
+                center_index = ci[path_index]
+                sequence_index = mi[path_index]
+                sums[center_index] += sample_weight * sequences[row, sequence_index]
+                denominators[center_index] += sample_weight
+                alignment_count += 1
+    finally:
+        free(wps)
+        free(ci)
+        free(mi)
+    return alignment_count
+
+
+def dba_accumulate(
+    double[:, ::1] sequences,
+    double[::1] center,
+    double[::1] sums,
+    double[::1] denominators,
+    double[::1] weights,
+    **kwargs
+):
+    """Accumulate weighted DTW alignments into pooled center statistics."""
+    settings = DTWSettings(**kwargs)
+    return dba_accumulate_matrix(
+        sequences, center, sums, denominators, weights, settings)
+
+
 cdef dba_inner(cur, seq_t *c_ptr, Py_ssize_t c_len, unsigned char *mask_ptr, int nb_prob_samples, int ndim, DTWSettings settings):
     cdef seq_t *matrix_ptr;
     cdef DTWSeriesMatrix matrix

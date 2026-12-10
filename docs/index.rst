@@ -43,6 +43,7 @@ Source available on https://github.com/wannesm/dtaidistance.
    modules/dtw
    modules/dtw_visualisation
    modules/dtw_barycenter
+   modules/sharded_dba
    modules/explain
    modules/ed
    modules/clustering
@@ -59,4 +60,3 @@ Indices and tables
 
 .. |DOI| image:: https://zenodo.org/badge/80764246.svg
    :target: https://zenodo.org/badge/latestdoi/80764246
-
