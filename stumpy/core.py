@@ -1290,9 +1290,175 @@ def _p_norm_distance_profile(Q, T, p=2.0):
     return p_norm_profile
 
 
+@njit(fastmath=False)
+def _absolute_distance(Q, q_offset, T, t_offset, m, p):
+    """
+    Compute a non-normalized Minkowski distance without intermediate overflow or
+    underflow.
+
+    Parameters
+    ----------
+    Q : numpy.ndarray
+        Query array or subsequence
+
+    q_offset : int
+        The starting index of the query subsequence in `Q`
+
+    T : numpy.ndarray
+        Time series or sequence
+
+    t_offset : int
+        The starting index of the time series subsequence in `T`
+
+    m : int
+        Window size
+
+    p : float
+        The p-norm to apply for computing the Minkowski distance
+
+    Returns
+    -------
+    output : float
+        Non-normalized Minkowski distance
+    """
+    if p == 1.0:
+        distance = 0.0
+        for j in range(m):
+            distance += abs(Q[q_offset + j] - T[t_offset + j])
+        return distance
+
+    if p == np.inf:
+        scale = 0.0
+        for j in range(m):
+            delta = abs(Q[q_offset + j] - T[t_offset + j])
+            if np.isnan(delta):
+                return np.nan
+            if delta > scale:
+                scale = delta
+        return scale
+
+    p_norm = 0.0
+    if p == 2.0:
+        for j in range(m):
+            delta = Q[q_offset + j] - T[t_offset + j]
+            p_norm += delta * delta
+        if np.isfinite(p_norm) and p_norm >= 2.2250738585072014e-308:
+            return np.sqrt(p_norm)
+    else:
+        for j in range(m):
+            p_norm += abs(Q[q_offset + j] - T[t_offset + j]) ** p
+        if np.isfinite(p_norm) and p_norm >= 2.2250738585072014e-308:
+            return p_norm ** (1.0 / p)
+
+    scale = 0.0
+    scaled_p_norm = 1.0
+    if p == 2.0:
+        for j in range(m):
+            delta = abs(Q[q_offset + j] - T[t_offset + j])
+            if np.isnan(delta):
+                return np.nan
+            if np.isinf(delta):
+                return np.inf
+            if delta > scale:
+                if scale == 0.0:
+                    scale = delta
+                else:
+                    ratio = scale / delta
+                    scaled_p_norm = scaled_p_norm * ratio * ratio + 1.0
+                    scale = delta
+            elif delta > 0.0:
+                ratio = delta / scale
+                scaled_p_norm += ratio * ratio
+        if scale == 0.0:
+            return 0.0
+        return scale * np.sqrt(scaled_p_norm)
+
+    inverse_p = 1.0 / p
+    for j in range(m):
+        delta = abs(Q[q_offset + j] - T[t_offset + j])
+        if np.isnan(delta):
+            return np.nan
+        if np.isinf(delta):
+            return np.inf
+        if delta > scale:
+            if scale == 0.0:
+                scale = delta
+            else:
+                ratio = scale / delta
+                scaled_p_norm = scaled_p_norm * ratio ** p + 1.0
+                scale = delta
+        elif delta > 0.0:
+            ratio = delta / scale
+            scaled_p_norm += ratio ** p
+
+    if scale == 0.0:
+        return 0.0
+    return scale * scaled_p_norm ** inverse_p
+
+
+@njit(fastmath=False)
+def _mass_absolute_sequential(Q, T, p):
+    """
+    Compute the non-normalized distance profile along a single thread.
+
+    Parameters
+    ----------
+    Q : numpy.ndarray
+        Query array or subsequence
+
+    T : numpy.ndarray
+        Time series or sequence
+
+    p : float
+        The p-norm to apply for computing the Minkowski distance
+
+    Returns
+    -------
+    output : numpy.ndarray
+        Non-normalized distance profile
+    """
+    m = Q.shape[0]
+    l = T.shape[0] - m + 1
+    distance_profile = np.empty(l, dtype=np.float64)
+    for i in range(l):
+        distance_profile[i] = _absolute_distance(Q, 0, T, i, m, p)
+
+    return distance_profile
+
+
+@njit(parallel=True, fastmath=False)
+def _mass_absolute_parallel(Q, T, p):
+    """
+    Compute the non-normalized distance profile in parallel.
+
+    Parameters
+    ----------
+    Q : numpy.ndarray
+        Query array or subsequence
+
+    T : numpy.ndarray
+        Time series or sequence
+
+    p : float
+        The p-norm to apply for computing the Minkowski distance
+
+    Returns
+    -------
+    output : numpy.ndarray
+        Non-normalized distance profile
+    """
+    m = Q.shape[0]
+    l = T.shape[0] - m + 1
+    distance_profile = np.empty(l, dtype=np.float64)
+    for i in prange(l):
+        distance_profile[i] = _absolute_distance(Q, 0, T, i, m, p)
+
+    return distance_profile
+
+
 def _mass_absolute(Q, T, p=2.0):
     """
-    A wrapper around `cdist` for computing the non-normalized distance profile
+    Compute the non-normalized distance profile
 
     Parameters
     ----------
@@ -1313,10 +1479,32 @@ def _mass_absolute(Q, T, p=2.0):
         Non-normalized distance profile
     """
     m = Q.shape[0]
-
-    return cdist(
+    l = T.shape[0] - m + 1
+    distance_profile = cdist(
         rolling_window(Q, m), rolling_window(T, m), metric="minkowski", p=p
     ).flatten()
+
+    if p == 1.0 or p == np.inf:
+        return distance_profile
+
+    tiny_distance = 2.2250738585072014e-308 ** (1.0 / p)
+    mask = (~np.isfinite(distance_profile)) | (distance_profile < tiny_distance)
+    if not np.any(mask):
+        return distance_profile
+
+    if np.count_nonzero(mask) > l // 2:
+        if l >= 8192:
+            return _mass_absolute_parallel(Q, T, p)
+        return _mass_absolute_sequential(Q, T, p)
+
+    for i in np.flatnonzero(mask):
+        if distance_profile[i] == 0.0 and np.array_equal(
+            Q, T[i : i + m]
+        ):
+            continue
+        distance_profile[i] = _absolute_distance(Q, 0, T, i, m, p)
+
+    return distance_profile
 
 
 def mass_absolute(Q, T, T_subseq_isfinite=None, p=2.0, query_idx=None):
@@ -1417,6 +1605,61 @@ def mass_absolute(Q, T, T_subseq_isfinite=None, p=2.0, query_idx=None):
 
 def _mass_absolute_distance_matrix(Q, T, m, distance_matrix, p=2.0):
     """
+    Compute the full non-normalized distance matrix between all subsequences of
+    `Q` and `T`, falling back to scaled arithmetic only where necessary.
+
+    Parameters
+    ----------
+    Q : numpy.ndarray
+        Query array
+
+    T : numpy.ndarray
+        Time series or sequence
+
+    m : int
+        Window size
+
+    distance_matrix : numpy.ndarray
+        The full output distance matrix. This is mandatory since it may be reused.
+
+    p : float, default 2.0
+        The p-norm to apply for computing the Minkowski distance
+
+    Returns
+    -------
+    None
+    """
+    cdist(
+        rolling_window(Q, m),
+        rolling_window(T, m),
+        out=distance_matrix,
+        metric="minkowski",
+        p=p,
+    )
+
+    if p == 1.0 or p == np.inf:
+        return
+
+    tiny_distance = 2.2250738585072014e-308 ** (1.0 / p)
+    mask = (~np.isfinite(distance_matrix)) | (distance_matrix < tiny_distance)
+    if not np.any(mask):
+        return
+
+    if np.count_nonzero(mask) > mask.size // 2:
+        _mass_absolute_distance_matrix_robust(Q, T, m, distance_matrix, p)
+        return
+
+    for i, j in np.argwhere(mask):
+        if distance_matrix[i, j] == 0.0 and np.array_equal(
+            Q[i : i + m], T[j : j + m]
+        ):
+            continue
+        distance_matrix[i, j] = _absolute_distance(Q, i, T, j, m, p)
+
+
+@njit(parallel=True, fastmath=False)
+def _mass_absolute_distance_matrix_robust(Q, T, m, distance_matrix, p=2.0):
+    """
     Compute the full non-normalized (i.e., without z-normalization) distance matrix
     between all of the subsequences of `Q` and `T` using the MASS absolute algorithm
 
@@ -1443,13 +1686,14 @@ def _mass_absolute_distance_matrix(Q, T, m, distance_matrix, p=2.0):
     -------
     None
     """
-    cdist(
-        rolling_window(Q, m),
-        rolling_window(T, m),
-        out=distance_matrix,
-        metric="minkowski",
-        p=p,
-    )
+    n_Q = Q.shape[0]
+    n_T = T.shape[0]
+    l_Q = n_Q - m + 1
+    l_T = n_T - m + 1
+
+    for i in prange(l_Q):
+        for j in range(l_T):
+            distance_matrix[i, j] = _absolute_distance(Q, i, T, j, m, p)
 
 
 def mueen_calculate_distance_profile(Q, T):
