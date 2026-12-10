@@ -130,14 +130,16 @@ def resample(
     interp_win, precision, _ = get_filter(filter, **kwargs)
 
     if sample_ratio < 1:
-        # Make a copy to prevent modifying the filters in place
-        interp_win = sample_ratio * interp_win
-
-    interp_delta = np.diff(interp_win, append=interp_win[-1])
+        # Scale the filter response in the interpolation kernel instead of
+        # making a full-sized copy of the (potentially large) filter table.
+        win_scale = sample_ratio
+    else:
+        win_scale = 1.0
 
     scale = min(1.0, sample_ratio)
     time_increment = 1.0 / sample_ratio
-    t_out = np.arange(shape[axis]) * time_increment
+    t_out = np.arange(shape[axis], dtype=np.float64)
+    t_out *= time_increment
 
     if parallel:
         try:
@@ -145,9 +147,9 @@ def resample(
                 x.swapaxes(-1, axis),
                 t_out,
                 interp_win,
-                interp_delta,
                 precision,
                 scale,
+                win_scale,
                 y.swapaxes(-1, axis),
             )
         except numba.TypingError as exc:
@@ -159,9 +161,9 @@ def resample(
                 x.swapaxes(-1, axis),
                 t_out,
                 interp_win,
-                interp_delta,
                 precision,
                 scale,
+                win_scale,
                 y.swapaxes(-1, axis),
             )
     else:
@@ -169,9 +171,9 @@ def resample(
             x.swapaxes(-1, axis),
             t_out,
             interp_win,
-            interp_delta,
             precision,
             scale,
+            win_scale,
             y.swapaxes(-1, axis),
         )
 
@@ -271,8 +273,6 @@ def resample_nu(
 
     interp_win, precision, _ = get_filter(filter, **kwargs)
 
-    interp_delta = np.diff(interp_win, append=interp_win[-1])
-
     # Normalize t_out
     if sr_orig != 1.0:
         t_out = t_out * sr_orig
@@ -283,8 +283,8 @@ def resample_nu(
                 x.swapaxes(-1, axis),
                 t_out,
                 interp_win,
-                interp_delta,
                 precision,
+                1.0,
                 1.0,
                 y.swapaxes(-1, axis),
             )
@@ -297,8 +297,8 @@ def resample_nu(
                 x.swapaxes(-1, axis),
                 t_out,
                 interp_win,
-                interp_delta,
                 precision,
+                1.0,
                 1.0,
                 y.swapaxes(-1, axis),
             )
@@ -307,8 +307,8 @@ def resample_nu(
             x.swapaxes(-1, axis),
             t_out,
             interp_win,
-            interp_delta,
             precision,
+            1.0,
             1.0,
             y.swapaxes(-1, axis),
         )

@@ -4,7 +4,7 @@
 from numba import guvectorize, jit, prange
 
 
-def _resample_loop(x, t_out, interp_win, interp_delta, num_table, scale, y):
+def _resample_loop(x, t_out, interp_win, num_table, scale, win_scale, y):
 
     index_step = int(scale * num_table)
     time_register = 0.0
@@ -40,10 +40,14 @@ def _resample_loop(x, t_out, interp_win, interp_delta, num_table, scale, y):
         i_max = min(n + 1, (nwin - offset) // index_step)
         for i in range(i_max):
 
+            index = offset + i * index_step
+            next_index = index + 1
+            if next_index >= nwin:
+                next_index = index
             weight = (
-                interp_win[offset + i * index_step]
-                + eta * interp_delta[offset + i * index_step]
-            )
+                interp_win[index]
+                + eta * (interp_win[next_index] - interp_win[index])
+            ) * win_scale
             y[t] += weight * x[n - i]
 
         # Invert P
@@ -59,10 +63,14 @@ def _resample_loop(x, t_out, interp_win, interp_delta, num_table, scale, y):
         # Compute the right wing of the filter response
         k_max = min(n_orig - n - 1, (nwin - offset) // index_step)
         for k in range(k_max):
+            index = offset + k * index_step
+            next_index = index + 1
+            if next_index >= nwin:
+                next_index = index
             weight = (
-                interp_win[offset + k * index_step]
-                + eta * interp_delta[offset + k * index_step]
-            )
+                interp_win[index]
+                + eta * (interp_win[next_index] - interp_win[index])
+            ) * win_scale
             y[t] += weight * x[n + k + 1]
 
 
@@ -71,16 +79,16 @@ _resample_loop_s = jit(nopython=True, nogil=True, parallel=False)(_resample_loop
 
 
 @guvectorize(
-    "(n),(m),(p),(p),(),()->(m)",
+    "(n),(m),(p),(),(),()->(m)",
     nopython=True,
 )
-def resample_f_p(x, t_out, interp_win, interp_delta, num_table, scale, y):
-    _resample_loop_p(x, t_out, interp_win, interp_delta, num_table, scale, y)
+def resample_f_p(x, t_out, interp_win, num_table, scale, win_scale, y):
+    _resample_loop_p(x, t_out, interp_win, num_table, scale, win_scale, y)
 
 
 @guvectorize(
-    "(n),(m),(p),(p),(),()->(m)",
+    "(n),(m),(p),(),(),()->(m)",
     nopython=True,
 )
-def resample_f_s(x, t_out, interp_win, interp_delta, num_table, scale, y):
-    _resample_loop_s(x, t_out, interp_win, interp_delta, num_table, scale, y)
+def resample_f_s(x, t_out, interp_win, num_table, scale, win_scale, y):
+    _resample_loop_s(x, t_out, interp_win, num_table, scale, win_scale, y)
