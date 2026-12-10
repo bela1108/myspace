@@ -2,6 +2,7 @@
 
 
 import warnings
+import pickle
 from itertools import combinations
 
 import numpy as np
@@ -544,6 +545,169 @@ def test_array_to_coeffs_invalid_inputs():
 
     # invalid format name
     assert_raises(ValueError, pywt.array_to_coeffs, arr, arr_slices, 'foo')
+
+
+@pytest.mark.parametrize('complex_dtype', [np.complex64, np.complex128])
+def test_packed_mixed_complex_subbands(complex_dtype):
+    rng = np.random.RandomState(1234)
+    data = rng.normal(size=(15, 9)).astype(np.float64)
+    coeffs = pywt.wavedecn(data, 'db1', mode='periodization')
+    complex_level = 1
+    complex_key = 'dd'
+    complex_data = coeffs[complex_level][complex_key]
+    coeffs[complex_level][complex_key] = (
+        complex_data + 1j * rng.normal(size=complex_data.shape)
+    ).astype(complex_dtype)
+
+    arr, slices = pywt.coeffs_to_array(coeffs)
+    assert_(np.dtype(arr.dtype).kind == 'f')
+    assert_equal(arr.dtype, np.float64)
+    restored = pywt.array_to_coeffs(arr, slices)
+    assert_equal(restored[complex_level][complex_key].dtype, complex_dtype)
+    for level in range(len(coeffs)):
+        expected = coeffs[level]
+        actual = restored[level]
+        if level == 0:
+            assert_allclose(actual, expected, rtol=1e-8, atol=1e-8)
+        else:
+            for key in expected:
+                assert_allclose(actual[key], expected[key],
+                                rtol=1e-8, atol=1e-8)
+
+    block = arr[slices[complex_level][complex_key]]
+    assert_allclose(
+        block._complex_coeffs[(complex_level, complex_key)],
+        coeffs[complex_level][complex_key], rtol=1e-8, atol=1e-8)
+    assert_equal(block.shape, coeffs[complex_level][complex_key].shape)
+
+    arr_from_pickle, slices_from_pickle = pickle.loads(
+        pickle.dumps((arr, slices)))
+    restored_from_pickle = pywt.array_to_coeffs(
+        arr_from_pickle, slices_from_pickle)
+    assert_allclose(
+        restored_from_pickle[complex_level][complex_key],
+        coeffs[complex_level][complex_key], rtol=1e-8, atol=1e-8)
+
+
+@pytest.mark.parametrize('reverse_strides', [False, True])
+def test_packed_mixed_complex_subband_strides(reverse_strides):
+    rng = np.random.RandomState(9012)
+    data = rng.normal(size=(15, 9))
+    if reverse_strides:
+        data = data[::-1, ::-1]
+    coeffs = pywt.wavedecn(data, 'db1', mode='periodization')
+    coeffs[1]['dd'] = (coeffs[1]['dd'] + 1j).astype(np.complex128)
+
+    packed, slices = pywt.coeffs_to_array(coeffs)
+    block = packed[slices[1]['dd']]
+    assert_equal(block.shape, coeffs[1]['dd'].shape)
+    assert_allclose(block._complex_coeffs[(1, 'dd')], coeffs[1]['dd'],
+                    rtol=1e-8, atol=1e-8)
+    restored = pywt.array_to_coeffs(packed, slices)
+    assert_allclose(restored[1]['dd'], coeffs[1]['dd'],
+                    rtol=1e-8, atol=1e-8)
+
+
+def test_packed_mixed_complex_subbands_survive_npy(tmp_path):
+    rng = np.random.RandomState(3456)
+    data = rng.normal(size=(15, 9))
+    coeffs = pywt.wavedecn(data, 'db1', mode='periodization')
+    coeffs[1]['dd'] = (coeffs[1]['dd'] + 1j).astype(np.complex128)
+
+    packed, slices = pywt.coeffs_to_array(coeffs)
+    array_path = tmp_path / 'coeffs.npy'
+    np.save(array_path, packed)
+    loaded = np.load(array_path)
+    restored = pywt.array_to_coeffs(loaded, slices)
+    assert_allclose(restored[1]['dd'], coeffs[1]['dd'],
+                    rtol=1e-8, atol=1e-8)
+
+    raveled, ravel_slices, ravel_shapes = pywt.ravel_coeffs(coeffs)
+    ravel_path = tmp_path / 'raveled.npy'
+    np.save(ravel_path, raveled)
+    loaded_raveled = np.load(ravel_path)
+    restored_raveled = pywt.unravel_coeffs(
+        loaded_raveled, ravel_slices, ravel_shapes)
+    assert_allclose(restored_raveled[1]['dd'], coeffs[1]['dd'],
+                    rtol=1e-8, atol=1e-8)
+
+
+@pytest.mark.parametrize('output_format', ['wavedec', 'wavedec2', 'wavedecn'])
+def test_raveled_mixed_complex_subbands(output_format):
+    rng = np.random.RandomState(5678)
+    shapes = {
+        'wavedec': (15,),
+        'wavedec2': (15, 9),
+        'wavedecn': (15, 9),
+    }
+    data = rng.normal(size=shapes[output_format])
+    if output_format == 'wavedec':
+        coeffs = pywt.wavedec(data, 'db1', mode='periodization')
+        complex_location = (1, 'd')
+        coeffs[1] = (coeffs[1] + 1j).astype(np.complex128)
+    else:
+        coeffs = pywt.wavedecn(data, 'db1', mode='periodization')
+        complex_location = (1, 'dd')
+        coeffs[1]['dd'] = (coeffs[1]['dd'] + 1j).astype(np.complex128)
+
+    arr, slices, shapes = pywt.ravel_coeffs(coeffs)
+    assert_equal(arr.dtype, np.float64)
+    block = arr[slices[1][complex_location[1]]]
+    expected_size = np.prod(shapes[1][complex_location[1]])
+    assert_equal(block.shape, (expected_size,))
+    assert_equal(
+        block._complex_coeffs[complex_location].shape,
+        shapes[1][complex_location[1]])
+    restored = pywt.unravel_coeffs(arr, slices, shapes,
+                                   output_format=output_format)
+    arr_restored, slices_restored, shapes_restored = pickle.loads(
+        pickle.dumps((arr, slices, shapes)))
+    restored_from_pickle = pywt.unravel_coeffs(
+        arr_restored, slices_restored, shapes_restored,
+        output_format=output_format)
+
+    if output_format == 'wavedec':
+        assert_allclose(restored[1], coeffs[1], rtol=1e-8, atol=1e-8)
+        assert_allclose(restored_from_pickle[1], coeffs[1],
+                        rtol=1e-8, atol=1e-8)
+        restored_dtype = restored[1].dtype
+    elif output_format == 'wavedec2':
+        assert_allclose(restored[1][2], coeffs[1]['dd'],
+                        rtol=1e-8, atol=1e-8)
+        assert_allclose(restored_from_pickle[1][2], coeffs[1]['dd'],
+                        rtol=1e-8, atol=1e-8)
+        restored_dtype = restored[1][2].dtype
+    else:
+        assert_allclose(restored[1]['dd'], coeffs[1]['dd'],
+                        rtol=1e-8, atol=1e-8)
+        assert_allclose(restored_from_pickle[1]['dd'], coeffs[1]['dd'],
+                        rtol=1e-8, atol=1e-8)
+        restored_dtype = restored[1]['dd'].dtype
+    assert_equal(restored_dtype, np.complex128)
+    assert_(complex_location in arr_restored._complex_coeffs)
+
+
+def test_packed_real_coeffs_remain_native_ndarray():
+    coeffs = pywt.wavedecn(np.ones((15, 9)), 'db1', mode='periodization')
+    packed, slices = pywt.coeffs_to_array(coeffs)
+    raveled, ravel_slices, _ = pywt.ravel_coeffs(coeffs)
+    assert_equal(type(packed), np.ndarray)
+    assert_equal(type(raveled), np.ndarray)
+    assert_equal(type(slices[0]), tuple)
+    assert_equal(type(slices[1]), dict)
+    assert_equal(type(ravel_slices[0]), slice)
+    assert_equal(type(ravel_slices[1]), dict)
+
+
+def test_packed_all_complex_coeffs_remain_native_complex():
+    data = np.ones((15, 9), dtype=np.complex128)
+    coeffs = pywt.wavedecn(data, 'db1', mode='periodization')
+    packed, _ = pywt.coeffs_to_array(coeffs)
+    raveled, _, _ = pywt.ravel_coeffs(coeffs)
+    assert_equal(type(packed), np.ndarray)
+    assert_equal(type(raveled), np.ndarray)
+    assert_equal(packed.dtype, np.complex128)
+    assert_equal(raveled.dtype, np.complex128)
 
 
 def test_wavedecn_coeff_ravel():

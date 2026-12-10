@@ -28,6 +28,159 @@ __all__ = ['wavedec', 'waverec', 'wavedec2', 'waverec2', 'wavedecn',
            'wavedecn_shapes', 'fswavedecn', 'fswaverecn', 'FswavedecnResult']
 
 
+class _MixedComplexCoeffArray(np.ndarray):
+    """Real-valued packed array with metadata for complex subbands."""
+
+    def __new__(cls, data, complex_coeffs=None):
+        obj = np.asarray(data).view(cls)
+        obj._complex_coeffs = complex_coeffs
+        return obj
+
+    def __array_finalize__(self, obj):
+        self._complex_coeffs = getattr(obj, '_complex_coeffs', None)
+
+    def __reduce__(self):
+        return (_reconstruct_mixed_complex_array,
+                (self.shape, self.dtype, self._complex_coeffs),
+                np.ndarray.__reduce__(self)[2])
+
+
+def _reconstruct_mixed_complex_array(shape, dtype, complex_coeffs):
+    return _MixedComplexCoeffArray(np.empty(shape, dtype=dtype),
+                                   complex_coeffs)
+
+
+class _ComplexCoeffSlices(tuple):
+    def __new__(cls, slices, complex_coeffs=None):
+        obj = tuple.__new__(cls, slices)
+        obj._complex_coeffs = complex_coeffs
+        return obj
+
+    def __reduce__(self):
+        return (_reconstruct_complex_slices,
+                (tuple(self), self._complex_coeffs))
+
+
+def _reconstruct_complex_slices(slices, complex_coeffs):
+    return _ComplexCoeffSlices(slices, complex_coeffs)
+
+
+class _ComplexCoeffSlice:
+    def __init__(self, slice_value, complex_coeffs=None):
+        self._slice = slice_value
+        self._complex_coeffs = complex_coeffs
+
+    def indices(self, size):
+        return self._slice.indices(size)
+
+    @property
+    def start(self):
+        return self._slice.start
+
+    @property
+    def stop(self):
+        return self._slice.stop
+
+    @property
+    def step(self):
+        return self._slice.step
+
+    def __reduce__(self):
+        return (_reconstruct_complex_slice,
+                (self._slice, self._complex_coeffs))
+
+
+def _reconstruct_complex_slice(slice_value, complex_coeffs):
+    return _ComplexCoeffSlice(slice_value, complex_coeffs)
+
+
+class _ComplexCoeffSliceDict(dict):
+    def __init__(self, values=None, complex_coeffs=None):
+        super().__init__(values or {})
+        self._complex_coeffs = complex_coeffs
+
+    def __reduce__(self):
+        return (_reconstruct_complex_slice_dict,
+                (dict(self), self._complex_coeffs))
+
+
+def _reconstruct_complex_slice_dict(values, complex_coeffs):
+    return _ComplexCoeffSliceDict(values, complex_coeffs)
+
+
+def _iter_coeff_arrays(coeffs):
+    yield (0, None), coeffs[0]
+    for level, coeff_dict in enumerate(coeffs[1:], start=1):
+        for key in sorted(coeff_dict):
+            yield (level, key), coeff_dict[key]
+
+
+def _packing_state(coeffs):
+    dtypes = []
+    complex_coeffs = {}
+    complex_count = 0
+    array_count = 0
+    for location, data in _iter_coeff_arrays(coeffs):
+        array_count += 1
+        dtypes.append(data.dtype)
+        if np.iscomplexobj(data):
+            complex_count += 1
+            complex_coeffs[location] = np.array(data, copy=True)
+
+    result_dtype = np.result_type(*dtypes)
+    is_mixed = 0 < complex_count < array_count
+    if is_mixed:
+        packed_dtype = np.empty(0, dtype=result_dtype).real.dtype
+    else:
+        packed_dtype = result_dtype
+        complex_coeffs = {}
+    return packed_dtype, complex_coeffs
+
+
+def _as_packed_array(data, complex_coeffs):
+    if complex_coeffs:
+        return _MixedComplexCoeffArray(data, complex_coeffs)
+    return data
+
+
+def _wrap_coeff_slices(coeff_slices, complex_coeffs):
+    if not complex_coeffs:
+        return coeff_slices
+    first_slices = coeff_slices[0]
+    if isinstance(first_slices, tuple):
+        wrapped = [_ComplexCoeffSlices(first_slices, complex_coeffs)]
+    else:
+        wrapped = [_ComplexCoeffSlice(first_slices, complex_coeffs)]
+    for level_slices in coeff_slices[1:]:
+        wrapped.append(_ComplexCoeffSliceDict(level_slices, complex_coeffs))
+    return wrapped
+
+
+def _index_with_slice(arr, index):
+    if isinstance(index, _ComplexCoeffSlice):
+        return arr[index._slice]
+    return arr[index]
+
+
+def _metadata_from_slices(coeff_slices):
+    if not coeff_slices:
+        return None
+    first_slices = coeff_slices[0]
+    return getattr(first_slices, '_complex_coeffs', None)
+
+
+def _restore_complex_coeff(level, key, data, complex_coeffs):
+    if complex_coeffs is None:
+        return data
+    complex_data = complex_coeffs.get((level, key))
+    if complex_data is None:
+        return data
+    if complex_data.shape != data.shape:
+        raise ValueError("complex coefficient metadata does not match the "
+                         "coefficient slice shape")
+    return complex_data
+
+
 def _check_level(sizes, dec_lens, level):
     if np.isscalar(sizes):
         sizes = (sizes, )
@@ -751,21 +904,28 @@ def coeffs_to_array(coeffs, padding=0, axes=None):
 
     if len(coeffs) == 1:
         # only a single approximation coefficient array was found
-        return a_coeffs, [tuple([slice(None)] * ndim)]
+        a_slices = tuple([slice(None)] * ndim)
+        packed_dtype, complex_coeffs = _packing_state(coeffs)
+        is_mixed = bool(complex_coeffs)
+        packed = a_coeffs.real.copy() if is_mixed else a_coeffs
+        return (_as_packed_array(packed, complex_coeffs),
+                _wrap_coeff_slices([a_slices], complex_coeffs))
 
     # determine size of output and if tight packing is possible
     arr_shape, is_tight_packing = _determine_coeff_array_shape(coeffs, axes)
 
     # preallocate output array
+    packed_dtype, complex_coeffs = _packing_state(coeffs)
+    is_mixed = bool(complex_coeffs)
     if padding is None:
         if not is_tight_packing:
             raise ValueError("array coefficients cannot be tightly packed")
-        coeff_arr = np.empty(arr_shape, dtype=a_coeffs.dtype)
+        coeff_arr = np.empty(arr_shape, dtype=packed_dtype)
     else:
-        coeff_arr = np.full(arr_shape, padding, dtype=a_coeffs.dtype)
+        coeff_arr = np.full(arr_shape, padding, dtype=packed_dtype)
 
     a_slices = tuple([slice(s) for s in a_shape])
-    coeff_arr[a_slices] = a_coeffs
+    coeff_arr[a_slices] = a_coeffs.real if is_mixed else a_coeffs
 
     # initialize list of coefficient slices
     coeff_slices = []
@@ -792,10 +952,11 @@ def coeffs_to_array(coeffs, padding=0, axes=None):
                 else:
                     raise ValueError(f"unexpected letter: {let}")
             slice_array = tuple(slice_array)
-            coeff_arr[slice_array] = d
+            coeff_arr[slice_array] = d.real if is_mixed else d
             coeff_slices[-1][key] = slice_array
         a_shape = [a_shape[n] + d_shape[n] for n in range(ndim)]
-    return coeff_arr, coeff_slices
+    return (_as_packed_array(coeff_arr, complex_coeffs),
+            _wrap_coeff_slices(coeff_slices, complex_coeffs))
 
 
 def array_to_coeffs(arr, coeff_slices, output_format='wavedecn'):
@@ -861,25 +1022,34 @@ def array_to_coeffs(arr, coeff_slices, output_format='wavedecn'):
     >>> assert_array_almost_equal(cam, cam_recon)
 
     """
+    complex_coeffs = (getattr(arr, '_complex_coeffs', None)
+                      or _metadata_from_slices(coeff_slices))
     arr = np.asarray(arr)
     coeffs = []
     if len(coeff_slices) == 0:
         raise ValueError("empty list of coefficient slices")
     else:
-        coeffs.append(arr[coeff_slices[0]])
+        coeffs.append(_restore_complex_coeff(
+            0, None, _index_with_slice(arr, coeff_slices[0]),
+            complex_coeffs))
 
     # difference coefficients at each level
     for n in range(1, len(coeff_slices)):
         if output_format == 'wavedec':
-            d = arr[coeff_slices[n]['d']]
+            d = _restore_complex_coeff(
+                n, 'd', _index_with_slice(arr, coeff_slices[n]['d']),
+                complex_coeffs)
         elif output_format == 'wavedec2':
-            d = (arr[coeff_slices[n]['da']],
-                 arr[coeff_slices[n]['ad']],
-                 arr[coeff_slices[n]['dd']])
+            d = tuple(
+                _restore_complex_coeff(
+                    n, key, _index_with_slice(arr, coeff_slices[n][key]),
+                    complex_coeffs)
+                for key in ('da', 'ad', 'dd'))
         elif output_format == 'wavedecn':
             d = {}
             for k, v in coeff_slices[n].items():
-                d[k] = arr[v]
+                d[k] = _restore_complex_coeff(
+                    n, k, _index_with_slice(arr, v), complex_coeffs)
         else:
             raise ValueError(
                 f"Unrecognized output format: {output_format}")
@@ -1079,14 +1249,35 @@ def ravel_coeffs(coeffs, axes=None):
 
     if len(coeffs) == 1:
         # only a single approximation coefficient array was found
-        return a_coeffs.ravel(), [slice(a_size), ], [a_coeffs.shape, ]
+        a_slice = slice(a_size)
+        a_shape = a_coeffs.shape
+        if not np.iscomplexobj(a_coeffs):
+            return a_coeffs.ravel(), [a_slice], [a_shape]
+        packed_dtype = np.empty(0, dtype=a_coeffs.dtype).real.dtype
+        packed = a_coeffs.ravel().real.copy()
+        complex_coeffs = {(0, None): np.array(a_coeffs, copy=True)}
+        return (_as_packed_array(packed, complex_coeffs),
+                _wrap_coeff_slices([a_slice], complex_coeffs), [a_shape])
 
     # preallocate output array
     arr_size = wavedecn_size(coeffs)
     coeff_arr = np.empty((arr_size, ), dtype=a_coeffs.dtype)
+    complex_coeffs = {}
+    is_mixed = False
+    has_real = not np.iscomplexobj(a_coeffs)
 
     a_slice = slice(a_size)
-    coeff_arr[a_slice] = a_coeffs.ravel()
+    if np.iscomplexobj(a_coeffs):
+        complex_coeffs[(0, None)] = np.array(a_coeffs, copy=True)
+        if any(not np.iscomplexobj(d)
+               for coeff_dict in coeffs[1:]
+               for d in coeff_dict.values()):
+            is_mixed = True
+            packed_dtype = np.empty(0, dtype=a_coeffs.dtype).real.dtype
+            coeff_arr = np.empty((arr_size, ), dtype=packed_dtype)
+            coeff_arr[a_slice] = a_coeffs.ravel().real
+    else:
+        coeff_arr[a_slice] = a_coeffs.ravel()
 
     # initialize list of coefficient slices
     coeff_slices = []
@@ -1108,12 +1299,32 @@ def ravel_coeffs(coeffs, axes=None):
         keys = sorted(coeff_dict.keys())
         for key in keys:
             d = coeff_dict[key]
+            has_real = has_real or not np.iscomplexobj(d)
             sl = slice(offset, offset + d.size)
             offset += d.size
-            coeff_arr[sl] = d.ravel()
+            if np.iscomplexobj(d):
+                if has_real and not is_mixed:
+                    is_mixed = True
+                    packed_dtype = np.result_type(coeff_arr.dtype, d.dtype)
+                    packed_dtype = np.empty(
+                        0, dtype=packed_dtype).real.dtype
+                    packed_arr = np.empty((arr_size, ), dtype=packed_dtype)
+                    packed_arr[:offset] = coeff_arr[:offset].real
+                    coeff_arr = packed_arr
+                complex_coeffs[(len(coeff_slices) - 1, key)] = np.array(
+                    d, copy=True)
+                coeff_arr[sl] = d.ravel().real
+            else:
+                coeff_arr[sl] = d.ravel()
             coeff_slices[-1][key] = sl
             coeff_shapes[-1][key] = d.shape
-    return coeff_arr, coeff_slices, coeff_shapes
+    if not has_real:
+        complex_coeffs = {}
+        is_mixed = False
+    return (_as_packed_array(coeff_arr, complex_coeffs),
+            _wrap_coeff_slices(coeff_slices, complex_coeffs if is_mixed
+                               else {}),
+            coeff_shapes)
 
 
 def unravel_coeffs(arr, coeff_slices, coeff_shapes, output_format='wavedecn'):
@@ -1159,6 +1370,8 @@ def unravel_coeffs(arr, coeff_slices, coeff_shapes, output_format='wavedecn'):
     >>> assert_array_almost_equal(cam, cam_recon)
 
     """
+    complex_coeffs = (getattr(arr, '_complex_coeffs', None)
+                      or _metadata_from_slices(coeff_slices))
     arr = np.asarray(arr)
     coeffs = []
     if len(coeff_slices) == 0:
@@ -1168,22 +1381,37 @@ def unravel_coeffs(arr, coeff_slices, coeff_shapes, output_format='wavedecn'):
     elif len(coeff_shapes) != len(coeff_slices):
         raise ValueError("coeff_shapes and coeff_slices have unequal length")
     else:
-        coeffs.append(arr[coeff_slices[0]].reshape(coeff_shapes[0]))
+        coeffs.append(_restore_complex_coeff(
+            0, None,
+            _index_with_slice(arr, coeff_slices[0]).reshape(
+                coeff_shapes[0]),
+            complex_coeffs))
 
     # difference coefficients at each level
     for n in range(1, len(coeff_slices)):
         slice_dict = coeff_slices[n]
         shape_dict = coeff_shapes[n]
         if output_format in ['wavedec', 'swt']:
-            d = arr[slice_dict['d']].reshape(shape_dict['d'])
+            d = _restore_complex_coeff(
+                n, 'd',
+                _index_with_slice(arr, slice_dict['d']).reshape(
+                    shape_dict['d']),
+                complex_coeffs)
         elif output_format in ['wavedec2', 'swt2']:
-            d = (arr[slice_dict['da']].reshape(shape_dict['da']),
-                 arr[slice_dict['ad']].reshape(shape_dict['ad']),
-                 arr[slice_dict['dd']].reshape(shape_dict['dd']))
+            d = tuple(
+                _restore_complex_coeff(
+                    n, key,
+                    _index_with_slice(arr, slice_dict[key]).reshape(
+                        shape_dict[key]),
+                    complex_coeffs)
+                for key in ('da', 'ad', 'dd'))
         elif output_format in ['wavedecn', 'swtn']:
             d = {}
             for k, v in coeff_slices[n].items():
-                d[k] = arr[v].reshape(shape_dict[k])
+                d[k] = _restore_complex_coeff(
+                    n, k,
+                    _index_with_slice(arr, v).reshape(shape_dict[k]),
+                    complex_coeffs)
         else:
             raise ValueError(
                 f"Unrecognized output format: {output_format}")
