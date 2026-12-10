@@ -1755,12 +1755,15 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     log_p, log_1_minus_p = self.logsigmoid(), (-self).logsigmoid()
     return (-((1 if pos_weight is None else pos_weight) * Y * log_p + (1-Y) * log_1_minus_p))._do_reduction(reduction)
 
-  def sparse_categorical_crossentropy(self, Y:Self, ignore_index:int=-1, label_smoothing=0.0, reduction:ReductionStr="mean") -> Self:
+  def sparse_categorical_crossentropy(self, Y:Self, ignore_index:int=-1, label_smoothing=0.0, reduction:ReductionStr="mean",
+                                      weight:Self|None=None) -> Self:
     """
     Computes the sparse categorical cross-entropy loss between `self` and `Y`.
 
     NOTE: `self` is logits and `Y` is the target labels.
     NOTE: unlike PyTorch, this function expects the class axis to be -1
+    NOTE: `weight` rescales each class; with `reduction="mean"` the denominator is the sum of effective weights.
+    An all-zero denominator (all targets ignored or zero-weight) yields a finite zero loss.
 
     See: https://pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html
 
@@ -1778,10 +1781,19 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     y = Y.unsqueeze(-1)._one_hot_along_dim(self.shape[-1], dim=-1)
     loss = (log_probs * y).sum(-1)
     if label_smoothing > 0: loss = (1 - label_smoothing) * loss + label_smoothing * log_probs.mean(-1)
-    unreduced = loss_mask.where(loss, 0)
-    return -unreduced.sum() / loss_mask.sum() if reduction == "mean" else -unreduced._do_reduction(reduction)
+    if weight is None:
+      unreduced = loss_mask.where(-loss, 0)
+      denom = loss_mask.sum().cast(loss.dtype)
+    else:
+      # gather the class weight of each target, using a safe index for ignored targets
+      sample_weight = weight.gather(0, loss_mask.where(Y, 0).flatten()).reshape(Y.shape).cast(loss.dtype)
+      sample_weight = loss_mask.where(sample_weight, 0)
+      unreduced = sample_weight.ne(0).where(-loss * sample_weight, 0)
+      denom = sample_weight.sum()
+    if reduction == "mean": return unreduced.sum() / denom.ne(0).where(denom, 1)
+    return unreduced._do_reduction(reduction)
 
-  def cross_entropy(self, Y:Self, reduction:ReductionStr="mean", label_smoothing:float=0.0) -> Self:
+  def cross_entropy(self, Y:Self, reduction:ReductionStr="mean", label_smoothing:float=0.0, weight:Self|None=None) -> Self:
     """
     Computes the cross entropy loss between input logits and target.
 
@@ -1804,9 +1816,22 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     classes_dim = 0 if self.ndim == 1 else 1
     if self.shape != Y.shape:
       if self.shape[:classes_dim] + self.shape[classes_dim+1:] != Y.shape: raise RuntimeError(f"shape mismatch: {self.shape=}, {Y.shape=}")
-      Y = Y.unsqueeze(classes_dim)._one_hot_along_dim(num_classes=self.shape[classes_dim], dim=classes_dim)
-    if label_smoothing > 0: Y = (1 - label_smoothing)*Y + label_smoothing / int(Y.shape[classes_dim])
-    return -self.log_softmax(classes_dim).mul(Y).sum(classes_dim)._do_reduction(reduction)
+      if weight is not None and classes_dim == self.ndim-1:
+        return self.sparse_categorical_crossentropy(Y, label_smoothing=label_smoothing, reduction=reduction, weight=weight)
+      target = Y.unsqueeze(classes_dim)._one_hot_along_dim(num_classes=self.shape[classes_dim], dim=classes_dim)
+      sample_weight = None if weight is None else (target * weight.reshape((1, -1) + (1,)*(self.ndim-classes_dim-1))).sum(classes_dim)
+    else:
+      target, sample_weight = Y, None
+    if label_smoothing > 0: target = (1 - label_smoothing)*target + label_smoothing / int(target.shape[classes_dim])
+    loss = -self.log_softmax(classes_dim).mul(target).sum(classes_dim)
+    if sample_weight is None:
+      if reduction == "mean":
+        denom = loss.const_like(1.0).sum()
+        return loss.sum() / denom.ne(0).where(denom, 1)
+      return loss._do_reduction(reduction)
+    loss = sample_weight.ne(0).where(loss * sample_weight, 0)
+    denom = sample_weight.sum().cast(loss.dtype)
+    return loss.sum() / denom.ne(0).where(denom, 1) if reduction == "mean" else loss._do_reduction(reduction)
 
   def nll_loss(self, Y:Self, weight:Self|None=None, ignore_index:int|None=None, reduction:ReductionStr="mean") -> Self:
     """
@@ -1827,11 +1852,20 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     print(t.log_softmax().nll_loss(Y, reduction='none').numpy())
     ```
     """
-    weight = Y.const_like(1) if weight is None else weight.gather(0, Y.flatten()).reshape(Y.shape)
-    masked_weight = weight if ignore_index is None else weight * Y.ne(ignore_index)
     classes_dim = 0 if self.ndim == 1 else 1
-    nll = -self.gather(classes_dim, Y.unsqueeze(classes_dim)).squeeze(classes_dim) * masked_weight
-    return nll.sum() / masked_weight.sum() if reduction == "mean" else nll._do_reduction(reduction)
+    if self.shape == Y.shape:
+      # soft targets: a class weight is applied per class before reducing the class axis
+      target = Y if weight is None else Y * weight.reshape((1, -1) + (1,)*(self.ndim-classes_dim-1))
+      nll = -(self * target).sum(classes_dim)
+      denom = nll.const_like(1.0).sum()
+    else:
+      safe_Y = Y if ignore_index is None else Y.ne(ignore_index).where(Y, 0)
+      sample_weight = Y.const_like(1) if weight is None else weight.gather(0, safe_Y.flatten()).reshape(Y.shape)
+      masked_weight = sample_weight if ignore_index is None else sample_weight * Y.ne(ignore_index)
+      nll = -self.gather(classes_dim, safe_Y.unsqueeze(classes_dim)).squeeze(classes_dim) * masked_weight
+      nll = masked_weight.ne(0).where(nll, 0)
+      denom = masked_weight.sum().cast(nll.dtype)
+    return nll.sum() / denom.ne(0).where(denom, 1) if reduction == "mean" else nll._do_reduction(reduction)
 
   # ***** matrix ops *****
 

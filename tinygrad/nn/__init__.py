@@ -3,7 +3,14 @@ import math, functools
 from tinygrad.tensor import Tensor
 from tinygrad.dtype import dtypes
 from tinygrad.helpers import prod, make_tuple, flatten, USE_ATOMICS, TRAINING, to_tuple
-from tinygrad.nn import optim, state, datasets  # noqa: F401
+from tinygrad.nn import optim, state, datasets, grad_accum  # noqa: F401
+from tinygrad.nn.grad_accum import (AccumulationResult as AccumulationResult, Accumulator as Accumulator,
+                                    GradAccumulator as GradAccumulator, GradientAccumulator as GradientAccumulator,
+                                    LossAccumulator as LossAccumulator, MicrobatchAccumulator as MicrobatchAccumulator,
+                                    ShardAccumulator as ShardAccumulator, WeightedLossAccumulator as WeightedLossAccumulator,
+                                    effective_weight as effective_weight, weighted_loss_terms as weighted_loss_terms)
+from tinygrad.nn.loss import (cross_entropy as cross_entropy, nll_loss as nll_loss,
+                              sparse_categorical_crossentropy as sparse_categorical_crossentropy)
 
 class BatchNorm:
   """

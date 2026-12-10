@@ -3,6 +3,10 @@ import itertools
 from tinygrad.helpers import dedup, flatten, getenv, unwrap, FUSE_OPTIM, TRAINING
 from tinygrad.tensor import Tensor
 from tinygrad.dtype import dtypes, least_upper_dtype, to_dtype
+from tinygrad.nn.grad_accum import (Accumulator as Accumulator, GradAccumulator as GradAccumulator,
+                                    GradientAccumulator as GradientAccumulator, LossAccumulator as LossAccumulator,
+                                    MicrobatchAccumulator as MicrobatchAccumulator, ShardAccumulator as ShardAccumulator,
+                                    WeightedLossAccumulator as WeightedLossAccumulator)
 
 class Optimizer:
   """
