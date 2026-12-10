@@ -231,6 +231,34 @@ ollama.delete('gemma4')
 ollama.pull('gemma4')
 ```
 
+#### Reconcile layered pull progress
+
+A model pull interleaves progress for multiple content-addressed layers and may
+resend a layer completion. `LayerProgressTracker` keeps one bounded state per
+declared or observed digest, applies each layer's high-water mark, ignores
+duplicate confirmations, records the source of a failed layer, and returns a
+`SwitchableVersion` only after the model-level end and every layer agree.
+
+```python
+from ollama import Client, LayerProgressTracker
+
+tracker = LayerProgressTracker(model='gemma4')
+
+with Client() as client:
+    for event in client.pull('gemma4', stream=True):
+        snapshot = tracker.apply(event)
+        for layer in snapshot.layers.values():
+            if layer.available:
+                print(layer.digest, layer.completed, layer.total)
+
+version = tracker.require_version()
+print(version.version_id, version.layers)
+```
+
+For raw transport chunks, use `ProgressStreamReplayer` or
+`replay_progress_chunks`; splitting a digest or status string across reads and
+receiving several NDJSON lines in one chunk produces the same snapshot.
+
 ### Push
 
 ```python
