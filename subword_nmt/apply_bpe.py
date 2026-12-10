@@ -181,6 +181,229 @@ class BPE(object):
                                  for out_segments in isolate_glossary(segment, gloss, self.is_bytes)]
         return word_segments
 
+
+class StreamingBPE(object):
+    """Incremental, chunk-safe wrapper around :class:`BPE`.
+
+    The reference :meth:`BPE.process_line` consumes one complete physical line
+    at a time.  ``StreamingBPE`` accepts arbitrarily sized chunks and reproduces
+    that result exactly, while only retaining the not-yet-completable suffix.
+
+    Chunks are bytes in byte-level mode, and either ``str`` or UTF-8 ``bytes``
+    in text mode.  Three kinds of boundaries are handled independently:
+
+    * Unicode/UTF-8 boundaries - text mode decodes a line only once it is
+      complete, so an incomplete multibyte sequence at a chunk edge is held back
+      until the remaining bytes arrive and half a character is never decoded or
+      tokenized on its own;
+    * genuine word boundaries - within a completed line only the plain space
+      splits words (mirroring ``str.split(' ')``); the newline delimits lines;
+    * meaningful letter grouping - each completed line is segmented with the
+      unchanged :meth:`BPE.process_line`, so glossary isolation, merge ranks and
+      the vocabulary branch match whole-input processing.
+
+    Lines are assembled in a :class:`bytearray` (amortized O(1) appends) and
+    released as soon as they are complete.  The live state is only the current
+    partial line plus, in text mode, the incremental decoder's dangling bytes,
+    so confirmed prefixes are never copied into a growing whole-input buffer.
+    """
+
+    def __init__(self, bpe, strict=True):
+        if not isinstance(bpe, BPE):
+            raise TypeError('StreamingBPE expects a BPE instance, got {!r}'.format(type(bpe)))
+        self.bpe = bpe
+        self.strict = strict
+        self.is_bytes = bpe.is_bytes
+        # Bytes of the current, not yet newline-terminated physical line.
+        self._buffer = bytearray()
+        # Whether the buffer already contains a not-yet-drained newline.
+        self._has_newline = False
+        self._decoder = None
+        if not self.is_bytes:
+            self._decoder = codecs.getincrementaldecoder('utf-8')(
+                errors='strict' if strict else 'replace')
+
+    # ------------------------------------------------------------------
+    # public API
+    # ------------------------------------------------------------------
+    def feed(self, chunk):
+        """Process one chunk and return the subword units confirmed so far."""
+        if chunk is None:
+            return self.finish()
+
+        buffer = self._buffer
+        is_bytes = self.is_bytes
+
+        if is_bytes:
+            if type(chunk) is int:
+                buffer.append(chunk)
+                if chunk != 10:
+                    return b''
+                self._has_newline = True
+                return self._drain()
+            if not isinstance(chunk, (bytes, bytearray)):
+                raise TypeError('byte-level StreamingBPE expects bytes input')
+            data = chunk
+        elif type(chunk) is str:
+            data = chunk.encode('utf-8')
+        elif isinstance(chunk, (bytes, bytearray)):
+            data = chunk
+        else:
+            raise TypeError('text StreamingBPE expects str or UTF-8 bytes input')
+
+        length = len(data)
+        if not length:
+            return b'' if is_bytes else ''
+
+        # Single-byte fast path: one append, and only the newline can complete
+        # a line.  This is the hottest branch in one-byte/mixed chunking.
+        if length == 1:
+            byte = data[0]
+            buffer.append(byte)
+            if byte != 10:
+                return b'' if is_bytes else ''
+            self._has_newline = True
+            return self._drain()
+
+        buffer.extend(data)
+        if not self._has_newline and b'\n' in data:
+            self._has_newline = True
+        if not self._has_newline:
+            return b'' if is_bytes else ''
+        return self._drain()
+
+    def finish(self):
+        """Flush the stream at a normal end and return any remaining output.
+
+        A dangling multibyte UTF-8 sequence cannot form a character.  In strict
+        mode it raises :class:`UnicodeDecodeError`; otherwise the confirmed
+        prefix is returned and the incomplete bytes are replaced, so half a
+        character never becomes its own token.
+        """
+        result = self._drain(flush=True)
+        self._reset()
+        return result
+
+    def cancel(self):
+        """Discard every unconfirmed fragment without emitting it.
+
+        Already returned subword units stay with the caller; the partial line
+        and any dangling UTF-8 bytes are dropped rather than flushed.
+        """
+        self._reset()
+
+    def stream_lines(self, data):
+        """Segment every complete physical line already present in ``data``.
+
+        This is the high-throughput replay path.  Line splitting and (in text
+        mode) UTF-8 decoding run at C level, and the Python loop iterates once
+        per physical line rather than once per byte.  Bytes belonging to a line
+        without a terminating newline are retained and joined to the next call,
+        so an arbitrary sequence of chunk sizes still yields the whole-input
+        result while the live buffer stays bounded by one line.
+        """
+        if data is None:
+            return self.finish()
+
+        if self.is_bytes:
+            if not isinstance(data, (bytes, bytearray)):
+                raise TypeError('byte-level StreamingBPE expects bytes input')
+            incoming = bytes(data)
+        elif isinstance(data, str):
+            incoming = data.encode('utf-8')
+        elif isinstance(data, (bytes, bytearray)):
+            incoming = bytes(data)
+        else:
+            raise TypeError('text StreamingBPE expects str or UTF-8 bytes input')
+
+        if not incoming and not self._buffer:
+            return b'' if self.is_bytes else ''
+
+        self._buffer.extend(incoming)
+        buffer = self._buffer
+        newline = buffer.rfind(b'\n')
+        if newline < 0:
+            return b'' if self.is_bytes else ''
+
+        completed = bytes(buffer[:newline + 1])
+        del buffer[:newline + 1]
+
+        if self.is_bytes:
+            return b''.join(self.bpe.process_line(line)
+                            for line in completed.splitlines(keepends=True))
+
+        decoder = self._decoder
+        return ''.join(self.bpe.process_line(decoder.decode(line))
+                       for line in completed.splitlines(keepends=True))
+
+    # ------------------------------------------------------------------
+    # internals
+    # ------------------------------------------------------------------
+    def _reset(self):
+        self._buffer = bytearray()
+        self._has_newline = False
+        if self._decoder is not None:
+            self._decoder.reset()
+
+    def _drain(self, flush=False):
+        outputs = []
+        buffer = self._buffer
+        start = 0
+        length = len(buffer)
+
+        while True:
+            newline = buffer.find(b'\n', start)
+            if newline < 0:
+                break
+            line_bytes = bytes(buffer[start:newline + 1])
+            outputs.append(self._segment(line_bytes))
+            start = newline + 1
+
+        if flush:
+            tail = bytes(buffer[start:])
+            if tail:
+                # EOF without a terminating newline: still a complete line.
+                outputs.append(self._segment(tail, final=True))
+            start = length
+
+        # Drop every consumed byte in place, keeping only the partial suffix.
+        if start:
+            del buffer[:start]
+        # Every newline up to the last one was drained above.
+        self._has_newline = False
+
+        if self.is_bytes:
+            return b''.join(outputs)
+        return ''.join(outputs)
+
+    def _segment(self, line_bytes, final=False):
+        if self.is_bytes:
+            return self.bpe.process_line(line_bytes)
+        # A completed line always ends in the single-byte '\n', so every code
+        # point in it is whole; the incremental decoder only retains a dangling
+        # sequence when the line itself is still partial.
+        line = self._decoder.decode(line_bytes, final)
+        return self.bpe.process_line(line)
+
+
+def stream_encode(bpe, stream, strict=True):
+    """Apply ``bpe`` to an iterable of chunks and return the full output.
+
+    Each item of ``stream`` is a chunk of bytes (both modes) or text (text
+    mode only).  The result is byte-for-byte identical to processing the
+    concatenated input with :meth:`BPE.process_line` per line while memory
+    stays bounded by the single physical line currently in flight.
+    """
+    streamer = StreamingBPE(bpe, strict=strict)
+    outputs = []
+    append = outputs.append
+    for chunk in stream:
+        append(streamer.feed(chunk))
+    append(streamer.finish())
+    join = b''.join if bpe.is_bytes else ''.join
+    return join(outputs)
+
+
 def _process_lines(bpe, filename, outfile, dropout, begin, end):
 
     write_mode = 'wb' if bpe.is_bytes else 'w'

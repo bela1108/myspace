@@ -1,5 +1,9 @@
 CHANGELOG
 ---------
+unreleased
+  - streaming/chunked `apply-bpe` via `StreamingBPE` (`feed`, `stream_lines`,
+    `cancel`, `finish`) and the `stream_encode` helper: incremental UTF-8 safe,
+    identical to whole-line `process_line`, bounded single-line buffering
 v0.3.9
   - byte-level BPE support
   - remove support for Python 2

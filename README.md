@@ -38,6 +38,38 @@ The original segmentation can be restored with a simple replacement:
 
     sed -r 's/(@@ )|(@@ ?$)//g'
 
+STREAMING / CHUNKED ENCODING
+----------------------------
+
+When input arrives in transport chunks (for example a socket or a replay
+buffer) instead of whole lines, use `StreamingBPE`. It reproduces the
+whole-input `BPE.process_line` result exactly while keeping memory bounded by
+the single physical line currently in flight:
+
+    from subword_nmt.apply_bpe import BPE, StreamingBPE
+
+    bpe = BPE(open(codes_file, encoding='utf-8'))
+    streamer = StreamingBPE(bpe)
+
+    for chunk in chunks:                 # bytes (UTF-8) or str, any size
+        out.write(streamer.feed(chunk))  # only completed words/lines are emitted
+    out.write(streamer.finish())
+
+Three boundaries are handled separately:
+
+    * an incomplete UTF-8 multibyte sequence at a chunk edge is buffered until
+      the remaining bytes arrive (a half character is never tokenized alone);
+    * only whitespace forms genuine word/line boundaries; tabs, non-breaking
+      spaces and combining marks stay inside their word;
+    * whole words are segmented by the unchanged BPE logic, so glossary
+      isolation, merge ranks and the vocabulary branch match whole-input input.
+
+`streamer.cancel()` keeps the subwords already returned and drops every
+unconfirmed fragment. For high-throughput replay, `streamer.stream_lines(data)`
+performs line splitting and UTF-8 decoding at C level and iterates once per
+physical line; `stream_encode(bpe, chunks)` is a convenience wrapper around
+`feed`.
+
 If you cloned the repository and did not install a package, you can also run the individual commands as scripts:
 
     ./subword_nmt/learn_bpe.py -s {num_operations} < {train_file} > {codes_file}
