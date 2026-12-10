@@ -11,6 +11,24 @@ Changelogs for this project are recorded in this file since v0.2.0.
 
 ## [Towards v0.11.0]
 
+### Added
+
+* `lb_keogh` now accepts time series of different sizes when `ts_candidate`
+  is provided: the candidate envelope is aligned to the query following the
+  Sakoe-Chiba constraint region used by `dtw`, so the result remains a lower
+  bound of the corresponding constrained DTW similarity.
+* `KNeighborsTimeSeries` (and the associated classifier and regressor) with
+  `metric="dtw"` now prune exact DTW computations in `kneighbors` using the
+  variable-length LB_Keogh lower bound: candidates whose lower bound exceeds
+  the current k-th best distance are skipped, while returned distances and
+  neighbors (including tie order and self-match exclusion) are unchanged.
+
+### Changed
+
+* `KNeighborsTimeSeriesMixin.kneighbors` now breaks distance ties by index
+  order (stable sort) instead of relying on `numpy.argpartition`, making
+  results deterministic and consistent between pruned and unpruned searches.
+
 ### Fixed
 
 * `TimeSeriesDBSCAN.components_` now preserves its three-dimensional shape when

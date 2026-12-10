@@ -1,3 +1,5 @@
+import bisect
+
 import numpy
 
 from sklearn.neighbors import (KNeighborsClassifier, NearestNeighbors,
@@ -13,6 +15,9 @@ from tslearn.metrics import (
     _cdist_frechet,
     TSLEARN_VALID_METRICS
 )
+from tslearn.metrics._dtw import _njit_dtw
+from tslearn.metrics._masks import GLOBAL_CONSTRAINT_CODE
+from tslearn.metrics.dtw_variants import _njit_lb_keogh_unequal
 from tslearn.piecewise import SymbolicAggregateApproximation
 from tslearn.utils import (
     to_time_series_dataset,
@@ -20,6 +25,134 @@ from tslearn.utils import (
     check_array,
     check_dims
 )
+
+
+def _effective_sizes(dataset):
+    """Effective sizes of the time series in a dataset.
+
+    Mirrors `tslearn.utils._ts_size`: trailing time steps made of NaNs only
+    are not counted.
+
+    Parameters
+    ----------
+    dataset : array-like, shape=(n_ts, sz, d)
+        A dataset of time series, possibly padded with NaNs.
+
+    Returns
+    -------
+    array, shape=(n_ts,)
+        Effective size of each time series in the dataset.
+    """
+    nan_rows = numpy.isnan(dataset).all(axis=2)
+    sizes = dataset.shape[1] - (~nan_rows[:, ::-1]).argmax(axis=1)
+    sizes[nan_rows.all(axis=1)] = 0
+    return sizes
+
+
+def _dtw_cross_dist_lb_pruned(fitted, X, n_neighbors, self_neighbors,
+                              metric_params):
+    """Cross-distance matrix for DTW with lower-bound pruning.
+
+    For each query, candidates are considered by increasing value of a
+    variable-length LB_Keogh lower bound and exact DTW computations are
+    skipped as soon as the lower bound of the remaining candidates exceeds
+    the current `n_neighbors`-th best distance, which guarantees that the
+    returned matrix matches the unpruned one on every entry that can be
+    selected in the `n_neighbors` nearest neighbors (pruned entries, set
+    to `numpy.inf`, are strictly farther than the `n_neighbors`-th
+    nearest neighbor).
+
+    Parameters
+    ----------
+    fitted : array-like, shape=(n_ts_fit, sz_fit, d)
+        The dataset of fitted time series, possibly padded with NaNs.
+    X : array-like, shape=(n_ts, sz, d) or None
+        The query time series dataset. If None, `fitted` is used and
+        self-matches are excluded.
+    n_neighbors : int
+        Number of neighbors to keep for each query.
+    self_neighbors : bool
+        Whether queries are the fitted time series themselves.
+    metric_params : dict
+        Additional parameters for the DTW metric (`global_constraint`,
+        `sakoe_chiba_radius` and `itakura_max_slope`).
+
+    Returns
+    -------
+    array, shape=(n_ts, n_ts_fit)
+        Cross-distance matrix, with `numpy.inf` for pruned entries.
+    """
+    global_constraint = metric_params.get("global_constraint", None)
+    sakoe_chiba_radius = metric_params.get("sakoe_chiba_radius", None)
+    itakura_max_slope = metric_params.get("itakura_max_slope", None)
+    constraint_code = GLOBAL_CONSTRAINT_CODE[global_constraint]
+    use_sakoe_chiba = constraint_code == 2 or (
+        constraint_code == 0 and sakoe_chiba_radius is not None
+    )
+    if use_sakoe_chiba and sakoe_chiba_radius is None:
+        sakoe_chiba_radius = 1
+
+    queries = fitted if self_neighbors else X
+    n_queries = queries.shape[0]
+    n_candidates = fitted.shape[0]
+    candidate_sizes = _effective_sizes(fitted)
+    query_sizes = candidate_sizes if self_neighbors else _effective_sizes(queries)
+
+    dist = numpy.full((n_queries, n_candidates), numpy.inf)
+    for i in range(n_queries):
+        sz_query = query_sizes[i]
+        query = queries[i, :sz_query]
+        lower_bounds = numpy.empty(n_candidates)
+        for j in range(n_candidates):
+            if self_neighbors and j == i:
+                lower_bounds[j] = numpy.inf
+                continue
+            sz_candidate = candidate_sizes[j]
+            if use_sakoe_chiba:
+                radius = sakoe_chiba_radius
+            else:
+                # Without a Sakoe-Chiba constraint, any candidate index can
+                # be matched to any query index (this also covers the Itakura
+                # constraint, whose region is included in the full one).
+                radius = max(sz_query, sz_candidate)
+            lower_bounds[j] = _njit_lb_keogh_unequal(
+                query, fitted[j, :sz_candidate], radius
+            )
+        best_distances = []
+        for j in numpy.argsort(lower_bounds, kind="stable"):
+            if self_neighbors and j == i:
+                continue
+            if (
+                len(best_distances) >= n_neighbors
+                and lower_bounds[j] > best_distances[n_neighbors - 1]
+            ):
+                # Remaining candidates cannot be closer than the current
+                # n_neighbors-th best distance: prune them.
+                break
+            sz_candidate = candidate_sizes[j]
+            candidate = fitted[j, :sz_candidate]
+            if self_neighbors and j > i:
+                # Match the reference self-similarity matrix, whose upper
+                # triangle is mirrored: constraints such as Itakura's are
+                # not symmetric for time series of different sizes.
+                d = _njit_dtw(
+                    query,
+                    candidate,
+                    constraint_code,
+                    sakoe_chiba_radius,
+                    itakura_max_slope,
+                )
+            else:
+                d = _njit_dtw(
+                    candidate,
+                    query,
+                    constraint_code,
+                    sakoe_chiba_radius,
+                    itakura_max_slope,
+                )
+            dist[i, j] = d
+            bisect.insort(best_distances, d)
+    return dist
 
 
 class KNeighborsTimeSeriesMixin(TimeSeriesMixin):
@@ -154,27 +287,30 @@ class KNeighborsTimeSeriesMixin(TimeSeriesMixin):
 
         fitted = self._fit_X.reshape(self._X_fit_dims_)
 
-        full_dist_matrix = self._precompute_cross_dist(fitted, X).T
-
-        # Code similar to sklearn (sklearn/neighbors/base.py), to make sure
-        # that TimeSeriesKNeighbor~(metric='euclidean') has the same results as
-        # feeding a distance matrix to sklearn.KNeighbors~(metric='euclidean')
-        kbin = min(n_neighbors - 1 + int(self_neighbors),
-                   full_dist_matrix.shape[1] - 1)
-        # argpartition will make sure the first `kbin` entries are the
-        # `kbin` smallest ones (but in arbitrary order) --> complexity: O(n)
-        ind = numpy.argpartition(full_dist_matrix, kbin, axis=1)
-
         if self_neighbors:
-            keep = ind != numpy.arange(ind.shape[0])[:, None]
-            ind = ind[keep].reshape(ind.shape[0], -1)
+            # Exclude each TS from its own neighbors, even in case of ties
+            if self.metric == "dtw":
+                full_dist_matrix = _dtw_cross_dist_lb_pruned(
+                    fitted, None, n_neighbors, True, self._get_metric_params()
+                )
+            else:
+                full_dist_matrix = self._precompute_cross_dist(fitted, None).T
+            numpy.fill_diagonal(full_dist_matrix, numpy.inf)
+        elif self.metric == "dtw":
+            full_dist_matrix = _dtw_cross_dist_lb_pruned(
+                fitted, X, n_neighbors, False, self._get_metric_params()
+            )
+        else:
+            full_dist_matrix = self._precompute_cross_dist(fitted, X).T
+
+        # Select the n_neighbors nearest TS in a canonical way: ties are
+        # broken by index order (stable sort) so that results are
+        # deterministic and identical to the unpruned reference when
+        # lower-bound pruning is used to compute the distance matrix.
+        ind = numpy.argsort(full_dist_matrix, axis=1, kind="stable")
         ind = ind[:, :n_neighbors]
 
         sample_range = numpy.arange(full_dist_matrix.shape[0])[:, None]
-        # Sort the `kbin` nearest neighbors according to distance
-        ind = ind[
-            sample_range, numpy.argsort(full_dist_matrix[sample_range, ind])]
-
         if return_distance:
             dist = full_dist_matrix[sample_range, ind]
             return dist, ind

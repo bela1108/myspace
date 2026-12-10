@@ -747,8 +747,16 @@ def lb_keogh(ts_query, ts_candidate=None, radius=1, envelope_candidate=None):
 
     Notes
     -----
-        This method requires a `ts_query` and `ts_candidate` (or
-        `envelope_candidate`, depending on the call) to be of equal size.
+        When `ts_candidate` is provided, `ts_query` and `ts_candidate`
+        can be of different sizes: the envelope of the candidate is then
+        aligned to the query using the same Sakoe-Chiba constraint region as
+        :func:`tslearn.metrics.dtw` with
+        ``global_constraint="sakoe_chiba"`` and
+        ``sakoe_chiba_radius=radius``, so that the returned value is a
+        lower bound of the corresponding constrained DTW similarity.
+        If `envelope_candidate` is provided instead, it must be aligned
+        with `ts_query` (both of the same size), as returned by
+        :func:`lb_envelope` for equal-size series.
 
     Returns
     -------
@@ -769,6 +777,14 @@ def lb_keogh(ts_query, ts_candidate=None, radius=1, envelope_candidate=None):
     ...                radius=1))  # doctest: +ELLIPSIS
     2.8284...
 
+    Time series of different sizes can be compared as long as
+    `ts_candidate` is provided (the envelope is then aligned to the query):
+
+    >>> float(lb_keogh(ts_query=[0, 0, 0, 0, 0],
+    ...                ts_candidate=[1, 2, 3, 2, 1, 0],
+    ...                radius=1))  # doctest: +ELLIPSIS
+    1.7320...
+
     See also
     --------
     lb_envelope : Compute LB_Keogh-related envelope
@@ -778,18 +794,30 @@ def lb_keogh(ts_query, ts_candidate=None, radius=1, envelope_candidate=None):
     .. [1] Keogh, E. Exact indexing of dynamic time warping. In International
        Conference on Very Large Data Bases, 2002. pp 406-417.
     """
+    ts_query = to_time_series(ts_query)
+    assert (
+        ts_query.shape[1] == 1
+    ), "LB_Keogh is available only for univariate time series"
     if ts_candidate is None:
         envelope_down, envelope_up = envelope_candidate
+        if envelope_down.shape[0] != ts_query.shape[0]:
+            raise ValueError(
+                "The provided envelope and the query time series have "
+                "different sizes. For time series of different sizes, pass "
+                "`ts_candidate` instead of `envelope_candidate` so that "
+                "a query-aligned envelope can be computed."
+            )
     else:
         ts_candidate = to_time_series(ts_candidate)
         assert (
             ts_candidate.shape[1] == 1
         ), "LB_Keogh is available only for univariate time series"
-        envelope_down, envelope_up = lb_envelope(ts_candidate, radius)
-    ts_query = to_time_series(ts_query)
-    assert (
-        ts_query.shape[1] == 1
-    ), "LB_Keogh is available only for univariate time series"
+        if ts_candidate.shape[0] == ts_query.shape[0]:
+            envelope_down, envelope_up = lb_envelope(ts_candidate, radius)
+        else:
+            envelope_down, envelope_up = _njit_lb_envelope_query(
+                ts_candidate, ts_query.shape[0], radius
+            )
     indices_up = ts_query[:, 0] > envelope_up[:, 0]
     indices_down = ts_query[:, 0] < envelope_down[:, 0]
     return numpy.sqrt(
@@ -835,6 +863,94 @@ def _njit_lb_envelope(time_series, radius):
             envelope_up[i, di] = numpy.max(time_series[min_idx:max_idx, di])
 
     return envelope_down, envelope_up
+
+
+@njit()
+def _njit_lb_envelope_query(ts_candidate, sz_query, radius):
+    """Compute the envelope of a candidate time series aligned to a query.
+
+    For each index i of a (possibly shorter or longer) query, the envelope
+    is computed over all the candidate indices to which the i-th observation
+    of the query can be matched by a Sakoe-Chiba-constrained warping path,
+    following the same convention as :func:`tslearn.metrics.dtw` with
+    ``global_constraint="sakoe_chiba"``.
+
+    Parameters
+    ----------
+    ts_candidate : array-like, shape=(sz2, d)
+        Candidate time series.
+    sz_query : int
+        Size of the query time series the envelope should be aligned to.
+    radius : int
+        Radius of the Sakoe-Chiba band.
+
+    Returns
+    -------
+    envelope_down : array-like, shape=(sz_query, d)
+        Lower-side of the envelope.
+    envelope_up : array-like, shape=(sz_query, d)
+        Upper-side of the envelope.
+    """
+    sz_candidate, d = ts_candidate.shape
+    envelope_up = numpy.empty((sz_query, d))
+    envelope_down = numpy.empty((sz_query, d))
+    shift = sz_query - sz_candidate
+
+    for i in prange(sz_query):
+        if shift >= 0:
+            min_idx = i - radius - shift
+            max_idx = i + radius + 1
+        else:
+            min_idx = i - radius
+            max_idx = i + radius - shift + 1
+        if min_idx < 0:
+            min_idx = 0
+        if max_idx > sz_candidate:
+            max_idx = sz_candidate
+        for di in prange(d):
+            envelope_down[i, di] = numpy.min(ts_candidate[min_idx:max_idx, di])
+            envelope_up[i, di] = numpy.max(ts_candidate[min_idx:max_idx, di])
+
+    return envelope_down, envelope_up
+
+
+@njit()
+def _njit_lb_keogh_unequal(ts_query, ts_candidate, radius):
+    """Compute a LB_Keogh variant for time series of different sizes.
+
+    The candidate envelope is aligned to the query with
+    :func:`_njit_lb_envelope_query` so that the returned value is a lower
+    bound of DTW with a Sakoe-Chiba band of the given radius (as well as of
+    unconstrained DTW if `radius` is large enough to cover all matches).
+
+    Parameters
+    ----------
+    ts_query : array-like, shape=(sz1, d)
+        Query time series.
+    ts_candidate : array-like, shape=(sz2, d)
+        Candidate time series.
+    radius : int
+        Radius of the Sakoe-Chiba band.
+
+    Returns
+    -------
+    float
+        Lower bound of the constrained DTW similarity between both series.
+    """
+    envelope_down, envelope_up = _njit_lb_envelope_query(
+        ts_candidate, ts_query.shape[0], radius
+    )
+    acc = 0.0
+    for i in prange(ts_query.shape[0]):
+        for di in prange(ts_query.shape[1]):
+            v = ts_query[i, di]
+            if v > envelope_up[i, di]:
+                diff = v - envelope_up[i, di]
+                acc += diff * diff
+            elif v < envelope_down[i, di]:
+                diff = envelope_down[i, di] - v
+                acc += diff * diff
+    return numpy.sqrt(acc)
 
 
 def _lb_envelope(time_series, radius, be=None):
