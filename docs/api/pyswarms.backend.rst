@@ -23,9 +23,15 @@ pyswarms.backend.handlers module
 .. automodule:: pyswarms.backend.handlers
    :members:
 
+pyswarms.backend.circular module
+---------------------------------
+
+.. automodule:: pyswarms.backend.circular
+   :members:
+   :undoc-members:
+
 pyswarms.backend.operators module
 ----------------------------------
 
 .. automodule:: pyswarms.backend.operators
    :members:
-

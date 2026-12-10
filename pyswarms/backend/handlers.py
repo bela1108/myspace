@@ -28,6 +28,7 @@ import math
 from copy import copy
 
 from ..utils.reporter import Reporter
+from .circular import CircularUpdateResult, wrap_circular_positions
 
 
 class HandlerMixin(object):
@@ -63,7 +64,7 @@ class HandlerMixin(object):
 
 
 class BoundaryHandler(HandlerMixin):
-    def __init__(self, strategy):
+    def __init__(self, strategy, **options):
         """A BoundaryHandler class
 
         This class offers a way to handle boundary conditions. It contains
@@ -111,6 +112,8 @@ class BoundaryHandler(HandlerMixin):
         self.strategies = self._get_all_strategies()
         self.rep = Reporter(logger=logging.getLogger(__name__))
         self.memory = None
+        self.options = dict(options)
+        self.last_circular_result = None
 
     def __call__(self, position, bounds, **kwargs):
         """Apply the selected strategy to the position-matrix given the bounds
@@ -131,8 +134,9 @@ class BoundaryHandler(HandlerMixin):
             the adjusted positions of the swarm
         """
         try:
+            call_kwargs = {**self.options, **kwargs}
             new_position = self.strategies[self.strategy](
-                position, bounds, **kwargs
+                position, bounds, **call_kwargs
             )
         except KeyError:
             message = "Unrecognized strategy: {}. Choose one among: " + str(
@@ -349,48 +353,48 @@ class BoundaryHandler(HandlerMixin):
     def periodic(self, position, bounds, **kwargs):
         r"""Sets the particles a periodic fashion
 
-        This method resets the particles that exeed the bounds by using the
-        modulo function to cut down the position. This creates a virtual,
-        periodic plane which is tiled with the search space.
-        The following equation describtes this strategy:
+        This method projects every coordinate onto its periodic coordinate
+        system with the floor-modulo mapping
 
         .. math::
-            :nowrap:
 
-            \begin{gather*}
-            x_{i, t, d} = \begin{cases}
-                                ub_d - (lb_d - x_{i, t, d}) \mod s_d & \quad \text{if }x_{i, t, d} < lb_d \\
-                                lb_d + (x_{i, t, d} - ub_d) \mod s_d & \quad \text{if }x_{i, t, d} > ub_d \\
-                                x_{i, t, d} & \quad \text{otherwise}
-                          \end{cases}\\
-            \\
-            \text{with}\\
-            \\
-            s_d = |ub_d - lb_d|
-            \end{gather*}
+            x'_{i, d} = lb_d + \operatorname{mod}(x_{i, d} - lb_d, p_d)
 
+        where ``p_d`` defaults to ``abs(ub_d - lb_d)``.  Pass a scalar or
+        dimension-shaped ``periods`` keyword to use a different cycle length
+        for each dimension.  The same mapping handles several signed cycles,
+        negative velocities, exact cycle boundaries and zero displacement.
+
+        Pass ``return_result=True`` (or ``return_markers=True``) to receive a
+        :class:`~pyswarms.backend.circular.CircularUpdateResult` containing
+        per-particle validity and per-dimension reason bits.  ``shard_size``
+        and ``checkpoint`` enable deterministic row-sharded processing and
+        recovery without changing row order.
         """
-        lb, ub = bounds
-        lower_than_bound, greater_than_bound = self._out_of_bounds(
-            position, bounds
+        periods = kwargs.pop("periods", None)
+        if periods is None:
+            periods = kwargs.pop("period", None)
+        return_result = kwargs.pop("return_result", False) or kwargs.pop(
+            "return_markers", False
         )
-        bound_d = np.tile(
-            np.abs(np.array(ub) - np.array(lb)), (position.shape[0], 1)
+        shard_size = kwargs.pop("shard_size", None)
+        checkpoint = kwargs.pop("checkpoint", None)
+        reasons_out = kwargs.pop("reasons_out", None)
+
+        result = wrap_circular_positions(
+            position,
+            bounds,
+            periods=periods,
+            shard_size=shard_size,
+            checkpoint=checkpoint,
+            reasons_out=reasons_out,
+            return_result=return_result,
         )
-        ub = np.tile(ub, (position.shape[0], 1))
-        lb = np.tile(lb, (position.shape[0], 1))
-        new_pos = position
-        if lower_than_bound[0].size != 0 and lower_than_bound[1].size != 0:
-            new_pos[lower_than_bound] = ub[lower_than_bound] - np.mod(
-                (lb[lower_than_bound] - new_pos[lower_than_bound]),
-                bound_d[lower_than_bound],
-            )
-        if greater_than_bound[0].size != 0 and greater_than_bound[1].size != 0:
-            new_pos[greater_than_bound] = lb[greater_than_bound] + np.mod(
-                (new_pos[greater_than_bound] - ub[greater_than_bound]),
-                bound_d[greater_than_bound],
-            )
-        return new_pos
+        if isinstance(result, CircularUpdateResult):
+            self.last_circular_result = result
+            return result
+        self.last_circular_result = None
+        return result
 
 
 class VelocityHandler(HandlerMixin):

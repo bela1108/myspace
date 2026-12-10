@@ -157,7 +157,7 @@ def compute_velocity(swarm, clamp, vh, bounds=None):
         return updated_velocity
 
 
-def compute_position(swarm, bounds, bh):
+def compute_position(swarm, bounds, bh, **handler_kwargs):
     """Update the position matrix
 
     This method updates the position matrix given the current position and the
@@ -198,7 +198,7 @@ def compute_position(swarm, bounds, bh):
         temp_position += swarm.velocity
 
         if bounds is not None:
-            temp_position = bh(temp_position, bounds)
+            temp_position = bh(temp_position, bounds, **handler_kwargs)
 
         position = temp_position
     except AttributeError:
