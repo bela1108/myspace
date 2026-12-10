@@ -1,4 +1,67 @@
-from httpx_sse._decoders import SSELineDecoder, _splitlines_sse
+import pytest
+
+from httpx_sse._decoders import (
+    SSELineDecoder,
+    _splitlines_sse,
+    astrip_leading_bom,
+    strip_leading_bom,
+)
+
+
+class TestStripLeadingBom:
+    def test_strips_single_leading_bom(self) -> None:
+        assert list(strip_leading_bom(iter(["\ufeffdata: x\n"]))) == [
+            "data: x\n"
+        ]
+
+    def test_strips_bom_split_from_following_text(self) -> None:
+        # The text decoder always emits the BOM as a complete U+FEFF, but it
+        # can arrive in a chunk by itself when its UTF-8 bytes were split.
+        assert list(strip_leading_bom(iter(["\ufeff", "data: x\n"]))) == [
+            "data: x\n"
+        ]
+
+    def test_bom_only_stream_yields_nothing(self) -> None:
+        assert list(strip_leading_bom(iter(["\ufeff"]))) == []
+        assert list(strip_leading_bom(iter(["\ufeff", ""]))) == []
+
+    def test_bom_only_first_chunk_then_content(self) -> None:
+        assert list(strip_leading_bom(iter(["\ufeff", "", "data: x\n"]))) == [
+            "data: x\n"
+        ]
+
+    def test_leading_empty_chunks_do_not_consume_bom_state(self) -> None:
+        assert list(strip_leading_bom(iter(["", "\ufeffdata: x\n"]))) == [
+            "data: x\n"
+        ]
+
+    def test_inner_bom_is_preserved(self) -> None:
+        # Only the outermost BOM of the connection is consumed. A U+FEFF in
+        # event content, later events, or data text must pass through intact.
+        texts = ["\ufeff", "data: a\ufeffb\n", "\ndata: \ufeff\n", "\n"]
+        assert list(strip_leading_bom(iter(texts))) == [
+            "data: a\ufeffb\n",
+            "\ndata: \ufeff\n",
+            "\n",
+        ]
+
+    def test_no_bom_is_passthrough(self) -> None:
+        assert list(strip_leading_bom(iter(["data: x\n", "\n"]))) == [
+            "data: x\n",
+            "\n",
+        ]
+
+    def test_empty_stream(self) -> None:
+        assert list(strip_leading_bom(iter([]))) == []
+
+    @pytest.mark.asyncio
+    async def test_async_strips_bom_and_skips_empty_chunks(self) -> None:
+        async def texts():
+            for chunk in ["", "\ufeff", "", "data: x\n", "\n"]:
+                yield chunk
+
+        result = [text async for text in astrip_leading_bom(texts())]
+        assert result == ["data: x\n", "\n"]
 
 
 class TestSplitlinesSSE:

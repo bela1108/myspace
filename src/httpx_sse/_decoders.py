@@ -1,6 +1,49 @@
+from collections.abc import AsyncIterator, Iterator
 from typing import List, Optional
 
 from ._models import ServerSentEvent
+
+
+# UTF-8 byte order mark, decoded as U+FEFF by the UTF-8 text decoder.
+BOM = "\ufeff"
+
+
+def strip_leading_bom(texts: Iterator[str]) -> Iterator[str]:
+    """Strip a single leading byte order mark (U+FEFF) from a text stream.
+
+    The SSE spec requires ignoring a BOM at the very beginning of the stream,
+    i.e. only the outermost BOM of each new connection. A U+FEFF appearing in
+    the first event's content, in later events, or inside ``data`` text is not
+    a BOM and must be passed through unchanged.
+
+    The text decoder emits the BOM as a complete ``\ufeff`` character even when
+    its three UTF-8 bytes are split across network reads, so inspecting text
+    chunks handles every byte-level split without additional buffering.
+    """
+    bom_pending = True
+    for text in texts:
+        if not text:
+            continue
+        if bom_pending:
+            bom_pending = False
+            if text.startswith(BOM):
+                text = text[len(BOM):]
+        if text:
+            yield text
+
+
+async def astrip_leading_bom(texts: AsyncIterator[str]) -> AsyncIterator[str]:
+    """Async counterpart of :func:`strip_leading_bom`."""
+    bom_pending = True
+    async for text in texts:
+        if not text:
+            continue
+        if bom_pending:
+            bom_pending = False
+            if text.startswith(BOM):
+                text = text[len(BOM):]
+        if text:
+            yield text
 
 
 def _splitlines_sse(text: str) -> List[str]:

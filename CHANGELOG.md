@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+### Fixed
+
+* Consume a single leading UTF-8 byte order mark at the start of each connection so the first event is no longer dropped. A U+FEFF appearing in event content, later events or `data` text is still passed through unchanged, and BOM bytes split across network reads are handled correctly by both sync and async streaming.
+
 ## 0.4.3 - 2025-10-10
 
 ### Fixed

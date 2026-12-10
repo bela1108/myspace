@@ -4,7 +4,12 @@ from typing import Any, AsyncIterator, Iterator, cast
 
 import httpx
 
-from ._decoders import SSEDecoder, SSELineDecoder
+from ._decoders import (
+    SSEDecoder,
+    SSELineDecoder,
+    astrip_leading_bom,
+    strip_leading_bom,
+)
 from ._exceptions import SSEError
 from ._models import ServerSentEvent
 
@@ -77,7 +82,7 @@ async def aconnect_sse(
 
 async def _aiter_sse_lines(response: httpx.Response) -> AsyncIterator[str]:
     decoder = SSELineDecoder()
-    async for text in response.aiter_text():
+    async for text in astrip_leading_bom(response.aiter_text()):
         for line in decoder.decode(text):
             yield line
     for line in decoder.flush():
@@ -86,7 +91,7 @@ async def _aiter_sse_lines(response: httpx.Response) -> AsyncIterator[str]:
 
 def _iter_sse_lines(response: httpx.Response) -> Iterator[str]:
     decoder = SSELineDecoder()
-    for text in response.iter_text():
+    for text in strip_leading_bom(iter(response.iter_text())):
         for line in decoder.decode(text):
             yield line
     for line in decoder.flush():
