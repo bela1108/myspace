@@ -428,6 +428,8 @@ class KalmanFilter(object):
         self._log_likelihood = log(sys.float_info.min)
         self._likelihood = sys.float_info.min
         self._mahalanobis = None
+        self.fusion_diagnostics = None
+        self.effective_dimension = None
 
         self.inv = np.linalg.inv
 
@@ -748,6 +750,19 @@ class KalmanFilter(object):
         self.z = deepcopy(z)
         self.x_post = self.x.copy()
         self.P_post = self.P.copy()
+
+    def update_correlated_rank_aware(self, z, R=None, H=None, M=None,
+                                      rcond=1e-12):
+        """Update with correlated noise and a rank-revealing S solve.
+
+        This is the rank-safe entry point used by
+        filterpy.kalman.reference_fusion.ReferenceFusionFilter.
+        The default update_correlated behavior remains unchanged.
+        """
+        from filterpy.kalman.reference_fusion import (
+            rank_aware_correlated_update)
+        return rank_aware_correlated_update(
+            self, z, R=R, H=H, M=M, rcond=rcond)
 
     def update_sequential(self, start, z_i, R_i=None, H_i=None):
         """
