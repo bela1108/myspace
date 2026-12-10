@@ -1,0 +1,86 @@
+[
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-001",
+    "prompt_sha256": "3291d6225f7893ac482eb9688e87b5f66ba101bf2df99dc11fb22d256fa65d67",
+    "original_repo_url": "https://github.com/dfm/emcee",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7f5f361a1dbecd83fbdcd1600f100fb330ed7f74",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "功能优化",
+    "difficulty": "地狱",
+    "language_framework": "Python, emcee, NumPy",
+    "user_prompt": "同一个采样任务从保存点接着跑，参与抽样的互补 walker 有约 2,400 个时，切换分组大小会多出约 307 MiB 的峰值。 我们得拿这批日志跟上个月的结果对账。对于 2、3、4 个不等长分组，从相同起点和随机状态出发，逐条提议、接受标记和结束时的随机状态都要和旧版一致，在中途保存并换进程续接也要得到同一份记录。 拿 67 个四维候选与约 2,400 个互补 walker 混跑上述分组，预热后每步新增峰值内存至多 16 MiB，提议阶段的中位耗时至多是同机旧版热缓存的两倍。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-002",
+    "prompt_sha256": "969b9d8798b205d6065c425607bfd23ee5e6e3fa76ffe849713fdf233c8dc0c7",
+    "original_repo_url": "https://github.com/HIPS/autograd",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3de2e4f704329221e78b5bac1db9e382bcc1f9a7",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, Autograd, NumPy",
+    "user_prompt": "标定脚本把同一列观测值用于几套 6×6 响应矩阵。只求观测值的梯度会收到三列，原来应该拿到一个合计列。把矩阵梯度一并打开就会报广播形状错误。 不同批轴上共享的参数都要能参与联合求导，两个返回值按各自实际输入形状输出，非等权和零权样本的梯度以及固定方向的二阶变化与逐样本求值后的合计相差至多 1e-9。 用单线程 CPU 跑 1,800 个条件良好的 6×6 系统，预热后一次前向及联合梯度的同机中位用时要低于逐样本求导的五分之一。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-003",
+    "prompt_sha256": "18dcb069af1bbae4e972a8c56afc25cc5b25a1a21113b7d9b635d644980a18b0",
+    "original_repo_url": "https://github.com/rlabbe/filterpy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/26e38de6870bcbf1deb0b11448514b222d056956",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, FilterPy, NumPy, SciPy",
+    "user_prompt": "停采位置照原时间保留以后，现场记录的间隔会在 0.25 到 2.5 秒之间跳。最后一个滤波点的回放结果完全相同，回头核早些时候的平滑状态却差了 0.12。 我得从按段保存的预测记录重放任意逆向窗口，按原时间索引拿到状态和协方差。窗口跨段或碰到缺测都应与独立的线性高斯参考逐点相符，误差在 1e-9 内，结尾有观测时沿用该时刻的滤波结果。 单线程回放 12,000 条双状态记录，扣除输入和调用方读取的最终结果空间，额外峰值以内存 256 KiB 为限。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-004",
+    "prompt_sha256": "dbeb2dde76324c6102ee25647e79bda5dfb75453576d1cac02d815d668aaf565",
+    "original_repo_url": "https://github.com/dfm/emcee",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/7f5f361a1dbecd83fbdcd1600f100fb330ed7f74",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, emcee, NumPy",
+    "user_prompt": "传感器参数有两套存储单位，换算后仍跑同一套 MCMC。同一批四维起点和标尺统一乘 1e160 或 1e-175，重放日志的候选坐标和接受量都出现了非有限值。 保留旧输入量纲下的正常结果，换单位后普通点的坐标折回原单位以及对数接受修正都要在 1e-10 内对上。同一次抽取恰好选到与起点重合的标尺时，应交付原地提议且接下来的 walker 仍能按原随机状态重放。 固定普通量纲下的 12,000 个四维起点，单线程预热后中位提议用时最多是同机原版的两倍。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-005",
+    "prompt_sha256": "cbc386c9d5f61731f0c30baf011b55d33c48434e606e70358819f26643d4611f",
+    "original_repo_url": "https://github.com/rlabbe/filterpy",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/26e38de6870bcbf1deb0b11448514b222d056956",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "无提示统计不变量排障",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, FilterPy, NumPy, SciPy",
+    "user_prompt": "两个探头接到同一个参考源时，融合后台可能收到两份实际上完全相同的观测。一份改用另一套单位后，原来报矩阵不可逆的数据有时竟能更新，状态还与单探头参考值差了将近半个单位。 只是重复观测时，状态、协方差和按有效观测维数给出的诊断应与单份参考相符，换单位或交换输入时状态和协方差最多差 1e-9。实际互相矛盾的那条要能单独识别，之前已提交的状态和下一条有效记录的诊断均能按原顺序复算。 两维状态下混合独立、重复和矛盾输入做 2,500 次更新，预热后中位总用时至多是同机同样次数的旧版满秩路径两倍。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-006",
+    "prompt_sha256": "89011b513aae349b8454095bd564a345cf9282f90a8544f9e99d87ad0eb8e408",
+    "original_repo_url": "https://github.com/PyDMD/PyDMD",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/0b3ec8f413c7a6abd0bc1f720d6be6a220f5b6a1",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "功能开发",
+    "difficulty": "地狱",
+    "language_framework": "Python, PyDMD, NumPy, SciPy",
+    "user_prompt": "试验台把几百段两通道衰减记录发到同一批拟合，单段回放都正常，合成一条后，一步预测在重启点附近会偏约 0.005。部分实验比别的早结束，上传的分块也不一定在实验间隔上。 每条工况的连续读数可跨传输块继续使用，只有真实重启点两侧的读数不能被当作相邻。要求任意拆分、在中途恢复进度后的秩 2 拟合与所有已知有效对交给离线模型的结果一致，比较固定输入的一步预测，绝对误差不超过 1e-9。 用约 20,700 个两通道快照验，扣除调用方输入和最终参数，新增工作内存不超过 384 KiB，空段也计入外部序列，不能改变重启身份。"
+  },
+  {
+    "question_id": "ds-20261210-myspace-aiinfra130-007",
+    "prompt_sha256": "4d589cc1c9e33a3889c546294738ab1a647c795d9096597f66a93de4844e88f5",
+    "original_repo_url": "https://github.com/PyDMD/PyDMD",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/0b3ec8f413c7a6abd0bc1f720d6be6a220f5b6a1",
+    "focus_domain": "AI Infra 与底层算法",
+    "focus_subdomain": "分布式训练 / 批处理数值对齐",
+    "task_type": "Bugfix",
+    "difficulty": "地狱",
+    "language_framework": "Python, PyDMD, NumPy, SciPy",
+    "user_prompt": "同一份降阶模型能预测单条实数状态，换一种因子化预设后服务端连同一批输入也返回不了。那批工况既有两个重根，又有一对共轭频率，报表得同时给出频率和下一步预测。 批计算应在单列、连续列和逆序列视图下都和原状态更新的结果对上，四维、秩 4 的良态和缺陷模型都需覆盖，绝对误差 1e-9。实值模型的频率保留重根和非实共轭对，重复预测、切换批宽及保存后加载都不能改变该模型的谱和取样列顺序。 按 18,000 条四维状态作批预测，预热后的同机中位用时至多是同输入下原有可用的 SVD 批预测四倍。"
+  }
+]
