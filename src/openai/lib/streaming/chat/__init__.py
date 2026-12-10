@@ -18,6 +18,15 @@ from ._events import (
     FunctionToolCallArgumentsDoneEvent as FunctionToolCallArgumentsDoneEvent,
     FunctionToolCallArgumentsDeltaEvent as FunctionToolCallArgumentsDeltaEvent,
 )
+from ._lifetime import (
+    ChatMessageLifetime as ChatMessageLifetime,
+    ChatMessageLifetimeEvent as ChatMessageLifetimeEvent,
+    ChatMessageLifetimeTracker as ChatMessageLifetimeTracker,
+    replay_chat_message_lifetimes as replay_chat_message_lifetimes,
+    areplay_chat_message_lifetimes as areplay_chat_message_lifetimes,
+    iter_chat_message_lifetime_events as iter_chat_message_lifetime_events,
+    aiter_chat_message_lifetime_events as aiter_chat_message_lifetime_events,
+)
 from ._completions import (
     ChatCompletionStream as ChatCompletionStream,
     AsyncChatCompletionStream as AsyncChatCompletionStream,
