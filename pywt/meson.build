@@ -1,9 +1,10 @@
 fs = import('fs')
 
 py.install_sources(
-  [
+    [
     '__init__.py',
     '_cwt.py',
+    '_cwt_batch.py',
     '_doc_utils.py',
     '_dwt.py',
     '_functions.py',

@@ -19,6 +19,7 @@ from ._wavelet_packets import *
 from ._dwt import *
 from ._swt import *
 from ._cwt import *
+from ._cwt_batch import *
 from ._mra import *
 
 from . import data

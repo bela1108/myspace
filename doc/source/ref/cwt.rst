@@ -44,6 +44,25 @@ of a one-dimensional signal.
 
 .. autofunction:: cwt
 
+The Batched CWT Fast Path
+-------------------------
+
+Online spectrum analysis often processes a batch of short complex frames.
+The ``cwt_batch`` function computes the same discretized CWT as
+``cwt`` in double precision using batched FFT convolution. The
+``BatchCWT`` planner reuses scale kernels and frequency responses, and
+channel blocks are selected so temporary buffers remain within the configured
+memory budget (20 MiB by default, excluding input and output arrays).
+Non-contiguous, negative-stride, reversed, and split inputs preserve channel
+identity and match an explicit double-precision channel-by-channel reference.
+
+.. autofunction:: cwt_batch
+
+.. autoclass:: BatchCWT
+   :members:
+
+.. autofunction:: dominant_cwt_bands
+
 A comprehensive example of the CWT
 ----------------------------------
 
