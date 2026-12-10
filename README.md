@@ -171,6 +171,7 @@ def connect_sse(
     client: httpx.Client,
     method: str,
     url: Union[str, httpx.URL],
+    max_retry: Optional[int] = None,
     **kwargs,
 ) -> ContextManager[EventSource]
 ```
@@ -181,6 +182,8 @@ This sets `Cache-Control: no-store` on the request, as per the SSE spec, as well
 
 If the response `Content-Type` is not `text/event-stream`, this will raise an [`SSEError`](#sseerror).
 
+Pass `max_retry` to clamp valid `retry` fields to a configured upper bound. Invalid fields, including signed, empty, and non-decimal values, are ignored.
+
 ### `aconnect_sse`
 
 ```python
@@ -188,6 +191,7 @@ async def aconnect_sse(
     client: httpx.AsyncClient,
     method: str,
     url: Union[str, httpx.URL],
+    max_retry: Optional[int] = None,
     **kwargs,
 ) -> AsyncContextManager[EventSource]
 ```
@@ -197,7 +201,7 @@ An async equivalent to [`connect_sse`](#connect_sse).
 ### `EventSource`
 
 ```python
-def __init__(response: httpx.Response)
+def __init__(response: httpx.Response, max_retry: Optional[int] = None)
 ```
 
 Helper for working with an SSE response.
@@ -246,7 +250,7 @@ Represents a server-sent event.
 * `event: str` - Defaults to `"message"`.
 * `data: str` - Defaults to `""`.
 * `id: str` - Defaults to `""`.
-* `retry: str | None` - Defaults to `None`.
+* `retry: Optional[int]` - Defaults to `None`.
 
 Methods:
 

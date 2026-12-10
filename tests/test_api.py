@@ -48,6 +48,22 @@ def test_connect_sse_non_event_stream_received() -> None:
                     pass  # pragma: no cover
 
 
+def test_connect_sse_max_retry() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=b"retry: 10000\n\n",
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with connect_sse(
+            client, "GET", "http://testserver", max_retry=5000
+        ) as event_source:
+            (event,) = event_source.iter_sse()
+            assert event.retry == 5000
+
+
 @pytest.mark.asyncio
 async def test_aconnect_sse() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
@@ -69,6 +85,24 @@ async def test_aconnect_sse() -> None:
             client, "GET", "http+sse://testserver/sse"
         ) as event_source:
             assert event_source.response.request.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_aconnect_sse_max_retry() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=b"retry: 10000\n\n",
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        async with aconnect_sse(
+            client, "GET", "http://testserver", max_retry=5000
+        ) as event_source:
+            events = [event async for event in event_source.aiter_sse()]
+            assert len(events) == 1
+            assert events[0].retry == 5000
 
 
 def test_iter_sse_lines_basic() -> None:

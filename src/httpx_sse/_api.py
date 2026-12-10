@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, contextmanager
-from typing import Any, AsyncIterator, Iterator, cast
+from typing import Any, AsyncIterator, Iterator, Optional, cast
 
 import httpx
 
@@ -10,8 +10,11 @@ from ._models import ServerSentEvent
 
 
 class EventSource:
-    def __init__(self, response: httpx.Response) -> None:
+    def __init__(
+        self, response: httpx.Response, max_retry: Optional[int] = None
+    ) -> None:
         self._response = response
+        self._max_retry = max_retry
 
     def _check_content_type(self) -> None:
         content_type = self._response.headers.get("content-type", "").partition(";")[0]
@@ -27,7 +30,7 @@ class EventSource:
 
     def iter_sse(self) -> Iterator[ServerSentEvent]:
         self._check_content_type()
-        decoder = SSEDecoder()
+        decoder = SSEDecoder(max_retry=self._max_retry)
         for line in _iter_sse_lines(self._response):
             line = line.rstrip("\n")
             sse = decoder.decode(line)
@@ -36,7 +39,7 @@ class EventSource:
 
     async def aiter_sse(self) -> AsyncGenerator[ServerSentEvent, None]:
         self._check_content_type()
-        decoder = SSEDecoder()
+        decoder = SSEDecoder(max_retry=self._max_retry)
         lines = cast(AsyncGenerator[str, None], _aiter_sse_lines(self._response))
         try:
             async for line in lines:
@@ -50,14 +53,19 @@ class EventSource:
 
 @contextmanager
 def connect_sse(
-    client: httpx.Client, method: str, url: str, **kwargs: Any
+    client: httpx.Client,
+    method: str,
+    url: str,
+    *,
+    max_retry: Optional[int] = None,
+    **kwargs: Any,
 ) -> Iterator[EventSource]:
     headers = kwargs.pop("headers", {})
     headers["Accept"] = "text/event-stream"
     headers["Cache-Control"] = "no-store"
 
     with client.stream(method, url, headers=headers, **kwargs) as response:
-        yield EventSource(response)
+        yield EventSource(response, max_retry=max_retry)
 
 
 @asynccontextmanager
@@ -65,6 +73,8 @@ async def aconnect_sse(
     client: httpx.AsyncClient,
     method: str,
     url: str,
+    *,
+    max_retry: Optional[int] = None,
     **kwargs: Any,
 ) -> AsyncIterator[EventSource]:
     headers = kwargs.pop("headers", {})
@@ -72,7 +82,7 @@ async def aconnect_sse(
     headers["Cache-Control"] = "no-store"
 
     async with client.stream(method, url, headers=headers, **kwargs) as response:
-        yield EventSource(response)
+        yield EventSource(response, max_retry=max_retry)
 
 
 async def _aiter_sse_lines(response: httpx.Response) -> AsyncIterator[str]:

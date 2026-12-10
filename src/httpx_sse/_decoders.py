@@ -1,9 +1,9 @@
-from typing import List, Optional
+from typing import Optional
 
 from ._models import ServerSentEvent
 
 
-def _splitlines_sse(text: str) -> List[str]:
+def _splitlines_sse(text: str) -> list[str]:
     """Split text on \r\n, \r, or \n only."""
     if not text:
         return []
@@ -30,7 +30,7 @@ class SSELineDecoder:
     """
 
     def __init__(self) -> None:
-        self.buffer: list[str] = []
+        self.buffer: str = ""
         self.trailing_cr: bool = False
 
     def decode(self, text: str) -> list[str]:
@@ -47,24 +47,18 @@ class SSELineDecoder:
             # because other httpx internals filter out this value
             return []  # pragma: no cover
 
-        trailing_newline = text[-1] in "\n\r"
-        lines = _splitlines_sse(text)
-
-        if len(lines) == 1 and not trailing_newline:
-            # No new lines, buffer the input and continue.
-            self.buffer.append(lines[0])
-            return []
-
         if self.buffer:
-            # Include any existing buffer in the first portion of the
-            # splitlines result.
-            lines = ["".join(self.buffer) + lines[0]] + lines[1:]
-            self.buffer = []
+            text = self.buffer + text
+            self.buffer = ""
 
-        if not trailing_newline:
-            # If the last segment of splitlines is not newline terminated,
-            # then drop it from our output and start a new buffer.
-            self.buffer = [lines.pop()]
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = text.split("\n")
+        trailing_newline = text[-1] in "\n\r"
+        if trailing_newline:
+            lines.pop()
+        else:
+            self.buffer = lines.pop()
 
         return lines
 
@@ -72,41 +66,41 @@ class SSELineDecoder:
         if not self.buffer and not self.trailing_cr:
             return []
 
-        lines = ["".join(self.buffer)]
-        self.buffer = []
+        lines = [self.buffer]
+        self.buffer = ""
         self.trailing_cr = False
         return lines
 
 
 class SSEDecoder:
-    def __init__(self) -> None:
+    def __init__(self, max_retry: Optional[int] = None) -> None:
+        if max_retry is not None and max_retry < 0:
+            raise ValueError("max_retry must be non-negative")
+
         self._event = ""
-        self._data: List[str] = []
+        self._data: Optional[str] = None
         self._last_event_id = ""
         self._retry: Optional[int] = None
+        self._max_retry = max_retry
 
     def decode(self, line: str) -> Optional[ServerSentEvent]:
         # See: https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation  # noqa: E501
 
         if not line:
-            if (
-                not self._event
-                and not self._data
-                and not self._last_event_id
-                and self._retry is None
-            ):
+            if self._data is None and self._retry is None:
+                self._event = ""
                 return None
 
             sse = ServerSentEvent(
                 event=self._event,
-                data="\n".join(self._data),
+                data=self._data,
                 id=self._last_event_id,
                 retry=self._retry,
             )
 
             # NOTE: as per the SSE spec, do not reset last_event_id.
             self._event = ""
-            self._data = []
+            self._data = None
             self._retry = None
 
             return sse
@@ -122,18 +116,28 @@ class SSEDecoder:
         if fieldname == "event":
             self._event = value
         elif fieldname == "data":
-            self._data.append(value)
+            if self._data is not None:
+                self._data = self._data + "\n" + value
+            else:
+                self._data = value
         elif fieldname == "id":
             if "\0" in value:
                 pass
             else:
                 self._last_event_id = value
         elif fieldname == "retry":
-            try:
-                self._retry = int(value)
-            except (TypeError, ValueError):
-                pass
+            retry = _parse_retry(value)
+            if retry is not None:
+                if self._max_retry is not None:
+                    retry = min(retry, self._max_retry)
+                self._retry = retry
         else:
             pass  # Field is ignored.
 
         return None
+
+
+def _parse_retry(value: str) -> Optional[int]:
+    if not value or not value.isascii() or not value.isdigit():
+        return None
+    return int(value)
