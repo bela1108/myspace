@@ -2646,6 +2646,80 @@ class TestOps(TensorTestCase):
       helper_test_op([(4,10)], lambda x: torch.nn.CrossEntropyLoss(reduction=r)(x, torch.tensor(classes)),
                                 lambda x: x.sparse_categorical_crossentropy(Tensor(classes), reduction=r))
 
+  def test_sparse_soft_cross_entropy_exact_reference(self):
+    logits_np = np.array([[1.0, 2.0, 0.5], [0.2, -1.0, 3.0], [-0.4, 0.7, 1.2]], dtype=np.float32)
+    indices_np = np.array([[0, 2], [1, 2], [0, 1]], dtype=np.int32)
+    masses_np = np.array([[0.75, 0.0], [0.0, 0.0], [0.3, 0.45]], dtype=np.float32)
+    valid_np = np.array([[True, True], [True, False], [True, True]])
+
+    def reference(normalize_mass:bool, reduction:str):
+      log_probs = logits_np - np.log(np.exp(logits_np).sum(axis=-1, keepdims=True))
+      observed_mass = np.where(valid_np, masses_np, 0)
+      row_mass = observed_mass.sum(axis=-1)
+      active = row_mass > 0
+      if normalize_mass:
+        normalized = np.divide(observed_mass, row_mass[:, None], out=np.zeros_like(observed_mass), where=active[:, None])
+        losses = -(normalized * np.take_along_axis(log_probs, indices_np, axis=-1)).sum(axis=-1)
+      else:
+        losses = -(observed_mass * np.take_along_axis(log_probs, indices_np, axis=-1)).sum(axis=-1)
+      losses = np.where(active, losses, 0)
+      if reduction == "none": return losses
+      if reduction == "sum": return losses.sum()
+      return np.where(active.any(), losses.sum() / active.sum(), 0.0)
+
+    logits = Tensor(logits_np)
+    indices, masses, valid = Tensor(indices_np), Tensor(masses_np), Tensor(valid_np)
+    for normalize_mass in (False, True):
+      for reduction in ("none", "sum", "mean"):
+        out = logits.sparse_soft_cross_entropy(indices, masses, valid, normalize_mass=normalize_mass, reduction=reduction)
+        np.testing.assert_allclose(out.numpy(), reference(normalize_mass, reduction), atol=1e-7, rtol=1e-7)
+
+  def test_sparse_soft_cross_entropy_batching_and_known_zero(self):
+    logits_np = np.array([[1.0, 2.0, 0.5], [0.2, -1.0, 3.0]], dtype=np.float32)
+    full_indices = np.array([[0, 2, 1], [2, 0, 1]], dtype=np.int32)
+    full_masses = np.array([[0.75, 0.25, 0.0], [0.4, 0.0, 0.6]], dtype=np.float32)
+    full_valid = np.array([[True, True, True], [True, True, True]])
+
+    def grad_for_rows(row_order, normalize_mass):
+      x = Tensor(logits_np[row_order])
+      loss = x.sparse_soft_cross_entropy(Tensor(full_indices[row_order]), Tensor(full_masses[row_order]),
+                                          Tensor(full_valid[row_order]), normalize_mass=normalize_mass, reduction="none")
+      return loss.sum().gradient(x)[0].numpy()
+
+    for normalize_mass in (False, True):
+      full_grad = grad_for_rows(np.array([0, 1]), normalize_mass)
+      reordered_grad = grad_for_rows(np.array([1, 0]), normalize_mass)
+      np.testing.assert_allclose(full_grad, reordered_grad[[1, 0]], atol=1e-7, rtol=1e-7)
+      for row in (0, 1):
+        single_grad = grad_for_rows(np.array([row]), normalize_mass)
+        np.testing.assert_allclose(single_grad[0], full_grad[row], atol=1e-7, rtol=1e-7)
+
+    logits = Tensor(logits_np)
+    partial_indices = Tensor(full_indices[:, :2])
+    partial_masses = Tensor(full_masses[:, :2])
+    partial_valid = Tensor(np.array([[True, True], [True, False]]))
+    unknown_loss = logits.sparse_soft_cross_entropy(partial_indices, partial_masses, partial_valid, reduction="none")
+    known_zero = logits.sparse_soft_cross_entropy(Tensor(full_indices), Tensor(full_masses), Tensor(full_valid), reduction="none")
+    np.testing.assert_allclose(unknown_loss.numpy()[0], known_zero.numpy()[0], atol=1e-7, rtol=1e-7)
+    np.testing.assert_allclose(unknown_loss.sum().gradient(logits)[0].numpy()[0],
+                               known_zero.sum().gradient(logits)[0].numpy()[0], atol=1e-7, rtol=1e-7)
+
+    zero_mass = Tensor(np.array([[1.0, 2.0]], dtype=np.float32))
+    zero_grad = zero_mass.sparse_soft_cross_entropy(Tensor([[0, 1]]), Tensor([[0.0, 0.0]]),
+                                                     Tensor([[True, False]]), reduction="none").sum().gradient(zero_mass)[0]
+    np.testing.assert_array_equal(zero_grad.numpy(), np.zeros_like(zero_grad.numpy()))
+    zero_mean = zero_mass.sparse_soft_cross_entropy(Tensor([[0, 1]]), Tensor([[0.0, 0.0]]),
+                                                    Tensor([[True, False]]), reduction="mean").gradient(zero_mass)[0]
+    np.testing.assert_array_equal(zero_mean.numpy(), np.zeros_like(zero_mean.numpy()))
+
+    duplicate_logits = Tensor(np.array([[0.2, -0.7, 1.1]], dtype=np.float32))
+    duplicate_loss = duplicate_logits.sparse_soft_cross_entropy(Tensor([[0, 0, 1]], dtype=dtypes.int32),
+                                                                Tensor([[0.25, 0.5, 0.25]]), Tensor([[True, True, True]]),
+                                                                reduction="none")
+    duplicate_log_probs = duplicate_logits.log_softmax(-1).numpy()
+    duplicate_reference = -(0.75 * duplicate_log_probs[0, 0] + 0.25 * duplicate_log_probs[0, 1])
+    np.testing.assert_allclose(duplicate_loss.numpy(), duplicate_reference, atol=1e-7, rtol=1e-7)
+
   def test_nll_loss_3d(self):
     target = np.random.randint(0, 10, (4,3,3,3), dtype=np.int32).tolist()
     helper_test_op([(4,10,3,3,3)],

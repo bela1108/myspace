@@ -274,6 +274,14 @@ class TestTensorUOpLoss(unittest.TestCase):
   def test_sparse_categorical_crossentropy_ignore_index(self):
     t, Y = _t(2, 3).float(), Tensor([1, 2], dtype=dtypes.int32)
     self.assertIs(t.sparse_categorical_crossentropy(Y, ignore_index=0).uop, t.uop.sparse_categorical_crossentropy(Y.uop, ignore_index=0))
+  def test_sparse_soft_cross_entropy(self):
+    t, indices, masses, valid = _t(2, 3).float(), _ti([[1, 2], [0, 1]]), _t(2, 2).float(), Tensor([[True, False], [True, True]])
+    self.assertIs(t.sparse_soft_cross_entropy(indices, masses, valid).uop,
+                  t.uop.sparse_soft_cross_entropy(indices.uop, masses.uop, valid.uop))
+  def test_sparse_soft_cross_entropy_normalized(self):
+    t, indices, masses, valid = _t(2, 3).float(), _ti([[1, 2], [0, 1]]), _t(2, 2).float(), Tensor([[True, False], [True, True]])
+    self.assertIs(t.sparse_soft_cross_entropy(indices, masses, valid, normalize_mass=True, reduction="none").uop,
+                  t.uop.sparse_soft_cross_entropy(indices.uop, masses.uop, valid.uop, normalize_mass=True, reduction="none"))
   def test_nll_loss(self):
     t, Y = _t(2, 3).float().log_softmax(), Tensor([1, 2], dtype=dtypes.int32)
     self.assertIs(t.nll_loss(Y).uop, t.uop.nll_loss(Y.uop))

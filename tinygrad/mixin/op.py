@@ -1781,6 +1781,44 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     unreduced = loss_mask.where(loss, 0)
     return -unreduced.sum() / loss_mask.sum() if reduction == "mean" else -unreduced._do_reduction(reduction)
 
+  def sparse_soft_cross_entropy(self, indices:Self, masses:Self, valid:Self, normalize_mass:bool=False,
+                                reduction:ReductionStr="mean") -> Self:
+    """
+    Computes cross entropy from sparse, partially observed soft labels.
+
+    `indices`, `masses`, and `valid` have the same shape and contain one candidate per trailing entry.
+    A false value in `valid` marks an unknown class, while a valid entry with mass zero is a real zero.
+    `self` is logits and the class axis is the final axis.
+
+    With `normalize_mass=False`, the supplied masses are used directly. With `normalize_mass=True`, each
+    sample's valid masses are normalized by their sum before the cross entropy is computed.
+    """
+    if self.ndim == 0 or indices.shape != masses.shape or indices.shape != valid.shape:
+      raise RuntimeError(f"shape mismatch: {self.shape=}, {indices.shape=}, {masses.shape=}, {valid.shape=}")
+    for name, x in (("indices", indices), ("masses", masses), ("valid", valid)):
+      if x.device is not None and self.device is not None and x.device != self.device:
+        raise RuntimeError(f"expected {name} and self on the same device, {x.device=}, {self.device=}")
+    if indices.shape[:-1] != self.shape[:-1]:
+      raise RuntimeError(f"batch shape mismatch: {self.shape=}, {indices.shape=}")
+
+    valid = valid.cast(dtypes.bool)
+    masses = masses.cast(self.dtype) * valid.cast(self.dtype)
+    log_probs = self.log_softmax(-1)
+    gathered_log_probs = log_probs.gather(-1, indices)
+    row_mass = masses.sum(-1)
+    if normalize_mass:
+      safe_row_mass = row_mass.ne(0).where(row_mass, 1)
+      active_row = row_mass.ne(0).unsqueeze(-1)
+      masses = active_row.where(masses / safe_row_mass.unsqueeze(-1), 0)
+      row_mass = row_mass.ne(0).where(row_mass / safe_row_mass, 0)
+    weighted_log_prob = (masses * gathered_log_probs).sum(-1)
+    active = row_mass.ne(0)
+    loss = active.where(-weighted_log_prob, 0)
+    if reduction == "mean":
+      active_count = active.cast(self.dtype).sum()
+      return active_count.ne(0).where(loss.sum() / active_count.ne(0).where(active_count, 1), 0)
+    return loss._do_reduction(reduction)
+
   def cross_entropy(self, Y:Self, reduction:ReductionStr="mean", label_smoothing:float=0.0) -> Self:
     """
     Computes the cross entropy loss between input logits and target.
