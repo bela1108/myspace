@@ -73,6 +73,44 @@ tensor([[3., 1., 2.]
 ```
 
 
+
+Batched NumPy Ranking
+---------------------
+
+The one-dimensional NumPy operator remains available unchanged.  For large
+fixed-width batches, fast_soft_sort.batch_ops.batch_soft_rank runs the same L2
+soft-ranking convention in a compiled row-wise kernel.  It reads
+non-contiguous and negative-stride views in logical order, fuses the optional
+VJP, and keeps only length-width scratch space per row.
+
+    import numpy as np
+    from fast_soft_sort.batch_ops import batch_soft_rank, merge_batch_results
+
+    rng = np.random.default_rng(11)
+    values = rng.normal(size=(5000, 51))[:, ::-1]  # strides (408, -8)
+    row_ids = np.arange(values.shape[0])
+    upstream = np.ones_like(values)
+
+    result = batch_soft_rank(
+        values,
+        grad_output=upstream,
+        ids=row_ids,
+        chunk_size=256,
+    )
+    ranks = result.ranks       # shape (5000, 51), aligned with values/ids
+    grads = result.grads       # VJP with respect to values
+    first_by_id = result.by_id[row_ids[0]]
+
+Chunked calls retain each chunk's identifiers.  Concatenate ordered chunk results
+with merge_batch_results; use BatchSoftRankResult.by_id or grad_by_id when
+chunks arrive out of order.  The kl regularizer and non-float64 inputs
+automatically use the independent one-dimensional reference implementation.
+
+The fixed 5,000 x 51 workload and resource check can be reproduced with:
+
+    NUMBA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+      python benchmarks/bench_batch_soft_rank.py --check
+
 Install
 --------
 

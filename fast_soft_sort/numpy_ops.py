@@ -356,15 +356,27 @@ def soft_rank(values, direction="ASCENDING", regularization_strength=1.0,
   to the actual ranks.
 
   Args:
-    values: A 1d-array holding the numbers to be ranked.
+    values: A 1d-array holding the numbers to be ranked, or a 2d array of
+      shape (rows, width).  Two-dimensional float64 L2 batches use the
+      memory-bounded compiled kernel in batch_ops; other batch settings use
+      the same one-dimensional reference row by row.
     direction: Either 'ASCENDING' or 'DESCENDING'.
     regularization_strength: The regularization strength to be used. The smaller
     this number, the closer the values to the true ranks.
     regularization: Which regularization method to use. It
       must be set to one of ("l2", "kl", "log_kl").
   Returns:
-    A 1d-array, soft-ranked.
+    A 1d-array for one row, or a 2d array with one soft-ranked row per input.
   """
+  values_array = np.asarray(values)
+  if values_array.ndim == 2:
+    from .batch_ops import batch_soft_rank
+    return batch_soft_rank(
+        values_array,
+        direction=direction,
+        regularization_strength=regularization_strength,
+        regularization=regularization).ranks
+
   return SoftRank(values, regularization_strength=regularization_strength,
                   direction=direction, regularization=regularization).compute()
 
