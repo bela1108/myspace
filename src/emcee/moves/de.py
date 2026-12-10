@@ -42,15 +42,11 @@ class DEMove(RedBlueMove):
         ns, ndim = s.shape
         nc = c.shape[0]
 
-        # Get the pair indices
-        pairs = _get_nondiagonal_pairs(nc)
-
-        # Sample from the pairs
-        indices = random.choice(pairs.shape[0], size=ns, replace=True)
-        pairs = pairs[indices]
-
-        # Compute diff vectors
-        diffs = np.diff(c[pairs], axis=1).squeeze(axis=1)  # (ns, ndim)
+        # Sample from the pairs. This uses the same random draw as the
+        # historical implementation, but decodes the indices on the fly
+        # instead of materializing an (nc * (nc - 1)) element pair table.
+        indices = random.choice(nc * (nc - 1), size=ns, replace=True)
+        diffs = _get_pair_diffs(c, indices)
 
         # Sample a gamma value for each walker following Nelson et al. (2013)
         gamma = self.g0 * (1 + self.sigma * random.randn(ns, 1))  # (ns, 1)
@@ -64,14 +60,36 @@ class DEMove(RedBlueMove):
         return q, np.zeros(ns, dtype=np.float64)
 
 
-@lru_cache(maxsize=1)
-def _get_nondiagonal_pairs(n: int) -> np.ndarray:
-    """Get the indices of a square matrix with size n, excluding the diagonal."""
-    rows, cols = np.tril_indices(n, -1)  # -1 to exclude diagonal
+def _get_pair_diffs(coords: np.ndarray, indices: np.ndarray) -> np.ndarray:
+    """Compute ``coords[j] - coords[i]`` for ordered pairs ``(i, j)``.
 
-    # Combine rows-cols and cols-rows pairs
-    pairs = np.column_stack(
-        [np.concatenate([rows, cols]), np.concatenate([cols, rows])]
+    The pair indices are laid out in the same order as the historical pair
+    table: all lower-triangular pairs in row-major order, followed by the
+    corresponding upper-triangular pairs. Decoding the indices directly
+    keeps the memory usage linear in the number of proposals.
+    """
+    n = len(coords)
+    n_lower = n * (n - 1) // 2
+
+    indices = np.asarray(indices, dtype=np.int64)
+    lower = indices < n_lower
+    k = indices.copy()
+    k[~lower] -= n_lower
+
+    # Invert the row-major lower-triangular numbering:
+    #     start(row) = row * (row - 1) // 2
+    starts = _get_pair_starts(n)
+    rows = np.searchsorted(starts, k, side="right") - 1
+    cols = k - starts[rows]
+
+    return (
+        coords[np.where(lower, cols, rows)]
+        - coords[np.where(lower, rows, cols)]
     )
 
-    return pairs
+
+@lru_cache(maxsize=8)
+def _get_pair_starts(n: int) -> np.ndarray:
+    """Return the first flat index for each row of a lower triangle."""
+    rows = np.arange(n + 1, dtype=np.int64)
+    return rows * (rows - 1) // 2
