@@ -506,6 +506,46 @@ def test_cwt_method_fft_complex_data_real_wavelet(dtype, tol):
     assert_allclose(cfs_conv, cfs_fft, rtol=tol, atol=tol)
 
 
+@pytest.mark.parametrize('dtype', [np.float64, np.complex128])
+@pytest.mark.parametrize('shape, axis', [((96,), -1),
+                                         ((3, 50), 1),
+                                         ((49, 3), 0),
+                                         ((2, 3, 50), -1)])
+def test_cwt_method_auto(dtype, shape, axis):
+    rstate = np.random.RandomState(2)
+    data = rstate.randn(*shape)
+    if np.dtype(dtype).kind == 'c':
+        data = data + 1j * rstate.randn(*shape)
+    data = data.astype(dtype)
+
+    # Mix short and long scales, with duplicates and non-sorted entries.
+    scales = np.array([1., 2., 8., 4., 32., 2., 16.])
+    cfs_auto, f_auto = pywt.cwt(data, scales, 'morl', method='auto',
+                                axis=axis)
+    cfs_conv, f_conv = pywt.cwt(data, scales, 'morl', method='conv',
+                                axis=axis)
+    cfs_fft, f_fft = pywt.cwt(data, scales, 'morl', method='fft',
+                              axis=axis)
+
+    assert_equal(cfs_auto.dtype, data.dtype)
+    assert_equal(f_auto, f_conv)
+    assert_equal(f_auto, f_fft)
+    assert_allclose(cfs_auto, cfs_conv, rtol=0, atol=1e-10)
+    assert_allclose(cfs_auto, cfs_fft, rtol=0, atol=1e-10)
+
+
+def test_cwt_method_auto_preserves_scale_order():
+    rstate = np.random.RandomState(3)
+    data = rstate.randn(96)
+    scales = np.array([1., 16., 8., 16., 2.])
+
+    cfs, freqs = pywt.cwt(data, scales, 'morl', method='auto')
+    for i, scale in enumerate(scales):
+        single, single_freq = pywt.cwt(data, [scale], 'morl', method='auto')
+        assert_allclose(cfs[i], single[0], rtol=0, atol=0)
+        assert_equal(freqs[i], single_freq[0])
+
+
 def test_cwt_normalization_convention():
     # cwt works in units of samples: with the scale a and the shift b both
     # given in samples, coefs[a, b] == 1/sqrt(a) * sum_n x[n] conj(psi((n-b)/a))

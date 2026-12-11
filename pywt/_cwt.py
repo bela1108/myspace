@@ -24,6 +24,21 @@ def next_fast_len(n):
     return 2**ceil(np.log2(n))
 
 
+def _auto_use_fft(data_size, wavelet_size):
+    """Return whether FFT convolution is cheaper for one scale."""
+    # Direct convolution needs roughly data_size * wavelet_size multiply-adds
+    # per row.  An FFT convolution costs roughly n * log2(n) operations, but
+    # each of those is more expensive than a direct multiply-add.  The factor
+    # below is calibrated so that short signals keep using the (much lower
+    # overhead) direct convolution even for quite long wavelets.
+    if data_size <= 128:
+        return False
+    fft_size = 1 << (data_size + wavelet_size - 2).bit_length()
+    direct_cost = data_size * wavelet_size
+    fft_cost = 8 * fft_size * (fft_size.bit_length() - 1)
+    return direct_cost >= 1_000_000 and direct_cost > fft_cost
+
+
 def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
         *, precision=12):
     """
@@ -149,12 +164,15 @@ def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
     int_psi = np.asarray(int_psi, dtype=dt_psi)
     x = np.asarray(x, dtype=data.real.dtype)
 
-    if method == 'fft':
+    if method in ('fft', 'auto'):
         size_scale0 = -1
         fft_data = None
+        fft_prod = None
+        fft_wav = None
+        conv_buf = None
         use_real_fft = data.dtype.kind != 'c' and int_psi.dtype.kind != 'c'
     elif method != "conv":
-        raise ValueError("method must be 'conv' or 'fft'")
+        raise ValueError("method must be 'conv', 'fft' or 'auto'")
 
     if data.ndim > 1:
         # move axis to be transformed last (so it is contiguous)
@@ -172,7 +190,12 @@ def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
             j = np.extract(j < int_psi.size, j)
         int_psi_scale = int_psi[j][::-1]
 
-        if method == 'conv':
+        if method == 'auto':
+            use_fft = _auto_use_fft(data.shape[-1], int_psi_scale.size)
+        else:
+            use_fft = method == 'fft'
+
+        if not use_fft:
             if data.ndim == 1:
                 conv = np.convolve(data, int_psi_scale)
             else:
@@ -193,36 +216,51 @@ def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
             )
             if size_scale != size_scale0:
                 # Must recompute fft_data when the padding size changes.
+                fft_data = fft_prod = fft_wav = conv_buf = None
                 if use_real_fft:
                     fft_data = np.fft.rfft(data, size_scale, axis=-1)
+                    n_freq = size_scale // 2 + 1
                 else:
                     fft_data = np.fft.fft(data, size_scale, axis=-1)
+                    n_freq = size_scale
+                # Reuse the FFT scratch buffers for every scale with this
+                # padding size instead of allocating them inside the loop.
+                fft_prod = np.empty_like(fft_data)
+                fft_wav = np.empty(n_freq, dtype=fft_data.dtype)
+                conv_buf = np.empty(
+                    data.shape[:-1] + (size_scale,), dtype=dt_out
+                )
             size_scale0 = size_scale
             if use_real_fft:
-                fft_wav = np.fft.rfft(int_psi_scale, size_scale, axis=-1)
-                conv = np.fft.irfft(
-                    fft_wav * fft_data, n=size_scale, axis=-1
+                np.fft.rfft(int_psi_scale, size_scale, out=fft_wav)
+                np.multiply(fft_wav, fft_data, out=fft_prod)
+                np.fft.irfft(
+                    fft_prod, n=size_scale, axis=-1, out=conv_buf
                 )
             else:
-                fft_wav = np.fft.fft(int_psi_scale, size_scale, axis=-1)
-                conv = np.fft.ifft(fft_wav * fft_data, axis=-1)
-            conv = conv[..., :data.shape[-1] + int_psi_scale.size - 1]
+                np.fft.fft(int_psi_scale, size_scale, out=fft_wav)
+                np.multiply(fft_wav, fft_data, out=fft_prod)
+                np.fft.ifft(fft_prod, axis=-1, out=conv_buf)
+            conv = conv_buf
 
-        coef = - np.sqrt(scale) * np.diff(conv, axis=-1)
-        if out.dtype.kind != 'c':
-            coef = coef.real
+        if data.ndim > 1:
+            conv = conv.reshape(data_shape_pre[:-1] + (conv.shape[-1],))
+        conv = conv[..., :data.shape[-1] + int_psi_scale.size - 1]
         # transform axis is always -1 due to the data reshape above
-        d = (coef.shape[-1] - data.shape[-1]) / 2.
-        if d > 0:
-            coef = coef[..., floor(d):-ceil(d)]
-        elif d < 0:
+        d = (conv.shape[-1] - 1 - data.shape[-1]) / 2.
+        if d < 0:
             raise ValueError(
                 f"Selected scale of {scale} too small.")
+        start = floor(d)
+        stop = start + data.shape[-1]
         if data.ndim > 1:
             # restore original data shape and axis position
-            coef = coef.reshape(data_shape_pre)
-            coef = coef.swapaxes(axis, -1)
-        out[i, ...] = coef
+            coef = out[i].swapaxes(axis, -1)
+        else:
+            coef = out[i]
+        np.subtract(conv[..., start + 1:stop + 1],
+                    conv[..., start:stop], out=coef)
+        coef *= -np.sqrt(scale)
 
     frequencies = scale2frequency(wavelet, scales, precision)
     if np.isscalar(frequencies):
