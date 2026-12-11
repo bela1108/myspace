@@ -18,6 +18,7 @@ from ..standard import (
     KalmanFilter,
     _arg_or_default,
     _em,
+    _em_sequences,
     _last_dims,
     _loglikelihoods,
     _smooth,
@@ -609,7 +610,15 @@ class CholeskyKalmanFilter(KalmanFilter):
         )[:2]
         return (smoothed_state_means, smoothed_state_covariances)
 
-    def em(self, X, y=None, n_iter=10, em_vars=None):
+    def em(
+        self,
+        X,
+        y=None,
+        n_iter=10,
+        em_vars=None,
+        lengths=None,
+        sequence_lengths=None,
+    ):
         """Apply the EM algorithm.
 
         Apply the EM algorithm to estimate all parameters specified by
@@ -618,17 +627,21 @@ class CholeskyKalmanFilter(KalmanFilter):
 
         Parameters
         ----------
-        X : [n_timesteps, n_dim_obs] array-like
-            observations corresponding to times [0...n_timesteps-1].  If `X` is
-            a masked array and any of `X[t]`'s components is masked, then
-            `X[t]` will be treated as a missing observation.
+        X : [n_timesteps, n_dim_obs] array-like or list of array-like
+            observations corresponding to times [0...n_timesteps-1].  A list
+            (or 3D array) contains independent sequences.
         n_iter : int, optional
             number of EM iterations to perform
         em_vars : iterable of strings or 'all'
             variables to perform EM over.  Any variable not appearing here is
             left untouched.
+        lengths : 1D array-like of int, optional
+            Lengths of independent sequences in a concatenated `X`.
+        sequence_lengths : 1D array-like of int, optional
+            Alias for `lengths`.
         """
-        Z = self._parse_observations(X)
+        sequences, multiple = self._parse_sequences(X, lengths, sequence_lengths)
+        Z = sequences[0] if not multiple else None
 
         # initialize parameters
         (
@@ -675,83 +688,164 @@ class CholeskyKalmanFilter(KalmanFilter):
 
         # Actual EM iterations
         for _ in range(n_iter):
-            # run filter
-            (
-                predicted_state_means,
-                predicted_state_covariance2s,
-                filtered_state_means,
-                filtered_state_covariance2s,
-            ) = _filter(
-                self.transition_matrices,
-                self.observation_matrices,
-                self.transition_covariance,
-                self.observation_covariance,
-                self.transition_offsets,
-                self.observation_offsets,
-                self.initial_state_mean,
-                self.initial_state_covariance,
-                Z,
-            )
+            if not multiple:
+                # run filter
+                (
+                    predicted_state_means,
+                    predicted_state_covariance2s,
+                    filtered_state_means,
+                    filtered_state_covariance2s,
+                ) = _filter(
+                    self.transition_matrices,
+                    self.observation_matrices,
+                    self.transition_covariance,
+                    self.observation_covariance,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                    Z,
+                )
 
-            # reconstruct covariances
-            filtered_state_covariances = _reconstruct_covariances(
-                filtered_state_covariance2s
-            )
-            predicted_state_covariances = _reconstruct_covariances(
-                predicted_state_covariance2s
-            )
+                # reconstruct covariances
+                filtered_state_covariances = _reconstruct_covariances(
+                    filtered_state_covariance2s
+                )
+                predicted_state_covariances = _reconstruct_covariances(
+                    predicted_state_covariance2s
+                )
 
-            # run smoother
-            (
-                smoothed_state_means,
-                smoothed_state_covariances,
-                kalman_smoothing_gains,
-            ) = _smooth(
-                self.transition_matrices,
-                filtered_state_means,
-                filtered_state_covariances,
-                predicted_state_means,
-                predicted_state_covariances,
-            )
+                # run smoother
+                (
+                    smoothed_state_means,
+                    smoothed_state_covariances,
+                    kalman_smoothing_gains,
+                ) = _smooth(
+                    self.transition_matrices,
+                    filtered_state_means,
+                    filtered_state_covariances,
+                    predicted_state_means,
+                    predicted_state_covariances,
+                )
 
-            # calculate pairwise covariances
-            sigma_pair_smooth = _smooth_pair(
-                smoothed_state_covariances, kalman_smoothing_gains
-            )
-            (
-                self.transition_matrices,
-                self.observation_matrices,
-                self.transition_offsets,
-                self.observation_offsets,
-                self.transition_covariance,
-                self.observation_covariance,
-                self.initial_state_mean,
-                self.initial_state_covariance,
-            ) = _em(
-                Z,
-                self.transition_offsets,
-                self.observation_offsets,
-                smoothed_state_means,
-                smoothed_state_covariances,
-                sigma_pair_smooth,
-                given=given,
-            )
+                # calculate pairwise covariances
+                sigma_pair_smooth = _smooth_pair(
+                    smoothed_state_covariances, kalman_smoothing_gains
+                )
+                (
+                    self.transition_matrices,
+                    self.observation_matrices,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    self.transition_covariance,
+                    self.observation_covariance,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                ) = _em(
+                    Z,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    smoothed_state_means,
+                    smoothed_state_covariances,
+                    sigma_pair_smooth,
+                    given=given,
+                )
+            else:
+                smoothed_state_means = []
+                smoothed_state_covariances = []
+                pairwise_covariances = []
+                for sequence in sequences:
+                    (
+                        predicted_state_means,
+                        predicted_state_covariance2s,
+                        filtered_state_means,
+                        filtered_state_covariance2s,
+                    ) = _filter(
+                        self.transition_matrices,
+                        self.observation_matrices,
+                        self.transition_covariance,
+                        self.observation_covariance,
+                        self.transition_offsets,
+                        self.observation_offsets,
+                        self.initial_state_mean,
+                        self.initial_state_covariance,
+                        sequence,
+                    )
+                    filtered_state_covariances = _reconstruct_covariances(
+                        filtered_state_covariance2s
+                    )
+                    predicted_state_covariances = _reconstruct_covariances(
+                        predicted_state_covariance2s
+                    )
+                    (
+                        sequence_smoothed_state_means,
+                        sequence_smoothed_state_covariances,
+                        kalman_smoothing_gains,
+                    ) = _smooth(
+                        self.transition_matrices,
+                        filtered_state_means,
+                        filtered_state_covariances,
+                        predicted_state_means,
+                        predicted_state_covariances,
+                    )
+                    smoothed_state_means.append(sequence_smoothed_state_means)
+                    smoothed_state_covariances.append(
+                        sequence_smoothed_state_covariances
+                    )
+                    pairwise_covariances.append(
+                        _smooth_pair(
+                            sequence_smoothed_state_covariances,
+                            kalman_smoothing_gains,
+                        )
+                    )
+                (
+                    self.transition_matrices,
+                    self.observation_matrices,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    self.transition_covariance,
+                    self.observation_covariance,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                ) = _em_sequences(
+                    sequences,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    smoothed_state_means,
+                    smoothed_state_covariances,
+                    pairwise_covariances,
+                    given=given,
+                )
         return self
 
-    def loglikelihood(self, X):
+    def loglikelihood(
+        self,
+        X,
+        lengths=None,
+        sequence_lengths=None,
+        per_sequence=False,
+    ):
         """Calculate the log-likelihood of all observations.
 
         Parameters
         ----------
-        X : [n_timesteps, n_dim_obs] array
-            observations for time steps [0...n_timesteps-1]
+        X : [n_timesteps, n_dim_obs] array or list of arrays
+            observations for time steps [0...n_timesteps-1].  A list (or 3D
+            array) contains independent sequences.
+        lengths : 1D array-like of int, optional
+            Lengths of independent sequences in a concatenated `X`.
+        sequence_lengths : 1D array-like of int, optional
+            Alias for `lengths`.
+        per_sequence : bool, optional
+            If True, return one likelihood per independent sequence.
 
         Returns
         -------
-        likelihood : float
-            likelihood of all observations
+        likelihood : float or [n_sequences] array
+            likelihood of all observations, or of each sequence when
+            `per_sequence` is True.
         """
-        Z = self._parse_observations(X)
+        sequences, multiple = self._parse_sequences(X, lengths, sequence_lengths)
 
         # initialize parameters
         (
@@ -765,35 +859,49 @@ class CholeskyKalmanFilter(KalmanFilter):
             initial_state_covariance,
         ) = self._initialize_parameters()
 
-        # apply the Kalman Filter
-        (
-            predicted_state_means,
-            predicted_state_covariance2s,
-            filtered_state_means,
-            filtered_state_covariance2s,
-        ) = _filter(
-            transition_matrices,
-            observation_matrices,
-            transition_covariance,
-            observation_covariance,
-            transition_offsets,
-            observation_offsets,
-            initial_state_mean,
-            initial_state_covariance,
-            Z,
-        )
+        sequence_likelihoods = np.zeros(len(sequences))
+        for i, sequence in enumerate(sequences):
+            # apply the Kalman Filter
+            (
+                predicted_state_means,
+                predicted_state_covariance2s,
+                filtered_state_means,
+                filtered_state_covariance2s,
+            ) = _filter(
+                transition_matrices,
+                observation_matrices,
+                transition_covariance,
+                observation_covariance,
+                transition_offsets,
+                observation_offsets,
+                initial_state_mean,
+                initial_state_covariance,
+                sequence,
+            )
 
-        # get likelihoods for each time step
-        predicted_state_covariances = _reconstruct_covariances(
-            predicted_state_covariance2s
-        )
-        loglikelihoods = _loglikelihoods(
-            observation_matrices,
-            observation_offsets,
-            observation_covariance,
-            predicted_state_means,
-            predicted_state_covariances,
-            Z,
-        )
+            # get likelihoods for each time step
+            predicted_state_covariances = _reconstruct_covariances(
+                predicted_state_covariance2s
+            )
+            loglikelihoods = _loglikelihoods(
+                observation_matrices,
+                observation_offsets,
+                observation_covariance,
+                predicted_state_means,
+                predicted_state_covariances,
+                sequence,
+            )
+            sequence_likelihoods[i] = np.sum(loglikelihoods)
 
-        return np.sum(loglikelihoods)
+        if per_sequence:
+            return sequence_likelihoods
+        return np.sum(sequence_likelihoods)
+
+    def loglikelihoods(self, X, lengths=None, sequence_lengths=None):
+        """Calculate one log likelihood for each independent sequence."""
+        return self.loglikelihood(
+            X,
+            lengths=lengths,
+            sequence_lengths=sequence_lengths,
+            per_sequence=True,
+        )

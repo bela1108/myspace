@@ -120,6 +120,64 @@ def _last_dims(X, t, ndims=2):
         )
 
 
+def _is_sequence_collection(X):
+    """Return whether `X` is a collection of independent observation sequences."""
+    if isinstance(X, (list, tuple)):
+        if len(X) == 0:
+            return True
+        if all(isinstance(x, (np.ndarray, np.ma.MaskedArray)) for x in X):
+            return True
+        try:
+            array = np.asarray(X)
+        except (TypeError, ValueError):
+            return True
+        return array.dtype == object or array.ndim >= 3
+
+    return np.ma.asarray(X).ndim >= 3
+
+
+def _parse_sequence_observations(observations, n_dim_obs=None):
+    """Convert one independent observation sequence to a 2D masked array."""
+    observations = np.ma.asarray(observations)
+    if observations.ndim == 0:
+        observations = observations.reshape(1, 1)
+    elif observations.ndim == 1:
+        if n_dim_obs is not None and n_dim_obs > 1 and observations.size == n_dim_obs:
+            observations = observations.reshape(1, n_dim_obs)
+        else:
+            observations = observations.reshape(-1, 1)
+    elif observations.ndim != 2:
+        raise ValueError("Each observation sequence must be a scalar, 1D, or 2D array.")
+    return observations
+
+
+def _parse_stacked_observations(observations):
+    """Convert a concatenated observation array to 2D without reordering it."""
+    observations = np.ma.asarray(observations)
+    if observations.ndim == 1:
+        observations = observations.reshape(-1, 1)
+    elif observations.ndim != 2:
+        raise ValueError("Concatenated observations must be a 1D or 2D array.")
+    return observations
+
+
+def _resolve_sequence_lengths(lengths, sequence_lengths):
+    """Validate and normalize per-sequence lengths."""
+    if lengths is not None and sequence_lengths is not None:
+        if not np.array_equal(np.asarray(lengths), np.asarray(sequence_lengths)):
+            raise ValueError("lengths and sequence_lengths must agree.")
+    lengths = lengths if lengths is not None else sequence_lengths
+    if lengths is None:
+        return None
+
+    lengths = np.asarray(lengths)
+    if lengths.ndim != 1 or lengths.size == 0:
+        raise ValueError("lengths must be a non-empty 1D sequence.")
+    if not np.all(np.equal(lengths, lengths.astype(int))) or np.any(lengths < 1):
+        raise ValueError("Each sequence length must be a positive integer.")
+    return lengths.astype(int)
+
+
 def _loglikelihoods(
     observation_matrices,
     observation_offsets,
@@ -709,6 +767,203 @@ def _em(
         observation_offset = _em_observation_offset(
             observation_matrix, smoothed_state_means, observations
         )
+
+    return (
+        transition_matrix,
+        observation_matrix,
+        transition_offset,
+        observation_offset,
+        transition_covariance,
+        observation_covariance,
+        initial_state_mean,
+        initial_state_covariance,
+    )
+
+
+def _em_sequences(
+    observations,
+    transition_offsets,
+    observation_offsets,
+    smoothed_state_means,
+    smoothed_state_covariances,
+    pairwise_covariances,
+    given=None,
+):
+    """Apply one EM M-step to a collection of independent sequences.
+
+    The lists in the arguments contain one entry per independent sequence.
+    Sufficient statistics for transitions are accumulated only for pairs of
+    adjacent observations that occur inside the same sequence.
+    """
+    if given is None:
+        given = {}
+    if len(observations) == 0:
+        raise ValueError("At least one observation sequence is required.")
+
+    if "observation_matrices" in given:
+        observation_matrix = given["observation_matrices"]
+    else:
+        _, n_dim_state = smoothed_state_means[0].shape
+        n_dim_obs = observations[0].shape[1]
+        res1 = np.zeros((n_dim_obs, n_dim_state))
+        res2 = np.zeros((n_dim_state, n_dim_state))
+        for sequence_observations, sequence_means, sequence_covariances in zip(
+            observations, smoothed_state_means, smoothed_state_covariances
+        ):
+            for t in range(sequence_observations.shape[0]):
+                if not np.any(np.ma.getmask(sequence_observations[t])):
+                    observation_offset = _last_dims(observation_offsets, t, ndims=1)
+                    res1 += np.outer(
+                        sequence_observations[t] - observation_offset,
+                        sequence_means[t],
+                    )
+                    res2 += sequence_covariances[t] + np.outer(
+                        sequence_means[t], sequence_means[t]
+                    )
+        observation_matrix = np.dot(res1, linalg.pinv(res2))
+
+    if "observation_covariance" in given:
+        observation_covariance = given["observation_covariance"]
+    else:
+        _, n_dim_state = smoothed_state_means[0].shape
+        n_dim_obs = observations[0].shape[1]
+        res = np.zeros((n_dim_obs, n_dim_obs))
+        n_obs = 0
+        for sequence_observations, sequence_means, sequence_covariances in zip(
+            observations, smoothed_state_means, smoothed_state_covariances
+        ):
+            for t in range(sequence_observations.shape[0]):
+                if not np.any(np.ma.getmask(sequence_observations[t])):
+                    sequence_observation_matrix = _last_dims(observation_matrix, t)
+                    observation_offset = _last_dims(observation_offsets, t, ndims=1)
+                    err = (
+                        sequence_observations[t]
+                        - np.dot(sequence_observation_matrix, sequence_means[t])
+                        - observation_offset
+                    )
+                    res += np.outer(err, err) + np.dot(
+                        sequence_observation_matrix,
+                        np.dot(sequence_covariances[t], sequence_observation_matrix.T),
+                    )
+                    n_obs += 1
+        observation_covariance = (1.0 / n_obs) * res if n_obs > 0 else res
+
+    if "transition_matrices" in given:
+        transition_matrix = given["transition_matrices"]
+    else:
+        n_dim_state = smoothed_state_covariances[0].shape[1]
+        res1 = np.zeros((n_dim_state, n_dim_state))
+        res2 = np.zeros((n_dim_state, n_dim_state))
+        for sequence_means, sequence_covariances, sequence_pairwise in zip(
+            smoothed_state_means, smoothed_state_covariances, pairwise_covariances
+        ):
+            for t in range(1, sequence_means.shape[0]):
+                transition_offset = _last_dims(transition_offsets, t - 1, ndims=1)
+                res1 += (
+                    sequence_pairwise[t]
+                    + np.outer(sequence_means[t], sequence_means[t - 1])
+                    - np.outer(transition_offset, sequence_means[t - 1])
+                )
+                res2 += sequence_covariances[t - 1] + np.outer(
+                    sequence_means[t - 1], sequence_means[t - 1]
+                )
+        transition_matrix = np.dot(res1, linalg.pinv(res2))
+
+    if "transition_covariance" in given:
+        transition_covariance = given["transition_covariance"]
+    else:
+        n_dim_state = smoothed_state_covariances[0].shape[1]
+        res = np.zeros((n_dim_state, n_dim_state))
+        n_transitions = 0
+        for sequence_means, sequence_covariances, sequence_pairwise in zip(
+            smoothed_state_means, smoothed_state_covariances, pairwise_covariances
+        ):
+            for t in range(sequence_means.shape[0] - 1):
+                sequence_transition_matrix = _last_dims(transition_matrix, t)
+                transition_offset = _last_dims(transition_offsets, t, ndims=1)
+                err = (
+                    sequence_means[t + 1]
+                    - np.dot(sequence_transition_matrix, sequence_means[t])
+                    - transition_offset
+                )
+                Vt1t_A = np.dot(sequence_pairwise[t + 1], sequence_transition_matrix.T)
+                res += (
+                    np.outer(err, err)
+                    + np.dot(
+                        sequence_transition_matrix,
+                        np.dot(
+                            sequence_covariances[t],
+                            sequence_transition_matrix.T,
+                        ),
+                    )
+                    + sequence_covariances[t + 1]
+                    - Vt1t_A
+                    - Vt1t_A.T
+                )
+                n_transitions += 1
+        transition_covariance = (
+            (1.0 / n_transitions) * res if n_transitions > 0 else res
+        )
+
+    if "initial_state_mean" in given:
+        initial_state_mean = given["initial_state_mean"]
+    else:
+        n_dim_state = smoothed_state_means[0].shape[1]
+        res = np.zeros(n_dim_state)
+        for sequence_means in smoothed_state_means:
+            res += sequence_means[0]
+        initial_state_mean = res / len(smoothed_state_means)
+
+    if "initial_state_covariance" in given:
+        initial_state_covariance = given["initial_state_covariance"]
+    else:
+        n_dim_state = smoothed_state_means[0].shape[1]
+        res = np.zeros((n_dim_state, n_dim_state))
+        for sequence_means, sequence_covariances in zip(
+            smoothed_state_means, smoothed_state_covariances
+        ):
+            x0 = sequence_means[0]
+            x0_x0 = sequence_covariances[0] + np.outer(x0, x0)
+            res += (
+                x0_x0
+                - np.outer(initial_state_mean, x0)
+                - np.outer(x0, initial_state_mean)
+                + np.outer(initial_state_mean, initial_state_mean)
+            )
+        initial_state_covariance = res / len(smoothed_state_means)
+
+    if "transition_offsets" in given:
+        transition_offset = given["transition_offsets"]
+    else:
+        n_dim_state = smoothed_state_means[0].shape[1]
+        res = np.zeros(n_dim_state)
+        n_transitions = 0
+        for sequence_means in smoothed_state_means:
+            for t in range(1, sequence_means.shape[0]):
+                sequence_transition_matrix = _last_dims(transition_matrix, t - 1)
+                res += sequence_means[t] - np.dot(
+                    sequence_transition_matrix, sequence_means[t - 1]
+                )
+                n_transitions += 1
+        transition_offset = (1.0 / n_transitions) * res if n_transitions > 0 else res
+
+    if "observation_offsets" in given:
+        observation_offset = given["observation_offsets"]
+    else:
+        n_dim_obs = observations[0].shape[1]
+        res = np.zeros(n_dim_obs)
+        n_obs = 0
+        for sequence_observations, sequence_means in zip(
+            observations, smoothed_state_means
+        ):
+            for t in range(sequence_observations.shape[0]):
+                if not np.any(np.ma.getmask(sequence_observations[t])):
+                    sequence_observation_matrix = _last_dims(observation_matrix, t)
+                    res += sequence_observations[t] - np.dot(
+                        sequence_observation_matrix, sequence_means[t]
+                    )
+                    n_obs += 1
+        observation_offset = (1.0 / n_obs) * res if n_obs > 0 else res
 
     return (
         transition_matrix,
@@ -1415,7 +1670,15 @@ class KalmanFilter:
         )[:2]
         return (smoothed_state_means, smoothed_state_covariances)
 
-    def em(self, X, y=None, n_iter=10, em_vars=None):
+    def em(
+        self,
+        X,
+        y=None,
+        n_iter=10,
+        em_vars=None,
+        lengths=None,
+        sequence_lengths=None,
+    ):
         """Apply the EM algorithm.
 
         Apply the EM algorithm to estimate all parameters specified by
@@ -1424,17 +1687,25 @@ class KalmanFilter:
 
         Parameters
         ----------
-        X : [n_timesteps, n_dim_obs] array-like
-            observations corresponding to times [0...n_timesteps-1].  If `X` is
-            a masked array and any of `X[t]`'s components is masked, then
-            `X[t]` will be treated as a missing observation.
+        X : [n_timesteps, n_dim_obs] array-like or list of array-like
+            observations corresponding to times [0...n_timesteps-1].  A list
+            (or 3D array) contains independent sequences; no transition is
+            inferred between the last frame of one sequence and the first
+            frame of the next.  If `X` is a masked array and any of `X[t]`'s
+            components is masked, then `X[t]` will be treated as a missing
+            observation.
         n_iter : int, optional
             number of EM iterations to perform
         em_vars : iterable of strings or 'all'
             variables to perform EM over.  Any variable not appearing here is
             left untouched.
+        lengths : 1D array-like of int, optional
+            Lengths of independent sequences in a concatenated `X`.
+        sequence_lengths : 1D array-like of int, optional
+            Alias for `lengths`.
         """
-        Z = self._parse_observations(X)
+        sequences, multiple = self._parse_sequences(X, lengths, sequence_lengths)
+        Z = sequences[0] if not multiple else None
 
         # initialize parameters
         (
@@ -1481,71 +1752,148 @@ class KalmanFilter:
 
         # Actual EM iterations
         for _ in range(n_iter):
-            (
-                predicted_state_means,
-                predicted_state_covariances,
-                kalman_gains,
-                filtered_state_means,
-                filtered_state_covariances,
-            ) = _filter(
-                self.transition_matrices,
-                self.observation_matrices,
-                self.transition_covariance,
-                self.observation_covariance,
-                self.transition_offsets,
-                self.observation_offsets,
-                self.initial_state_mean,
-                self.initial_state_covariance,
-                Z,
-            )
-            (
-                smoothed_state_means,
-                smoothed_state_covariances,
-                kalman_smoothing_gains,
-            ) = _smooth(
-                self.transition_matrices,
-                filtered_state_means,
-                filtered_state_covariances,
-                predicted_state_means,
-                predicted_state_covariances,
-            )
-            sigma_pair_smooth = _smooth_pair(
-                smoothed_state_covariances, kalman_smoothing_gains
-            )
-            (
-                self.transition_matrices,
-                self.observation_matrices,
-                self.transition_offsets,
-                self.observation_offsets,
-                self.transition_covariance,
-                self.observation_covariance,
-                self.initial_state_mean,
-                self.initial_state_covariance,
-            ) = _em(
-                Z,
-                self.transition_offsets,
-                self.observation_offsets,
-                smoothed_state_means,
-                smoothed_state_covariances,
-                sigma_pair_smooth,
-                given=given,
-            )
+            if not multiple:
+                (
+                    predicted_state_means,
+                    predicted_state_covariances,
+                    kalman_gains,
+                    filtered_state_means,
+                    filtered_state_covariances,
+                ) = _filter(
+                    self.transition_matrices,
+                    self.observation_matrices,
+                    self.transition_covariance,
+                    self.observation_covariance,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                    Z,
+                )
+                (
+                    smoothed_state_means,
+                    smoothed_state_covariances,
+                    kalman_smoothing_gains,
+                ) = _smooth(
+                    self.transition_matrices,
+                    filtered_state_means,
+                    filtered_state_covariances,
+                    predicted_state_means,
+                    predicted_state_covariances,
+                )
+                sigma_pair_smooth = _smooth_pair(
+                    smoothed_state_covariances, kalman_smoothing_gains
+                )
+                (
+                    self.transition_matrices,
+                    self.observation_matrices,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    self.transition_covariance,
+                    self.observation_covariance,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                ) = _em(
+                    Z,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    smoothed_state_means,
+                    smoothed_state_covariances,
+                    sigma_pair_smooth,
+                    given=given,
+                )
+            else:
+                smoothed_state_means = []
+                smoothed_state_covariances = []
+                pairwise_covariances = []
+                for sequence in sequences:
+                    (
+                        predicted_state_means,
+                        predicted_state_covariances,
+                        kalman_gains,
+                        filtered_state_means,
+                        filtered_state_covariances,
+                    ) = _filter(
+                        self.transition_matrices,
+                        self.observation_matrices,
+                        self.transition_covariance,
+                        self.observation_covariance,
+                        self.transition_offsets,
+                        self.observation_offsets,
+                        self.initial_state_mean,
+                        self.initial_state_covariance,
+                        sequence,
+                    )
+                    (
+                        sequence_smoothed_state_means,
+                        sequence_smoothed_state_covariances,
+                        kalman_smoothing_gains,
+                    ) = _smooth(
+                        self.transition_matrices,
+                        filtered_state_means,
+                        filtered_state_covariances,
+                        predicted_state_means,
+                        predicted_state_covariances,
+                    )
+                    smoothed_state_means.append(sequence_smoothed_state_means)
+                    smoothed_state_covariances.append(
+                        sequence_smoothed_state_covariances
+                    )
+                    pairwise_covariances.append(
+                        _smooth_pair(
+                            sequence_smoothed_state_covariances,
+                            kalman_smoothing_gains,
+                        )
+                    )
+                (
+                    self.transition_matrices,
+                    self.observation_matrices,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    self.transition_covariance,
+                    self.observation_covariance,
+                    self.initial_state_mean,
+                    self.initial_state_covariance,
+                ) = _em_sequences(
+                    sequences,
+                    self.transition_offsets,
+                    self.observation_offsets,
+                    smoothed_state_means,
+                    smoothed_state_covariances,
+                    pairwise_covariances,
+                    given=given,
+                )
         return self
 
-    def loglikelihood(self, X):
+    def loglikelihood(
+        self,
+        X,
+        lengths=None,
+        sequence_lengths=None,
+        per_sequence=False,
+    ):
         """Calculate the log likelihood of all observations.
 
         Parameters
         ----------
-        X : [n_timesteps, n_dim_obs] array
-            observations for time steps [0...n_timesteps-1]
+        X : [n_timesteps, n_dim_obs] array or list of arrays
+            observations for time steps [0...n_timesteps-1].  A list (or 3D
+            array) contains independent sequences.
+        lengths : 1D array-like of int, optional
+            Lengths of independent sequences in a concatenated `X`.
+        sequence_lengths : 1D array-like of int, optional
+            Alias for `lengths`.
+        per_sequence : bool, optional
+            If True, return one likelihood per independent sequence instead of
+            their sum.
 
         Returns
         -------
-        likelihood : float
-            likelihood of all observations
+        likelihood : float or [n_sequences] array
+            likelihood of all observations, or of each sequence when
+            `per_sequence` is True.
         """
-        Z = self._parse_observations(X)
+        sequences, _ = self._parse_sequences(X, lengths, sequence_lengths)
 
         # initialize parameters
         (
@@ -1559,36 +1907,50 @@ class KalmanFilter:
             initial_state_covariance,
         ) = self._initialize_parameters()
 
-        # apply the Kalman Filter
-        (
-            predicted_state_means,
-            predicted_state_covariances,
-            kalman_gains,
-            filtered_state_means,
-            filtered_state_covariances,
-        ) = _filter(
-            transition_matrices,
-            observation_matrices,
-            transition_covariance,
-            observation_covariance,
-            transition_offsets,
-            observation_offsets,
-            initial_state_mean,
-            initial_state_covariance,
-            Z,
-        )
+        sequence_likelihoods = np.zeros(len(sequences))
+        for i, sequence in enumerate(sequences):
+            # apply the Kalman Filter
+            (
+                predicted_state_means,
+                predicted_state_covariances,
+                kalman_gains,
+                filtered_state_means,
+                filtered_state_covariances,
+            ) = _filter(
+                transition_matrices,
+                observation_matrices,
+                transition_covariance,
+                observation_covariance,
+                transition_offsets,
+                observation_offsets,
+                initial_state_mean,
+                initial_state_covariance,
+                sequence,
+            )
 
-        # get likelihoods for each time step
-        loglikelihoods = _loglikelihoods(
-            observation_matrices,
-            observation_offsets,
-            observation_covariance,
-            predicted_state_means,
-            predicted_state_covariances,
-            Z,
-        )
+            # get likelihoods for each time step
+            loglikelihoods = _loglikelihoods(
+                observation_matrices,
+                observation_offsets,
+                observation_covariance,
+                predicted_state_means,
+                predicted_state_covariances,
+                sequence,
+            )
+            sequence_likelihoods[i] = np.sum(loglikelihoods)
 
-        return np.sum(loglikelihoods)
+        if per_sequence:
+            return sequence_likelihoods
+        return np.sum(sequence_likelihoods)
+
+    def loglikelihoods(self, X, lengths=None, sequence_lengths=None):
+        """Calculate one log likelihood for each independent sequence."""
+        return self.loglikelihood(
+            X,
+            lengths=lengths,
+            sequence_lengths=sequence_lengths,
+            per_sequence=True,
+        )
 
     def _initialize_parameters(self):
         """Retrieve parameters if they exist, else replace with defaults."""
@@ -1642,7 +2004,50 @@ class KalmanFilter:
 
     def _parse_observations(self, obs):
         """Safely convert observations to their expected format."""
-        obs = np.ma.atleast_2d(obs)
-        if obs.shape[0] == 1 and obs.shape[1] > 1:
-            obs = obs.T
+        obs = np.ma.asarray(obs)
+        if obs.ndim == 0:
+            obs = obs.reshape(1, 1)
+        elif obs.ndim == 1:
+            # A one-dimensional input is normally a sequence of scalar
+            # observations.  When its size matches the observation dimension,
+            # it is a single multi-dimensional frame.
+            if self.n_dim_obs > 1 and obs.size == self.n_dim_obs:
+                obs = obs.reshape(1, self.n_dim_obs)
+            else:
+                obs = obs.reshape(-1, 1)
         return obs
+
+    def _parse_sequences(self, X, lengths=None, sequence_lengths=None):
+        """Parse one sequence or a collection of independent sequences."""
+        lengths = _resolve_sequence_lengths(lengths, sequence_lengths)
+        multiple = _is_sequence_collection(X)
+
+        if multiple:
+            if len(X) == 0:
+                raise ValueError("At least one observation sequence is required.")
+            sequences = [
+                _parse_sequence_observations(sequence, self.n_dim_obs) for sequence in X
+            ]
+            if lengths is not None:
+                observed_lengths = np.asarray(
+                    [sequence.shape[0] for sequence in sequences]
+                )
+                if not np.array_equal(observed_lengths, lengths):
+                    raise ValueError("lengths do not match the independent sequences.")
+            return sequences, True
+
+        if lengths is not None:
+            observations = _parse_stacked_observations(X)
+            if np.sum(lengths) != observations.shape[0]:
+                raise ValueError(
+                    "The sum of lengths must equal the number of observations."
+                )
+            sequences = []
+            start = 0
+            for length in lengths:
+                end = start + int(length)
+                sequences.append(observations[start:end])
+                start = end
+            return sequences, True
+
+        return [self._parse_observations(X)], False
