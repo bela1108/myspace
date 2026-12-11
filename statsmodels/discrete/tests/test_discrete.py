@@ -1,0 +1,5298 @@
+"""
+Tests for discrete models
+
+Notes
+-----
+DECIMAL_3 is used because it seems that there is a loss of precision
+in the Stata *.dta -> *.csv output, NOT the estimator for the Poisson
+tests.
+"""
+from statsmodels.compat.pandas import assert_index_equal
+from statsmodels.compat.python import PYTHON_IMPL_WASM
+
+# pylint: disable-msg=E1101
+from pathlib import Path
+import pickle
+import re
+import warnings
+
+import numpy as np
+from numpy.testing import (
+    assert_,
+    assert_allclose,
+    assert_almost_equal,
+    assert_array_equal,
+    assert_array_less,
+    assert_equal,
+)
+import pandas as pd
+import pytest
+from scipy import stats
+from scipy.stats import nbinom
+
+import statsmodels.api as sm
+from statsmodels.discrete.count_model import (
+    ZeroInflatedNegativeBinomialP,
+    ZeroInflatedPoisson,
+)
+from statsmodels.discrete.discrete_margins import _iscount, _isdummy
+from statsmodels.discrete.discrete_model import (
+    CountModel,
+    GeneralizedPoisson,
+    L1CountResultsWrapper,
+    L1PoissonResultsWrapper,
+    Logit,
+    MNLogit,
+    NegativeBinomial,
+    NegativeBinomialP,
+    Poisson,
+    Probit,
+)
+from statsmodels.discrete.truncated_model import TruncatedLFPoisson
+import statsmodels.formula.api as smf
+from statsmodels.genmod.tests.results import results_poisson_large_exog as large_exog
+from statsmodels.iolib.summary import Summary
+from statsmodels.tools.sm_exceptions import (
+    ConvergenceWarning,
+    PerfectSeparationError,
+    PerfectSeparationWarning,
+    SpecificationWarning,
+    ValueWarning,
+)
+from statsmodels.tools.testing import warns_or_none
+
+from .results.results_discrete import Anes, DiscreteL1, RandHIE, Spector
+
+QC_MATCH = "QC check did not pass|Could not trim params automatically"
+
+try:
+    import cvxopt  # noqa:F401
+
+    has_cvxopt = True
+except ImportError:
+    has_cvxopt = False
+
+
+DECIMAL_14 = 14
+DECIMAL_10 = 10
+DECIMAL_9 = 9
+DECIMAL_4 = 4
+DECIMAL_3 = 3
+DECIMAL_2 = 2
+DECIMAL_1 = 1
+DECIMAL_0 = 0
+
+
+def load_anes96():
+    data = sm.datasets.anes96.load()
+    data.endog = np.asarray(data.endog)
+    data.exog = np.asarray(data.exog)
+    return data
+
+
+def load_spector():
+    data = sm.datasets.spector.load()
+    data.endog = np.asarray(data.endog)
+    data.exog = np.asarray(data.exog)
+    return data
+
+
+def load_randhie():
+    data = sm.datasets.randhie.load()
+    data.endog = np.asarray(data.endog)
+    data.exog = np.asarray(data.exog, dtype=float)
+    return data
+
+
+def check_jac(self, res=None):
+    # moved from CheckModelResults
+    if res is None:
+        res1 = self.res1
+    else:
+        res1 = res
+
+    exog = res1.model.exog
+    # basic cross check
+    jacsum = res1.model.score_obs(res1.params).sum(0)
+    score = res1.model.score(res1.params)
+    assert_almost_equal(jacsum, score, DECIMAL_9)  # Poisson has low precision ?
+
+    if isinstance(res1.model, (NegativeBinomial, MNLogit)):
+        # skip the rest
+        return
+
+    # check score_factor
+    # TODO: change when score_obs uses score_factor for DRYing
+    s1 = res1.model.score_obs(res1.params)
+    sf = res1.model.score_factor(res1.params)
+    if not isinstance(sf, tuple):
+        s2 = sf[:, None] * exog
+    else:
+        sf0, sf1 = sf
+        s2 = np.column_stack((sf0[:, None] * exog, sf1))
+
+    assert_allclose(s2, s1, rtol=1e-10)
+
+    # check hessian_factor
+    h1 = res1.model.hessian(res1.params)
+    hf = res1.model.hessian_factor(res1.params)
+    if not isinstance(hf, tuple):
+        h2 = (hf * exog.T).dot(exog)
+    else:
+        hf0, hf1, hf2 = hf
+        h00 = (hf0 * exog.T).dot(exog)
+        h10 = np.atleast_2d(hf1.T.dot(exog))
+        h11 = np.atleast_2d(hf2.sum(0))
+        h2 = np.vstack((np.column_stack((h00, h10.T)), np.column_stack((h10, h11))))
+
+    assert_allclose(h2, h1, rtol=1e-10)
+
+
+def check_distr(res):
+    distr = res.get_distribution()
+    distr1 = res.model.get_distribution(res.params)
+    m = res.predict()
+    m2 = distr.mean()
+    assert_allclose(m, np.squeeze(m2), rtol=1e-10)
+    m2 = distr1.mean()
+    assert_allclose(m, np.squeeze(m2), rtol=1e-10)
+
+    v = res.predict(which="var")
+    v2 = distr.var()
+    assert_allclose(v, np.squeeze(v2), rtol=1e-10)
+
+
+class CheckModelMixin:
+    # Assertions about the Model object, as opposed to the Results
+    # Assumes that mixed-in class implements:
+    #   res1
+
+    def test_fit_regularized_invalid_method(self):
+        # GH#5224 check we get ValueError when passing invalid "method" arg
+        model = self.res1.model
+
+        with pytest.raises(ValueError, match=r"method"):
+            model.fit_regularized(method="foo")
+
+
+class CheckModelResults(CheckModelMixin):
+    """
+    res2 should be the test results from RModelWrap
+    or the results as defined in model_results_data
+    """
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+
+    def test_conf_int(self):
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, rtol=8e-5)
+
+    def test_zstat(self):
+        assert_almost_equal(self.res1.tvalues, self.res2.z, DECIMAL_4)
+
+    def test_pvalues(self):
+        assert_almost_equal(self.res1.pvalues, self.res2.pvalues, DECIMAL_4)
+
+    def test_cov_params(self):
+        if not hasattr(self.res2, "cov_params"):
+            raise pytest.skip("TODO: implement res2.cov_params")
+        assert_almost_equal(self.res1.cov_params(), self.res2.cov_params, DECIMAL_4)
+
+    def test_llf(self):
+        assert_almost_equal(self.res1.llf, self.res2.llf, DECIMAL_4)
+
+    def test_llnull(self):
+        assert_almost_equal(self.res1.llnull, self.res2.llnull, DECIMAL_4)
+
+    def test_llr(self):
+        assert_almost_equal(self.res1.llr, self.res2.llr, DECIMAL_3)
+
+    def test_llr_pvalue(self):
+        assert_almost_equal(self.res1.llr_pvalue, self.res2.llr_pvalue, DECIMAL_4)
+
+    @pytest.mark.xfail(
+        reason="Test has not been implemented for this class.",
+        strict=True,
+        raises=NotImplementedError,
+    )
+    def test_normalized_cov_params(self):
+        raise NotImplementedError
+
+    def test_bse(self):
+        assert_almost_equal(self.res1.bse, self.res2.bse, DECIMAL_4)
+
+    def test_dof(self):
+        assert_equal(self.res1.df_model, self.res2.df_model)
+        assert_equal(self.res1.df_resid, self.res2.df_resid)
+
+    def test_aic(self):
+        assert_almost_equal(self.res1.aic, self.res2.aic, DECIMAL_3)
+
+    def test_bic(self):
+        assert_almost_equal(self.res1.bic, self.res2.bic, DECIMAL_3)
+
+    def test_predict(self):
+        assert_almost_equal(
+            self.res1.model.predict(self.res1.params), self.res2.phat, DECIMAL_4
+        )
+
+    def test_predict_xb(self):
+        assert_almost_equal(
+            self.res1.model.predict(self.res1.params, which="linear"),
+            self.res2.yhat,
+            DECIMAL_4,
+        )
+
+    def test_loglikeobs(self):
+        # basic cross check
+        llobssum = self.res1.model.loglikeobs(self.res1.params).sum()
+        assert_almost_equal(llobssum, self.res1.llf, DECIMAL_14)
+
+    def test_jac(self):
+        check_jac(self)
+
+    def test_summary_latex(self):
+        # see #7747, last line of top table was dropped
+        summ = self.res1.summary()
+        ltx = summ.as_latex()
+        n_lines = len(ltx.splitlines())
+        if not isinstance(self.res1.model, MNLogit):
+            # skip MNLogit which creates several params tables
+            assert n_lines == 19 + np.size(self.res1.params)
+        assert "Covariance Type:" in ltx
+
+    def test_distr(self):
+        check_distr(self.res1)
+
+
+class CheckBinaryResults(CheckModelResults):
+    def test_pred_table(self):
+        assert_array_equal(self.res1.pred_table(), self.res2.pred_table)
+
+    def test_resid_dev(self):
+        assert_almost_equal(self.res1.resid_dev, self.res2.resid_dev, DECIMAL_4)
+
+    def test_resid_generalized(self):
+        assert_almost_equal(
+            self.res1.resid_generalized, self.res2.resid_generalized, DECIMAL_4
+        )
+
+    @pytest.mark.smoke
+    def test_resid_response(self):
+        assert isinstance(self.res1.resid_response, np.ndarray)
+
+
+class CheckMargEff:
+    """
+    Test marginal effects (margeff) and its options
+    """
+
+    def test_nodummy_dydxoverall(self):
+        me = self.res1.get_margeff()
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dydx, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_nodummy_dydx_se, DECIMAL_4)
+
+        me_frame = me.summary_frame()
+        eff = me_frame["dy/dx"].values
+        assert_allclose(eff, me.margeff, rtol=1e-13)
+        assert_equal(me_frame.shape, (me.margeff.size, 6))
+
+    def test_nodummy_dydxmean(self):
+        me = self.res1.get_margeff(at="mean")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dydxmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_dydxmean_se, DECIMAL_4
+        )
+
+    def test_nodummy_dydxmedian(self):
+        me = self.res1.get_margeff(at="median")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dydxmedian, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_dydxmedian_se, DECIMAL_4
+        )
+
+    def test_nodummy_dydxzero(self):
+        me = self.res1.get_margeff(at="zero")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dydxzero, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_dydxzero, DECIMAL_4
+        )
+
+    def test_nodummy_dyexoverall(self):
+        me = self.res1.get_margeff(method="dyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dyex, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_nodummy_dyex_se, DECIMAL_4)
+
+    def test_nodummy_dyexmean(self):
+        me = self.res1.get_margeff(at="mean", method="dyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dyexmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_dyexmean_se, DECIMAL_4
+        )
+
+    def test_nodummy_dyexmedian(self):
+        me = self.res1.get_margeff(at="median", method="dyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dyexmedian, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_dyexmedian_se, DECIMAL_4
+        )
+
+    def test_nodummy_dyexzero(self):
+        me = self.res1.get_margeff(at="zero", method="dyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_dyexzero, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_dyexzero_se, DECIMAL_4
+        )
+
+    def test_nodummy_eydxoverall(self):
+        me = self.res1.get_margeff(method="eydx")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eydx, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_nodummy_eydx_se, DECIMAL_4)
+
+    def test_nodummy_eydxmean(self):
+        me = self.res1.get_margeff(at="mean", method="eydx")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eydxmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_eydxmean_se, DECIMAL_4
+        )
+
+    def test_nodummy_eydxmedian(self):
+        me = self.res1.get_margeff(at="median", method="eydx")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eydxmedian, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_eydxmedian_se, DECIMAL_4
+        )
+
+    def test_nodummy_eydxzero(self):
+        me = self.res1.get_margeff(at="zero", method="eydx")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eydxzero, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_eydxzero_se, DECIMAL_4
+        )
+
+    def test_nodummy_eyexoverall(self):
+        me = self.res1.get_margeff(method="eyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eyex, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_nodummy_eyex_se, DECIMAL_4)
+
+    def test_nodummy_eyexmean(self):
+        me = self.res1.get_margeff(at="mean", method="eyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eyexmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_eyexmean_se, DECIMAL_4
+        )
+
+    def test_nodummy_eyexmedian(self):
+        me = self.res1.get_margeff(at="median", method="eyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eyexmedian, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_eyexmedian_se, DECIMAL_4
+        )
+
+    def test_nodummy_eyexzero(self):
+        me = self.res1.get_margeff(at="zero", method="eyex")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_eyexzero, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_eyexzero_se, DECIMAL_4
+        )
+
+    def test_dummy_dydxoverall(self):
+        me = self.res1.get_margeff(dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_dydx, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_dummy_dydx_se, DECIMAL_4)
+
+    def test_dummy_dydxmean(self):
+        me = self.res1.get_margeff(at="mean", dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_dydxmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_dydxmean_se, DECIMAL_4
+        )
+
+    def test_dummy_eydxoverall(self):
+        me = self.res1.get_margeff(method="eydx", dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_eydx, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_dummy_eydx_se, DECIMAL_4)
+
+    def test_dummy_eydxmean(self):
+        me = self.res1.get_margeff(at="mean", method="eydx", dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_eydxmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_eydxmean_se, DECIMAL_4
+        )
+
+    def test_count_dydxoverall(self):
+        me = self.res1.get_margeff(count=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_count_dydx, DECIMAL_4)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_count_dydx_se, DECIMAL_4)
+
+    def test_count_dydxmean(self):
+        me = self.res1.get_margeff(count=True, at="mean")
+        assert_almost_equal(me.margeff, self.res2.margeff_count_dydxmean, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_count_dydxmean_se, DECIMAL_4
+        )
+
+    def test_count_dummy_dydxoverall(self):
+        me = self.res1.get_margeff(count=True, dummy=True)
+        assert_almost_equal(
+            me.margeff, self.res2.margeff_count_dummy_dydxoverall, DECIMAL_4
+        )
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_count_dummy_dydxoverall_se, DECIMAL_4
+        )
+
+    def test_count_dummy_dydxmean(self):
+        me = self.res1.get_margeff(count=True, dummy=True, at="mean")
+        assert_almost_equal(
+            me.margeff, self.res2.margeff_count_dummy_dydxmean, DECIMAL_4
+        )
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_count_dummy_dydxmean_se, DECIMAL_4
+        )
+
+
+class TestProbitNewton(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = Probit(data.endog, data.exog).fit(method="newton", disp=0)
+        res2 = Spector.probit
+        cls.res2 = res2
+
+    def test_init_kwargs(self):
+        endog = self.res1.model.endog
+        exog = self.res1.model.exog
+        z = np.ones(len(endog))
+        with pytest.warns(ValueWarning, match="unknown kwargs"):
+            # unsupported keyword
+            Probit(endog, exog, weights=z)
+
+
+class TestProbitBFGS(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = Probit(data.endog, data.exog).fit(method="bfgs", disp=0)
+        res2 = Spector.probit
+        cls.res2 = res2
+
+
+class TestProbitNM(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        cls.res1 = Probit(data.endog, data.exog).fit(method="nm", disp=0, maxiter=500)
+
+
+class TestProbitPowell(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        cls.res1 = Probit(data.endog, data.exog).fit(method="powell", disp=0, ftol=1e-8)
+
+
+@pytest.mark.filterwarnings("ignore:StandardizeTransform is deprecated:FutureWarning")
+class TestProbitCG(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+
+        # fmin_cg fails to converge on some machines - reparameterize
+        from statsmodels.tools.transform_model import StandardizeTransform
+
+        transf = StandardizeTransform(data.exog)
+        exog_st = transf(data.exog)
+        res1_st = Probit(data.endog, exog_st).fit(
+            method="cg", disp=0, maxiter=1000, gtol=1e-08
+        )
+        start_params = transf.transform_params(res1_st.params)
+        assert_allclose(start_params, res2.params, rtol=1e-5, atol=1e-6)
+
+        cls.res1 = Probit(data.endog, data.exog).fit(
+            start_params=start_params, method="cg", maxiter=1000, gtol=1e-05, disp=0
+        )
+
+        assert_array_less(cls.res1.mle_retvals["fcalls"], 100)
+
+
+class TestProbitNCG(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        cls.res1 = Probit(data.endog, data.exog).fit(
+            method="ncg", disp=0, avextol=1e-8, warn_convergence=False
+        )
+        # converges close enough but warnflag is 2 for precision loss
+
+
+class TestProbitBasinhopping(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        fit = Probit(data.endog, data.exog).fit
+        cls.res1 = fit(
+            method="basinhopping",
+            disp=0,
+            niter=5,
+            minimizer={"method": "L-BFGS-B", "tol": 1e-8},
+            seed=0,
+        )
+
+
+class TestProbitMinimizeDefault(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        fit = Probit(data.endog, data.exog).fit
+        cls.res1 = fit(method="minimize", disp=0, niter=5, tol=1e-8)
+
+
+class TestProbitMinimizeDogleg(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        fit = Probit(data.endog, data.exog).fit
+        cls.res1 = fit(
+            method="minimize", disp=0, niter=5, tol=1e-8, min_method="dogleg"
+        )
+
+
+class TestProbitMinimizeAdditionalOptions(CheckBinaryResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.probit
+        cls.res2 = res2
+        cls.res1 = Probit(data.endog, data.exog).fit(
+            method="minimize",
+            disp=0,
+            maxiter=500,
+            min_method="Nelder-Mead",
+            xatol=1e-4,
+            fatol=1e-4,
+        )
+
+
+class CheckLikelihoodModelL1:
+    """
+    For testing results generated with L1 regularization
+    """
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+
+    def test_conf_int(self):
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int, DECIMAL_4)
+
+    def test_bse(self):
+        assert_almost_equal(self.res1.bse, self.res2.bse, DECIMAL_4)
+
+    def test_nnz_params(self):
+        assert_almost_equal(self.res1.nnz_params, self.res2.nnz_params, DECIMAL_4)
+
+    def test_aic(self):
+        assert_almost_equal(self.res1.aic, self.res2.aic, DECIMAL_3)
+
+    def test_bic(self):
+        assert_almost_equal(self.res1.bic, self.res2.bic, DECIMAL_3)
+
+
+class TestProbitL1(CheckLikelihoodModelL1):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        alpha = np.array([0.1, 0.2, 0.3, 10])  # / data.exog.shape[0]
+        cls.res1 = Probit(data.endog, data.exog).fit_regularized(
+            method="l1",
+            alpha=alpha,
+            disp=0,
+            trim_mode="auto",
+            auto_trim_tol=0.02,
+            acc=1e-10,
+            maxiter=1000,
+        )
+        res2 = DiscreteL1.probit
+        cls.res2 = res2
+
+    def test_cov_params(self):
+        assert_almost_equal(self.res1.cov_params(), self.res2.cov_params, DECIMAL_4)
+
+
+class TestMNLogitL1(CheckLikelihoodModelL1):
+
+    @classmethod
+    def setup_class(cls):
+        anes_data = load_anes96()
+        anes_exog = anes_data.exog
+        anes_exog = sm.add_constant(anes_exog, prepend=False)
+        mlogit_mod = sm.MNLogit(anes_data.endog, anes_exog)
+        alpha = 10.0 * np.ones((mlogit_mod.J - 1, mlogit_mod.K))  # / anes_exog.shape[0]
+        alpha[-1, :] = 0
+        cls.res1 = mlogit_mod.fit_regularized(
+            method="l1",
+            alpha=alpha,
+            trim_mode="auto",
+            auto_trim_tol=0.02,
+            acc=1e-10,
+            disp=0,
+        )
+        res2 = DiscreteL1.mnlogit
+        cls.res2 = res2
+
+
+class TestLogitL1(CheckLikelihoodModelL1):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        cls.alpha = 3 * np.array([0.0, 1.0, 1.0, 1.0])  # / data.exog.shape[0]
+        cls.res1 = Logit(data.endog, data.exog).fit_regularized(
+            method="l1",
+            alpha=cls.alpha,
+            disp=0,
+            trim_mode="size",
+            size_trim_tol=1e-5,
+            acc=1e-10,
+            maxiter=1000,
+        )
+        res2 = DiscreteL1.logit
+        cls.res2 = res2
+
+    def test_cov_params(self):
+        assert_almost_equal(self.res1.cov_params(), self.res2.cov_params, DECIMAL_4)
+
+
+@pytest.mark.skipif(
+    not has_cvxopt, reason="Skipped test_cvxopt since cvxopt is not available"
+)
+class TestCVXOPT:
+
+    @classmethod
+    def setup_class(cls):
+        if not has_cvxopt:
+            pytest.skip("Skipped test_cvxopt since cvxopt is not available")
+        cls.data = sm.datasets.spector.load()
+        cls.data.endog = np.asarray(cls.data.endog)
+        cls.data.exog = np.asarray(cls.data.exog)
+        cls.data.exog = sm.add_constant(cls.data.exog, prepend=True)
+
+    def test_cvxopt_versus_slsqp(self):
+        # Compares results from cvxopt to the standard slsqp
+        self.alpha = 3.0 * np.array([0, 1, 1, 1.0])  # / self.data.endog.shape[0]
+        res_slsqp = Logit(self.data.endog, self.data.exog).fit_regularized(
+            method="l1",
+            alpha=self.alpha,
+            disp=0,
+            acc=1e-10,
+            maxiter=1000,
+            trim_mode="auto",
+        )
+        res_cvxopt = Logit(self.data.endog, self.data.exog).fit_regularized(
+            method="l1_cvxopt_cp",
+            alpha=self.alpha,
+            disp=0,
+            abstol=1e-10,
+            trim_mode="auto",
+            auto_trim_tol=0.01,
+            maxiter=1000,
+        )
+        assert_almost_equal(res_slsqp.params, res_cvxopt.params, DECIMAL_4)
+
+
+class TestSweepAlphaL1:
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        cls.model = Logit(data.endog, data.exog)
+        cls.alphas = np.array(
+            [[0.1, 0.1, 0.1, 0.1], [0.4, 0.4, 0.5, 0.5], [0.5, 0.5, 1, 1]]
+        )  # / data.exog.shape[0]
+        cls.res1 = DiscreteL1.sweep
+
+    def test_sweep_alpha(self):
+        for i in range(3):
+            alpha = self.alphas[i, :]
+            res2 = self.model.fit_regularized(
+                method="l1",
+                alpha=alpha,
+                disp=0,
+                acc=1e-10,
+                trim_mode="off",
+                maxiter=1000,
+            )
+            assert_almost_equal(res2.params, self.res1.params[i], DECIMAL_4)
+
+
+class CheckL1Compatability:
+    """
+    Tests compatability between l1 and unregularized by setting alpha such
+    that certain parameters should be effectively unregularized, and others
+    should be ignored by the model.
+    """
+
+    def test_params(self):
+        m = self.m
+        assert_almost_equal(
+            self.res_unreg.params[:m], self.res_reg.params[:m], DECIMAL_4
+        )
+        # The last entry should be close to zero
+        # handle extra parameter of NegativeBinomial
+        kvars = self.res_reg.model.exog.shape[1]
+        assert_almost_equal(0, self.res_reg.params[m:kvars], DECIMAL_4)
+
+    def test_cov_params(self):
+        m = self.m
+        # The restricted cov_params should be equal
+        assert_almost_equal(
+            self.res_unreg.cov_params()[:m, :m],
+            self.res_reg.cov_params()[:m, :m],
+            DECIMAL_1,
+        )
+
+    def test_df(self):
+        assert_equal(self.res_unreg.df_model, self.res_reg.df_model)
+        assert_equal(self.res_unreg.df_resid, self.res_reg.df_resid)
+
+    def test_t_test(self):
+        m = self.m
+        kvars = self.kvars
+        # handle extra parameter of NegativeBinomial
+        extra = getattr(self, "k_extra", 0)
+        t_unreg = self.res_unreg.t_test(np.eye(len(self.res_unreg.params)))
+        t_reg = self.res_reg.t_test(np.eye(kvars + extra))
+        assert_almost_equal(t_unreg.effect[:m], t_reg.effect[:m], DECIMAL_3)
+        assert_almost_equal(t_unreg.sd[:m], t_reg.sd[:m], DECIMAL_3)
+        assert_almost_equal(np.nan, t_reg.sd[m])
+        assert_allclose(t_unreg.tvalue[:m], t_reg.tvalue[:m], atol=3e-3)
+        assert_almost_equal(np.nan, t_reg.tvalue[m])
+
+    def test_f_test(self):
+        m = self.m
+        kvars = self.kvars
+        # handle extra parameter of NegativeBinomial
+        extra = getattr(self, "k_extra", 0)
+        f_unreg = self.res_unreg.f_test(np.eye(len(self.res_unreg.params))[:m])
+        f_reg = self.res_reg.f_test(np.eye(kvars + extra)[:m])
+        assert_allclose(f_unreg.fvalue, f_reg.fvalue, rtol=3e-5, atol=1e-3)
+        assert_almost_equal(f_unreg.pvalue, f_reg.pvalue, DECIMAL_3)
+
+    def test_bad_r_matrix(self):
+        kvars = self.kvars
+        with pytest.raises(ValueError):
+            self.res_reg.f_test(np.eye(kvars))
+
+
+class TestPoissonL1Compatability(CheckL1Compatability):
+
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 10  # Number of variables
+        cls.m = 7  # Number of unregularized parameters
+        rand_data = load_randhie()
+        rand_exog = rand_data.exog.view(float).reshape(len(rand_data.exog), -1)
+        rand_exog = sm.add_constant(rand_exog, prepend=True)
+        # Drop some columns and do an unregularized fit
+        exog_no_PSI = rand_exog[:, : cls.m]
+        mod_unreg = sm.Poisson(rand_data.endog, exog_no_PSI)
+        cls.res_unreg = mod_unreg.fit(method="newton", disp=False)
+        # Do a regularized fit with alpha, effectively dropping the last column
+        alpha = 10 * len(rand_data.endog) * np.ones(cls.kvars)
+        alpha[: cls.m] = 0
+        # the solver can evaluate exp of large linear predictors
+        with warns_or_none(RuntimeWarning, match="overflow encountered"):
+            cls.res_reg = sm.Poisson(rand_data.endog, rand_exog).fit_regularized(
+                method="l1",
+                alpha=alpha,
+                disp=False,
+                acc=1e-10,
+                maxiter=2000,
+                trim_mode="auto",
+            )
+
+
+class TestNegativeBinomialL1Compatability(CheckL1Compatability):
+
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 10  # Number of variables
+        cls.m = 7  # Number of unregularized parameters
+        rand_data = load_randhie()
+        rand_exog = rand_data.exog.view(float).reshape(len(rand_data.exog), -1)
+        rand_exog_st = (rand_exog - rand_exog.mean(0)) / rand_exog.std(0)
+        rand_exog = sm.add_constant(rand_exog_st, prepend=True)
+        # Drop some columns and do an unregularized fit
+        exog_no_PSI = rand_exog[:, : cls.m]
+        mod_unreg = sm.NegativeBinomial(rand_data.endog, exog_no_PSI)
+        cls.res_unreg = mod_unreg.fit(method="newton", disp=False)
+        # Do a regularized fit with alpha, effectively dropping the last column
+        alpha = 10 * len(rand_data.endog) * np.ones(cls.kvars + 1)
+        alpha[: cls.m] = 0
+        alpha[-1] = 0  # do not penalize alpha
+
+        mod_reg = sm.NegativeBinomial(rand_data.endog, rand_exog)
+        cls.res_reg = mod_reg.fit_regularized(
+            method="l1",
+            alpha=alpha,
+            disp=False,
+            acc=1e-10,
+            maxiter=2000,
+            trim_mode="auto",
+        )
+        cls.k_extra = 1  # 1 extra parameter in nb2
+
+
+class TestNegativeBinomialGeoL1Compatability(CheckL1Compatability):
+
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 10  # Number of variables
+        cls.m = 7  # Number of unregularized parameters
+        rand_data = load_randhie()
+        rand_exog = rand_data.exog.view(float).reshape(len(rand_data.exog), -1)
+        rand_exog = sm.add_constant(rand_exog, prepend=True)
+        # Drop some columns and do an unregularized fit
+        exog_no_PSI = rand_exog[:, : cls.m]
+        mod_unreg = sm.NegativeBinomial(
+            rand_data.endog, exog_no_PSI, loglike_method="geometric"
+        )
+        cls.res_unreg = mod_unreg.fit(method="newton", disp=False)
+        # Do a regularized fit with alpha, effectively dropping the last columns
+        alpha = 10 * len(rand_data.endog) * np.ones(cls.kvars)
+        alpha[: cls.m] = 0
+        mod_reg = sm.NegativeBinomial(
+            rand_data.endog, rand_exog, loglike_method="geometric"
+        )
+        cls.res_reg = mod_reg.fit_regularized(
+            method="l1",
+            alpha=alpha,
+            disp=False,
+            acc=1e-10,
+            maxiter=2000,
+            trim_mode="auto",
+        )
+
+        assert_equal(mod_reg.loglike_method, "geometric")
+
+
+class TestLogitL1Compatability(CheckL1Compatability):
+
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 4  # Number of variables
+        cls.m = 3  # Number of unregularized parameters
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        # Do a regularized fit with alpha, effectively dropping the last column
+        alpha = np.array([0, 0, 0, 10])
+        cls.res_reg = Logit(data.endog, data.exog).fit_regularized(
+            method="l1", alpha=alpha, disp=0, acc=1e-15, maxiter=2000, trim_mode="auto"
+        )
+        # Actually drop the last columnand do an unregularized fit
+        exog_no_PSI = data.exog[:, : cls.m]
+        cls.res_unreg = Logit(data.endog, exog_no_PSI).fit(disp=0, tol=1e-15)
+
+
+class TestMNLogitL1Compatability(CheckL1Compatability):
+
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 4  # Number of variables
+        cls.m = 3  # Number of unregularized parameters
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        alpha = np.array([0, 0, 0, 10])
+        cls.res_reg = MNLogit(data.endog, data.exog).fit_regularized(
+            method="l1", alpha=alpha, disp=0, acc=1e-15, maxiter=2000, trim_mode="auto"
+        )
+        # Actually drop the last columnand do an unregularized fit
+        exog_no_PSI = data.exog[:, : cls.m]
+        # gtol=1e-15 is below what bfgs can reach
+        with warns_or_none(ConvergenceWarning, match="Maximum Likelihood optim"):
+            cls.res_unreg = MNLogit(data.endog, exog_no_PSI).fit(
+                disp=0, gtol=1e-15, method="bfgs", maxiter=1000
+            )
+
+    def test_t_test(self):
+        m = self.m
+        kvars = self.kvars
+        t_unreg = self.res_unreg.t_test(np.eye(m))
+        t_reg = self.res_reg.t_test(np.eye(kvars))
+        assert_almost_equal(t_unreg.effect, t_reg.effect[:m], DECIMAL_3)
+        assert_almost_equal(t_unreg.sd, t_reg.sd[:m], DECIMAL_3)
+        assert_almost_equal(np.nan, t_reg.sd[m])
+        assert_almost_equal(t_unreg.tvalue, t_reg.tvalue[:m], DECIMAL_3)
+
+    @pytest.mark.skip("Skipped test_f_test for MNLogit")
+    def test_f_test(self):
+        pass
+
+
+class TestProbitL1Compatability(CheckL1Compatability):
+
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 4  # Number of variables
+        cls.m = 3  # Number of unregularized parameters
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        alpha = np.array([0, 0, 0, 10])
+        cls.res_reg = Probit(data.endog, data.exog).fit_regularized(
+            method="l1", alpha=alpha, disp=0, acc=1e-15, maxiter=2000, trim_mode="auto"
+        )
+        # Actually drop the last columnand do an unregularized fit
+        exog_no_PSI = data.exog[:, : cls.m]
+        # tol=1e-15 is below what newton reaches in some environments: the
+        # steps stall at rounding level and it does not converge in 35
+        # iterations. With tol=1e-12 it converges in 6 to the same estimates.
+        cls.res_unreg = Probit(data.endog, exog_no_PSI).fit(disp=0, tol=1e-12)
+
+
+class CompareL1:
+    """
+    For checking results for l1 regularization.
+    Assumes self.res1 and self.res2 are two legitimate models to be compared.
+    """
+
+    def test_basic_results(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+        assert_almost_equal(self.res1.cov_params(), self.res2.cov_params(), DECIMAL_4)
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int(), DECIMAL_4)
+        assert_almost_equal(self.res1.pvalues, self.res2.pvalues, DECIMAL_4)
+        assert_almost_equal(self.res1.pred_table(), self.res2.pred_table(), DECIMAL_4)
+        assert_almost_equal(self.res1.bse, self.res2.bse, DECIMAL_4)
+        assert_almost_equal(self.res1.llf, self.res2.llf, DECIMAL_4)
+        assert_almost_equal(self.res1.aic, self.res2.aic, DECIMAL_4)
+        assert_almost_equal(self.res1.bic, self.res2.bic, DECIMAL_4)
+        assert_almost_equal(self.res1.pvalues, self.res2.pvalues, DECIMAL_4)
+
+        assert_(self.res1.mle_retvals["converged"] is True)
+
+
+class CompareL11D(CompareL1):
+    """
+    Check t and f tests.  This only works for 1-d results
+    """
+
+    def test_tests(self):
+        restrictmat = np.eye(len(self.res1.params.ravel()))
+        assert_almost_equal(
+            self.res1.t_test(restrictmat).pvalue,
+            self.res2.t_test(restrictmat).pvalue,
+            DECIMAL_4,
+        )
+        assert_almost_equal(
+            self.res1.f_test(restrictmat).pvalue,
+            self.res2.f_test(restrictmat).pvalue,
+            DECIMAL_4,
+        )
+
+
+class TestL1AlphaZeroLogit(CompareL11D):
+    # Compares l1 model with alpha = 0 to the unregularized model.
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        cls.res1 = Logit(data.endog, data.exog).fit_regularized(
+            method="l1",
+            alpha=0,
+            disp=0,
+            acc=1e-15,
+            maxiter=1000,
+            trim_mode="auto",
+            auto_trim_tol=0.01,
+        )
+        cls.res2 = Logit(data.endog, data.exog).fit(disp=0, tol=1e-15)
+
+    def test_converged(self):
+        # maxiter=1 forces the non-convergence
+        with pytest.warns(ConvergenceWarning, match="Maximum Likelihood optim"):
+            res = self.res1.model.fit_regularized(
+                method="l1",
+                alpha=0,
+                disp=0,
+                acc=1e-15,
+                maxiter=1,
+                trim_mode="auto",
+                auto_trim_tol=0.01,
+            )
+
+        # see #2857
+        assert_(res.mle_retvals["converged"] is False)
+
+
+class TestL1AlphaZeroProbit(CompareL11D):
+    # Compares l1 model with alpha = 0 to the unregularized model.
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        cls.res1 = Probit(data.endog, data.exog).fit_regularized(
+            method="l1",
+            alpha=0,
+            disp=0,
+            acc=1e-15,
+            maxiter=1000,
+            trim_mode="auto",
+            auto_trim_tol=0.01,
+        )
+        cls.res2 = Probit(data.endog, data.exog).fit(disp=0, tol=1e-15)
+
+
+class TestL1AlphaZeroMNLogit(CompareL1):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_anes96()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = MNLogit(data.endog, data.exog).fit_regularized(
+            method="l1",
+            alpha=0,
+            disp=0,
+            acc=1e-15,
+            maxiter=1000,
+            trim_mode="auto",
+            auto_trim_tol=0.01,
+        )
+        # gtol=1e-15 is below what bfgs can reach
+        with warns_or_none(ConvergenceWarning, match="Maximum Likelihood optim"):
+            cls.res2 = MNLogit(data.endog, data.exog).fit(
+                disp=0, gtol=1e-15, method="bfgs", maxiter=1000
+            )
+
+
+class TestLogitNewton(CheckBinaryResults, CheckMargEff):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = Logit(data.endog, data.exog).fit(method="newton", disp=0)
+        res2 = Spector.logit
+        cls.res2 = res2
+
+    def test_resid_pearson(self):
+        assert_almost_equal(self.res1.resid_pearson, self.res2.resid_pearson, 5)
+
+    def test_nodummy_exog1(self):
+        me = self.res1.get_margeff(atexog={0: 2.0, 2: 1.0})
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_atexog1, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_atexog1_se, DECIMAL_4
+        )
+
+    def test_nodummy_exog2(self):
+        me = self.res1.get_margeff(atexog={1: 21.0, 2: 0}, at="mean")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_atexog2, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_atexog2_se, DECIMAL_4
+        )
+
+    def test_dummy_exog1(self):
+        me = self.res1.get_margeff(atexog={0: 2.0, 2: 1.0}, dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_atexog1, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_atexog1_se, DECIMAL_4
+        )
+
+    def test_dummy_exog2(self):
+        me = self.res1.get_margeff(atexog={1: 21.0, 2: 0}, at="mean", dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_atexog2, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_atexog2_se, DECIMAL_4
+        )
+
+    def test_diagnostic(self):
+        # Hosmer-Lemeshow
+        # Stata 14: `estat gof, group(5) table`
+        n_groups = 5
+        chi2 = 1.630883318257913
+        pvalue = 0.6524
+        df = 3
+
+        import statsmodels.stats.diagnostic_gen as dia
+
+        fitted = self.res1.predict()
+        en = self.res1.model.endog
+        counts = np.column_stack((en, 1 - en))
+        expected = np.column_stack((fitted, 1 - fitted))
+        # replicate splits in Stata estat gof
+        group_sizes = [7, 6, 7, 6, 6]
+        indices = np.cumsum(group_sizes)[:-1]
+        res = dia.test_chisquare_binning(
+            counts, expected, sort_var=fitted, bins=indices, df=None
+        )
+        assert_allclose(res.statistic, chi2, rtol=1e-11)
+        assert_equal(res.df, df)
+        assert_allclose(res.pvalue, pvalue, atol=6e-5)
+        assert_equal(res.freqs.shape, (n_groups, 2))
+        assert_equal(res.freqs.sum(1), group_sizes)
+
+
+class TestLogitNewtonPrepend(CheckMargEff):
+    # same as previous version but adjusted for add_constant prepend=True
+    # bug #3695
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=True)
+        cls.res1 = Logit(data.endog, data.exog).fit(method="newton", disp=0)
+        res2 = Spector.logit
+        cls.res2 = res2
+        cls.slice = np.roll(np.arange(len(cls.res1.params)), 1)  # .astype(int)
+
+    def test_resid_pearson(self):
+        assert_almost_equal(self.res1.resid_pearson, self.res2.resid_pearson, 5)
+
+    def test_nodummy_exog1(self):
+        me = self.res1.get_margeff(atexog={1: 2.0, 3: 1.0})
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_atexog1, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_atexog1_se, DECIMAL_4
+        )
+
+    def test_nodummy_exog2(self):
+        me = self.res1.get_margeff(atexog={2: 21.0, 3: 0}, at="mean")
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_atexog2, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_atexog2_se, DECIMAL_4
+        )
+
+    def test_dummy_exog1(self):
+        me = self.res1.get_margeff(atexog={1: 2.0, 3: 1.0}, dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_atexog1, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_atexog1_se, DECIMAL_4
+        )
+
+    def test_dummy_exog2(self):
+        me = self.res1.get_margeff(atexog={2: 21.0, 3: 0}, at="mean", dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_atexog2, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_atexog2_se, DECIMAL_4
+        )
+
+
+class TestLogitBFGS(CheckBinaryResults, CheckMargEff):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_spector()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        res2 = Spector.logit
+        cls.res2 = res2
+        cls.res1 = Logit(data.endog, data.exog).fit(method="bfgs", disp=0)
+
+
+class TestPoissonNewton(CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = Poisson(data.endog, exog).fit(method="newton", disp=0)
+        res2 = RandHIE.poisson
+        cls.res2 = res2
+
+    def test_margeff_overall(self):
+        me = self.res1.get_margeff()
+        assert_almost_equal(me.margeff, self.res2.margeff_nodummy_overall, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_nodummy_overall_se, DECIMAL_4
+        )
+
+    def test_margeff_dummy_overall(self):
+        me = self.res1.get_margeff(dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dummy_overall, DECIMAL_4)
+        assert_almost_equal(
+            me.margeff_se, self.res2.margeff_dummy_overall_se, DECIMAL_4
+        )
+
+    def test_resid(self):
+        assert_almost_equal(self.res1.resid, self.res2.resid, 2)
+
+    def test_predict_prob(self):
+        cur_dir = Path(__file__).resolve().parent
+        path = Path(cur_dir).joinpath("results", "predict_prob_poisson.csv")
+        probs_res = np.loadtxt(path, delimiter=",")
+
+        # just check the first 100 obs. vs R to save memory
+        probs = self.res1.predict_prob()[:100]
+        assert_almost_equal(probs, probs_res, 8)
+
+    @pytest.mark.xfail(
+        reason="res2.cov_params is a zero-dim array of None", strict=True
+    )
+    def test_cov_params(self):
+        super().test_cov_params()
+
+
+class CheckNegBinMixin:
+    # Test methods shared by TestNegativeBinomialXYZ classes
+
+    @pytest.mark.xfail(
+        reason="pvalues do not match, in some cases wrong size",
+        strict=True,
+        raises=AssertionError,
+    )
+    def test_pvalues(self):
+        assert_almost_equal(self.res1.pvalues, self.res2.pvalues, DECIMAL_4)
+
+
+class TestNegativeBinomialNB2Newton(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = NegativeBinomial(data.endog, exog, "nb2").fit(
+            method="newton", disp=0
+        )
+        res2 = RandHIE.negativebinomial_nb2_bfgs
+        cls.res2 = res2
+
+    # NOTE: The bse is much closer precitions to stata
+    def test_bse(self):
+        assert_almost_equal(self.res1.bse, self.res2.bse, DECIMAL_3)
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+
+    def test_alpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_almost_equal(self.res1.lnalpha, self.res2.lnalpha, DECIMAL_4)
+        assert_almost_equal(
+            self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, DECIMAL_4
+        )
+
+    def test_conf_int(self):
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int, DECIMAL_3)
+
+    def test_zstat(self):  # Low precision because Z vs. t
+        assert_almost_equal(self.res1.pvalues[:-1], self.res2.pvalues, DECIMAL_2)
+
+    def test_fittedvalues(self):
+        assert_almost_equal(
+            self.res1.fittedvalues[:10], self.res2.fittedvalues[:10], DECIMAL_3
+        )
+
+    def test_predict(self):
+        assert_almost_equal(
+            self.res1.predict()[:10], np.exp(self.res2.fittedvalues[:10]), DECIMAL_3
+        )
+
+    def test_predict_xb(self):
+        assert_almost_equal(
+            self.res1.predict(which="linear")[:10],
+            self.res2.fittedvalues[:10],
+            DECIMAL_3,
+        )
+
+
+class TestNegativeBinomialNB1Newton(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        model = NegativeBinomial(data.endog, exog, "nb1")
+        cls.res1 = model.fit(method="newton", maxiter=100, disp=0)
+        res2 = RandHIE.negativebinomial_nb1_bfgs
+        cls.res2 = res2
+
+    def test_zstat(self):
+        assert_almost_equal(self.res1.tvalues, self.res2.z, DECIMAL_1)
+
+    def test_lnalpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_almost_equal(self.res1.lnalpha, self.res2.lnalpha, 3)
+        assert_almost_equal(
+            self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, DECIMAL_4
+        )
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+
+    def test_conf_int(self):
+        # the bse for alpha is not high precision from the hessian
+        # approximation
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int, DECIMAL_2)
+
+    @pytest.mark.xfail(
+        reason="Test has not been implemented for this class.",
+        strict=True,
+        raises=NotImplementedError,
+    )
+    def test_predict(self):
+        raise NotImplementedError
+
+    @pytest.mark.xfail(
+        reason="Test has not been implemented for this class.",
+        strict=True,
+        raises=NotImplementedError,
+    )
+    def test_predict_xb(self):
+        raise NotImplementedError
+
+
+class TestNegativeBinomialNB2BFGS(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = NegativeBinomial(data.endog, exog, "nb2").fit(
+            method="bfgs", disp=0, maxiter=1000
+        )
+        res2 = RandHIE.negativebinomial_nb2_bfgs
+        cls.res2 = res2
+
+    # NOTE: The bse is much closer precitions to stata
+    def test_bse(self):
+        assert_almost_equal(self.res1.bse, self.res2.bse, DECIMAL_3)
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+
+    def test_alpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_almost_equal(self.res1.lnalpha, self.res2.lnalpha, DECIMAL_4)
+        assert_almost_equal(
+            self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, DECIMAL_4
+        )
+
+    def test_conf_int(self):
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int, DECIMAL_3)
+
+    def test_zstat(self):  # Low precision because Z vs. t
+        assert_almost_equal(self.res1.pvalues[:-1], self.res2.pvalues, DECIMAL_2)
+
+    def test_fittedvalues(self):
+        assert_almost_equal(
+            self.res1.fittedvalues[:10], self.res2.fittedvalues[:10], DECIMAL_3
+        )
+
+    def test_predict(self):
+        assert_almost_equal(
+            self.res1.predict()[:10], np.exp(self.res2.fittedvalues[:10]), DECIMAL_3
+        )
+
+    def test_predict_xb(self):
+        assert_almost_equal(
+            self.res1.predict(which="linear")[:10],
+            self.res2.fittedvalues[:10],
+            DECIMAL_3,
+        )
+
+
+class TestNegativeBinomialNB1BFGS(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = NegativeBinomial(data.endog, exog, "nb1").fit(
+            method="bfgs", maxiter=100, disp=0
+        )
+        res2 = RandHIE.negativebinomial_nb1_bfgs
+        cls.res2 = res2
+
+    def test_zstat(self):
+        assert_almost_equal(self.res1.tvalues, self.res2.z, DECIMAL_1)
+
+    def test_lnalpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_almost_equal(self.res1.lnalpha, self.res2.lnalpha, 3)
+        assert_almost_equal(
+            self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, DECIMAL_4
+        )
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_4)
+
+    def test_conf_int(self):
+        # the bse for alpha is not high precision from the hessian
+        # approximation
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int, DECIMAL_2)
+
+    @pytest.mark.xfail(
+        reason="Test has not been implemented for this class.",
+        strict=True,
+        raises=NotImplementedError,
+    )
+    def test_predict(self):
+        raise NotImplementedError
+
+    @pytest.mark.xfail(
+        reason="Test has not been implemented for this class.",
+        strict=True,
+        raises=NotImplementedError,
+    )
+    def test_predict_xb(self):
+        raise NotImplementedError
+
+
+class TestNegativeBinomialGeometricBFGS(CheckNegBinMixin, CheckModelResults):
+    # Cannot find another implementation of the geometric to cross-check results
+    # we only test fitted values because geometric has fewer parameters
+    # than nb1 and nb2
+    # and we want to make sure that predict() np.dot(exog, params) works
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        mod = NegativeBinomial(data.endog, exog, "geometric")
+        cls.res1 = mod.fit(method="bfgs", disp=0)
+        res2 = RandHIE.negativebinomial_geometric_bfgs
+        cls.res2 = res2
+
+    # the following are regression tests, could be inherited instead
+
+    def test_aic(self):
+        assert_almost_equal(self.res1.aic, self.res2.aic, DECIMAL_3)
+
+    def test_bic(self):
+        assert_almost_equal(self.res1.bic, self.res2.bic, DECIMAL_3)
+
+    def test_conf_int(self):
+        assert_almost_equal(self.res1.conf_int(), self.res2.conf_int, DECIMAL_3)
+
+    def test_fittedvalues(self):
+        assert_almost_equal(
+            self.res1.fittedvalues[:10], self.res2.fittedvalues[:10], DECIMAL_3
+        )
+
+    def test_predict(self):
+        assert_almost_equal(
+            self.res1.predict()[:10], np.exp(self.res2.fittedvalues[:10]), DECIMAL_3
+        )
+
+    def test_params(self):
+        assert_almost_equal(self.res1.params, self.res2.params, DECIMAL_3)
+
+    def test_predict_xb(self):
+        assert_almost_equal(
+            self.res1.predict(which="linear")[:10],
+            self.res2.fittedvalues[:10],
+            DECIMAL_3,
+        )
+
+    def test_zstat(self):  # Low precision because Z vs. t
+        assert_almost_equal(self.res1.tvalues, self.res2.z, DECIMAL_1)
+
+    def test_llf(self):
+        assert_almost_equal(self.res1.llf, self.res2.llf, DECIMAL_1)
+
+    def test_llr(self):
+        assert_almost_equal(self.res1.llr, self.res2.llr, DECIMAL_2)
+
+    def test_bse(self):
+        assert_almost_equal(self.res1.bse, self.res2.bse, DECIMAL_3)
+
+
+class CheckMNLogitBaseZero(CheckModelResults):
+
+    def test_margeff_overall(self):
+        me = self.res1.get_margeff()
+        assert_almost_equal(me.margeff, self.res2.margeff_dydx_overall, 6)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_dydx_overall_se, 6)
+        me_frame = me.summary_frame()
+        eff = me_frame["dy/dx"].values.reshape(me.margeff.shape, order="F")
+        assert_allclose(eff, me.margeff, rtol=1e-13)
+        assert_equal(me_frame.shape, (np.size(me.margeff), 6))
+
+    def test_margeff_mean(self):
+        me = self.res1.get_margeff(at="mean")
+        assert_almost_equal(me.margeff, self.res2.margeff_dydx_mean, 7)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_dydx_mean_se, 7)
+
+    def test_margeff_dummy(self):
+        data = self.data
+        vote = data.data["vote"]
+        exog = np.column_stack((data.exog, vote))
+        exog = sm.add_constant(exog, prepend=False)
+        res = MNLogit(data.endog, exog).fit(method="newton", disp=0)
+        me = res.get_margeff(dummy=True)
+        assert_almost_equal(me.margeff, self.res2.margeff_dydx_dummy_overall, 6)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_dydx_dummy_overall_se, 6)
+        me = res.get_margeff(dummy=True, method="eydx")
+        assert_almost_equal(me.margeff, self.res2.margeff_eydx_dummy_overall, 5)
+        assert_almost_equal(me.margeff_se, self.res2.margeff_eydx_dummy_overall_se, 6)
+
+    def test_j(self):
+        assert_equal(self.res1.model.J, self.res2.J)
+
+    def test_k(self):
+        assert_equal(self.res1.model.K, self.res2.K)
+
+    def test_endog_names(self):
+        assert_equal(
+            self.res1._get_endog_name(None, None)[1],
+            ["y=1", "y=2", "y=3", "y=4", "y=5", "y=6"],
+        )
+
+    def test_pred_table(self):
+        # fitted results taken from gretl
+        pred = [
+            6,
+            1,
+            1,
+            1,
+            0,
+            1,
+            0,
+            1,
+            1,
+            0,
+            0,
+            1,
+            1,
+            1,
+            0,
+            6,
+            0,
+            1,
+            6,
+            0,
+            0,
+            1,
+            1,
+            6,
+            0,
+            1,
+            0,
+            1,
+            1,
+            1,
+            0,
+            0,
+            1,
+            1,
+            6,
+            0,
+            0,
+            6,
+            6,
+            0,
+            0,
+            1,
+            1,
+            6,
+            1,
+            6,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            6,
+            0,
+            0,
+            6,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6,
+            1,
+            0,
+            5,
+            1,
+            1,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            6,
+            0,
+            6,
+            6,
+            1,
+            0,
+            1,
+            1,
+            6,
+            5,
+            1,
+            0,
+            0,
+            0,
+            5,
+            0,
+            0,
+            6,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            6,
+            6,
+            6,
+            6,
+            5,
+            0,
+            1,
+            1,
+            0,
+            1,
+            0,
+            6,
+            6,
+            0,
+            0,
+            0,
+            6,
+            0,
+            0,
+            0,
+            6,
+            6,
+            0,
+            5,
+            1,
+            0,
+            0,
+            0,
+            0,
+            6,
+            0,
+            5,
+            6,
+            6,
+            0,
+            0,
+            0,
+            0,
+            6,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            6,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            6,
+            0,
+            5,
+            1,
+            0,
+            6,
+            6,
+            6,
+            0,
+            0,
+            0,
+            0,
+            1,
+            6,
+            6,
+            0,
+            0,
+            0,
+            1,
+            1,
+            5,
+            6,
+            0,
+            6,
+            1,
+            0,
+            0,
+            1,
+            6,
+            0,
+            0,
+            1,
+            0,
+            6,
+            6,
+            0,
+            5,
+            6,
+            6,
+            0,
+            0,
+            6,
+            1,
+            0,
+            6,
+            0,
+            1,
+            0,
+            1,
+            6,
+            0,
+            1,
+            1,
+            1,
+            6,
+            0,
+            5,
+            0,
+            0,
+            6,
+            1,
+            0,
+            6,
+            5,
+            5,
+            0,
+            6,
+            1,
+            1,
+            1,
+            0,
+            0,
+            6,
+            0,
+            0,
+            5,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6,
+            6,
+            0,
+            1,
+            0,
+            0,
+            6,
+            6,
+            0,
+            0,
+            1,
+            6,
+            0,
+            0,
+            6,
+            1,
+            6,
+            1,
+            1,
+            1,
+            0,
+            1,
+            6,
+            5,
+            0,
+            0,
+            1,
+            5,
+            0,
+            1,
+            6,
+            6,
+            1,
+            0,
+            0,
+            1,
+            6,
+            1,
+            5,
+            6,
+            1,
+            0,
+            0,
+            1,
+            1,
+            0,
+            6,
+            1,
+            6,
+            0,
+            1,
+            1,
+            5,
+            6,
+            6,
+            5,
+            1,
+            1,
+            1,
+            0,
+            6,
+            1,
+            6,
+            1,
+            0,
+            1,
+            0,
+            0,
+            1,
+            5,
+            0,
+            1,
+            1,
+            0,
+            5,
+            6,
+            0,
+            5,
+            1,
+            1,
+            6,
+            5,
+            0,
+            6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            6,
+            1,
+            0,
+            5,
+            1,
+            0,
+            0,
+            1,
+            6,
+            0,
+            0,
+            6,
+            6,
+            6,
+            0,
+            2,
+            1,
+            6,
+            5,
+            6,
+            1,
+            1,
+            0,
+            5,
+            1,
+            1,
+            1,
+            6,
+            1,
+            6,
+            6,
+            5,
+            6,
+            0,
+            1,
+            0,
+            1,
+            6,
+            0,
+            6,
+            1,
+            6,
+            0,
+            0,
+            6,
+            1,
+            0,
+            6,
+            1,
+            0,
+            0,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6,
+            5,
+            6,
+            6,
+            0,
+            0,
+            6,
+            1,
+            1,
+            6,
+            0,
+            0,
+            6,
+            6,
+            0,
+            6,
+            6,
+            0,
+            0,
+            6,
+            0,
+            0,
+            6,
+            6,
+            6,
+            1,
+            0,
+            6,
+            0,
+            0,
+            0,
+            6,
+            1,
+            1,
+            0,
+            1,
+            5,
+            0,
+            0,
+            5,
+            0,
+            0,
+            0,
+            1,
+            1,
+            6,
+            1,
+            0,
+            0,
+            0,
+            6,
+            6,
+            1,
+            1,
+            6,
+            5,
+            5,
+            0,
+            6,
+            6,
+            0,
+            1,
+            1,
+            0,
+            6,
+            6,
+            0,
+            6,
+            5,
+            5,
+            6,
+            5,
+            1,
+            0,
+            6,
+            0,
+            6,
+            1,
+            0,
+            1,
+            6,
+            6,
+            6,
+            1,
+            0,
+            6,
+            0,
+            5,
+            6,
+            6,
+            5,
+            0,
+            5,
+            1,
+            0,
+            6,
+            0,
+            6,
+            1,
+            5,
+            5,
+            0,
+            1,
+            5,
+            5,
+            2,
+            6,
+            6,
+            6,
+            5,
+            0,
+            0,
+            1,
+            6,
+            1,
+            0,
+            1,
+            6,
+            1,
+            0,
+            0,
+            1,
+            5,
+            6,
+            6,
+            0,
+            0,
+            0,
+            5,
+            6,
+            6,
+            6,
+            1,
+            5,
+            6,
+            1,
+            0,
+            0,
+            6,
+            5,
+            0,
+            1,
+            1,
+            1,
+            6,
+            6,
+            0,
+            1,
+            0,
+            0,
+            0,
+            5,
+            0,
+            0,
+            6,
+            1,
+            6,
+            0,
+            6,
+            1,
+            5,
+            5,
+            6,
+            5,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            5,
+            5,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            6,
+            6,
+            1,
+            1,
+            6,
+            6,
+            0,
+            5,
+            5,
+            0,
+            0,
+            0,
+            6,
+            6,
+            1,
+            6,
+            0,
+            0,
+            5,
+            0,
+            1,
+            6,
+            5,
+            6,
+            6,
+            5,
+            5,
+            6,
+            6,
+            1,
+            0,
+            1,
+            6,
+            6,
+            1,
+            6,
+            0,
+            6,
+            0,
+            6,
+            5,
+            0,
+            6,
+            6,
+            0,
+            5,
+            6,
+            0,
+            6,
+            6,
+            5,
+            0,
+            1,
+            6,
+            6,
+            1,
+            0,
+            1,
+            0,
+            6,
+            6,
+            1,
+            0,
+            6,
+            6,
+            6,
+            0,
+            1,
+            6,
+            0,
+            1,
+            5,
+            1,
+            1,
+            5,
+            6,
+            6,
+            0,
+            1,
+            6,
+            6,
+            1,
+            5,
+            0,
+            5,
+            0,
+            6,
+            0,
+            1,
+            6,
+            1,
+            0,
+            6,
+            1,
+            6,
+            0,
+            6,
+            1,
+            0,
+            0,
+            0,
+            6,
+            6,
+            0,
+            1,
+            1,
+            6,
+            6,
+            6,
+            1,
+            6,
+            0,
+            5,
+            6,
+            0,
+            5,
+            6,
+            6,
+            5,
+            5,
+            5,
+            6,
+            0,
+            6,
+            0,
+            0,
+            0,
+            5,
+            0,
+            6,
+            1,
+            2,
+            6,
+            6,
+            6,
+            5,
+            1,
+            6,
+            0,
+            6,
+            0,
+            0,
+            0,
+            0,
+            6,
+            5,
+            0,
+            5,
+            1,
+            6,
+            5,
+            1,
+            6,
+            5,
+            1,
+            1,
+            0,
+            0,
+            6,
+            1,
+            1,
+            5,
+            6,
+            6,
+            0,
+            5,
+            2,
+            5,
+            5,
+            0,
+            5,
+            5,
+            5,
+            6,
+            5,
+            6,
+            6,
+            5,
+            2,
+            6,
+            5,
+            6,
+            0,
+            0,
+            6,
+            5,
+            0,
+            6,
+            0,
+            0,
+            6,
+            6,
+            6,
+            0,
+            5,
+            1,
+            1,
+            6,
+            6,
+            5,
+            2,
+            1,
+            6,
+            5,
+            6,
+            0,
+            6,
+            6,
+            1,
+            1,
+            5,
+            1,
+            6,
+            6,
+            6,
+            0,
+            0,
+            6,
+            1,
+            0,
+            5,
+            5,
+            1,
+            5,
+            6,
+            1,
+            6,
+            0,
+            1,
+            6,
+            5,
+            0,
+            0,
+            6,
+            1,
+            5,
+            1,
+            0,
+            6,
+            0,
+            6,
+            6,
+            5,
+            5,
+            6,
+            6,
+            6,
+            6,
+            2,
+            6,
+            6,
+            6,
+            5,
+            5,
+            5,
+            0,
+            1,
+            0,
+            0,
+            0,
+            6,
+            6,
+            1,
+            0,
+            6,
+            6,
+            6,
+            6,
+            6,
+            1,
+            0,
+            6,
+            1,
+            5,
+            5,
+            6,
+            6,
+            6,
+            6,
+            6,
+            5,
+            6,
+            1,
+            6,
+            2,
+            5,
+            5,
+            6,
+            5,
+            6,
+            6,
+            5,
+            6,
+            6,
+            5,
+            5,
+            6,
+            1,
+            5,
+            1,
+            6,
+            0,
+            2,
+            5,
+            0,
+            5,
+            0,
+            2,
+            1,
+            6,
+            0,
+            0,
+            6,
+            6,
+            1,
+            6,
+            0,
+            5,
+            5,
+            6,
+            6,
+            1,
+            6,
+            6,
+            6,
+            5,
+            6,
+            6,
+            1,
+            6,
+            5,
+            6,
+            1,
+            1,
+            0,
+            6,
+            6,
+            5,
+            1,
+            0,
+            0,
+            6,
+            6,
+            5,
+            6,
+            0,
+            1,
+            6,
+            0,
+            5,
+            6,
+            5,
+            2,
+            5,
+            2,
+            0,
+            0,
+            1,
+            6,
+            6,
+            1,
+            5,
+            6,
+            6,
+            0,
+            6,
+            6,
+            6,
+            6,
+            6,
+            5,
+        ]
+        assert_array_equal(self.res1.predict().argmax(1), pred)
+
+        # the rows should add up for pred table
+        assert_array_equal(self.res1.pred_table().sum(0), np.bincount(pred))
+
+        # note this is just a regression test, gretl does not have a prediction
+        # table
+        pred = [
+            [126.0, 41.0, 2.0, 0.0, 0.0, 12.0, 19.0],
+            [77.0, 73.0, 3.0, 0.0, 0.0, 15.0, 12.0],
+            [37.0, 43.0, 2.0, 0.0, 0.0, 19.0, 7.0],
+            [12.0, 9.0, 1.0, 0.0, 0.0, 9.0, 6.0],
+            [19.0, 10.0, 2.0, 0.0, 0.0, 20.0, 43.0],
+            [22.0, 25.0, 1.0, 0.0, 0.0, 31.0, 71.0],
+            [9.0, 7.0, 1.0, 0.0, 0.0, 18.0, 140.0],
+        ]
+        assert_array_equal(self.res1.pred_table(), pred)
+
+    def test_resid(self):
+        assert_array_equal(self.res1.resid_misclassified, self.res2.resid)
+
+    @pytest.mark.xfail(
+        reason="res2.cov_params is a zero-dim array of None", strict=True
+    )
+    def test_cov_params(self):
+        super().test_cov_params()
+
+    @pytest.mark.xfail(
+        reason="Test has not been implemented for this class.",
+        strict=True,
+        raises=NotImplementedError,
+    )
+    def test_distr(self):
+        super().test_distr()
+
+
+def _mnlogit_names_endog(kind):
+    rng = np.random.default_rng(8995)
+    # Every category is guaranteed to appear: three full repeats, then shuffle
+    codes = rng.permutation(np.tile(np.arange(3), 8))
+    if kind == "categorical":
+        # Categories deliberately not in alphabetical order
+        cats = ["train", "car", "bus"]
+        return pd.Series(pd.Categorical.from_codes(codes, categories=cats))
+    elif kind == "string":
+        return np.array(["a", "b", "c"])[codes]
+    return np.array([1, 2, 3])[codes]
+
+
+@pytest.mark.parametrize(
+    "kind, expected",
+    [
+        ("categorical", {0: "train", 1: "car", 2: "bus"}),
+        ("string", {0: "a", 1: "b", 2: "c"}),
+        # numeric endog gives the string representation of the categories
+        ("numeric", {0: "1", 1: "2", 2: "3"}),
+    ],
+)
+def test_mnlogit_names_attribute(kind, expected):
+    # GH#8995: MNLogit documents a ``names`` dict mapping the column number
+    # in ``wendog`` to the corresponding endogenous variable name.
+    rng = np.random.default_rng(10486)
+    endog = _mnlogit_names_endog(kind)
+    exog = rng.standard_normal((endog.shape[0], 2))
+    model = MNLogit(endog, exog)
+    assert model.names == expected
+    # names[j] labels column j of wendog
+    labels = np.asarray(endog).astype(str)
+    for j, name in model.names.items():
+        assert_equal(model.wendog[:, j], (labels == name).astype(float))
+
+
+@pytest.mark.parametrize(
+    "kind, expected",
+    [
+        ("categorical", ["train", "car", "bus"]),
+        ("string", ["a", "b", "c"]),
+        ("numeric", [1, 2, 3]),
+    ],
+)
+@pytest.mark.parametrize("which", ["mean", "linear", "var"])
+def test_mnlogit_predict_columns(kind, expected, which):
+    # GH 4804: the columns of the prediction are the endog categories
+    rng = np.random.default_rng(4804)
+    endog = _mnlogit_names_endog(kind)
+    exog = pd.DataFrame(rng.standard_normal((endog.shape[0], 2)))
+    res = MNLogit(endog, exog).fit(disp=0)
+    pred = res.predict(exog.iloc[:5], which=which)
+    assert pred.columns.tolist() == expected
+    assert_index_equal(pred.index, exog.index[:5])
+    expected_values = res.model.predict(
+        np.asarray(res.params), np.asarray(exog.iloc[:5]), which=which
+    )
+    assert_allclose(pred, expected_values)
+
+
+def test_mnlogit_predict_columns_formula():
+    # GH 4804
+    rng = np.random.default_rng(4804)
+    df = pd.DataFrame({"y": np.tile([-1, 0, 1], 10), "x": rng.standard_normal(30)})
+    res = smf.mnlogit("y ~ x", data=df).fit(disp=0)
+    pred = res.predict(df.iloc[:5])
+    assert pred.columns.tolist() == [-1, 0, 1]
+    assert pred.columns.dtype.kind == "i"
+
+
+@pytest.mark.parametrize("which", ["mean", "linear", "var"])
+@pytest.mark.parametrize("kind", ["categorical", "string", "numeric"])
+def test_mnlogit_predict_in_sample_pandas(kind, which):
+    # GH 4541: omitting exog preserves the training index and categories.
+    endog = _mnlogit_names_endog(kind)
+    exog = _mnlogit_predict_data(endog)
+    index = pd.Index(np.arange(len(endog))[::-1] // 2, name="obs")
+    exog.index = index
+    if isinstance(endog, pd.Series):
+        endog.index = index
+    res = MNLogit(endog, exog).fit(disp=0)
+
+    pred = res.predict(which=which)
+    pd.testing.assert_frame_equal(pred, res.predict(exog, which=which))
+    assert_index_equal(pred.index, index)
+    expected_columns = {
+        "categorical": ["train", "car", "bus"],
+        "string": ["a", "b", "c"],
+        "numeric": [1, 2, 3],
+    }
+    assert pred.columns.tolist() == expected_columns[kind]
+    expected = res.model.predict(np.asarray(res.params), which=which)
+    assert_allclose(pred, expected)
+
+
+@pytest.mark.parametrize("pandas_endog", [False, True])
+@pytest.mark.parametrize("pandas_exog", [False, True])
+def test_mnlogit_predict_in_sample_input_types(pandas_endog, pandas_exog):
+    endog = _mnlogit_names_endog("numeric")
+    exog = _mnlogit_predict_data(endog)
+    index = pd.Index(np.arange(len(endog)) * 3 + 7, name="obs")
+    exog.index = index
+    if pandas_endog:
+        endog = pd.Series(endog, index=index)
+    model = MNLogit(endog, exog if pandas_exog else exog.to_numpy())
+    res = model.fit(disp=0)
+
+    pred = res.predict()
+    expected = model.predict(np.asarray(res.params))
+    if pandas_endog or pandas_exog:
+        assert isinstance(pred, pd.DataFrame)
+        assert_index_equal(pred.index, index)
+        assert pred.columns.tolist() == [1, 2, 3]
+    else:
+        assert isinstance(pred, np.ndarray)
+    assert_allclose(pred, expected)
+    assert isinstance(res.predict(exog.to_numpy()), np.ndarray)
+
+
+@pytest.mark.parametrize("which", ["mean", "linear", "var"])
+@pytest.mark.parametrize("pandas_exog", [False, True])
+def test_mnlogit_predict_in_sample_pandas_missing(which, pandas_exog):
+    # The NaN are only in exog. A NaN in a categorical endog is not dropped
+    # by MNLogit (not changed by GH 4541), so it is not tested here.
+    endog = _mnlogit_names_endog("categorical")
+    exog = _mnlogit_predict_data(endog)
+    index = pd.Index(np.arange(len(endog))[::-1] // 2, name="obs")
+    endog.index = exog.index = index
+    exog.iloc[[3, 8], 0] = np.nan
+    model_exog = exog if pandas_exog else exog.to_numpy()
+    res = MNLogit(endog, model_exog, missing="drop").fit(disp=0)
+
+    pred = res.predict(which=which)
+    retained = exog.dropna()
+    pd.testing.assert_frame_equal(pred, res.predict(retained, which=which))
+    assert_index_equal(pred.index, retained.index)
+    assert pred.columns.tolist() == ["train", "car", "bus"]
+    expected = res.model.predict(
+        np.asarray(res.params), retained.to_numpy(), which=which
+    )
+    assert_allclose(pred, expected)
+
+
+@pytest.mark.parametrize("pandas_exog", [False, True])
+def test_mnlogit_in_sample_pandas_missing_diagnostics(pandas_exog):
+    endog = _mnlogit_names_endog("categorical")
+    exog = _mnlogit_predict_data(endog)
+    index = pd.Index(np.arange(len(endog))[::-1] // 2, name="obs")
+    endog.index = exog.index = index
+    exog.iloc[[3, 8], 0] = np.nan
+    model_exog = exog if pandas_exog else exog.to_numpy()
+    res = MNLogit(endog, model_exog, missing="drop").fit(disp=0)
+    keep = exog.notna().all(axis=1).to_numpy()
+    expected = MNLogit(endog.iloc[keep], exog.iloc[keep].to_numpy()).fit(disp=0)
+
+    for name in ("resid_response", "resid_pearson", "resid_misclassified"):
+        actual = getattr(res._results, name)
+        assert isinstance(actual, np.ndarray)
+        assert_allclose(actual, getattr(expected._results, name))
+    assert_array_equal(res.pred_table(), expected.pred_table())
+
+
+def test_mnlogit_predict_in_sample_formula_missing():
+    rng = np.random.default_rng(4541)
+    df = pd.DataFrame({"y": np.tile([-1, 0, 1], 10), "x": rng.standard_normal(30)})
+    df.index = pd.Index(np.arange(len(df)) * 3 + 7, name="obs")
+    df.loc[df.index[3], "x"] = np.nan
+    res = smf.mnlogit("y ~ x", data=df).fit(disp=0)
+
+    pred = res.predict()
+    pd.testing.assert_frame_equal(pred, res.predict(df.dropna()))
+    assert_index_equal(pred.index, df.dropna().index)
+    assert pred.columns.tolist() == [-1, 0, 1]
+
+
+def test_mnlogit_in_sample_pandas_diagnostics():
+    # GH 4541: this test passes without the change of ``predict`` (the
+    # diagnostics were ndarrays before it) and pins that they stay ndarrays
+    # that equal those of a NumPy fit now that ``predict()`` returns a
+    # DataFrame. The attributes are read from ``_results`` to get the raw
+    # values, as the results wrapper converts some of them (for example
+    # ``resid_misclassified`` becomes a Series).
+    endog = _mnlogit_names_endog("numeric")
+    exog = _mnlogit_predict_data(endog)
+    res = MNLogit(endog, exog).fit(disp=0)
+    expected = MNLogit(endog, exog.to_numpy()).fit(disp=0)
+
+    for name in ("resid_response", "resid_pearson", "resid_misclassified"):
+        actual = getattr(res._results, name)
+        assert isinstance(actual, np.ndarray)
+        assert_allclose(actual, getattr(expected, name))
+    assert_array_equal(res.pred_table(), expected.pred_table())
+
+
+def _mnlogit_pandas_fit(regularized):
+    endog = _mnlogit_names_endog("categorical")
+    exog = _mnlogit_predict_data(endog)
+    index = pd.Index(np.arange(len(endog))[::-1] // 2, name="obs")
+    endog.index = exog.index = index
+    model = MNLogit(endog, exog)
+    if regularized:
+        # a mild penalty, so that the fit is regular and fast
+        res = model.fit_regularized(
+            method="l1", alpha=0.1, disp=0, acc=1e-10, maxiter=1000
+        )
+    else:
+        res = model.fit(disp=0)
+    return res, exog, index
+
+
+# pandas GH 62820: a Categorical cannot be unpickled with pandas 2.3.3 on WASM
+PICKLED = [False] if PYTHON_IMPL_WASM else [False, True]
+PICKLED_IDS = ["fitted"] if PYTHON_IMPL_WASM else ["fitted", "pickled"]
+
+
+@pytest.mark.parametrize("regularized", [False, True], ids=["fit", "fit_regularized"])
+@pytest.mark.parametrize("pickled", PICKLED, ids=PICKLED_IDS)
+def test_mnlogit_predict_in_sample_fit_methods(regularized, pickled):
+    # GH 4541: the in-sample DataFrame is kept by the results of
+    # fit_regularized and by results that are pickled and unpickled
+    res, exog, index = _mnlogit_pandas_fit(regularized)
+    if pickled:
+        res = pickle.loads(pickle.dumps(res))
+
+    pred = res.predict()
+    assert isinstance(pred, pd.DataFrame)
+    assert_index_equal(pred.index, index)
+    assert pred.columns.tolist() == ["train", "car", "bus"]
+    assert_allclose(pred.sum(axis=1), 1.0, rtol=1e-12)
+    expected = res.model.predict(np.asarray(res.params), np.asarray(exog))
+    assert_allclose(pred, expected)
+    pd.testing.assert_frame_equal(pred, res.predict(exog))
+
+
+def _mnlogit_predict_data(endog, seed=4804):
+    rng = np.random.default_rng(seed)
+    exog = pd.DataFrame(
+        rng.standard_normal((endog.shape[0], 2)), columns=["x1", "x2"]
+    )
+    return exog
+
+
+def test_mnlogit_predict_columns_index_and_types():
+    # GH 4804: non-default index, one row and ndarray exog
+    endog = _mnlogit_names_endog("categorical")
+    exog = _mnlogit_predict_data(endog)
+    res = MNLogit(endog, exog).fit(disp=0)
+    exog.index = pd.Index(np.arange(endog.shape[0])[::-1] * 3 + 7, name="obs")
+    expected = res.model.predict(np.asarray(res.params), np.asarray(exog))
+
+    pred = res.predict(exog)
+    assert isinstance(pred, pd.DataFrame)
+    assert pred.columns.tolist() == ["train", "car", "bus"]
+    assert_index_equal(pred.index, exog.index)
+    assert_allclose(pred, expected)
+
+    pred_row = res.predict(exog.iloc[[3]])
+    assert pred_row.shape == (1, 3)
+    assert pred_row.columns.tolist() == ["train", "car", "bus"]
+    assert_index_equal(pred_row.index, exog.index[[3]])
+    assert_allclose(pred_row, expected[[3]])
+
+    # Explicit numpy exog returns arrays even for a model fit with pandas.
+    for pred_arr in (res.predict(np.asarray(exog)), res.predict(exog.to_numpy())):
+        assert isinstance(pred_arr, np.ndarray)
+        assert_allclose(pred_arr, expected)
+    pred_none = res.predict()
+    pd.testing.assert_frame_equal(pred_none, pred)
+    assert_allclose(pred_none, expected)
+
+
+def test_mnlogit_predict_columns_numpy_endog():
+    # GH 4804: numpy endog with -1, 0, 1
+    rng = np.random.default_rng(4804)
+    endog = rng.permutation(np.tile([-1, 0, 1], 10))
+    exog = _mnlogit_predict_data(endog)
+    res = MNLogit(endog, exog).fit(disp=0)
+    pred = res.predict(exog.iloc[:4])
+    assert pred.columns.tolist() == [-1, 0, 1]
+    assert pred.columns.dtype.kind == "i"
+    assert res.model.names == {0: "-1", 1: "0", 2: "1"}
+    assert_allclose(pred.sum(axis=1), 1)
+
+
+def test_mnlogit_predict_columns_fractional_float():
+    # GH 4804: float endog that is not integer valued
+    rng = np.random.default_rng(4804)
+    endog = rng.permutation(np.tile([0.5, 1.5, 2.5], 10))
+    exog = _mnlogit_predict_data(endog)
+    msg = "endog contains values are that not int-like"
+    with pytest.warns(SpecificationWarning, match=msg):
+        model = MNLogit(endog, exog)
+    res = model.fit(disp=0)
+    pred = res.predict(exog.iloc[:4])
+    assert pred.columns.tolist() == [0.5, 1.5, 2.5]
+    assert pred.columns.dtype.kind == "f"
+    assert model.names == {0: "0.5", 1: "1.5", 2: "2.5"}
+
+
+def test_mnlogit_predict_columns_large_float():
+    # GH 4804: integer valued floats that do not fit into an int64 stay floats
+    rng = np.random.default_rng(4804)
+    endog = rng.permutation(np.tile([1e20, 2e20, 3e20], 10))
+    exog = _mnlogit_predict_data(endog)
+    res = MNLogit(endog, exog).fit(disp=0)
+    pred = res.predict(exog.iloc[:4])
+    assert pred.columns.dtype.kind == "f"
+    assert pred.columns.tolist() == [1e20, 2e20, 3e20]
+
+
+def test_mnlogit_predict_without_endog_categories():
+    # The results class is shared with models that do not set the categories
+    endog = _mnlogit_names_endog("numeric")
+    exog = _mnlogit_predict_data(endog)
+    res = MNLogit(endog, exog).fit(disp=0)
+    del res.model._endog_categories
+    pred = res.predict(exog.iloc[:4])
+    assert isinstance(pred, pd.DataFrame)
+    assert pred.columns.tolist() == [0, 1, 2]
+
+
+def test_mnlogit_predict_columns_nnet_multinom():
+    # GH 4804: the labels and the order of the columns match R
+    # R 4.6.1, nnet 7.3.20
+    # set.seed(10587); n <- 40
+    # x1 <- round(rnorm(n), 2); x2 <- round(rnorm(n), 2)
+    # eta1 <- 0.5 + 1.0 * x1 - 0.8 * x2; eta2 <- -0.3 + 0.4 * x1 + 0.9 * x2
+    # p <- cbind(1, exp(eta1), exp(eta2)); p <- p / rowSums(p)
+    # code <- apply(p, 1, function(pi) sample(1:3, 1, prob = pi))
+    # lab <- c("train", "car", "bus")[code]
+    # y <- factor(lab, levels = c("train", "car", "bus"))  # or c("car", "bus", "train")
+    # fit <- multinom(y ~ x1 + x2, data = data.frame(y, x1, x2), maxit = 5000,
+    #                 reltol = 1e-14, trace = FALSE)
+    # predict(fit, type = "probs")[1:4, ]
+    #     train        car        bus
+    # 1 0.0818139122 0.8920406460 0.0261454418
+    # 2 0.4161974438 0.0771240681 0.5066784881
+    # 3 0.2769852257 0.0104120139 0.7126027604
+    # 4 0.4420690696 0.1970751821 0.3608557484
+    # fit$deviance = 67.5350214276638 for both orders of the levels. The columns
+    # of the predicted probabilities are in the order of the factor levels.
+    x1 = [
+        1.58, -0.66, -1.27, -0.31, -0.15, 0.1, 0.26, -1.45, -1.35, -0.34,
+        -0.65, 0.04, -1.03, -0.44, 1.7, -2.48, -0.31, 0.71, 0.61, -0.36,
+        -1.2, -1.37, 2.03, -0.66, -0.83, -0.28, 1.84, -0.24, 0.91, 1.01,
+        0.78, 0.99, 0.2, 0.54, -1.83, -0.8, -0.67, 0.25, -0.01, -0.02,
+    ]  # fmt: skip
+    x2 = [
+        -0.46, 0.85, 1.6, 0.45, 0.58, 0.56, -0.32, 1.66, 0.69, 2.29,
+        -2, -0.63, -0.43, -0.24, -0.5, -0.24, -0.52, -0.08, -0.24, 0.41,
+        0.75, -1.48, 0.48, -0.55, -0.58, -0.68, -1.83, 0.9, 1.13, 0.46,
+        -0.99, 0.48, -0.29, 0.18, -2.15, 0.88, -0.29, -0.02, -0.13, 0.17,
+    ]  # fmt: skip
+    lab = (
+        "car train bus train bus train train train bus bus "
+        "car car train train car bus car train car car "
+        "train train car bus train train car car bus bus "
+        "car train car bus car bus car car car car"
+    ).split()
+    assert len(lab) == len(x1) == len(x2) == 40
+    exog = pd.DataFrame({"const": 1.0, "x1": x1, "x2": x2})
+    r_probs = pd.DataFrame(
+        [
+            [0.0818139122, 0.8920406460, 0.0261454418],
+            [0.4161974438, 0.0771240681, 0.5066784881],
+            [0.2769852257, 0.0104120139, 0.7126027604],
+            [0.4420690696, 0.1970751821, 0.3608557484],
+        ],
+        columns=["train", "car", "bus"],
+    )
+    # the reference level is the first level, which is not the first
+    # alphabetically, and then a level in the middle of the alphabet
+    for levels in (["train", "car", "bus"], ["car", "bus", "train"]):
+        endog = pd.Series(pd.Categorical(lab, categories=levels))
+        res = MNLogit(endog, exog).fit(method="newton", tol=1e-12, disp=0)
+        pred = res.predict(exog.iloc[:4])
+        assert pred.columns.tolist() == levels
+        assert_allclose(-2 * res.llf, 67.5350214276638, rtol=1e-8)
+        assert_allclose(pred[r_probs.columns], r_probs, atol=1e-7)
+
+
+class TestMNLogitNewtonBaseZero(CheckMNLogitBaseZero):
+    @classmethod
+    def setup_class(cls):
+        cls.data = data = load_anes96()
+        exog = data.exog
+        exog = sm.add_constant(exog, prepend=False)
+        cls.res1 = MNLogit(data.endog, exog).fit(method="newton", disp=0)
+        res2 = Anes.mnlogit_basezero
+        cls.res2 = res2
+
+
+class TestMNLogitLBFGSBaseZero(CheckMNLogitBaseZero):
+    @classmethod
+    def setup_class(cls):
+        cls.data = data = load_anes96()
+        exog = data.exog
+        exog = sm.add_constant(exog, prepend=False)
+        mymodel = MNLogit(data.endog, exog)
+        cls.res1 = mymodel.fit(
+            method="lbfgs",
+            disp=0,
+            maxiter=50000,
+            # m=12, pgtol=1e-7, factr=1e3, # 5 failures
+            # m=20, pgtol=1e-8, factr=1e2, # 3 failures
+            # m=30, pgtol=1e-9, factr=1e1, # 1 failure
+            m=40,
+            pgtol=1e-10,
+            factr=5e0,
+            loglike_and_score=mymodel.loglike_and_score,
+        )
+        res2 = Anes.mnlogit_basezero
+        cls.res2 = res2
+
+
+def test_mnlogit_basinhopping():
+    rs = np.random.RandomState(332723491)
+
+    def callb(*args):
+        return 1
+
+    x = rs.randint(0, 100, 1000)
+    y = rs.randint(0, 3, 1000)
+    model = MNLogit(y, sm.add_constant(x))
+    # smoke tests for basinhopping and callback #8665
+    model.fit(method="basinhopping", seed=rs)
+    # the callback returns True and stops basinhopping early
+    with pytest.warns(ConvergenceWarning, match="Maximum Likelihood optim"):
+        model.fit(method="basinhopping", callback=callb, seed=rs)
+
+
+def test_perfect_prediction():
+    cur_dir = Path(__file__).resolve().parent
+    iris_dir = Path(cur_dir).joinpath("..", "..", "genmod", "tests", "results")
+    iris_dir = Path(iris_dir).resolve()
+    iris_df = pd.read_csv(Path(iris_dir).joinpath("iris.csv"))
+    iris = iris_df.values
+
+    y = iris[:, -1]
+    X = iris[:, :-1]
+    X = X[y != 2]
+    y = y[y != 2]
+    X = sm.add_constant(X, prepend=True)
+    mod = Logit(y, X)
+    mod.raise_on_perfect_prediction = True
+    with pytest.raises(PerfectSeparationError):
+        mod.fit(maxiter=1000)
+    # turn off raise PerfectSeparationError
+    mod.raise_on_perfect_prediction = False
+    # this will raise if you set maxiter high enough with a singular matrix
+    # newton warns about the separation in each iteration
+    with pytest.warns(PerfectSeparationWarning, match="Perfect separation or"):
+        with pytest.warns(ConvergenceWarning):
+            res = mod.fit(disp=False, maxiter=50)  # should not raise but does warn
+    assert_(not res.mle_retvals["converged"])
+
+    # The following does not warn but message in summary()
+    mod.fit(method="bfgs", disp=False, maxiter=50)
+
+
+def test_poisson_predict():
+    # GH: 175, make sure poisson predict works without offset and exposure
+    data = load_randhie()
+    exog = sm.add_constant(data.exog, prepend=True)
+    res = sm.Poisson(data.endog, exog).fit(method="newton", disp=0)
+    pred1 = res.predict()
+    pred2 = res.predict(exog)
+    assert_almost_equal(pred1, pred2)
+    # exta options
+    pred3 = res.predict(exog, offset=0, exposure=1)
+    assert_almost_equal(pred1, pred3)
+    pred3 = res.predict(exog, offset=0, exposure=2)
+    assert_almost_equal(2 * pred1, pred3)
+    pred3 = res.predict(exog, offset=np.log(2), exposure=1)
+    assert_almost_equal(2 * pred1, pred3)
+
+
+def test_poisson_newton():
+    # GH: 24, Newton does not work well sometimes
+    nobs = 10000
+    rs = np.random.RandomState(987689)
+    x = rs.randn(nobs, 3)
+    x = sm.add_constant(x, prepend=True)
+    y_count = rs.poisson(np.exp(x.sum(1)))
+    mod = sm.Poisson(y_count, x)
+    res = mod.fit(start_params=-np.ones(4), method="newton", disp=0)
+    # Newton used to diverge from these starting values, the first step is
+    # now shortened if it increases the negative log-likelihood
+    assert res.mle_retvals["converged"]
+    # compare with the fit from the default starting values
+    res_default = mod.fit(method="newton", disp=0)
+    assert_allclose(res.params, res_default.params, rtol=1e-6)
+
+
+def test_l1_regularized_respects_warning_filters():
+    # GH#9179: an internal preliminary fit (used only to compute start_params)
+    # forced ``simplefilter("always")``, which overrode the caller's warning
+    # filters. As a result a ConvergenceWarning raised while fitting with
+    # ``fit_regularized(method="l1", ...)`` could not be silenced.
+    rng = np.random.RandomState(0)
+    endog = rng.negative_binomial(1, 0.5, size=(100,))
+    exog = rng.normal(size=(100, 5))
+
+    # When the caller silences warnings, none must escape.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("ignore")
+        NegativeBinomial(endog, exog).fit_regularized(
+            method="l1",
+            alpha=1e-12,
+            trim_mode="off",
+            method_kwargs={"warn_convergence": False},
+            qc_verbose=False,
+            disp=False,
+        )
+    convergence = [
+        w for w in caught if issubclass(w.category, ConvergenceWarning)
+    ]
+    assert convergence == []
+
+    # Sanity check that the warning is genuinely produced (so the assertion
+    # above is not passing trivially): with default filters the main fit still
+    # warns. The fix only stops the internal preliminary fit from overriding
+    # the caller's filters.
+    with pytest.warns(ConvergenceWarning):
+        NegativeBinomial(endog, exog).fit_regularized(
+            method="l1",
+            alpha=1e-12,
+            trim_mode="off",
+            qc_verbose=False,
+            disp=False,
+        )
+
+
+def test_issue_339():
+    # make sure MNLogit summary works for J != K.
+    data = load_anes96()
+    exog = data.exog
+    # leave out last exog column
+    exog = exog[:, :-1]
+    exog = sm.add_constant(exog, prepend=True)
+    res1 = sm.MNLogit(data.endog, exog).fit(method="newton", disp=0)
+    # strip the header from the test
+    smry = "\n".join(res1.summary().as_text().split("\n")[9:])
+    cur_dir = Path(__file__).resolve().parent
+    test_case_file = Path(cur_dir).joinpath("results", "mn_logit_summary.txt")
+    with Path(test_case_file).open(encoding="utf-8") as fd:
+        test_case = fd.read()
+    np.testing.assert_equal(smry, test_case[:-1])
+    # smoke test for summary2
+    res1.summary2()  # see #3651
+
+
+def test_issue_341():
+    data = load_anes96()
+    exog = data.exog
+    # leave out last exog column
+    exog = exog[:, :-1]
+    exog = sm.add_constant(exog, prepend=True)
+    res1 = sm.MNLogit(data.endog, exog).fit(method="newton", disp=0)
+    x = exog[0]
+    np.testing.assert_equal(res1.predict(x).shape, (1, 7))
+    np.testing.assert_equal(res1.predict(x[None]).shape, (1, 7))
+
+
+@pytest.mark.thread_unsafe(
+    "Rethrowing warning can lead to spurious fails with threading"
+)
+def test_issue_8943():
+    # full_output=0 left mle_retvals unset, so DiscreteResults.converged and
+    # summary() raised TypeError: 'NoneType' object is not subscriptable.
+    # fit now warns and forces full_output=True so the retvals always exist.
+    data = load_spector()
+    with pytest.warns(FutureWarning, match="full_output=False is deprecated"):
+        res0 = sm.Logit(data.endog, data.exog).fit(full_output=0, disp=0)
+    res1 = sm.Logit(data.endog, data.exog).fit(full_output=1, disp=0)
+    assert res0.converged is True
+    assert res1.converged is True
+    np.testing.assert_allclose(res0.params, res1.params, rtol=1e-6)
+    # summary() reads mle_retvals["converged"] directly, so it used to crash too
+    res0.summary()
+
+
+@pytest.mark.thread_unsafe(
+    "Rethrowing warning can lead to spurious fails with threading"
+)
+def test_negative_binomial_default_alpha_param():
+    with pytest.warns(
+        UserWarning, match="Negative binomial dispersion parameter alpha not set"
+    ):
+        sm.families.NegativeBinomial()
+    with pytest.warns(
+        UserWarning, match="Negative binomial dispersion parameter alpha not set"
+    ):
+        sm.families.NegativeBinomial(link=sm.families.links.NegativeBinomial(alpha=1.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        sm.families.NegativeBinomial(alpha=1.0)
+
+
+def test_iscount():
+    rs = np.random.RandomState(3228931)
+    X = rs.random((50, 10))
+    X[:, 2] = rs.randint(1, 10, size=50)
+    X[:, 6] = rs.randint(1, 10, size=50)
+    X[:, 4] = rs.randint(0, 2, size=50)
+    X[:, 1] = rs.randint(-10, 10, size=50)  # not integers
+    count_ind = _iscount(X)
+    assert_equal(count_ind, [2, 6])
+
+
+def test_isdummy():
+    rs = np.random.RandomState(3228935)
+    X = rs.random((50, 10))
+    X[:, 2] = rs.randint(1, 10, size=50)
+    X[:, 6] = rs.randint(0, 2, size=50)
+    X[:, 4] = rs.randint(0, 2, size=50)
+    X[:, 1] = rs.randint(-10, 10, size=50)  # not integers
+    count_ind = _isdummy(X)
+    assert_equal(count_ind, [4, 6])
+
+
+def test_non_binary():
+    rs = np.random.RandomState(3228933)
+    y = [1, 2, 1, 2, 1, 2]
+    X = rs.randn(6, 2)
+    with pytest.raises(ValueError):
+        Logit(y, X)
+    y = [0, 1, 0, 0, 1, 0.5]
+    with pytest.raises(ValueError):
+        Probit(y, X)
+
+
+def test_mnlogit_factor():
+    dta = sm.datasets.anes96.load_pandas()
+    dta["endog"] = dta.endog.replace(dict(zip(range(7), "ABCDEFG", strict=True)))
+    exog = sm.add_constant(dta.exog, prepend=True)
+    mod = sm.MNLogit(dta.endog, exog)
+    res = mod.fit(disp=0)
+    # smoke tests
+    params = res.params
+    res.summary()
+    predicted = res.predict(exog.iloc[:5, :])
+    # check endog is series with no name #8672
+    endogn = dta["endog"]
+    endogn.name = None
+    mod = sm.MNLogit(endogn, exog)
+
+    # with patsy
+    mod = smf.mnlogit("PID ~ " + " + ".join(dta.exog.columns), dta.data)
+    res2 = mod.fit(disp=0)
+    params_f = res2.params
+    res2.summary()
+    assert_allclose(params_f, params, rtol=1e-10)
+    predicted_f = res2.predict(dta.exog.iloc[:5, :])
+    assert_allclose(predicted_f, predicted, rtol=1e-10)
+
+
+def test_mnlogit_factor_categorical():
+    dta = sm.datasets.anes96.load_pandas()
+    dta["endog"] = dta.endog.replace(dict(zip(range(7), "ABCDEFG", strict=True)))
+    exog = sm.add_constant(dta.exog, prepend=True)
+    mod = sm.MNLogit(dta.endog, exog)
+    res = mod.fit(disp=0)
+    dta["endog"] = dta["endog"].astype("category")
+    mod = sm.MNLogit(dta.endog, exog)
+    res_cat = mod.fit(disp=0)
+    assert_allclose(res.params, res_cat.params)
+
+
+def test_formula_missing_exposure():
+    # see 2083
+    rs = np.random.RandomState(473989724)
+    d = {
+        "Foo": [1, 2, 10, 149],
+        "Bar": [1, 2, 3, np.nan],
+        "constant": [1] * 4,
+        "exposure": rs.uniform(size=4),
+        "x": [1, 3, 2, 1.5],
+    }
+    df = pd.DataFrame(d)
+
+    # should work
+    mod1 = smf.poisson("Foo ~ Bar", data=df, exposure=df["exposure"])
+    assert_(type(mod1.exposure) is np.ndarray, msg="Exposure is not ndarray")
+
+    # make sure this raises
+    exposure = pd.Series(rs.uniform(size=5))
+    df.loc[3, "Bar"] = 4  # nan not relevant for ValueError for shape mismatch
+    with pytest.raises(ValueError):
+        sm.Poisson(df.Foo, df[["constant", "Bar"]], exposure=exposure)
+
+
+def test_predict_with_exposure():
+    # Case where CountModel.predict is called with exog = None and exposure
+    # or offset not-None
+    # See 3565
+
+    # Setup copied from test_formula_missing_exposure
+    import pandas as pd
+
+    d = {
+        "Foo": [1, 2, 10, 149],
+        "Bar": [1, 2, 3, 4],
+        "constant": [1] * 4,
+        "exposure": [np.exp(1)] * 4,
+        "x": [1, 3, 2, 1.5],
+    }
+    df = pd.DataFrame(d)
+
+    mod1 = CountModel.from_formula("Foo ~ Bar", data=df, exposure=df["exposure"])
+
+    params = np.array([1, 0.4])
+    pred = mod1.predict(params, which="linear")
+    # No exposure is passed, so default to using mod1.exposure, which
+    # should have been logged
+    X = df[["constant", "Bar"]].values  # mod1.exog
+    expected = np.dot(X, params) + 1
+    assert_allclose(pred, expected)
+    # The above should have passed without the current patch.  The next
+    # test would fail under the old code
+
+    pred2 = mod1.predict(params, exposure=[np.exp(2)] * 4, which="linear")
+    expected2 = expected + 1
+    assert_allclose(pred2, expected2)
+
+
+def test_binary_pred_table_zeros():
+    # see 2968
+    nobs = 10
+    y = np.zeros(nobs)
+    y[[1, 3]] = 1
+
+    res = Logit(y, np.ones(nobs)).fit(disp=0)
+    expected = np.array([[8.0, 0.0], [2.0, 0.0]])
+    assert_equal(res.pred_table(), expected)
+
+    res = MNLogit(y, np.ones(nobs)).fit(disp=0)
+    expected = np.array([[8.0, 0.0], [2.0, 0.0]])
+    assert_equal(res.pred_table(), expected)
+
+
+class TestGeneralizedPoisson_p2:
+    # Test Generalized Poisson model
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        mod = GeneralizedPoisson(data.endog, data.exog, p=2)
+        cls.res1 = mod.fit(method="newton", disp=0)
+        res2 = RandHIE.generalizedpoisson_gp2
+        cls.res2 = res2
+
+    def test_bse(self):
+        assert_allclose(self.res1.bse, self.res2.bse, atol=1e-5)
+
+    def test_params(self):
+        assert_allclose(self.res1.params, self.res2.params, atol=1e-5)
+
+    def test_alpha(self):
+        assert_allclose(self.res1.lnalpha, self.res2.lnalpha)
+        assert_allclose(self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, atol=1e-5)
+
+    def test_conf_int(self):
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, atol=1e-3)
+
+    def test_aic(self):
+        assert_allclose(self.res1.aic, self.res2.aic)
+
+    def test_bic(self):
+        assert_allclose(self.res1.bic, self.res2.bic)
+
+    def test_df(self):
+        assert_equal(self.res1.df_model, self.res2.df_model)
+
+    def test_llf(self):
+        assert_allclose(self.res1.llf, self.res2.llf)
+
+    def test_wald(self):
+        result = self.res1.wald_test(np.eye(len(self.res1.params))[:-2], scalar=True)
+        assert_allclose(result.statistic, self.res2.wald_statistic)
+        assert_allclose(result.pvalue, self.res2.wald_pvalue, atol=1e-15)
+
+    def test_t(self):
+        unit_matrix = np.identity(self.res1.params.size)
+        t_test = self.res1.t_test(unit_matrix)
+        assert_allclose(self.res1.tvalues, t_test.tvalue)
+
+    def test_jac(self):
+        check_jac(self)
+
+    def test_distr(self):
+        check_distr(self.res1)
+
+
+class TestGeneralizedPoisson_transparams:
+    # Test Generalized Poisson model
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        data.exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = GeneralizedPoisson(data.endog, data.exog, p=2).fit(
+            method="newton", disp=0
+        )
+        res2 = RandHIE.generalizedpoisson_gp2
+        cls.res2 = res2
+
+    def test_bse(self):
+        assert_allclose(self.res1.bse, self.res2.bse, atol=1e-5)
+
+    def test_params(self):
+        assert_allclose(self.res1.params, self.res2.params, atol=1e-5)
+
+    def test_alpha(self):
+        assert_allclose(self.res1.lnalpha, self.res2.lnalpha)
+        assert_allclose(self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, atol=1e-5)
+
+    def test_conf_int(self):
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, atol=1e-3)
+
+    def test_aic(self):
+        assert_allclose(self.res1.aic, self.res2.aic)
+
+    def test_bic(self):
+        assert_allclose(self.res1.bic, self.res2.bic)
+
+    def test_df(self):
+        assert_equal(self.res1.df_model, self.res2.df_model)
+
+    def test_llf(self):
+        assert_allclose(self.res1.llf, self.res2.llf)
+
+
+class TestGeneralizedPoisson_p1:
+    # Test Generalized Poisson model
+
+    @classmethod
+    def setup_class(cls):
+        cls.data = load_randhie()
+        cls.data.exog = sm.add_constant(cls.data.exog, prepend=False)
+        cls.res1 = GeneralizedPoisson(cls.data.endog, cls.data.exog, p=1).fit(
+            method="newton", disp=0
+        )
+
+    def test_llf(self):
+        poisson_llf = sm.Poisson(self.data.endog, self.data.exog).loglike(
+            self.res1.params[:-1]
+        )
+        genpoisson_llf = sm.GeneralizedPoisson(
+            self.data.endog, self.data.exog, p=1
+        ).loglike(list(self.res1.params[:-1]) + [0])
+        assert_allclose(genpoisson_llf, poisson_llf)
+
+    def test_score(self):
+        poisson_score = sm.Poisson(self.data.endog, self.data.exog).score(
+            self.res1.params[:-1]
+        )
+        genpoisson_score = sm.GeneralizedPoisson(
+            self.data.endog, self.data.exog, p=1
+        ).score(list(self.res1.params[:-1]) + [0])
+        assert_allclose(genpoisson_score[:-1], poisson_score, atol=1e-9)
+
+    def test_hessian(self):
+        poisson_score = sm.Poisson(self.data.endog, self.data.exog).hessian(
+            self.res1.params[:-1]
+        )
+        genpoisson_score = sm.GeneralizedPoisson(
+            self.data.endog, self.data.exog, p=1
+        ).hessian(list(self.res1.params[:-1]) + [0])
+        assert_allclose(genpoisson_score[:-1, :-1], poisson_score, atol=1e-10)
+
+    def test_t(self):
+        unit_matrix = np.identity(self.res1.params.size)
+        t_test = self.res1.t_test(unit_matrix)
+        assert_allclose(self.res1.tvalues, t_test.tvalue)
+
+    def test_fit_regularized(self):
+        model = self.res1.model
+
+        # do not penalize constant and dispersion parameter
+        alpha = np.ones(len(self.res1.params))
+        alpha[-2:] = 0
+        # the first prints currently a warning, irrelevant here
+        # the QC check of the SLSQP solution can fail, it depends on scipy
+        with warns_or_none(ConvergenceWarning, match=QC_MATCH):
+            res_reg1 = model.fit_regularized(alpha=alpha * 0.01, disp=0)
+        res_reg2 = model.fit_regularized(alpha=alpha * 100, disp=0)
+        res_reg3 = model.fit_regularized(alpha=alpha * 1000, disp=0)
+
+        assert_allclose(res_reg1.params, self.res1.params, atol=5e-5)
+        assert_allclose(res_reg1.bse, self.res1.bse, atol=1e-5)
+
+        # check shrinkage, regression numbers
+        assert_allclose(
+            (self.res1.params[:-2] ** 2).mean(), 0.016580955543320779, rtol=1e-5
+        )
+        assert_allclose(
+            (res_reg1.params[:-2] ** 2).mean(), 0.016580734975068664, rtol=1e-5
+        )
+        assert_allclose(
+            (res_reg2.params[:-2] ** 2).mean(), 0.010672558641545994, rtol=1e-5
+        )
+        assert_allclose(
+            (res_reg3.params[:-2] ** 2).mean(), 0.00035544919793048415, rtol=1e-5
+        )
+
+    def test_init_kwds(self):
+        kwds = self.res1.model._get_init_kwds()
+        assert_("p" in kwds)
+        assert_equal(kwds["p"], 1)
+
+    def test_distr(self):
+        check_distr(self.res1)
+
+
+class TestGeneralizedPoisson_underdispersion:
+
+    @classmethod
+    def setup_class(cls):
+        cls.expected_params = [1, -0.5, -0.05]
+        rs = np.random.RandomState(1234)
+        nobs = 200
+        exog = np.ones((nobs, 2))
+        exog[: nobs // 2, 1] = 2
+        mu_true = np.exp(exog.dot(cls.expected_params[:-1]))
+        cls.endog = sm.distributions.genpoisson_p.rvs(
+            mu_true,
+            cls.expected_params[-1],
+            1,
+            size=len(mu_true),
+            random_state=rs,
+        )
+        model_gp = sm.GeneralizedPoisson(cls.endog, exog, p=1)
+        cls.res = model_gp.fit(
+            method="nm", xtol=1e-6, maxiter=5000, maxfun=5000, disp=0
+        )
+
+    def test_basic(self):
+        res = self.res
+        endog = res.model.endog
+        # check random data generation, regression test
+        assert_allclose(endog.mean(), 1.42, rtol=1e-3)
+        assert_allclose(endog.var(), 1.2836, rtol=1e-3)
+
+        # check estimation
+        assert_allclose(res.params, self.expected_params, atol=0.07, rtol=0.1)
+        assert_(res.mle_retvals["converged"] is True)
+        assert_allclose(res.mle_retvals["fopt"], 1.418753161722015, rtol=0.01)
+
+    def test_newton(self):
+        # check newton optimization with start_params
+        res = self.res
+        res2 = res.model.fit(start_params=res.params, method="newton", disp=0)
+        assert_allclose(
+            res.model.score(res.params), np.zeros(len(res2.params)), atol=0.01
+        )
+        assert_allclose(
+            res.model.score(res2.params), np.zeros(len(res2.params)), atol=1e-10
+        )
+        assert_allclose(res.params, res2.params, atol=1e-4)
+
+    def test_mean_var(self):
+        assert_allclose(
+            self.res.predict().mean(), self.endog.mean(), atol=1e-1, rtol=1e-1
+        )
+
+        assert_allclose(
+            self.res.predict().mean() * self.res._dispersion_factor.mean(),
+            self.endog.var(),
+            atol=2e-1,
+            rtol=2e-1,
+        )
+
+    def test_predict_prob(self):
+        res = self.res
+        endog = res.model.endog
+        freq = np.bincount(endog.astype(int))
+
+        pr = res.predict(which="prob")
+        pr2 = sm.distributions.genpoisson_p.pmf(
+            np.arange(6)[:, None], res.predict(), res.params[-1], 1
+        ).T
+        assert_allclose(pr, pr2, rtol=1e-10, atol=1e-10)
+
+        expected = pr.sum(0)
+        # add expected obs from right tail to last bin
+        expected[-1] += pr.shape[0] - expected.sum()
+        # scipy requires observed and expected add to the same at rtol=1e-8
+        assert_allclose(freq.sum(), expected.sum(), rtol=1e-13)
+
+        from scipy import stats
+
+        chi2 = stats.chisquare(freq, expected)
+        # numbers are regression test, we should not reject
+        assert_allclose(chi2[:], (0.5511787456691261, 0.9901293016678583), rtol=0.01)
+
+    def test_jac(self):
+        check_jac(self, res=self.res)
+
+    def test_distr(self):
+        check_distr(self.res)
+
+
+class TestNegativeBinomialPNB2Newton(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        mod = NegativeBinomialP(data.endog, exog, p=2)
+        cls.res1 = mod.fit(method="newton", disp=0)
+        res2 = RandHIE.negativebinomial_nb2_bfgs
+        cls.res2 = res2
+
+    # NOTE: The bse is much closer precitions to stata
+    def test_bse(self):
+        assert_allclose(self.res1.bse, self.res2.bse, atol=1e-3, rtol=1e-3)
+
+    def test_params(self):
+        assert_allclose(self.res1.params, self.res2.params, atol=1e-7)
+
+    def test_alpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_allclose(self.res1.lnalpha, self.res2.lnalpha)
+        assert_allclose(self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, atol=1e-7)
+
+    def test_conf_int(self):
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, atol=1e-3, rtol=1e-3)
+
+    def test_zstat(self):  # Low precision because Z vs. t
+        assert_allclose(self.res1.pvalues[:-1], self.res2.pvalues, atol=5e-3, rtol=5e-3)
+
+    def test_fittedvalues(self):
+        assert_allclose(self.res1.fittedvalues[:10], self.res2.fittedvalues[:10])
+
+    def test_predict(self):
+        assert_allclose(self.res1.predict()[:10], np.exp(self.res2.fittedvalues[:10]))
+
+    def test_predict_xb(self):
+        assert_allclose(
+            self.res1.predict(which="linear")[:10], self.res2.fittedvalues[:10]
+        )
+
+
+class TestNegativeBinomialPNB1Newton(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        mod = NegativeBinomialP(data.endog, exog, p=1)
+        cls.res1 = mod.fit(method="newton", maxiter=100, disp=0)
+        res2 = RandHIE.negativebinomial_nb1_bfgs
+        cls.res2 = res2
+
+    def test_zstat(self):
+        assert_allclose(self.res1.tvalues, self.res2.z, atol=5e-3, rtol=5e-3)
+
+    def test_lnalpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_allclose(self.res1.lnalpha, self.res2.lnalpha)
+        assert_allclose(self.res1.lnalpha_std_err, self.res2.lnalpha_std_err)
+
+    def test_params(self):
+        assert_allclose(self.res1.params, self.res2.params)
+
+    def test_conf_int(self):
+        # the bse for alpha is not high precision from the hessian
+        # approximation
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, atol=1e-3, rtol=1e-3)
+
+    def test_predict(self):
+        assert_allclose(
+            self.res1.predict()[:10],
+            np.exp(self.res2.fittedvalues[:10]),
+            atol=1e-3,
+            rtol=1e-3,
+        )
+
+    def test_predict_xb(self):
+        assert_allclose(
+            self.res1.predict(which="linear")[:10],
+            self.res2.fittedvalues[:10],
+            atol=1e-3,
+            rtol=1e-3,
+        )
+
+
+class TestNegativeBinomialPNB2BFGS(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = NegativeBinomialP(data.endog, exog, p=2).fit(
+            method="bfgs", disp=0, maxiter=1000
+        )
+        res2 = RandHIE.negativebinomial_nb2_bfgs
+        cls.res2 = res2
+
+    # NOTE: The bse is much closer precitions to stata
+    def test_bse(self):
+        assert_allclose(self.res1.bse, self.res2.bse, atol=1e-3, rtol=1e-3)
+
+    def test_params(self):
+        assert_allclose(self.res1.params, self.res2.params, atol=1e-3, rtol=1e-3)
+
+    def test_alpha(self):
+        assert isinstance(self.res1.bse, np.ndarray)  # attaches alpha_std_err
+        assert_allclose(self.res1.lnalpha, self.res2.lnalpha, atol=1e-5, rtol=1e-5)
+        assert_allclose(
+            self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, atol=1e-5, rtol=1e-5
+        )
+
+    def test_conf_int(self):
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, atol=1e-3, rtol=1e-3)
+
+    def test_zstat(self):  # Low precision because Z vs. t
+        assert_allclose(self.res1.pvalues[:-1], self.res2.pvalues, atol=5e-3, rtol=5e-3)
+
+    def test_fittedvalues(self):
+        assert_allclose(
+            self.res1.fittedvalues[:10],
+            self.res2.fittedvalues[:10],
+            atol=1e-4,
+            rtol=1e-4,
+        )
+
+    def test_predict(self):
+        assert_allclose(
+            self.res1.predict()[:10],
+            np.exp(self.res2.fittedvalues[:10]),
+            atol=1e-3,
+            rtol=1e-3,
+        )
+
+    def test_predict_xb(self):
+        assert_allclose(
+            self.res1.predict(which="linear")[:10],
+            self.res2.fittedvalues[:10],
+            atol=1e-3,
+            rtol=1e-3,
+        )
+
+
+class TestNegativeBinomialPNB1BFGS(CheckNegBinMixin, CheckModelResults):
+
+    @classmethod
+    def setup_class(cls):
+        data = load_randhie()
+        exog = sm.add_constant(data.exog, prepend=False)
+        cls.res1 = NegativeBinomialP(data.endog, exog, p=1).fit(
+            method="bfgs", maxiter=100, disp=0
+        )
+        res2 = RandHIE.negativebinomial_nb1_bfgs
+        cls.res2 = res2
+
+    def test_bse(self):
+        assert_allclose(self.res1.bse, self.res2.bse, atol=5e-3, rtol=5e-3)
+
+    def test_aic(self):
+        assert_allclose(self.res1.aic, self.res2.aic, atol=0.5, rtol=0.5)
+
+    def test_bic(self):
+        assert_allclose(self.res1.bic, self.res2.bic, atol=0.5, rtol=0.5)
+
+    def test_llf(self):
+        assert_allclose(self.res1.llf, self.res2.llf, atol=1e-3, rtol=1e-3)
+
+    def test_llr(self):
+        assert_allclose(self.res1.llf, self.res2.llf, atol=1e-3, rtol=1e-3)
+
+    def test_zstat(self):
+        assert_allclose(self.res1.tvalues, self.res2.z, atol=0.5, rtol=0.5)
+
+    def test_lnalpha(self):
+        assert_allclose(self.res1.lnalpha, self.res2.lnalpha, atol=1e-3, rtol=1e-3)
+        assert_allclose(
+            self.res1.lnalpha_std_err, self.res2.lnalpha_std_err, atol=1e-3, rtol=1e-3
+        )
+
+    def test_params(self):
+        assert_allclose(self.res1.params, self.res2.params, atol=5e-2, rtol=5e-2)
+
+    def test_conf_int(self):
+        # the bse for alpha is not high precision from the hessian
+        # approximation
+        assert_allclose(self.res1.conf_int(), self.res2.conf_int, atol=5e-2, rtol=5e-2)
+
+    def test_predict(self):
+        assert_allclose(
+            self.res1.predict()[:10],
+            np.exp(self.res2.fittedvalues[:10]),
+            atol=5e-3,
+            rtol=5e-3,
+        )
+
+    def test_predict_xb(self):
+        assert_allclose(
+            self.res1.predict(which="linear")[:10],
+            self.res2.fittedvalues[:10],
+            atol=5e-3,
+            rtol=5e-3,
+        )
+
+    def test_init_kwds(self):
+        kwds = self.res1.model._get_init_kwds()
+        assert_("p" in kwds)
+        assert_equal(kwds["p"], 1)
+
+
+class TestNegativeBinomialPL1Compatability(CheckL1Compatability):
+    @classmethod
+    def setup_class(cls):
+        cls.kvars = 10  # Number of variables
+        cls.m = 7  # Number of unregularized parameters
+        rand_data = load_randhie()
+        rand_data.endog = np.asarray(rand_data.endog)
+        rand_data.exog = np.asarray(rand_data.exog, dtype=float)
+        rand_exog = rand_data.exog.view(float).reshape(len(rand_data.exog), -1)
+        rand_exog_st = (rand_exog - rand_exog.mean(0)) / rand_exog.std(0)
+        rand_exog = sm.add_constant(rand_exog_st, prepend=True)
+        # Drop some columns and do an unregularized fit
+        exog_no_PSI = rand_exog[:, : cls.m]
+        mod_unreg = sm.NegativeBinomialP(rand_data.endog, exog_no_PSI)
+        cls.res_unreg = mod_unreg.fit(method="newton", disp=0)
+        # Do a regularized fit with alpha, effectively dropping the last column
+        alpha = 10 * len(rand_data.endog) * np.ones(cls.kvars + 1)
+        alpha[: cls.m] = 0
+        alpha[-1] = 0  # do not penalize alpha
+
+        mod_reg = sm.NegativeBinomialP(rand_data.endog, rand_exog)
+        cls.res_reg = mod_reg.fit_regularized(
+            method="l1",
+            alpha=alpha,
+            disp=False,
+            acc=1e-10,
+            maxiter=2000,
+            trim_mode="auto",
+        )
+        cls.k_extra = 1  # 1 extra parameter in nb2
+
+
+class TestNegativeBinomialPPredictProb:
+
+    def test_predict_prob_p1(self):
+        expected_params = [1, -0.5]
+        rs = np.random.RandomState(1234)
+        nobs = 200
+        exog = np.ones((nobs, 2))
+        exog[: nobs // 2, 1] = 2
+        mu_true = np.exp(exog.dot(expected_params))
+        alpha = 0.05
+        size = 1.0 / alpha * mu_true
+        prob = size / (size + mu_true)
+        endog = nbinom.rvs(size, prob, size=len(mu_true), random_state=rs)
+
+        res = sm.NegativeBinomialP(endog, exog).fit(disp=0)
+
+        mu = res.predict()
+        size = 1.0 / alpha * mu
+        prob = size / (size + mu)
+
+        probs = res.predict(which="prob")
+        assert_allclose(
+            probs, nbinom.pmf(np.arange(8)[:, None], size, prob).T, atol=1e-2, rtol=1e-2
+        )
+
+        probs_ex = res.predict(exog=exog[[0, -1]], which="prob")
+        assert_allclose(probs_ex, probs[[0, -1]], rtol=1e-10, atol=1e-15)
+
+    def test_predict_prob_p2(self):
+        expected_params = [1, -0.5]
+        rs = np.random.RandomState(1234)
+        nobs = 200
+        exog = np.ones((nobs, 2))
+        exog[: nobs // 2, 1] = 2
+        mu_true = np.exp(exog.dot(expected_params))
+        alpha = 0.05
+        size = 1.0 / alpha
+        prob = size / (size + mu_true)
+        endog = nbinom.rvs(size, prob, size=len(mu_true), random_state=rs)
+
+        res = sm.NegativeBinomialP(endog, exog, p=2).fit(disp=0)
+
+        mu = res.predict()
+        size = 1.0 / alpha
+        prob = size / (size + mu)
+
+        assert_allclose(
+            res.predict(which="prob"),
+            nbinom.pmf(np.arange(8)[:, None], size, prob).T,
+            atol=1e-2,
+            rtol=1e-2,
+        )
+
+
+class CheckNull:
+
+    @classmethod
+    def _get_data(cls):
+        x = np.array([20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0])
+        nobs = len(x)
+        exog = np.column_stack((np.ones(nobs), x))
+        endog = np.array([469, 5516, 6854, 6837, 5952, 4066, 3242])
+        return endog, exog
+
+    def test_llnull(self):
+        # the fit can fail to converge for the models with a flat likelihood
+        with warns_or_none(ConvergenceWarning, match="Maximum Likelihood optim"):
+            res = self.model.fit(start_params=self.start_params, disp=0)
+        res._results._attach_nullmodel = True
+        llf0 = res.llnull
+        res_null0 = res.res_null
+        assert_allclose(llf0, res_null0.llf, rtol=1e-6)
+
+        res_null1 = self.res_null
+        assert_allclose(llf0, res_null1.llf, rtol=1e-6)
+        # Note default convergence tolerance does not get lower rtol
+        # from different starting values (using bfgs)
+        assert_allclose(res_null0.params, res_null1.params, rtol=5e-5)
+
+
+class TestPoissonNull(CheckNull):
+
+    @classmethod
+    def setup_class(cls):
+        endog, exog = cls._get_data()
+        cls.model = Poisson(endog, exog)
+        cls.res_null = Poisson(endog, exog[:, 0]).fit(start_params=[8.5], disp=0)
+        # use start params to avoid warnings
+        cls.start_params = [8.5, 0]
+
+
+class TestNegativeBinomialNB1Null(CheckNull):
+
+    @classmethod
+    def setup_class(cls):
+        endog, exog = cls._get_data()
+        cls.model = NegativeBinomial(endog, exog, loglike_method="nb1")
+        cls.model_null = NegativeBinomial(endog, exog[:, 0], loglike_method="nb1")
+        # bfgs can fail to converge in the flat likelihood of the null model
+        with warns_or_none(ConvergenceWarning, match="Maximum Likelihood optim"):
+            cls.res_null = cls.model_null.fit(
+                start_params=[8, 1000], method="bfgs", gtol=1e-08, maxiter=300, disp=0
+            )
+        # for convergence with bfgs, I needed to round down alpha start_params
+        cls.start_params = np.array([7.730452, 2.01633068e-02, 1763.0])
+
+
+class TestNegativeBinomialNB2Null(CheckNull):
+
+    @classmethod
+    def setup_class(cls):
+        endog, exog = cls._get_data()
+        cls.model = NegativeBinomial(endog, exog, loglike_method="nb2")
+        cls.model_null = NegativeBinomial(endog, exog[:, 0], loglike_method="nb2")
+        cls.res_null = cls.model_null.fit(
+            start_params=[8, 0.5], method="bfgs", gtol=1e-06, maxiter=300, disp=0
+        )
+        cls.start_params = np.array([8.07216448, 0.01087238, 0.44024134])
+
+
+class TestNegativeBinomialNBP2Null(CheckNull):
+
+    @classmethod
+    def setup_class(cls):
+        endog, exog = cls._get_data()
+        cls.model = NegativeBinomialP(endog, exog, p=2)
+        cls.model_null = NegativeBinomialP(endog, exog[:, 0], p=2)
+        cls.res_null = cls.model_null.fit(
+            start_params=[8, 1], method="bfgs", gtol=1e-06, maxiter=300, disp=0
+        )
+        cls.start_params = np.array([8.07216448, 0.01087238, 0.44024134])
+
+    def test_start_null(self):
+        endog, exog = self.model.endog, self.model.exog
+        model_nb2 = NegativeBinomial(endog, exog, loglike_method="nb2")
+        sp1 = model_nb2._get_start_params_null()
+        sp0 = self.model._get_start_params_null()
+        assert_allclose(sp0, sp1, rtol=1e-12)
+
+
+class TestNegativeBinomialNBP1Null(CheckNull):
+
+    @classmethod
+    def setup_class(cls):
+        endog, exog = cls._get_data()
+        cls.model = NegativeBinomialP(endog, exog, p=1.0)
+        cls.model_null = NegativeBinomialP(endog, exog[:, 0], p=1)
+        # bfgs can fail to converge in the flat likelihood of the null model
+        with warns_or_none(ConvergenceWarning, match="Maximum Likelihood optim"):
+            cls.res_null = cls.model_null.fit(
+                start_params=[8, 1], method="bfgs", gtol=1e-06, maxiter=300, disp=0
+            )
+        cls.start_params = np.array([7.730452, 2.01633068e-02, 1763.0])
+
+    def test_start_null(self):
+        endog, exog = self.model.endog, self.model.exog
+        model_nb2 = NegativeBinomial(endog, exog, loglike_method="nb1")
+        sp1 = model_nb2._get_start_params_null()
+        sp0 = self.model._get_start_params_null()
+        assert_allclose(sp0, sp1, rtol=1e-12)
+
+
+class TestGeneralizedPoissonNull(CheckNull):
+
+    @classmethod
+    def setup_class(cls):
+        endog, exog = cls._get_data()
+        cls.model = GeneralizedPoisson(endog, exog, p=1.5)
+        cls.model_null = GeneralizedPoisson(endog, exog[:, 0], p=1.5)
+        # bfgs can fail to converge in the flat likelihood of the null model
+        with warns_or_none(ConvergenceWarning, match="Maximum Likelihood optim"):
+            cls.res_null = cls.model_null.fit(
+                start_params=[8.4, 1], method="bfgs", gtol=1e-08, maxiter=300, disp=0
+            )
+        cls.start_params = np.array([6.91127148, 0.04501334, 0.88393736])
+
+
+def test_null_options():
+    # this is a "nice" case because we only check that options are used
+    # correctly
+    rs = np.random.RandomState(332723492)
+    nobs = 10
+    exog = np.ones((20, 2))
+    exog[: nobs // 2, 1] = 0
+    mu = np.exp(exog.sum(1))
+    endog = rs.poisson(mu)
+    res = Poisson(endog, exog).fit(start_params=np.log([1, 1]), disp=0)
+    llnull0 = res.llnull
+    assert_(hasattr(res, "res_llnull") is False)
+    res.set_null_options(attach_results=True)
+    # default optimization
+    lln = res.llnull  # access to trigger computation
+    assert_allclose(
+        res.res_null.mle_settings["start_params"], np.log(endog.mean()), rtol=1e-10
+    )
+    assert_equal(res.res_null.mle_settings["optimizer"], "bfgs")
+    assert_allclose(lln, llnull0)
+
+    res.set_null_options(attach_results=True, start_params=[0.5], method="nm")
+    lln = res.llnull  # access to trigger computation
+    assert_allclose(res.res_null.mle_settings["start_params"], [0.5], rtol=1e-10)
+    assert_equal(res.res_null.mle_settings["optimizer"], "nm")
+
+    res.summary()  # call to fill cache
+    assert_("prsquared" in res._cache)
+    assert_equal(res._cache["llnull"], lln)
+
+    assert_("prsquared" in res._cache)
+    assert_equal(res._cache["llnull"], lln)
+
+    # check setting cache
+    res.set_null_options(llnull=999)
+    assert_("prsquared" not in res._cache)
+    assert_equal(res._cache["llnull"], 999)
+
+
+def test_optim_kwds_prelim():
+    # test that fit options for preliminary fit is correctly transmitted
+
+    cur_dir = Path(__file__).resolve().parent
+    filepath = Path(cur_dir).joinpath("results", "sm3533.csv")
+    df = pd.read_csv(filepath)
+
+    features = ["pp"]
+    X = (df[features] - df[features].mean()) / df[features].std()
+    y = df["num"].values
+    exog = sm.add_constant(X[features].copy())
+    # offset=np.log(df['population'].values + 1)
+    # offset currently not used
+    offset = None
+
+    # we use "nm", "bfgs" does not work for Poisson/exp with older scipy
+    optim_kwds_prelim = dict(method="nm", maxiter=5000)
+    model = Poisson(y, exog, offset=offset)
+    res_poi = model.fit(disp=0, **optim_kwds_prelim)
+
+    model = NegativeBinomial(y, exog, offset=offset)
+    res = model.fit(disp=0, optim_kwds_prelim=optim_kwds_prelim)
+
+    assert_allclose(res.mle_settings["start_params"][:-1], res_poi.params, rtol=1e-4)
+    assert_equal(res.mle_settings["optim_kwds_prelim"], optim_kwds_prelim)
+    assert_allclose(res.predict().mean(), y.mean(), rtol=0.1)
+
+    # NBP22 and GPP p=1.5 also fail on older scipy with bfgs, use nm instead
+    optim_kwds_prelim = dict(method="nm", maxiter=5000)
+    model = NegativeBinomialP(y, exog, offset=offset, p=2)
+    res = model.fit(disp=0, optim_kwds_prelim=optim_kwds_prelim)
+
+    assert_allclose(res.mle_settings["start_params"][:-1], res_poi.params, rtol=1e-4)
+    assert_equal(res.mle_settings["optim_kwds_prelim"], optim_kwds_prelim)
+    assert_allclose(res.predict().mean(), y.mean(), rtol=0.1)
+
+    # GPP with p=1.5 converges correctly,
+    # GPP fails when p=2 even with good start_params
+    model = GeneralizedPoisson(y, exog, offset=offset, p=1.5)
+    res = model.fit(disp=0, maxiter=200, optim_kwds_prelim=optim_kwds_prelim)
+
+    assert_allclose(res.mle_settings["start_params"][:-1], res_poi.params, rtol=1e-4)
+    assert_equal(res.mle_settings["optim_kwds_prelim"], optim_kwds_prelim)
+    # rough check that convergence makes sense
+    assert_allclose(res.predict().mean(), y.mean(), rtol=0.1)
+
+
+@pytest.mark.parametrize("p", [0.5, 1, 1.2, 1.5, 1.8, 2, 2.5, 3])
+def test_negbinp_hessian_numdiff(p):
+    # the cross derivative of params and alpha was only correct for p=1, 2
+    from statsmodels.tools.numdiff import approx_hess
+
+    rng = np.random.default_rng(7461)
+    nobs = 500
+    exog = sm.add_constant(0.4 * rng.normal(size=(nobs, 2)))
+    mu = np.exp(exog @ [0.6, 0.3, -0.2])
+    endog = rng.negative_binomial(2, 2 / (2 + mu))
+    offset = 0.3 * rng.normal(size=nobs)
+    model = NegativeBinomialP(endog, exog, offset=offset, p=p)
+    params = np.array([0.5, 0.2, -0.1, 0.6])
+
+    hess = model.hessian(params)
+    hess_num = approx_hess(params, model.loglike)
+    # approx_hess has an error of up to 5e-7 times the largest entry of the
+    # Hessian (measured for these p), while the smallest entries are 4e-4 to
+    # 1e-2 times the largest, so rtol alone is too tight for them: atol is
+    # 1e-5 times the largest entry, a margin of about 20 over the error.
+    assert_allclose(hess, hess_num, rtol=1e-4, atol=1e-5 * np.abs(hess_num).max())
+
+    # the hessian factors are the observation-wise blocks of the hessian
+    hf0, hf1, hf2 = model.hessian_factor(params)
+    assert_allclose((hf0 * exog.T) @ exog, hess[:-1, :-1], rtol=1e-10)
+    assert_allclose(hf1 @ exog, hess[-1, :-1], rtol=1e-10)
+    assert_allclose(hf2.sum(), hess[-1, -1], rtol=1e-10)
+
+
+@pytest.mark.parametrize("p", [1.5, 2.5])
+def test_negbinp_bse_p15(p):
+    # bse is nan for p=2.5 and the newton fit does not converge for p=1.5
+    # if the cross derivative of params and alpha is wrong
+    from statsmodels.tools.numdiff import approx_hess
+
+    rng = np.random.default_rng(7461)
+    nobs = 1000
+    exog = sm.add_constant(0.4 * rng.normal(size=(nobs, 2)))
+    mu = np.exp(exog @ [0.6, 0.3, -0.2])
+    endog = rng.negative_binomial(2, 2 / (2 + mu))
+    model = NegativeBinomialP(endog, exog, p=p)
+    res = model.fit(method="newton", disp=0)
+    assert res.mle_retvals["converged"]
+    hess_num = approx_hess(res.params, model.loglike)
+    bse_num = np.sqrt(np.diag(np.linalg.inv(-hess_num)))
+    assert np.all(np.isfinite(res.bse))
+    assert_allclose(res.bse, bse_num, rtol=1e-5)
+
+
+@pytest.mark.parametrize("loglike_method", ["nb1", "nb2"])
+@pytest.mark.parametrize("state", ["new", "unpickled"])
+def test_negbin_alpha_outside_fit(loglike_method, state):
+    # outside of fit, the last parameter is alpha, not log(alpha), both in a
+    # new model instance and in the model of unpickled results
+    rng = np.random.default_rng(3214)
+    nobs = 200
+    exog = sm.add_constant(rng.normal(size=(nobs, 2)))
+    mu = np.exp(exog @ [0.5, 0.3, -0.2])
+    endog = rng.negative_binomial(2, 2 / (2 + mu))
+    res = NegativeBinomial(endog, exog, loglike_method=loglike_method).fit(disp=0)
+    if state == "new":
+        model = NegativeBinomial(endog, exog, loglike_method=loglike_method)
+    else:
+        # pickled before llf is computed and cached
+        res_unpickled = pickle.loads(pickle.dumps(res))
+        model = res_unpickled.model
+
+    params = res.params
+    alpha = params[-1]
+    mu = np.exp(exog @ params[:-1])
+    if loglike_method == "nb2":
+        size = 1 / alpha
+        model_p = NegativeBinomialP(endog, exog, p=2)
+    else:
+        size = mu / alpha
+        model_p = NegativeBinomialP(endog, exog, p=1)
+    llf_scipy = nbinom.logpmf(endog, size, size / (size + mu)).sum()
+
+    assert_allclose(model.loglike(params), llf_scipy, rtol=1e-12)
+    assert_allclose(model.loglike(params), res.llf, rtol=1e-12)
+    assert_allclose(model.score(params), model_p.score(params), atol=1e-8)
+    assert_allclose(model.hessian(params), model_p.hessian(params), rtol=1e-8)
+    if state == "unpickled":
+        assert_allclose(res_unpickled.llf, llf_scipy, rtol=1e-12)
+        assert_allclose(res_unpickled.aic, res.aic, rtol=1e-12)
+        assert_allclose(res_unpickled.llr, res.llr, rtol=1e-10)
+
+
+def _negbin_alpha_data():
+    rng = np.random.default_rng(3214)
+    nobs = 200
+    exog = sm.add_constant(rng.normal(size=(nobs, 2)))
+    mu = np.exp(exog @ [0.5, 0.3, -0.2])
+    endog = rng.negative_binomial(2, 2 / (2 + mu))
+    return endog, exog
+
+
+@pytest.mark.parametrize("loglike_method", ["nb1", "nb2"])
+@pytest.mark.parametrize("failure", ["callback", "start_params"])
+def test_negbin_alpha_after_failed_fit(loglike_method, failure):
+    # a fit that raises must not leave the model reading log(alpha)
+    endog, exog = _negbin_alpha_data()
+    model = NegativeBinomial(endog, exog, loglike_method=loglike_method)
+    res = model.fit(disp=0)
+    llf = res.llf  # llf is computed from the model, read it before the failure
+
+    def stop(xk):
+        raise RuntimeError("stop the optimizer")
+
+    if failure == "callback":
+        with pytest.raises(RuntimeError, match="stop the optimizer"):
+            model.fit(callback=stop, disp=0)
+    else:
+        # one parameter too few; its last value, a negative coefficient, is
+        # taken for alpha and its log is NaN before the error
+        with np.errstate(invalid="ignore"), pytest.raises(ValueError):
+            model.fit(start_params=res.params[:-1], disp=0)
+    assert_allclose(model.loglike(res.params), llf, rtol=1e-12)
+    # the same instance can be fit again
+    assert_allclose(model.fit(disp=0).params, res.params, rtol=1e-6)
+
+
+@pytest.mark.parametrize("loglike_method", ["nb1", "nb2"])
+def test_negbin_save_load(loglike_method, tmp_path):
+    # llf is computed from the loaded model after load, summary included
+    endog, exog = _negbin_alpha_data()
+    res = NegativeBinomial(endog, exog, loglike_method=loglike_method).fit(disp=0)
+    fname = tmp_path / "negbin.pickle"
+    res.save(fname)
+    res_loaded = sm.load(fname)
+
+    for attr in ("llf", "aic", "bic", "llr", "prsquared"):
+        assert_allclose(getattr(res_loaded, attr), getattr(res, attr), rtol=1e-10)
+    pattern = r"Log-Likelihood:\s+(\S+)"
+    llf_text = re.search(pattern, str(res_loaded.summary())).group(1)
+    assert_allclose(float(llf_text), res.llf, rtol=1e-4)
+
+
+def test_unchanging_degrees_of_freedom():
+    data = load_randhie()
+    # see GH3734
+    warnings.simplefilter("error")
+    model = sm.NegativeBinomial(data.endog, data.exog, loglike_method="nb2")
+    params = np.array(
+        [
+            -0.05654134,
+            -0.21213734,
+            0.08783102,
+            -0.02991825,
+            0.22902315,
+            0.06210253,
+            0.06799444,
+            0.08406794,
+            0.18530092,
+            1.36645186,
+        ]
+    )
+
+    res1 = model.fit(start_params=params, disp=0)
+    assert_equal(res1.df_model, 8)
+
+    reg_params = np.array(
+        [
+            -0.04854,
+            -0.15019404,
+            0.08363671,
+            -0.03032834,
+            0.17592454,
+            0.06440753,
+            0.01584555,
+            0.0,
+            0.0,
+            1.36984628,
+        ]
+    )
+
+    res2 = model.fit_regularized(alpha=100, start_params=reg_params, disp=0)
+    assert_(res2.df_model != 8)
+    # If res2.df_model == res1.df_model, then this test is invalid.
+
+    res3 = model.fit(start_params=params, disp=0)
+    # Test that the call to `fit_regularized` did not
+    # modify model.df_model inplace.
+    assert_equal(res3.df_model, res1.df_model)
+    assert_equal(res3.df_resid, res1.df_resid)
+
+
+def test_mnlogit_float_name():
+    df = pd.DataFrame({"A": [0.0, 1.1, 1.1, 0, 1.1], "B": [0, 1, 0, 1, 1]})
+    with pytest.warns(
+        SpecificationWarning, match="endog contains values are that not int-like"
+    ):
+        result = smf.mnlogit(formula="A ~ B", data=df).fit()
+    summ = result.summary().as_text()
+    assert "A=1.1" in summ
+
+
+def test_cov_confint_pandas():
+    data = sm.datasets.anes96.load_pandas()
+    exog = sm.add_constant(data.exog, prepend=False)
+    res1 = sm.MNLogit(data.endog, exog).fit(method="newton", disp=0)
+    cov = res1.cov_params()
+    ci = res1.conf_int()
+    se = np.sqrt(np.diag(cov))
+    se2 = (ci.iloc[:, 1] - ci.iloc[:, 0]) / (2 * stats.norm.ppf(0.975))
+    assert_allclose(se, se2)
+    assert_index_equal(ci.index, cov.index)
+    assert_index_equal(cov.index, cov.columns)
+    assert isinstance(ci.index, pd.MultiIndex)
+
+
+def test_mlogit_t_test():
+    # GH669, check t_test works in multivariate model
+    data = sm.datasets.anes96.load()
+    exog = sm.add_constant(data.exog, prepend=False)
+    res1 = sm.MNLogit(data.endog, exog).fit(disp=0)
+    r = np.ones(res1.cov_params().shape[0])
+    t1 = res1.t_test(r)
+    f1 = res1.f_test(r)
+
+    exog = sm.add_constant(data.exog, prepend=False)
+    endog, exog = np.asarray(data.endog), np.asarray(exog)
+    res2 = sm.MNLogit(endog, exog).fit(disp=0)
+    t2 = res2.t_test(r)
+    f2 = res2.f_test(r)
+
+    assert_allclose(t1.effect, t2.effect)
+    assert_allclose(f1.statistic, f2.statistic)
+
+    tt = res1.t_test(np.eye(np.size(res2.params)))
+    assert_allclose(tt.tvalue.reshape(6, 6, order="F"), res1.tvalues.to_numpy())
+    tt = res2.t_test(np.eye(np.size(res2.params)))
+    assert_allclose(tt.tvalue.reshape(6, 6, order="F"), res2.tvalues)
+
+    wt = res1.wald_test(np.eye(np.size(res2.params))[0], scalar=True)
+    assert_allclose(wt.pvalue, res1.pvalues.to_numpy()[0, 0])
+
+    tt = res1.t_test("y1_logpopul")
+    wt = res1.wald_test("y1_logpopul", scalar=True)
+    assert_allclose(tt.pvalue, wt.pvalue)
+
+    wt = res1.wald_test("y1_logpopul, y2_logpopul", scalar=True)
+    # regression test
+    assert_allclose(wt.statistic, 5.68660562, rtol=1e-8)
+
+
+def test_mnlogit_resid_response():
+    # GH7096, resid_response raised ValueError because the base class
+    # subtracted the nobs x J predicted probabilities from the 1-dim endog
+    data = load_anes96()
+    exog = sm.add_constant(data.exog, prepend=False)
+    res = MNLogit(data.endog, exog).fit(method="newton", disp=0)
+
+    resid = res.resid_response
+    assert_equal(resid.shape, (res.model.endog.shape[0], res.model.J))
+    assert_allclose(resid, res.model.wendog - res.predict(), rtol=1e-13)
+    # each row is an indicator vector minus a probability vector
+    assert_allclose(resid.sum(1), np.zeros(res.model.endog.shape[0]), atol=1e-10)
+
+    # with two categories this reduces to the binary response residual
+    data = load_spector()
+    exog = sm.add_constant(data.exog, prepend=False)
+    res_mnl = MNLogit(data.endog, exog).fit(method="newton", disp=0)
+    res_logit = Logit(data.endog, exog).fit(method="newton", disp=0)
+    assert_allclose(res_mnl.resid_response[:, 1], res_logit.resid_response, rtol=1e-7)
+    assert_allclose(res_mnl.resid_response[:, 0], -res_logit.resid_response, rtol=1e-7)
+
+
+@pytest.mark.parametrize("kind", ["dummy", "count"])
+def test_mnlogit_margeff_dummy_count(kind):
+    # GH5488, get_margeff with dummy=True or count=True raised a ValueError
+    # in _derivative_predict whenever the number of exog columns K differed
+    # from the number of choices J
+    from statsmodels.tools.numdiff import approx_fprime
+
+    rng = np.random.default_rng(5488)
+    nobs = 500
+    exog = sm.add_constant(
+        np.column_stack(
+            [
+                rng.normal(size=nobs),
+                rng.poisson(2, size=nobs),
+                rng.random(nobs) > 0.5,
+            ]
+        ).astype(float)
+    )
+    endog = rng.integers(0, 3, size=nobs)
+    mod = MNLogit(endog, exog)
+    res = mod.fit(disp=0)
+    assert mod.K != mod.J
+
+    col = 3 if kind == "dummy" else 2
+
+    def effect(params):
+        params = params.reshape(mod.K, mod.J - 1, order="F")
+        exog0, exog1 = exog.copy(), exog.copy()
+        if kind == "dummy":
+            exog0[:, col] = 0
+            exog1[:, col] = 1
+            step = 1
+        else:
+            exog0[:, col] -= 1
+            exog1[:, col] += 1
+            step = 2
+        diff = mod.predict(params, exog1) - mod.predict(params, exog0)
+        return (diff / step).mean(0)
+
+    marg = res.get_margeff(**{kind: True})
+    params = res.params.ravel(order="F")
+    jac = approx_fprime(params, effect, centered=True)
+    se = np.sqrt(np.diag(jac @ res.cov_params() @ jac.T))
+    # margeff excludes the constant column
+    assert_allclose(marg.margeff[col - 1], effect(params), rtol=1e-10)
+    assert_allclose(marg.margeff_se[col - 1], se, rtol=1e-6)
+
+
+@pytest.mark.parametrize("k_choices", [3, 4])
+def test_mnlogit_margeff_dummy_and_count_together(k_choices):
+    # GH5488, dummy=True and count=True in the same call, with K = 5 columns
+    # different from the number of choices J and signal in the data, so that
+    # the marginal effects are not close to zero
+    from statsmodels.tools.numdiff import approx_fprime
+
+    rng = np.random.default_rng(8442 + k_choices)
+    nobs = 1500
+    x = rng.normal(size=nobs)
+    count = rng.poisson(2, size=nobs)
+    dummy1 = rng.random(nobs) > 0.5
+    dummy2 = rng.random(nobs) > 0.7
+    exog = sm.add_constant(np.column_stack([x, count, dummy1, dummy2]).astype(float))
+    beta = rng.normal(scale=0.5, size=(exog.shape[1], k_choices - 1))
+    prob = np.exp(np.column_stack([np.zeros(nobs), exog @ beta]))
+    prob /= prob.sum(1, keepdims=True)
+    endog = (rng.random(nobs)[:, None] > prob.cumsum(1)).sum(1)
+    mod = MNLogit(endog, exog)
+    res = mod.fit(disp=0)
+    assert mod.K != mod.J
+
+    def effects(params):
+        params = params.reshape(mod.K, mod.J - 1, order="F")
+        out = []
+        for col, kind in [(2, "count"), (3, "dummy"), (4, "dummy")]:
+            exog0, exog1 = exog.copy(), exog.copy()
+            if kind == "dummy":
+                exog0[:, col] = 0
+                exog1[:, col] = 1
+                step = 1
+            else:
+                exog0[:, col] -= 1
+                exog1[:, col] += 1
+                step = 2
+            diff = mod.predict(params, exog1) - mod.predict(params, exog0)
+            out.append((diff / step).mean(0))
+        return np.concatenate(out)
+
+    marg = res.get_margeff(dummy=True, count=True)
+    params = res.params.ravel(order="F")
+    expected = effects(params)
+    jac = approx_fprime(params, effects, centered=True)
+    se = np.sqrt(np.diag(jac @ res.cov_params() @ jac.T))
+    # margeff excludes the constant column, rows 1 to 3 are count, dummy1, dummy2
+    assert_allclose(marg.margeff[1:4].ravel(), expected, rtol=1e-8)
+    assert_allclose(marg.margeff_se[1:4].ravel(), se, rtol=1e-5)
+    assert np.abs(expected).max() > 0.01
+
+
+@pytest.mark.parametrize(
+    "k_exog, k_choices",
+    [(2, 3), (2, 4), (3, 3)],
+    ids=["K3-J3", "K3-J4", "K4-J3"],
+)
+@pytest.mark.parametrize("at", ["overall", "all", "mean", "median"])
+@pytest.mark.parametrize("method", ["eyex", "dyex"])
+def test_mnlogit_margeff_elasticity(method, at, k_exog, k_choices):
+    # get_margeff with eyex or dyex raised a broadcasting error in
+    # _derivative_exog, or was incorrect if K = J and at is not "overall".
+    # K is the number of columns of exog with the constant and J is the
+    # number of choices, K = J, K < J and K > J are covered
+    from statsmodels.tools.numdiff import approx_fprime
+
+    rng = np.random.default_rng(1055 + 10 * k_exog + k_choices)
+    nobs = 1000
+    exog = sm.add_constant(rng.uniform(1, 3, size=(nobs, k_exog)))
+    beta = rng.normal(scale=0.5, size=(exog.shape[1], k_choices - 1))
+    prob = np.exp(np.column_stack([np.zeros(nobs), exog @ beta]))
+    prob /= prob.sum(1, keepdims=True)
+    endog = (rng.random(nobs)[:, None] > prob.cumsum(1)).sum(1)
+    mod = MNLogit(endog, exog)
+    res = mod.fit(disp=0)
+    assert mod.K == k_exog + 1
+    assert mod.J == k_choices
+    if at in ("overall", "all"):
+        exog_at = exog
+    elif at == "mean":
+        exog_at = exog.mean(0, keepdims=True)
+    else:
+        exog_at = np.median(exog, axis=0, keepdims=True)
+
+    def effects(params):
+        # complex step derivative of predict with respect to each regressor
+        params = params.reshape(mod.K, mod.J - 1, order="F")
+        pred = mod.predict(params, exog_at)
+        out = []
+        for col in range(1, exog.shape[1]):
+            exog_c = exog_at.astype(complex)
+            exog_c[:, col] += 1e-20j
+            deriv = mod.predict(params, exog_c).imag / 1e-20
+            deriv *= exog_at[:, col : col + 1]
+            if method == "eyex":
+                deriv /= pred
+            out.append(deriv)
+        if at == "all":
+            # one row of elasticities per observation, shape (nobs, K - 1, J)
+            return np.stack(out, axis=1)
+        return np.concatenate([deriv.mean(0) for deriv in out])
+
+    marg = res.get_margeff(at=at, method=method)
+    params = res.params.ravel(order="F")
+    expected = effects(params)
+    if at == "all":
+        # the delta method standard errors are not available for at="all"
+        assert marg.margeff.shape == (nobs, k_exog, k_choices)
+        assert_allclose(marg.margeff, expected, rtol=1e-10)
+        return
+    jac = approx_fprime(params, effects, centered=True)
+    se = np.sqrt(np.diag(jac @ res.cov_params() @ jac.T))
+    assert_allclose(marg.margeff.ravel(), expected, rtol=1e-10)
+    assert_allclose(marg.margeff_se.ravel(), se, rtol=1e-6)
+
+
+def _fit_logit_for_summary():
+    data = load_spector()
+    data.exog = sm.add_constant(data.exog, prepend=False)
+    return Logit(data.endog, data.exog).fit(method="newton", disp=0)
+
+
+def _fit_probit_for_summary():
+    data = load_spector()
+    data.exog = sm.add_constant(data.exog, prepend=False)
+    return Probit(data.endog, data.exog).fit(method="newton", disp=0)
+
+
+def _fit_poisson_for_summary():
+    data = load_randhie()
+    exog = sm.add_constant(data.exog, prepend=False)
+    return Poisson(data.endog, exog).fit(method="newton", disp=0)
+
+
+def _fit_mnlogit_for_summary():
+    data = load_anes96()
+    exog = sm.add_constant(data.exog, prepend=False)
+    return MNLogit(data.endog, exog).fit(method="newton", disp=0)
+
+
+def _fit_negative_binomial_for_summary():
+    data = load_randhie()
+    exog = sm.add_constant(data.exog, prepend=False)
+    return NegativeBinomial(data.endog, exog, "nb2").fit(method="newton", disp=0)
+
+
+def _fit_negative_binomial_p_for_summary():
+    data = load_randhie()
+    exog = sm.add_constant(data.exog, prepend=False)
+    return NegativeBinomialP(data.endog, exog, p=2).fit(method="newton", disp=0)
+
+
+def _fit_generalized_poisson_for_summary():
+    data = load_randhie()
+    data.exog = sm.add_constant(data.exog, prepend=False)
+    return GeneralizedPoisson(data.endog, data.exog, p=2).fit(method="newton", disp=0)
+
+
+@pytest.mark.parametrize(
+    "fit_func",
+    [
+        _fit_logit_for_summary,
+        _fit_probit_for_summary,
+        _fit_poisson_for_summary,
+        _fit_mnlogit_for_summary,
+        _fit_negative_binomial_for_summary,
+        _fit_negative_binomial_p_for_summary,
+        _fit_generalized_poisson_for_summary,
+    ],
+    ids=[
+        "Logit",
+        "Probit",
+        "Poisson",
+        "MNLogit",
+        "NegativeBinomial",
+        "NegativeBinomialP",
+        "GeneralizedPoisson",
+    ],
+)
+def test_summary_after_remove_data(fit_func):
+    # summary() must still work after remove_data() has been called
+    res = fit_func()
+    assert isinstance(res.summary(), Summary)
+    res.remove_data()
+    assert isinstance(res.summary(), Summary)
+
+
+def test_binary_results_info_criteria():
+    # BinaryResults.info_criteria is exported but had no direct test
+    # coverage. With dk_params=0 it must reproduce the aic/bic attributes
+    # exactly, and dk_params must shift the parameter count by exactly that
+    # amount.
+    rng = np.random.default_rng(0)
+    n = 200
+    x = rng.normal(size=(n, 2))
+    exog = sm.add_constant(x)
+    p = 1 / (1 + np.exp(-(exog @ [0.2, 0.8, -0.5])))
+    endog = rng.binomial(1, p)
+
+    res = Logit(endog, exog).fit(disp=0)
+
+    assert_allclose(res.info_criteria("aic"), res.aic)
+    assert_allclose(res.info_criteria("bic"), res.bic)
+    assert_allclose(res.info_criteria("AIC"), res.aic)
+
+    assert_allclose(res.info_criteria("aic", dk_params=2), res.aic + 4)
+
+    nobs = res.df_model + res.df_resid + 1
+    k_params = res.df_model + 1 + 2
+    expected_bic = -2 * res.llf + k_params * np.log(nobs)
+    assert_allclose(res.info_criteria("bic", dk_params=2), expected_bic)
+
+    with pytest.raises(ValueError, match="crit"):
+        res.info_criteria("not-a-real-criterion")
+
+
+def test_im_ratio_nonrobust_and_robust():
+    rng = np.random.RandomState(74125)
+    n = 200
+    exog = sm.add_constant(rng.standard_normal((n, 2)))
+    endog = rng.poisson(np.exp(exog @ [0.2, 0.3, -0.1]))
+
+    res = sm.Poisson(endog, exog).fit(disp=0)
+    hess = res.model.hessian(res.params)
+    score_obs = res.model.score_obs(res.params)
+    cov_score = score_obs.T @ score_obs
+    expected = np.linalg.inv(-hess) @ cov_score
+    assert_allclose(res.im_ratio, expected, rtol=1e-10)
+
+    res_robust = sm.Poisson(endog, exog).fit(disp=0, cov_type="HC0")
+    expected_robust = res_robust.cov_params() @ (-hess)
+    assert_allclose(res_robust.im_ratio, expected_robust, rtol=1e-10)
+
+
+def test_generalized_poisson_score_p_var_prob_nonzero():
+    rng = np.random.RandomState(74123)
+    n = 300
+    exog = sm.add_constant(rng.standard_normal((n, 2)))
+    lin = exog @ [0.5, 0.2, -0.1]
+    endog = rng.poisson(np.exp(lin))
+
+    mod = GeneralizedPoisson(endog, exog, p=2)
+    res = mod.fit(disp=0)
+
+    # _score_p is d(loglike)/dp holding the fitted params fixed, where
+    # "p" here is the parameterization exponent (mod.parameterization =
+    # p_ctor - 1), not one of the fitted params. Check it against a
+    # central finite difference over models built with perturbed p.
+    eps = 1e-6
+    mod_hi = GeneralizedPoisson(endog, exog, p=2 + eps)
+    mod_lo = GeneralizedPoisson(endog, exog, p=2 - eps)
+    numeric = (mod_hi.loglike(res.params) - mod_lo.loglike(res.params)) / (2 * eps)
+    assert_allclose(mod._score_p(res.params), numeric, rtol=1e-4)
+
+    # _var and _prob_nonzero: GP2 closed forms (p=2 -> pm1 = 1 in the
+    # variance formula), cross-checked against direct evaluation.
+    mu = mod.predict(res.params)
+    alpha = res.params[-1]
+    expected_var = mu * (1 + alpha * mu) ** 2
+    assert_allclose(mod._var(mu, res.params), expected_var, rtol=1e-12)
+
+    expected_prob_nz = 1 - np.exp(-mu / (1 + alpha * mu))
+    assert_allclose(mod._prob_nonzero(mu, res.params), expected_prob_nz,
+                    rtol=1e-12)
+    # a genuine probability
+    assert np.all(mod._prob_nonzero(mu, res.params) > 0)
+    assert np.all(mod._prob_nonzero(mu, res.params) < 1)
+
+
+def test_poisson_cdf_pdf_match_scipy():
+    rng = np.random.RandomState(999)
+    n = 50
+    endog = rng.poisson(4, size=n)
+    exog = sm.add_constant(rng.standard_normal((n, 1)))
+    mod = sm.Poisson(endog, exog)
+
+    X = rng.standard_normal(n)
+    lam = np.exp(X)
+    assert_allclose(mod.cdf(X), stats.poisson.cdf(endog, lam), rtol=1e-12)
+    assert_allclose(mod.pdf(X), stats.poisson.pmf(endog, lam), rtol=1e-12)
+
+
+def test_count_model_fit_regularized_direct():
+    # CountModel.fit_regularized is never reached through any of its own
+    # subclasses: Poisson/GeneralizedPoisson/NegativeBinomial(P) each define
+    # their own fit_regularized override that explicitly calls
+    # super(CountModel, self).fit_regularized(...), deliberately skipping
+    # over CountModel's own version. Exercise CountModel.fit_regularized
+    # directly (unbound, called on a Poisson instance) to test it.
+    rng = np.random.default_rng(20230817)
+    nobs = 200
+    exog = np.column_stack(
+        (np.ones(nobs), rng.standard_normal(nobs), rng.standard_normal(nobs))
+    )
+    beta = np.array([0.3, 0.5, -0.4])
+    endog = rng.poisson(np.exp(exog @ beta))
+
+    mod = Poisson(endog, exog)
+    res_unreg = mod.fit(disp=0)
+
+    # alpha=0 (no penalty) should numerically recover the unregularized MLE
+    res_direct = CountModel.fit_regularized(
+        mod, alpha=0, disp=0, trim_mode="off"
+    )
+    assert isinstance(res_direct, L1CountResultsWrapper)
+    assert_allclose(res_direct.params, res_unreg.params, atol=5e-5, rtol=5e-5)
+
+    # CountModel.fit_regularized and Poisson's own fit_regularized override
+    # both delegate to the identical DiscreteModel.fit_regularized call, so
+    # with identical arguments they must return numerically identical
+    # parameters -- only the results-wrapper class differs.
+    res_poisson_reg = mod.fit_regularized(alpha=0, disp=0, trim_mode="off")
+    assert isinstance(res_poisson_reg, L1PoissonResultsWrapper)
+    assert_allclose(res_direct.params, res_poisson_reg.params, atol=0, rtol=0)
+
+    # A large L1 penalty shrinks parameters toward zero.
+    res_big = CountModel.fit_regularized(mod, alpha=25.0, disp=0)
+    assert np.all(np.abs(res_big.params) <= np.abs(res_unreg.params) + 1e-8)
+    assert np.any(np.abs(res_big.params) < np.abs(res_unreg.params) - 1e-3)
+
+
+@pytest.mark.skipif(PYTHON_IMPL_WASM, reason="LinAlgError not raised on WASM")
+def test_cov_params_func_l1_raises_on_nonfinite_hessian():
+    # cov_params_func_l1's LinAlgError guard only ever caught a singular
+    # Hessian: np.linalg.inv does not raise on non-finite input, it
+    # silently returns an all-NaN matrix, so a NaN (or inf) Hessian used to
+    # produce a results object whose every standard error, z-value, p-value
+    # and confidence interval was NaN, with no error raised at all.
+    rng = np.random.default_rng(0)
+    nobs = 50
+    exog = np.column_stack([np.ones(nobs), rng.standard_normal(nobs)])
+    endog = rng.poisson(np.exp(0.5 + 0.3 * exog[:, 1]))
+    mod = Poisson(endog, exog)
+
+    class _NonFiniteHessianModel:
+        # Anything with a .hessian(params) is accepted by
+        # cov_params_func_l1 -- it never touches `self`, only the
+        # `likelihood_model` argument -- so a minimal stand-in is enough to
+        # exercise the guard directly and deterministically, rather than
+        # trying to coax a real optimizer into landing on a NaN Hessian.
+        def hessian(self, params):
+            H = -np.eye(len(params))
+            H[0, 1] = H[1, 0] = np.nan
+            return H
+
+    xopt = np.zeros(2)
+    retvals = {"trimmed": np.array([False, False])}
+    with pytest.raises(np.linalg.LinAlgError, match="non-finite"):
+        mod.cov_params_func_l1(_NonFiniteHessianModel(), xopt, retvals)
+
+    # The pre-existing singular-but-finite path is unaffected by the new
+    # check -- still reaches np.linalg.inv and still raises its own,
+    # differently-worded LinAlgError.
+    class _SingularHessianModel:
+        def hessian(self, params):
+            return -np.ones((len(params), len(params)))
+
+    with pytest.raises(np.linalg.LinAlgError, match="singular"):
+        mod.cov_params_func_l1(_SingularHessianModel(), xopt, retvals)
+
+
+def test_logit_family_is_binomial():
+    rng = np.random.RandomState(998)
+    n = 50
+    exog = sm.add_constant(rng.standard_normal((n, 1)))
+    endog = rng.binomial(1, 0.5, n)
+    mod = Logit(endog, exog)
+    assert isinstance(mod.family, sm.families.Binomial)
+
+
+class TestMNLogitScoreTest:
+    """Tests for MNLogit score_test with exog_extra (GH#9273).
+
+    The score_test variable addition test previously crashed because MNLogit
+    did not implement score_factor or hessian_factor. This test class verifies
+    that the fix works correctly.
+    """
+
+    @classmethod
+    def setup_class(cls):
+        np.random.seed(789)
+        n = 500
+        X = np.random.randn(n, 3)
+        X = sm.add_constant(X)
+        x_extra = np.random.randn(n, 2)
+        X_full = np.column_stack((X, x_extra))
+
+        # Generate y from the restricted model (no effect of extra vars)
+        beta = np.array([[0.5, -0.3], [0.2, 0.1], [-0.1, 0.4], [0.3, -0.2]])
+        linpred = X @ beta
+        pr = np.exp(np.column_stack((np.zeros(n), linpred)))
+        pr = pr / pr.sum(axis=1, keepdims=True)
+        y = np.array([np.random.choice(3, p=p) for p in pr])
+
+        cls.model_drop = sm.MNLogit(y, X)
+        cls.model_full = sm.MNLogit(y, X_full)
+        cls.exog_extra = x_extra
+        cls.nobs = n
+
+    def test_score_test_smoke(self):
+        """score_test with exog_extra should not crash (GH#9273)."""
+        res_drop = self.model_drop.fit(disp=0)
+        test_result = res_drop.score_test(exog_extra=self.exog_extra)
+        assert np.isfinite(test_result.statistic.item())
+        assert 0 <= test_result.pvalue.item() <= 1
+        # 2 extra columns * (J-1=2) equations = 4 constraints
+        assert test_result.k_constraint == 4
+
+    def test_score_test_df(self):
+        """k_constraints should equal k_extra * (J-1)."""
+        res_drop = self.model_drop.fit(disp=0)
+        # Single extra column
+        test_result = res_drop.score_test(exog_extra=self.exog_extra[:, :1])
+        assert test_result.k_constraint == 2
+        # Two extra columns
+        test_result = res_drop.score_test(exog_extra=self.exog_extra)
+        assert test_result.k_constraint == 4
+
+    def test_score_wald_equivalence(self):
+        """Score test should be close to Wald test from the full model."""
+        res_drop = self.model_drop.fit(disp=0)
+        res_full = self.model_full.fit(disp=0)
+
+        test_result = res_drop.score_test(exog_extra=self.exog_extra)
+        lm_stat, lm_pval = test_result
+
+        # Build restriction matrix for Wald test on full model
+        K_full = self.model_full.exog.shape[1]  # 6
+        n_eq = self.model_full.J - 1  # 2
+        k_extra = self.exog_extra.shape[1]  # 2
+        r_matrix = np.zeros((k_extra * n_eq, K_full * n_eq))
+        for eq in range(n_eq):
+            for k in range(k_extra):
+                row = eq * k_extra + k
+                col = eq * K_full + (K_full - k_extra + k)
+                r_matrix[row, col] = 1.0
+
+        wald = res_full.wald_test(r_matrix, scalar=True)
+        wald_stat = float(wald.statistic)
+
+        # Under correct specification, LM and Wald should be close
+        assert_allclose(lm_stat.item(), wald_stat, rtol=0.3)
+
+    def test_score_test_hc0(self):
+        """HC0 robust covariance should work for MNLogit score_test."""
+        res_drop = self.model_drop.fit(disp=0)
+        res = res_drop.score_test(exog_extra=self.exog_extra, cov_type="HC0")
+        assert np.isfinite(res.statistic.item())
+        assert 0 <= res.pvalue.item() <= 1
+        assert res.k_constraint == 4
+
+    def test_score_factor_consistency(self):
+        """score_factor should reproduce score_obs via Kronecker product."""
+        res = self.model_drop.fit(disp=0)
+        params = np.asarray(res.params).ravel("F")
+        model = res.model
+
+        sf = model.score_factor(params)
+        score_obs_from_factor = (
+            sf[:, :, None] * model.exog[:, None, :]
+        ).reshape(self.nobs, -1)
+        score_obs = model.score_obs(params)
+        assert_allclose(score_obs_from_factor, score_obs, rtol=1e-10)
+
+    def test_hessian_factor_consistency(self):
+        """hessian_factor should reproduce hessian via block structure."""
+        res = self.model_drop.fit(disp=0)
+        params = np.asarray(res.params).ravel("F")
+        model = res.model
+
+        hf = model.hessian_factor(params)
+        K = model.K
+        n_eq = model.J - 1
+        hessian_from_factor = np.empty((n_eq * K, n_eq * K))
+        for j in range(n_eq):
+            for ll in range(n_eq):
+                hessian_from_factor[j*K:(j+1)*K, ll*K:(ll+1)*K] = (
+                    (model.exog.T * hf[:, j, ll]) @ model.exog
+                )
+        hessian = model.hessian(params)
+        assert_allclose(hessian_from_factor, hessian, rtol=1e-10)
+
+    @pytest.mark.singleton_randomstate
+    def test_score_test_4_categories(self):
+        """score_test should work with J=4 categories."""
+        np.random.seed(456)
+        n = 300
+        X = np.random.randn(n, 2)
+        X = sm.add_constant(X)
+        y_probs = np.random.dirichlet([1, 1, 1, 1], size=n)
+        y = np.array([np.random.choice(4, p=p) for p in y_probs])
+
+        model = sm.MNLogit(y, X)
+        result = model.fit(disp=0)
+
+        exog_extra = np.random.randn(n, 1)
+        test_result = result.score_test(exog_extra=exog_extra)
+        assert np.isfinite(test_result.statistic.item())
+        assert 0 <= test_result.pvalue.item() <= 1
+        # 1 extra column * (J-1=3) equations = 3 constraints
+        assert test_result.k_constraint == 3
+
+
+def test_logit_loglikeobs_extreme_linpred():
+    # gh-3923: log(cdf(z)) overflowed in exp for large |z|, producing -inf
+    # loglikeobs values and RuntimeWarnings.  The logaddexp-based
+    # computation is stable and agrees with the stable reference.
+    from scipy.special import log_expit
+
+    n = 50
+    z = np.linspace(-1e4, 1e4, n)
+    X = np.column_stack([np.ones(n), z])
+    y = np.ones(n, dtype=int)  # integer endog exercises the asarray path
+    params = np.array([0.0, 1.0])
+
+    model = sm.Logit(y, X)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loglikeobs = model.loglikeobs(params)
+        loglike = model.loglike(params)
+
+    assert np.all(np.isfinite(loglikeobs))
+    assert np.all(np.isfinite(loglike))
+    assert_allclose(loglikeobs, log_expit(z), rtol=1e-14)
+    assert_allclose(loglike, loglikeobs.sum(), rtol=1e-14)
+
+
+def test_probit_loglikeobs_extreme_linpred():
+    # log(clip(cdf(z), eps, 1)) was flat at log(eps) for z below about -8
+    # and log(cdf(z)) underflows to -inf below about -38.  The log_ndtr
+    # based computation is exact and agrees with the stable reference.
+    from scipy import stats
+
+    n = 50
+    z = np.linspace(-1e4, 1e4, n)
+    X = np.column_stack([np.ones(n), z])
+    y = np.ones(n, dtype=int)
+    params = np.array([0.0, 1.0])
+
+    model = sm.Probit(y, X)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loglikeobs = model.loglikeobs(params)
+        loglike = model.loglike(params)
+        score_obs = model.score_obs(params)
+        hessian = model.hessian(params)
+
+    assert np.all(np.isfinite(loglikeobs))
+    assert np.all(np.isfinite(score_obs))
+    assert np.all(np.isfinite(hessian))
+    assert_allclose(loglikeobs, stats.norm.logcdf(z), rtol=1e-14)
+    assert_allclose(loglike, loglikeobs.sum(), rtol=1e-14)
+    # score factor is the inverse Mills ratio phi(z) / Phi(z)
+    mills = np.exp(stats.norm.logpdf(z) - stats.norm.logcdf(z))
+    assert_allclose(score_obs, mills[:, None] * X, rtol=1e-12)
+
+
+def _mnlogit_formula_data(nobs=120):
+    rng = np.random.default_rng(9475)
+    x = rng.normal(size=nobs)
+    code = rng.choice(3, size=nobs, p=[0.3, 0.3, 0.4])
+    code = np.where(rng.uniform(size=nobs) < 0.5, (code + (x > 0)) % 3, code)
+    choice = np.array(["bus", "car", "train"])[code]
+    return pd.DataFrame(
+        {
+            "x": x,
+            "z": rng.normal(size=nobs),
+            "code": code,
+            "choice": choice,
+            "ordered": pd.Categorical(choice, categories=["train", "car", "bus"]),
+            "flag": choice == "car",
+        }
+    )
+
+
+@pytest.mark.filterwarnings(
+    "ignore::statsmodels.tools.sm_exceptions.SpecificationWarning"
+)
+@pytest.mark.parametrize(
+    "lhs, get_endog, endog_name, names",
+    [
+        (
+            "choice",
+            lambda d: d["choice"],
+            "choice",
+            {0: "bus", 1: "car", 2: "train"},
+        ),
+        (
+            "ordered",
+            lambda d: d["ordered"],
+            "ordered",
+            {0: "train", 1: "car", 2: "bus"},
+        ),
+        ("C(code)", lambda d: d["code"], "C(code)", {0: "0", 1: "1", 2: "2"}),
+        (
+            "C(code, levels=[2, 0, 1])",
+            lambda d: pd.Series(
+                pd.Categorical(d["code"], categories=[2, 0, 1]), name="code"
+            ),
+            "C(code, levels=[2, 0, 1])",
+            {0: "2", 1: "0", 2: "1"},
+        ),
+        ("flag", lambda d: d["flag"], "flag", None),
+    ],
+)
+def test_mnlogit_formula_categorical_endog(lhs, get_endog, endog_name, names):
+    # GH#9475: the formula engine expands a str, bool or categorical response
+    # into one indicator column per category, and this was rejected
+    data = _mnlogit_formula_data()
+    res = MNLogit.from_formula(f"{lhs} ~ x + z", data).fit(disp=0)
+    mod = res.model
+    assert mod.endog_names == endog_name
+    if names is not None:
+        # the labels of the categories, not those of the columns of the design
+        assert mod.names == names
+        summ = res.summary().as_text()
+        assert f"{endog_name}={names[1]}" in summ
+        assert f"{endog_name}={names[2]}" in summ
+
+    # same as the array API with the response as endog
+    exog = pd.DataFrame({"Intercept": 1.0, "x": data["x"], "z": data["z"]})
+    expected = MNLogit(get_endog(data), exog).fit(disp=0)
+    assert mod.J == expected.model.J
+    assert_equal(mod.wendog, expected.model.wendog)
+    assert_allclose(res.params.to_numpy(), expected.params.to_numpy(), rtol=1e-8)
+    assert_allclose(res.bse.to_numpy(), expected.bse.to_numpy(), rtol=1e-6)
+    assert_allclose(res.llf, expected.llf, rtol=1e-10)
+    assert_equal(res.params.index.to_numpy(), expected.params.index.to_numpy())
+    if names is not None:
+        assert_equal(mod.names, expected.model.names)
+        assert_equal(
+            res.cov_params().columns.to_numpy(),
+            expected.cov_params().columns.to_numpy(),
+        )
+        newdata = data.iloc[:5]
+        assert_allclose(
+            res.predict(newdata), expected.predict(exog.iloc[:5]), rtol=1e-8
+        )
+
+
+@pytest.mark.filterwarnings(
+    "ignore::statsmodels.tools.sm_exceptions.SpecificationWarning"
+)
+def test_mnlogit_formula_categorical_endog_missing():
+    data = _mnlogit_formula_data()
+    data["choice"] = data["choice"].astype(object)
+    data.loc[3, "choice"] = None
+    data.loc[7, "x"] = np.nan
+    res = MNLogit.from_formula("choice ~ x", data).fit(disp=0)
+    assert res.nobs == data.shape[0] - 2
+    assert res.model.endog_names == "choice"
+
+    keep = data.drop(index=[3, 7])
+    exog = pd.DataFrame({"Intercept": 1.0, "x": keep["x"]})
+    expected = MNLogit(keep["choice"], exog).fit(disp=0)
+    assert_allclose(res.params.to_numpy(), expected.params.to_numpy(), rtol=1e-8)
+    assert_equal(res.model.names, expected.model.names)
+
+
+@pytest.mark.parametrize(
+    "lhs",
+    [
+        "x + z",  # two numeric columns
+        "choice + z",  # a categorical and a numeric column
+        "C(code) + choice",  # two categorical variables
+        "choice:ordered",  # an interaction of two categorical variables
+        "choice:z",  # a categorical interacted with a numeric variable
+    ],
+)
+def test_mnlogit_formula_multiple_column_endog_raises(lhs):
+    # only a single categorical variable can be expanded to the categories
+    data = _mnlogit_formula_data()
+    with pytest.raises(ValueError, match=r"multiple columns.*single categorical"):
+        MNLogit.from_formula(f"{lhs} ~ x", data)
+
+
+def test_probit_extreme_observation_fit():
+    # One extreme, misclassified observation drives q * XB to -60 at
+    # reasonable params.  The clipped loglike and score were far from the
+    # exact values there, the unclipped hessian was nan, and bfgs stopped
+    # at a spurious optimum with nan standard errors.
+    from scipy import optimize, stats
+
+    from statsmodels.tools.numdiff import approx_fprime_cs, approx_hess
+
+    rng = np.random.default_rng(1)
+    n = 300
+    x = rng.standard_normal(n)
+    y = (1.5 * x + rng.standard_normal(n) > 0).astype(int)
+    x = np.append(x, 40.0)
+    y = np.append(y, 0)
+    X = np.column_stack([np.ones(n + 1), x])
+    q = 2 * y - 1
+    model = sm.Probit(y, X)
+
+    params = np.array([0.0, 1.5])
+    z = q * (X @ params)
+    assert z.min() < -50
+    assert_allclose(model.loglike(params), stats.norm.logcdf(z).sum(), rtol=1e-12)
+    mills = np.exp(stats.norm.logpdf(z) - stats.norm.logcdf(z))
+    assert_allclose(model.score(params), X.T @ (q * mills), rtol=1e-12)
+    assert_allclose(model.score(params), approx_fprime_cs(params, model.loglike), rtol=1e-8)
+    assert_allclose(model.hessian(params), approx_hess(params, model.loglike), rtol=1e-4)
+
+    # both optimizers agree with a direct minimization of the exact loglike
+    ref = optimize.minimize(
+        lambda b: -stats.norm.logcdf(q * (X @ b)).sum(), params, method="BFGS"
+    )
+    for method in ["newton", "bfgs"]:
+        res = model.fit(method=method, disp=0, maxiter=200)
+        assert res.mle_retvals["converged"]
+        assert_allclose(res.params, ref.x, rtol=1e-4)
+        assert_allclose(res.llf, -ref.fun, rtol=1e-8)
+        assert np.all(np.isfinite(res.bse))
+
+
+@pytest.mark.parametrize(
+    "model_class",
+    [
+        Poisson,
+        NegativeBinomial,
+        NegativeBinomialP,
+        GeneralizedPoisson,
+        ZeroInflatedPoisson,
+        ZeroInflatedNegativeBinomialP,
+        TruncatedLFPoisson,
+    ],
+)
+def test_use_t_honored_nonrobust(model_class):
+    # regression test for GH#10307: fit(use_t=True) was silently ignored
+    # under the default (nonrobust) covariance, while robust cov_types
+    # honored it. The requested Student-t inference must be preserved.
+    # Poisson was not affected.
+    rng = np.random.default_rng(0)
+    n = 400
+    x = rng.standard_normal(n)
+    exog = np.column_stack([np.ones(n), x])
+    mu = np.exp(0.5 + 0.3 * x)
+    # overdispersed counts with extra zeros, zeros are dropped for truncation
+    endog = rng.negative_binomial(2, 2 / (2 + mu))
+    endog = np.where(rng.uniform(size=n) < 0.3, 0, endog)
+    if model_class is TruncatedLFPoisson:
+        exog, endog = exog[endog > 0], endog[endog > 0]
+
+    res = model_class(endog, exog).fit(disp=0, use_t=True)
+    assert res.cov_type == "nonrobust"
+    assert res.use_t is True
+    tvalues = res.params / res.bse
+    assert_allclose(res.tvalues, tvalues)
+    assert_allclose(
+        res.pvalues, 2 * stats.t.sf(np.abs(tvalues), res.df_resid), rtol=1e-8
+    )
+    crit = stats.t.ppf(0.975, res.df_resid)
+    ci = np.column_stack([res.params - crit * res.bse, res.params + crit * res.bse])
+    assert_allclose(res.conf_int(), ci)
+
+    # the default and an explicit use_t=False are still normal based
+    for kwds in [{}, {"use_t": False}]:
+        res_z = model_class(endog, exog).fit(disp=0, **kwds)
+        assert res_z.use_t is False
+        assert_allclose(res_z.params, res.params)
+        assert_allclose(
+            res_z.pvalues, 2 * stats.norm.sf(np.abs(res_z.tvalues)), rtol=1e-8
+        )
+
+
+def test_binary_model_offset_length_mismatch():
+    # Logit/Probit used to leak a bare numpy broadcast error at fit time
+    # for a mismatched offset; CountModel already rejects it up front
+    rs = np.random.RandomState(12345)
+    endog = (rs.standard_normal(40) > 0).astype(int)
+    exog = np.column_stack([np.ones(40), rs.standard_normal((40, 2))])
+    with pytest.raises(ValueError, match="offset is not the same length as endog"):
+        Logit(endog, exog, offset=np.ones(10))
+    with pytest.raises(ValueError, match="offset is not the same length as endog"):
+        Probit(endog, exog, offset=np.ones(10))
+    # a correctly sized offset still fits
+    res = Logit(endog, exog, offset=np.zeros(40)).fit(disp=0)
+    assert res.params.shape == (3,)
+
+
+def _binary_offset_data():
+    rs = np.random.RandomState(8264)
+    nobs = 60
+    exog = np.column_stack([np.ones(nobs), rs.standard_normal((nobs, 2))])
+    endog = (rs.standard_normal(nobs) + exog[:, 1] > 0).astype(float)
+    offset = 0.1 * rs.standard_normal(nobs)
+    return endog, exog, offset
+
+
+@pytest.mark.parametrize("model", [Logit, Probit])
+def test_binary_model_offset_missing_drop(model):
+    # The missing value handling drops the same rows from endog, exog and
+    # offset, and the offset passed in has the length of the data before the
+    # rows were dropped. The length check compared the argument with the
+    # reduced endog and rejected such a model.
+    endog, exog, offset = _binary_offset_data()
+    nobs = endog.shape[0]
+    exog_nan = exog.copy()
+    exog_nan[[5, 17], 1] = np.nan
+    keep = np.ones(nobs, dtype=bool)
+    keep[[5, 17]] = False
+    expected = model(endog[keep], exog[keep], offset=offset[keep]).fit(disp=0)
+
+    mod = model(endog, exog_nan, offset=offset, missing="drop")
+    assert mod.endog.shape[0] == nobs - 2
+    assert mod.offset.shape[0] == nobs - 2
+    res = mod.fit(disp=0)
+    assert_allclose(res.params, expected.params, rtol=1e-8)
+    assert_allclose(res.llf, expected.llf, rtol=1e-10)
+
+    # the same with pandas objects
+    res_pd = model(
+        pd.Series(endog), pd.DataFrame(exog_nan), offset=pd.Series(offset), missing="drop"
+    ).fit(disp=0)
+    assert_allclose(res_pd.params.to_numpy(), expected.params, rtol=1e-8)
+
+    # a missing value in the offset itself drops the row
+    offset_nan = offset.copy()
+    offset_nan[[5, 17]] = np.nan
+    res_off = model(endog, exog, offset=offset_nan, missing="drop").fit(disp=0)
+    assert_allclose(res_off.params, expected.params, rtol=1e-8)
+
+
+@pytest.mark.parametrize("model", [Logit, Probit])
+def test_binary_model_offset_formula_missing(model):
+    # formula models drop rows with missing values by default
+    endog, exog, offset = _binary_offset_data()
+    df = pd.DataFrame({"y": endog, "a": exog[:, 1], "b": exog[:, 2]})
+    df.loc[[5, 17], "a"] = np.nan
+    res = model.from_formula("y ~ a + b", df, offset=offset).fit(disp=0)
+    keep = df.notna().all(axis=1).to_numpy()
+    assert res.nobs == keep.sum()
+    expected = model(endog[keep], exog[keep], offset=offset[keep]).fit(disp=0)
+    assert_allclose(res.params.to_numpy(), expected.params, rtol=1e-8)
+
+
+@pytest.mark.parametrize("model", [Logit, Probit])
+@pytest.mark.parametrize(
+    "offset",
+    [0.3, np.float64(0.3), 1, np.array(0.3)],
+    ids=["float", "np.float64", "int", "0-d array"],
+)
+def test_binary_model_scalar_offset(model, offset):
+    # a scalar offset broadcasts and was accepted before the length check
+    endog, exog, _ = _binary_offset_data()
+    res = model(endog, exog, offset=offset).fit(disp=0)
+    expected = model(endog, exog, offset=np.full(endog.shape[0], float(offset))).fit(disp=0)
+    assert_allclose(res.params, expected.params, rtol=1e-8)
+
+
+def test_negativebinomial_rejects_alpha_kwarg():
+    # alpha was swallowed by **kwargs and silently ignored even though the
+    # dispersion parameter is estimated, not fixed, for this model
+    y = np.random.RandomState(987234).poisson(2, size=50)
+    x = np.ones((50, 2))
+    with pytest.raises(TypeError, match="alpha"):
+        NegativeBinomial(y, x, loglike_method="nb1", alpha=0.5)
+
+    # the estimator itself keeps working
+    mod = NegativeBinomial(y, x, loglike_method="nb1")
+    assert mod.k_extra == 1
+
+
+@pytest.mark.parametrize("start", [np.zeros(2), np.array([1.0, 0.0])])
+def test_poisson_newton_large_exog_starting_values(start):
+    # The full Newton steps from these starting values need 96 and 36
+    # iterations, the limit is far below that.
+    exog = sm.add_constant(large_exog.x_large)
+    res = Poisson(large_exog.y_large, exog).fit(
+        start_params=start, method="newton", disp=0, maxiter=20
+    )
+    assert res.mle_retvals["converged"]
+    assert_allclose(res.params, large_exog.params_large, rtol=1e-8)
+    assert_allclose(res.bse, large_exog.bse_large, rtol=1e-6)
+    assert_allclose(res.llf, large_exog.llf_large, rtol=1e-10)
+
+
+@pytest.mark.parametrize("start", [np.zeros(2), np.array([1.0, 0.0])])
+def test_poisson_newton_overflow_starting_values(start):
+    # Newton from zeros overflowed in the first step and returned nan params
+    # with converged True. From [1, 0] it did not converge in 100 iterations.
+    exog = sm.add_constant(large_exog.x_overflow)
+    res = Poisson(large_exog.y_overflow, exog).fit(
+        start_params=start, method="newton", disp=0, maxiter=100
+    )
+    assert res.mle_retvals["converged"]
+    assert_allclose(res.params, large_exog.params_overflow, rtol=1e-8)
+    assert_allclose(res.bse, large_exog.bse_overflow, rtol=1e-6)
+    assert_allclose(res.llf, large_exog.llf_overflow, rtol=1e-10)
+
+
+def test_newton_nonfinite_start_reports_nonconvergence():
+    # exp overflows at the start and at every step. The fit reports that it did
+    # not converge, with finite parameters, and the overflow is not reported
+    # for the parameters at which the fit stops.
+    exog = sm.add_constant(large_exog.x_large)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        res = Poisson(large_exog.y_large, exog).fit(
+            start_params=[1000.0, 1000.0], method="newton", disp=0
+        )
+    assert any(issubclass(w.category, ConvergenceWarning) for w in caught)
+    assert not any(issubclass(w.category, RuntimeWarning) for w in caught)
+    assert not res.mle_retvals["converged"]
+    assert res.mle_retvals["warnflag"] == 2
+    assert np.all(np.isfinite(res.params))
+
+
+@pytest.mark.parametrize("value", ["False", 1, None])
+def test_newton_step_halving_invalid(value):
+    exog = sm.add_constant(large_exog.x_large)
+    exception = ValueError if isinstance(value, str) else TypeError
+    with pytest.raises(exception, match="step_halving"):
+        Poisson(large_exog.y_large, exog).fit(
+            method="newton", disp=0, step_halving=value
+        )
