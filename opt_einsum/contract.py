@@ -457,6 +457,67 @@ def _default_transpose(x: ArrayType, axes: tuple[int, ...]) -> ArrayType:
     return x.transpose(axes)
 
 
+def _cast_tensordot_operands(
+    operands: Sequence[ArrayType],
+    dtype: Any,
+    casting: str,
+    backend: str,
+) -> list[ArrayType]:
+    """Cast operands for a ``tensordot`` call performed with ``dtype``.
+
+    ``numpy.tensordot`` has no ``dtype`` or ``casting`` arguments, so the
+    requested computation dtype has to be applied to the operands explicitly.
+    The same checks as ``numpy.einsum`` are used so that a BLAS accelerated
+    contraction does not silently perform an unsafe conversion. Casting copies
+    the operands when their dtype differs, which is required for BLAS to
+    accumulate in the requested precision.
+    """
+    if (dtype is None) or (backend != "numpy"):
+        return list(operands)
+
+    import numpy as np  # type: ignore
+
+    target_dtype = np.dtype(dtype)
+    cast_operands: list[ArrayType] = []
+
+    for i, operand in enumerate(operands):
+        operand_dtype = np.asarray(operand).dtype
+
+        if not np.can_cast(operand_dtype, target_dtype, casting=casting):
+            raise TypeError(
+                f"Iterator operand {i} dtype could not be cast from {operand_dtype!r} "
+                f"to {target_dtype!r} according to the rule {casting!r}"
+            )
+
+        cast_operands.append(np.asarray(operand, dtype=target_dtype))
+
+    return cast_operands
+
+
+def _assign_tensordot_out(out: ArrayType, result: ArrayType, casting: str, backend: str) -> None:
+    """Write a ``tensordot`` result into ``out``, checking ``casting``."""
+    if backend != "numpy":
+        out[...] = result  # type: ignore
+        return
+
+    try:
+        out_dtype = out.dtype
+    except AttributeError:
+        # Let the assignment below raise the same error as ``numpy.einsum``.
+        out[...] = result  # type: ignore
+        return
+
+    import numpy as np  # type: ignore
+
+    if not np.can_cast(result.dtype, out_dtype, casting=casting):
+        raise TypeError(
+            f"Iterator requested dtype could not be cast from {result.dtype!r} "
+            f"to {out_dtype!r}, the output dtype, according to the rule {casting!r}"
+        )
+
+    out[...] = result  # type: ignore
+
+
 @sharing.transpose_cache_wrap
 def _transpose(x: ArrayType, axes: tuple[int, ...], backend: str = "numpy") -> ArrayType:
     """Base transpose."""
@@ -574,6 +635,11 @@ def contract(
         NumPy's built-in BLAS functionality to ensure that the given operation is
         performed optimally. When NumPy is linked to a threaded BLAS, potential
         speedups are on the order of 20-100 for a six core machine.
+
+        The ``dtype`` and ``casting`` options also apply to BLAS accelerated
+        contractions: operands are cast to the requested computation dtype
+        before calling ``tensordot``, and the result is checked against ``out``
+        using the requested casting rule.
     """
     if (optimize is True) or (optimize is None):
         optimize = "auto"
@@ -648,6 +714,16 @@ def _core_contract(
     operands = list(operands_)
     backend = parse_backend(operands, backend)
 
+    # ``tensordot`` does not understand the einsum-specific dtype options, so
+    # keep them out of the fast path kwargs and apply them explicitly below.
+    dtype = kwargs.get("dtype")
+    casting = kwargs.get("casting", "safe")
+    order = kwargs.get("order", "K")
+    if backend == "numpy":
+        blas_kwargs = {key: value for key, value in kwargs.items() if key not in ("dtype", "casting", "order")}
+    else:
+        blas_kwargs = dict(kwargs)
+
     # try and do as much as possible without einsum if not available
     no_einsum = not backends.has_einsum(backend)
 
@@ -687,15 +763,21 @@ def _core_contract(
                 axes = ((), ())
 
             # Contract!
-            new_view = _tensordot(*tmp_operands, axes=axes, backend=backend, **kwargs)
+            tmp_operands = _cast_tensordot_operands(tmp_operands, dtype, casting, backend)
+            new_view = _tensordot(*tmp_operands, axes=axes, backend=backend, **blas_kwargs)
 
             # Build a new view if needed
             if (tensor_result != results_index) or handle_out:
                 transpose = tuple(map(tensor_result.index, results_index))
-                new_view = _transpose(new_view, axes=transpose, backend=backend)
+                new_view = _transpose(new_view, axes=transpose, backend=backend, **blas_kwargs)
 
                 if handle_out:
-                    out[...] = new_view  # type: ignore
+                    _assign_tensordot_out(out, new_view, casting, backend)
+
+            if (num + 1 == len(contraction_list)) and (order != "K") and (backend == "numpy") and not handle_out:
+                import numpy as np  # type: ignore
+
+                new_view = np.array(new_view, order=order)
 
         else:
             # Call einsum

@@ -121,3 +121,89 @@ def test_scalar_out_python_int(out: int, use_blas: bool, expression: bool) -> No
             expr(*views, out=out)
         else:
             contract("i,i->", *views, use_blas=use_blas, out=out)
+
+
+def test_blas_dtype_float64_matches_double_reference() -> None:
+    np = pytest.importorskip("numpy")
+
+    # Large float32 contributions cancel, leaving a small residual. In
+    # particular, the second row should be exactly zero after the sum.
+    a = np.array([[1e8, -1e8, 1.0], [1e8, -1e8, 0.0]], dtype=np.float32)
+    b = np.ones((3, 1), dtype=np.float32)
+    expected = np.einsum("ij,jk->ik", a.astype(np.float64), b.astype(np.float64))
+
+    result = contract("ij,jk->ik", a, b, dtype=np.float64)
+
+    assert result.dtype == np.float64
+    np.testing.assert_allclose(result, expected, rtol=1e-12, atol=0)
+    assert result[0, 0] == 1.0
+    assert result[1, 0] == 0.0
+
+
+@pytest.mark.parametrize("string", ["ij,jk->ik", "ij,kj->ik", "ij,jk->ki"])
+def test_blas_dtype_float64_variants(string: str) -> None:
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((4, 5)).astype(np.float32)
+    b = rng.standard_normal((5, 6)).astype(np.float32)
+    if string == "ij,kj->ik":
+        b = b.T
+
+    expected = np.einsum(string, a.astype(np.float64), b.astype(np.float64))
+    result = contract(string, a, b, dtype=np.float64)
+
+    assert result.dtype == np.float64
+    np.testing.assert_allclose(result, expected, rtol=1e-12, atol=0)
+
+
+def test_blas_dtype_casting() -> None:
+    np = pytest.importorskip("numpy")
+    a = np.ones((2, 3), dtype=np.float64)
+    b = np.ones((3, 4), dtype=np.float64)
+
+    with pytest.raises(TypeError):
+        contract("ij,jk->ik", a, b, dtype=np.float32)
+
+    result = contract("ij,jk->ik", a, b, dtype=np.float32, casting="unsafe")
+    assert result.dtype == np.float32
+
+    out = np.empty((2, 4), dtype=np.float32)
+    with pytest.raises(TypeError):
+        contract("ij,jk->ik", a.astype(np.float32), b.astype(np.float32), dtype=np.float64, out=out)
+
+    result = contract(
+        "ij,jk->ik", a.astype(np.float32), b.astype(np.float32), dtype=np.float64, out=out, casting="unsafe"
+    )
+    assert result is out
+    assert result.dtype == np.float32
+
+
+def test_blas_dtype_noncontiguous_out() -> None:
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((5, 3)).astype(np.float32)
+    b = rng.standard_normal((3, 7)).astype(np.float32)
+    expected = np.einsum("ij,jk->ik", a.astype(np.float64), b.astype(np.float64))
+
+    backing = np.empty((5, 14), dtype=np.float64)
+    out = backing[:, ::2]
+    assert not out.flags["C_CONTIGUOUS"]
+
+    result = contract("ij,jk->ik", a, b, dtype=np.float64, out=out)
+
+    assert result is out
+    np.testing.assert_allclose(out, expected, rtol=1e-12, atol=0)
+
+
+def test_blas_dtype_expression() -> None:
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((4, 5)).astype(np.float32)
+    b = rng.standard_normal((5, 6)).astype(np.float32)
+    expr = contract_expression("ij,jk->ik", a.shape, b.shape, dtype=np.float64)
+
+    result = expr(a, b)
+
+    expected = np.einsum("ij,jk->ik", a.astype(np.float64), b.astype(np.float64))
+    assert result.dtype == np.float64
+    np.testing.assert_allclose(result, expected, rtol=1e-12, atol=0)
