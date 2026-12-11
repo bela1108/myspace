@@ -51,6 +51,20 @@ def wrap_namespace(old, new):
 
 wrap_namespace(_np.__dict__, globals())
 
+
+@primitive
+def _clip_primitive(a, a_min, a_max, out=None, **kwargs):
+    return _np.clip(a, a_min, a_max, out=out, **kwargs)
+
+
+def clip(a, a_min=None, a_max=None, out=None, **kwargs):
+    if a_min is None and "min" in kwargs:
+        a_min = kwargs.pop("min")
+    if a_max is None and "max" in kwargs:
+        a_max = kwargs.pop("max")
+    return _clip_primitive(a, a_min, a_max, out, **kwargs)
+
+
 # ----- Special treatment of list-input functions -----
 
 

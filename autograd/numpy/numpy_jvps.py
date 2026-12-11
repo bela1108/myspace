@@ -4,6 +4,7 @@ from ..util import func
 from . import numpy_wrapper as anp
 from .numpy_boxes import ArrayBox
 from .numpy_vjps import (
+    _clip_masks,
     balanced_eq,
     dot_adjoint_0,
     dot_adjoint_1,
@@ -135,7 +136,23 @@ defjvp(
     anp.sinc,
     lambda g, ans, x: g * (anp.cos(anp.pi * x) * anp.pi * x - anp.sin(anp.pi * x)) / (anp.pi * x**2),
 )
-defjvp(anp.clip, lambda g, ans, x, a_min, a_max: g * anp.logical_and(ans != a_min, ans != a_max))
+
+
+def _clip_jvp_x(g, ans, x, a_min, a_max, out=None, **kwargs):
+    mask = _clip_masks(ans, a_min, a_max)[0]
+    g = broadcast(g, ans)
+    return g if mask is None else g * mask
+
+
+def _clip_jvp_min(g, ans, x, a_min, a_max, out=None, **kwargs):
+    return broadcast(g, ans) * _clip_masks(ans, a_min, a_max)[1]
+
+
+def _clip_jvp_max(g, ans, x, a_min, a_max, out=None, **kwargs):
+    return broadcast(g, ans) * _clip_masks(ans, a_min, a_max)[2]
+
+
+defjvp(anp._clip_primitive, _clip_jvp_x, _clip_jvp_min, _clip_jvp_max)
 defjvp(anp.real_if_close, lambda g, ans, x: match_complex(ans, g))
 defjvp(anp.real, lambda g, ans, x: anp.real(g))
 defjvp(anp.imag, lambda g, ans, x: match_complex(ans, -1j * g))

@@ -588,6 +588,34 @@ def test_clip():
     check_grads(fun)(mat)
 
 
+def test_clip_broadcast_bounds_grads():
+    def fun(x, a_min, a_max):
+        return np.sum(np.clip(x, a_min, a_max))
+
+    mat = npr.randn(5, 6)
+    a_min = npr.randn(5, 1) - 2.0
+    a_max = npr.randn(1, 6) + 2.0
+    check_grads(fun)(mat, a_min, a_max)
+
+
+def test_clip_boundary_ownership():
+    x = np.array([0.0, 1.0, 2.0])
+    a_min = np.array([0.0, 0.0, 0.0])
+    a_max = np.array([1.0, 1.0, 1.0])
+    assert np.allclose(grad(lambda x: np.sum(np.clip(x, a_min, a_max)))(x), [0.0, 0.0, 0.0])
+    assert np.allclose(grad(lambda a_min: np.sum(np.clip(x, a_min, a_max)))(a_min), [1.0, 0.0, 0.0])
+    assert np.allclose(grad(lambda a_max: np.sum(np.clip(x, a_min, a_max)))(a_max), [0.0, 1.0, 1.0])
+
+
+def test_clip_crossed_bounds_ownership():
+    x = np.array([0.0, 1.0, 2.0])
+    a_min = np.array([2.0, 2.0, 2.0])
+    a_max = np.array([1.0, 1.0, 1.0])
+    assert np.allclose(grad(lambda x: np.sum(np.clip(x, a_min, a_max)))(x), [0.0, 0.0, 0.0])
+    assert np.allclose(grad(lambda a_min: np.sum(np.clip(x, a_min, a_max)))(a_min), [0.0, 0.0, 0.0])
+    assert np.allclose(grad(lambda a_max: np.sum(np.clip(x, a_min, a_max)))(a_max), [1.0, 1.0, 1.0])
+
+
 def test_prod_1():
     def fun(x):
         return np.prod(x)

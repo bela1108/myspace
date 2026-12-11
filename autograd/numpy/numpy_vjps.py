@@ -2,7 +2,16 @@ from functools import partial
 
 import numpy as onp
 
-from autograd.extend import SparseObject, VJPNode, defvjp, defvjp_argnum, primitive, register_notrace, vspace
+from autograd.extend import (
+    SparseObject,
+    VJPNode,
+    defvjp,
+    defvjp_argnum,
+    defvjp_argnums,
+    primitive,
+    register_notrace,
+    vspace,
+)
 
 from ..util import func
 from . import numpy_wrapper as anp
@@ -213,7 +222,51 @@ defvjp(
 defvjp(anp.full, lambda ans, shape, fill_value, dtype=None: lambda g: anp.sum(g), argnums=(1,))
 defvjp(anp.triu, lambda ans, x, k=0: lambda g: anp.triu(g, k=k))
 defvjp(anp.tril, lambda ans, x, k=0: lambda g: anp.tril(g, k=k))
-defvjp(anp.clip, lambda ans, x, a_min, a_max: lambda g: g * anp.logical_and(ans != a_min, ans != a_max))
+
+
+def _clip_masks(ans, a_min, a_max):
+    has_min = a_min is not None
+    has_max = a_max is not None
+    if has_min and has_max:
+        is_max = ans == a_max
+        is_min_raw = ans == a_min
+        is_min = anp.logical_and(is_min_raw, anp.logical_not(is_max))
+        is_x = anp.logical_not(anp.logical_or(is_min_raw, is_max))
+        return is_x, is_min, is_max
+    if has_min:
+        is_min = ans == a_min
+        return anp.logical_not(is_min), is_min, None
+    if has_max:
+        is_max = ans == a_max
+        return anp.logical_not(is_max), None, is_max
+    return None, None, None
+
+
+def _clip_vjp_argnums(argnums, ans, args, kwargs):
+    x, a_min, a_max = args[:3]
+    targets = (x, a_min, a_max)
+    masks = None
+
+    def get_masks():
+        nonlocal masks
+        if masks is None:
+            masks = _clip_masks(ans, a_min, a_max)
+        return masks
+
+    vjps = []
+    for argnum in argnums:
+        target_meta = anp.metadata(targets[argnum])
+        mask_idx = argnum
+
+        def vjp(g, target_meta=target_meta, mask_idx=mask_idx):
+            mask = get_masks()[mask_idx]
+            return unbroadcast(g if mask is None else g * mask, target_meta)
+
+        vjps.append(vjp)
+    return lambda g: tuple(vjp(g) for vjp in vjps)
+
+
+defvjp_argnums(anp._clip_primitive, _clip_vjp_argnums)
 defvjp(anp.swapaxes, lambda ans, x, axis1, axis2: lambda g: anp.swapaxes(g, axis2, axis1))
 defvjp(anp.moveaxis, lambda ans, a, source, destination: lambda g: anp.moveaxis(g, destination, source))
 defvjp(anp.real_if_close, lambda ans, x: lambda g: match_complex(x, g))
