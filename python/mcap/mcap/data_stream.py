@@ -28,12 +28,27 @@ class ReadDataStream:
         if length == 0:
             return b""
 
-        data = self._stream.read(length)
+        first = self._stream.read(length)
+        if first == b"":
+            raise EndOfFile()
+
+        if len(first) == length:
+            data = first
+        else:
+            # A caller-supplied source is allowed to satisfy a read with fewer bytes
+            # than requested (for example, a pipe or a test feed with small chunks).
+            # Record parsing always needs the complete declared field or body.
+            chunks = bytearray(first)
+            while len(chunks) < length:
+                chunk = self._stream.read(length - len(chunks))
+                if chunk == b"":
+                    raise EndOfFile()
+                chunks.extend(chunk)
+            data = bytes(chunks)
+
         self._count += len(data)
         if self._crc is not None:
             self._crc = zlib.crc32(data, self._crc)
-        if data == b"":
-            raise EndOfFile()
         return data
 
     def checksum(self) -> int:

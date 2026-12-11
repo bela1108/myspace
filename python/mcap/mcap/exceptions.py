@@ -20,6 +20,13 @@ class EndOfFile(McapError):
     pass
 
 
+class TruncatedMCAPError(EndOfFile):
+    """Raised when a record or chunk ends before its declared length is complete."""
+
+    def __init__(self, detail: str = "truncated MCAP input"):
+        super().__init__(detail)
+
+
 class RecordLengthLimitExceeded(McapError):
     def __init__(self, opcode: int, length: int, limit: int):
         opcode_name = f"unknown (opcode {opcode})"

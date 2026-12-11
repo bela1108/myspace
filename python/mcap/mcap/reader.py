@@ -37,6 +37,7 @@ from .records import (
     Schema,
     Statistics,
 )
+from .replay import ReplayReader
 from .stream_reader import (
     _RECORD_PREFIX,
     _RECORD_PREFIX_SIZE,
@@ -649,6 +650,7 @@ class NonSeekingReader(McapReader):
             validate_crcs=validate_crcs,
             record_size_limit=record_size_limit,
         )
+        self._source_stream = stream
         self._schemas: Dict[int, Schema] = {}
         self._channels: Dict[int, Channel] = {}
         self._spent: bool = False
@@ -719,34 +721,15 @@ class NonSeekingReader(McapReader):
         ending_before: Optional[int] = None,
     ) -> Iterator[Tuple[Optional[Schema], Channel, Message]]:
         self._check_spent()
-        channels = self._channels
-        schemas = self._schemas
-        for record in self._stream_reader.records:
-            if isinstance(record, Message):
-                channel = channels.get(record.channel_id)
-                if channel is None:
-                    raise McapError(
-                        f"no channel record found with id {record.channel_id}"
-                    )
-                if topics is not None and channel.topic not in topics:
-                    continue
-                if starting_at is not None and record.log_time < starting_at:
-                    continue
-                if ending_before is not None and record.log_time >= ending_before:
-                    continue
-                if channel.schema_id == 0:
-                    schema = None
-                else:
-                    schema = schemas[channel.schema_id]
-                yield (schema, channel, record)
-            elif isinstance(record, Schema):
-                schemas[record.id] = record
-            elif isinstance(record, Channel):
-                if record.schema_id != 0 and record.schema_id not in schemas:
-                    raise McapError(
-                        f"no schema record found with id {record.schema_id}"
-                    )
-                channels[record.id] = record
+        replay_reader = ReplayReader(
+            self._source_stream,
+            topics=topics,
+            validate_crcs=self._stream_reader._validate_crcs,
+            starting_at=starting_at,
+            ending_before=ending_before,
+            record_size_limit=self._stream_reader._record_size_limit,
+        )
+        yield from replay_reader.iter_messages()
 
     def get_summary(self) -> Optional[Summary]:
         """Returns a Summary object containing records from the (optional) summary section."""
