@@ -64,6 +64,38 @@ data = np.load(filename, mmap_mode="r")
 print(data)
 ```
 
+### Structured arrays with reordered fields
+
+For structured arrays, `append` maps fields by name using the dtype already
+stored in the file as the target schema.  This also works when a producer
+changes field order between runs:
+
+```python
+from npy_append_array import NpyAppendArray
+import numpy as np
+
+np.save(
+    "records.npy",
+    np.zeros(1, dtype=[("batch", "<i4"), ("label", "<i4"), ("mask", "?")]),
+)
+
+records = np.zeros(
+    1, dtype=[("label", ">i4"), ("mask", "?"), ("batch", "<i8")]
+)
+records["batch"] = 7
+records["label"] = 70
+records["mask"] = True
+
+with NpyAppendArray("records.npy") as npaa:
+    npaa.append_by_name(records)
+```
+
+`append_by_name` matches nested structured fields recursively, requires equal
+fixed-length vector shapes, and rejects missing or unexpected fields.  Integer
+fields may be narrowed only when every value fits the dtype already present in
+the file.  Validation and conversion use bounded windows, and a failed append
+restores the existing file length and header.
+
 ## Concurrency
 Concurrency can be achieved by multithreading: A single `NpyAppendArray`
 object (per file) needs to be created. Then, `append` can be called from
