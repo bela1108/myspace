@@ -166,3 +166,30 @@ There is, of course, a lot more analysis that can be done from here, but
 hopefully this provides sufficient introduction to what can be achieved
 with soft clustering.
 
+Streaming sparse candidates for low-support points
+---------------------------------------------------
+
+The hard labels from :py:func:`~hdbscan.prediction.approximate_predict` mark
+low-support points as noise (``-1``) and give them a zero score, which hides
+the weak but non-zero cluster evidence that soft clustering still carries.
+For large batches of new points, materializing the full dense membership
+matrix is also wasteful. The
+:py:func:`~hdbscan.prediction.soft_membership_candidates` generator addresses
+both issues: it processes the query points in fixed-size chunks and yields the
+top-``k`` nonzero cluster candidates per point together with the point's total
+in-cluster mass and the mass left unassigned (the noise share). A point with
+genuinely zero support yields no candidates, while a point whose evidence is
+simply beyond the top-``k`` cutoff is flagged as ``truncated`` instead, so the
+two cases can never be confused. Candidate ties are broken by cluster index,
+making the per-point evidence independent of sharding or query order.
+
+.. code:: python
+
+    from hdbscan import soft_membership_candidates
+
+    for chunk in soft_membership_candidates(clusterer, new_points,
+                                            top_k=5, chunk_size=128):
+        # chunk.cluster_indices / chunk.probabilities are CSR-style sparse
+        # candidates; chunk.total_mass and chunk.unassigned_mass retain the
+        # probability that a hard noise label would otherwise drop.
+        pass

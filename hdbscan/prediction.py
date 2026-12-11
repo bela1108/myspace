@@ -3,6 +3,8 @@
 # to do this correctly, so we provide several methods for
 # the different use cases that may arise.
 
+from typing import NamedTuple
+
 import numpy as np
 
 from joblib import Parallel, delayed
@@ -831,3 +833,265 @@ def all_points_membership_vectors(clusterer):
     result *= in_cluster_probs[:, np.newaxis]
 
     return result
+
+
+# Soft-candidate chunks are sized so the dense per-chunk scratch space stays
+# well under the streaming memory budget (2 MiB above caller-owned inputs and
+# outputs); see ``_soft_candidate_chunk_size``.
+_SOFT_CANDIDATE_MEMORY_BUDGET = 1 << 20
+
+
+class SoftMembershipCandidates(NamedTuple):
+    """Soft cluster evidence for one chunk of query points.
+
+    Every array has one entry per query point in the chunk, in input order.
+
+    Attributes
+    ----------
+    row_offsets : ndarray, shape (chunk_size + 1,), dtype intp
+        CSR-style offsets into ``cluster_indices`` / ``probabilities``.
+        Point ``i`` owns ``cluster_indices[row_offsets[i]:row_offsets[i + 1]]``.
+    cluster_indices : ndarray, dtype intp
+        Selected-cluster index for every retained candidate. Indices match the
+        column order of :func:`membership_vector`.
+    probabilities : ndarray, dtype float64
+        Soft probability mass of every retained candidate.
+    total_mass : ndarray, shape (chunk_size,), dtype float64
+        Full-row probability mass (sum over *all* clusters), before the
+        top-``k`` truncation. Equal to the point's probability of belonging to
+        *some* cluster, so it is 0 for points with genuinely zero support.
+    unassigned_mass : ndarray, shape (chunk_size,), dtype float64
+        Probability mass not attributed to any cluster, i.e. ``1 - total_mass``.
+        This is the noise/outlier share and is non-zero even for points whose
+        hard label is ``-1``; the soft evidence itself is never discarded.
+    n_candidates : ndarray, shape (chunk_size,), dtype intp
+        Number of retained candidates for the point (nonzero entries only).
+        A value of 0 distinguishes genuinely zero support from mere truncation.
+    truncated : ndarray, shape (chunk_size,), dtype bool
+        True when the point has mass in more clusters than ``top_k`` could
+        retain, so some mass lives only in ``total_mass``/``unassigned_mass``.
+    """
+
+    row_offsets: np.ndarray
+    cluster_indices: np.ndarray
+    probabilities: np.ndarray
+    total_mass: np.ndarray
+    unassigned_mass: np.ndarray
+    n_candidates: np.ndarray
+    truncated: np.ndarray
+
+
+def _soft_candidate_chunk_size(n_clusters, min_samples, top_k, chunk_size):
+    """Bound the dense scratch space of a chunk by the memory budget.
+
+    The dominant per-chunk allocations are the neighbor query outputs
+    (``2 * min_samples`` doubles + intps per row) and the dense membership
+    rows (several ``n_clusters`` doubles per row) and the yielded sparse/dense
+    output arrays. The model deliberately over-counts the temporaries created
+    by the distance/outlier membership routines, so the true extra peak stays
+    below the budget even when Cython/NumPy keep an intermediate alive.
+    Shrinking the chunk never changes any per-point result.
+    """
+    n_clusters = max(int(n_clusters), 1)
+    # Neighbor query outputs: 2 * min_samples (float64 + intp) entries/row.
+    neighbor_bytes = 2 * int(min_samples) * 16
+    # Dense membership row plus distance/outlier/power temporaries (6 rows),
+    # each n_clusters float64 entries/row.
+    dense_bytes = 6 * 8 * n_clusters
+    # Per-row bookkeeping outputs plus retained sparse candidates.
+    output_bytes = 4 * 8 + 8 + 1 + int(min(int(top_k), n_clusters)) * 16
+    bytes_per_row = neighbor_bytes + dense_bytes + output_bytes
+    budget_rows = max(1, _SOFT_CANDIDATE_MEMORY_BUDGET // bytes_per_row)
+    return max(1, min(chunk_size, budget_rows))
+
+
+def _soft_membership_row(prediction_data, raw_tree, clusters, point,
+                         neighbor_indices, neighbor_distances, min_samples):
+    """Dense soft membership row for one point.
+
+    Mirrors :func:`membership_vector` exactly, including the lambda clipping
+    against the nearest neighbor's tree row, so a dense materialization and
+    the streamed candidates always agree point-for-point.
+    """
+    nearest_neighbor, lambda_ = _find_neighbor_and_lambda(
+        neighbor_indices, neighbor_distances,
+        prediction_data.core_distances, min_samples)
+
+    neighbor_tree_row = get_tree_row_with_child(raw_tree, nearest_neighbor)
+    if neighbor_tree_row['lambda_val'] <= lambda_:
+        lambda_ = neighbor_tree_row['lambda_val']
+
+    distance_vec = dist_membership_vector(
+        point, prediction_data.exemplars, prediction_data.dist_metric)
+    outlier_vec = outlier_membership_vector(
+        nearest_neighbor, lambda_, clusters, raw_tree,
+        prediction_data.leaf_max_lambdas, prediction_data.cluster_tree)
+
+    row = distance_vec ** 0.5 * outlier_vec ** 2.0
+    row /= row.sum()
+    row *= prob_in_some_cluster(
+        nearest_neighbor, lambda_, clusters, raw_tree,
+        prediction_data.leaf_max_lambdas, prediction_data.cluster_tree)
+    return row
+
+
+def soft_membership_candidates(clusterer, points_to_predict, top_k=10,
+                               chunk_size=128):
+    """Yield sparse soft cluster candidates for query points, chunk by chunk.
+
+    Unlike :func:`approximate_predict`, which returns a single hard label and
+    drops the evidence for low-support/noise points, this streams the full
+    soft evidence: the top-``top_k`` nonzero cluster candidates per point,
+    the point's total in-cluster probability mass, and the mass left
+    unassigned to any cluster. Hard labels are unaffected (their semantics
+    still come from :func:`approximate_predict`); this is an additional view.
+
+    Chunks are processed and yielded as soon as they are computed, so a
+    caller can consume results incrementally without ever holding the full
+    ``(n_queries, n_clusters)`` soft matrix. The extra peak working set,
+    excluding the caller's own input and consumed outputs, is bounded by a
+    small fixed budget (under 2 MiB), regardless of query count.
+
+    Parameters
+    ----------
+    clusterer : HDBSCAN
+        A fitted clusterer with prediction data (fit with
+        ``prediction_data=True`` or via ``generate_prediction_data``).
+
+    points_to_predict : array-like, shape (n_samples, n_features)
+        New points to score, in the same feature space as the fit data.
+
+    top_k : int, optional (default=10)
+        Maximum number of nonzero cluster candidates retained per point.
+        Ties at the cutoff are broken by ascending cluster index, so results
+        are identical for any sharding of the points or query ordering.
+        Retaining only the top ``k`` entries is reported via ``truncated``;
+        it is never confused with a point that has genuinely zero support.
+
+    chunk_size : int, optional (default=128)
+        Maximum number of points processed per chunk. Chunks may be made
+        smaller internally to respect the streaming memory budget; this does
+        not change any per-point evidence or candidate ordering.
+
+    Yields
+    ------
+    candidates : :class:`SoftMembershipCandidates`
+        One chunk's worth of candidates. Concatenating the chunks (using
+        ``row_offsets`` as CSR offsets) reconstructs the sparse result for all
+        points, while ``total_mass`` / ``unassigned_mass`` preserve the mass
+        that truncation or a hard noise label would otherwise hide.
+
+    See Also
+    --------
+    :py:func:`hdbscan.prediction.membership_vector`
+    :py:func:`hdbscan.prediction.approximate_predict`
+    """
+    try:
+        clusterer.prediction_data_
+    except AttributeError:
+        raise ValueError('Clusterer does not have prediction data!'
+                         ' Try fitting with prediction_data=True set,'
+                         ' or run generate_prediction_data on the clusterer')
+    if not isinstance(top_k, (int, np.integer)) or top_k < 1:
+        raise ValueError('top_k must be a positive integer, got %r' % (top_k,))
+    if not isinstance(chunk_size, (int, np.integer)) or chunk_size < 1:
+        raise ValueError('chunk_size must be a positive integer, got %r'
+                         % (chunk_size,))
+
+    points_to_predict = np.asarray(points_to_predict, dtype=np.float64)
+    if points_to_predict.ndim != 2:
+        raise ValueError('points_to_predict must be 2-dimensional, got shape %r'
+                         % (points_to_predict.shape,))
+    if points_to_predict.shape[1] != \
+            clusterer.prediction_data_.raw_data.shape[1]:
+        raise ValueError('New points dimension does not match fit data!')
+
+    clusters = np.array(sorted(
+        list(clusterer.condensed_tree_._select_clusters()))).astype(np.intp)
+    n_clusters = clusters.shape[0]
+    n_queries = points_to_predict.shape[0]
+
+    if n_clusters == 0:
+        warn('Clusterer does not have any defined clusters, new data'
+             ' has zero soft support and is fully unassigned.')
+        for start in range(0, n_queries, chunk_size):
+            stop = min(start + chunk_size, n_queries)
+            size = stop - start
+            yield SoftMembershipCandidates(
+                row_offsets=np.zeros(size + 1, dtype=np.intp),
+                cluster_indices=np.empty(0, dtype=np.intp),
+                probabilities=np.empty(0, dtype=np.float64),
+                total_mass=np.zeros(size, dtype=np.float64),
+                unassigned_mass=np.ones(size, dtype=np.float64),
+                n_candidates=np.zeros(size, dtype=np.intp),
+                truncated=np.zeros(size, dtype=bool),
+            )
+        return
+
+    top_k = int(min(top_k, n_clusters))
+    min_samples = clusterer.min_samples or clusterer.min_cluster_size
+    prediction_data = clusterer.prediction_data_
+    raw_tree = clusterer.condensed_tree_._raw_tree
+    effective_chunk_size = _soft_candidate_chunk_size(
+        n_clusters, min_samples, top_k, int(chunk_size))
+
+    for start in range(0, n_queries, effective_chunk_size):
+        stop = min(start + effective_chunk_size, n_queries)
+        size = stop - start
+        chunk_points = points_to_predict[start:stop]
+
+        neighbor_distances, neighbor_indices = _query_neighbors(
+            prediction_data.tree, chunk_points,
+            2 * min_samples, clusterer.core_dist_n_jobs)
+
+        row_offsets = np.zeros(size + 1, dtype=np.intp)
+        index_parts = []
+        probability_parts = []
+        total_mass = np.empty(size, dtype=np.float64)
+        unassigned_mass = np.empty(size, dtype=np.float64)
+        n_candidates = np.empty(size, dtype=np.intp)
+        truncated = np.empty(size, dtype=bool)
+
+        for local_i in range(size):
+            row = _soft_membership_row(
+                prediction_data, raw_tree, clusters, chunk_points[local_i],
+                neighbor_indices[local_i], neighbor_distances[local_i],
+                min_samples)
+
+            mass = float(row.sum())
+            total_mass[local_i] = mass
+            unassigned_mass[local_i] = np.clip(1.0 - mass, 0.0, 1.0)
+
+            nonzero, = np.nonzero(row)
+            if nonzero.size == 0:
+                n_candidates[local_i] = 0
+                truncated[local_i] = False
+            else:
+                # Stable sort on descending mass; equal masses keep ascending
+                # cluster-index order, which is invariant under sharding.
+                order = nonzero[np.argsort(-row[nonzero], kind='stable')]
+                kept = order[:top_k]
+                n_candidates[local_i] = kept.size
+                truncated[local_i] = nonzero.size > top_k
+                index_parts.append(kept)
+                probability_parts.append(row[kept])
+
+            row_offsets[local_i + 1] = (
+                row_offsets[local_i] + n_candidates[local_i])
+
+        if index_parts:
+            cluster_indices = np.concatenate(index_parts)
+            probabilities = np.concatenate(probability_parts)
+        else:
+            cluster_indices = np.empty(0, dtype=np.intp)
+            probabilities = np.empty(0, dtype=np.float64)
+
+        yield SoftMembershipCandidates(
+            row_offsets=row_offsets,
+            cluster_indices=cluster_indices,
+            probabilities=probabilities,
+            total_mass=total_mass,
+            unassigned_mass=unassigned_mass,
+            n_candidates=n_candidates,
+            truncated=truncated,
+        )
