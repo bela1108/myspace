@@ -28,12 +28,33 @@ class ReadDataStream:
         if length == 0:
             return b""
 
+        # A single read() on a pipe, socket, or other non-seekable source can return
+        # fewer bytes than requested even when more data is still coming. Keep reading
+        # until the full request is satisfied; a zero-length read means the source is
+        # actually exhausted, i.e. a truncated MCAP.
         data = self._stream.read(length)
+        if data is None:
+            # Non-blocking raw streams may return None instead of blocking; fall
+            # through to the retry loop, which also tolerates repeated None values.
+            data = b""
+        if len(data) < length:
+            chunks = [data] if data else []
+            remaining = length - len(data)
+            while remaining > 0:
+                chunk = self._stream.read(remaining)
+                if chunk is None:
+                    continue
+                if len(chunk) == 0:
+                    # A zero-length read means the source is actually exhausted, i.e.
+                    # a truncated MCAP; an earlier temporary short read is retried.
+                    raise EndOfFile()
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            data = chunks[0] if len(chunks) == 1 else b"".join(chunks)
+
         self._count += len(data)
         if self._crc is not None:
             self._crc = zlib.crc32(data, self._crc)
-        if data == b"":
-            raise EndOfFile()
         return data
 
     def checksum(self) -> int:
