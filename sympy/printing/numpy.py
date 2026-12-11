@@ -2,6 +2,7 @@ from __future__ import annotations
 from sympy.core import S
 from sympy.core.function import Lambda
 from sympy.core.power import Pow
+from sympy.tensor.array.arrayop import Flatten
 from .pycode import PythonCodePrinter, _known_functions_math, _print_known_const, _print_known_func, _unpack_integral_limits, ArrayPrinter
 from .codeprinter import CodePrinter
 
@@ -282,7 +283,22 @@ class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
         func = self.known_functions.get(expr.__class__.__name__, None)
         if func is None:
             func = self._module_format(f'{self._module}.array')
+            if not all(element.is_Number for element in expr):
+                return self._print_broadcast_array(expr, expr.shape)
         return "%s(%s)" % (func, self._print(expr.tolist()))
+
+    def _print_broadcast_array(self, elements, shape):
+        module = self._module
+        broadcast_arrays = self._module_format(f'{module}.broadcast_arrays')
+        stack = self._module_format(f'{module}.stack')
+        reshape = self._module_format(f'{module}.reshape')
+        shape_func = self._module_format(f'{module}.shape')
+        elements_str = ', '.join(self._print(element) for element in elements)
+        return (
+            f"(lambda _array: {reshape}({stack}(_array, axis=-1), "
+            f"{shape_func}(_array[0]) + {self._print(shape)}))"
+            f"({broadcast_arrays}({elements_str}))"
+        )
 
     def _print_Identity(self, expr):
         shape = expr.shape
@@ -302,6 +318,9 @@ class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
         if 0 in expr.shape:
             func = self._module_format(f'{self._module}.{self._zeros}')
             return f"{func}({self._print(expr.shape)})"
+        elements = list(Flatten(expr))
+        if not all(element.is_Number for element in elements):
+            return self._print_broadcast_array(elements, expr.shape)
         func = self._module_format(f'{self._module}.array')
         return f"{func}({self._print(expr.tolist())})"
 

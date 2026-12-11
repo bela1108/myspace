@@ -698,6 +698,54 @@ def test_numpy_matrix():
     raises(Exception, lambda: lambdify(x, x_dot_mtx, printer=p3)(inp))
 
 
+def test_numpy_matrix_batched():
+    if not numpy:
+        skip("numpy not installed.")
+
+    x, y = symbols('x y')
+    matrices = [
+        Matrix([[2, x], [y, x*y]]),
+        Matrix([[x, 2], [x*y, y]]),
+        Matrix([[x, y], [2, x*y]]),
+        Matrix([[x, y], [x*y, 2]]),
+    ]
+    xv = numpy.arange(3.)[:, None]
+    yv = numpy.arange(4.)
+
+    for expr in matrices:
+        f = lambdify((x, y), expr, 'numpy')
+        expected = numpy.empty((3, 4, 2, 2))
+        for i, value_x in enumerate(xv[:, 0]):
+            for j, value_y in enumerate(yv):
+                expected[i, j] = f(value_x, value_y)
+        numpy.testing.assert_allclose(f(xv, yv), expected)
+
+    f = lambdify((x, y), matrices[0], 'numpy')
+    assert f(2.0, 3.0).shape == (2, 2)
+    assert f(numpy.array([]), numpy.array([])).shape == (0, 2, 2)
+    non_contiguous = numpy.arange(12.)[::2]
+    assert f(non_contiguous, 1.0).shape == (6, 2, 2)
+
+
+def test_numpy_array_derivative_batched():
+    if not numpy:
+        skip("numpy not installed.")
+
+    x, y = symbols('x y')
+    expr = Array([[2, x*y], [x**2, 2*x]])
+    derivative = derive_by_array(expr, [x, y])
+    f = lambdify((x, y), derivative, 'numpy')
+    xv = numpy.array([1., 2., 3.])
+    yv = numpy.array([4., 5., 6.])
+    expected = numpy.array([
+        derivative.subs({x: value_x, y: value_y}).tolist()
+        for value_x, value_y in zip(xv, yv)
+    ], dtype=float)
+    result = f(xv, yv)
+    assert result.shape == (3, 2, 2, 2)
+    numpy.testing.assert_allclose(result, expected)
+
+
 def test_numpy_transpose():
     if not numpy:
         skip("numpy not installed.")
