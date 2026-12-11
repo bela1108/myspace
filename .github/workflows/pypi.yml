@@ -1,0 +1,53 @@
+name: Publish to PyPI
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+  release:
+    types:
+      - published
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.x"
+
+    - name: Get tags
+      run: git fetch --depth=1 origin +refs/tags/*:refs/tags/*
+
+    - name: Install build tools
+      run: |
+        python -m pip install --upgrade pip build
+
+    - name: Build sdist and binary wheel
+      run: python -m build --sdist --wheel . --outdir dist
+
+    - name: CheckFiles
+      run: |
+        ls dist
+        python -m pip install --upgrade check-manifest
+        check-manifest --verbose
+
+    - name: Test wheels
+      run: |
+        cd dist && python -m pip install *.whl
+        python -m pip install --upgrade twine
+        python -m twine check *
+
+    - name: Publish a Python distribution to PyPI
+      if: success() && github.event_name == 'release'
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+      with:
+        user: __token__
+        password: ${{ secrets.PYPI_PASSWORD }}

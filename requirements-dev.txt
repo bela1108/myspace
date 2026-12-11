@@ -1,0 +1,11 @@
+check-manifest
+matplotlib
+nbsphinx
+pandas
+pre-commit
+pytest
+pytest-cov
+pytest-xdist
+setuptools-scm
+sphinx
+twine
