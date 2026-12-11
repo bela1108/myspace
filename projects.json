@@ -1,0 +1,142 @@
+[
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-01",
+    "project": "XML 空白策略的父子继承",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3258119a376b2f2bde514e7de39f5a027a1a8f31",
+    "upstream": "https://github.com/martinblech/xmltodict",
+    "difficulty": "困难"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-02",
+    "project": "别名冲突时保留属性与子字段的原名空间",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3258119a376b2f2bde514e7de39f5a027a1a8f31",
+    "upstream": "https://github.com/martinblech/xmltodict",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-03",
+    "project": "可变深度路径选择及嵌套交付",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/3258119a376b2f2bde514e7de39f5a027a1a8f31",
+    "upstream": "https://github.com/martinblech/xmltodict",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-04",
+    "project": "同一轨迹试验的片段后验与独立轨迹共批",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-05",
+    "project": "长序列最优路径的可恢复交付",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-06",
+    "project": "缺测高斯通道的评分和更新一致性",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-07",
+    "project": "不规则时间 HMM 状态推进",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-08",
+    "project": "缩放评分遇到极稀有但合法的发射",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-09",
+    "project": "一批内隔离不可达序列并返回稳定行身份",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "困难"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-10",
+    "project": "频数折叠训练和 EM 参数对齐",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-11",
+    "project": "稀疏隐状态标注贯穿评估和训练",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/aefc7d1a1b93d977abbf7b9172772740536de366",
+    "upstream": "https://github.com/hmmlearn/hmmlearn",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-12",
+    "project": "连续等待时间模型高频特征函数的零频与对称性",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/2a7c34b945ee720adb2e401d33a8c1a4120c16d6",
+    "upstream": "https://github.com/mpmath/mpmath",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-13",
+    "project": "离散组合对账的整数守恒及批资源",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/2a7c34b945ee720adb2e401d33a8c1a4120c16d6",
+    "upstream": "https://github.com/mpmath/mpmath",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-14",
+    "project": "分段风险模型的生存曲线与查询顺序不变量",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/2a7c34b945ee720adb2e401d33a8c1a4120c16d6",
+    "upstream": "https://github.com/mpmath/mpmath",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-15",
+    "project": "阶梯时间桶的平移相位与常量分量不变量",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/2a7c34b945ee720adb2e401d33a8c1a4120c16d6",
+    "upstream": "https://github.com/mpmath/mpmath",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-16",
+    "project": "分片的 BH 统一排序及身份还原",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/32ce32134a96f631b7a5eb0903afe07304a27768",
+    "upstream": "https://github.com/statsmodels/statsmodels",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-17",
+    "project": "频数加权截尾与并列截点",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/32ce32134a96f631b7a5eb0903afe07304a27768",
+    "upstream": "https://github.com/statsmodels/statsmodels",
+    "difficulty": "困难"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-18",
+    "project": "稀疏类别混淆表的加权 κ 及标签距离",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/32ce32134a96f631b7a5eb0903afe07304a27768",
+    "upstream": "https://github.com/statsmodels/statsmodels",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-19",
+    "project": "分片效应异质性的共同原点不变量",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/32ce32134a96f631b7a5eb0903afe07304a27768",
+    "upstream": "https://github.com/statsmodels/statsmodels",
+    "difficulty": "地狱"
+  },
+  {
+    "question_id": "DS-20261211-myspace-aiinfra20-20",
+    "project": "零格分层与空层语义、删一层诊断",
+    "initial_snapshot_url": "https://github.com/bela1108/myspace/commit/32ce32134a96f631b7a5eb0903afe07304a27768",
+    "upstream": "https://github.com/statsmodels/statsmodels",
+    "difficulty": "地狱"
+  }
+]
