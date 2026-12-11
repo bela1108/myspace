@@ -92,7 +92,7 @@ def test_dtype_int(dtype):
 
     y = resampy.resample(x, 100, 200)
 
-    assert y.dtype == np.float32
+    assert y.dtype == np.float64
 
 
 @pytest.mark.parametrize('dtype', [np.int16, np.int32, np.int64])
@@ -101,7 +101,41 @@ def test_dtype_int_nu(dtype):
     t = np.arange(2 * len(x) - 1) / 2
 
     y = resampy.resample_nu(x, 1., t)
-    assert y.dtype == np.float32
+    assert y.dtype == np.float64
+
+
+@pytest.mark.parametrize('baseline', [0, 10**9, -10**9])
+def test_integer_baseline_precision(baseline):
+    sr_orig = 20
+    sr_new = 15
+    n = 16000
+
+    # A few-unit counter signal, optionally riding on a large field baseline.
+    pattern = np.array([0, 1, 2, 1, 0, -1, -2, -1], dtype=np.int64)
+    x = np.resize(pattern, n) + baseline
+    x = x.astype(np.int64)
+
+    y = resampy.resample(x, sr_orig, sr_new)
+    y_ref = resampy.resample(x.astype(np.float64), sr_orig, sr_new)
+
+    assert y.dtype == np.float64
+    assert np.max(np.abs(y - y_ref)) <= 1e-4
+
+
+@pytest.mark.parametrize('baseline', [0, 10**9, -10**9])
+def test_integer_baseline_precision_nu(baseline):
+    sr_orig = 20
+    n = 16000
+
+    pattern = np.array([0, 1, 2, 1, 0, -1, -2, -1], dtype=np.int64)
+    x = (np.resize(pattern, n) + baseline).astype(np.int64)
+    t_out = np.arange(12000) / 15.0
+
+    y = resampy.resample_nu(x, sr_orig, t_out)
+    y_ref = resampy.resample_nu(x.astype(np.float64), sr_orig, t_out)
+
+    assert y.dtype == np.float64
+    assert np.max(np.abs(y - y_ref)) <= 1e-4
 
 
 @pytest.mark.parametrize('dtype', [np.float32, np.float64,

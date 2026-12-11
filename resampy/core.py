@@ -20,7 +20,7 @@ def resample(
 
     Parameters
     ----------
-    x : np.ndarray, dtype=np.float*
+    x : np.ndarray, dtype=np.float* or np.integer
         The input signal(s) to resample.
 
     sr_orig : int > 0
@@ -51,7 +51,8 @@ def resample(
     Returns
     -------
     y : np.ndarray
-        `x` resampled to `sr_new`
+        `x` resampled to `sr_new`.  Integer inputs produce `np.float64`
+        output; non-integer inputs preserve the dtype of `x`.
 
     Raises
     ------
@@ -119,9 +120,13 @@ def resample(
             "resample from {}->{}".format(x.shape[axis], sr_orig, sr_new)
         )
 
-    # Preserve contiguity of input (if it exists)
+    # Preserve contiguity of input (if it exists).  Integer inputs are
+    # promoted to double precision so that small variations are retained
+    # even when the samples carry a large offset.  Casting up front also
+    # keeps the interpolation loop on the same path as a float64 reference.
     if np.issubdtype(x.dtype, np.integer):
-        dtype = np.float32
+        x = x.astype(np.float64)
+        dtype = np.float64
     else:
         dtype = x.dtype
 
@@ -185,7 +190,7 @@ def resample_nu(
 
     Parameters
     ----------
-    x : np.ndarray, dtype=np.float*
+    x : np.ndarray, dtype=np.float* or np.integer
         The input signal(s) to resample.
 
     sr_orig : float
@@ -213,7 +218,8 @@ def resample_nu(
     Returns
     -------
     y : np.ndarray
-        `x` resampled to `t_out`
+        `x` resampled to `t_out`.  Integer inputs produce `np.float64`
+        output; non-integer inputs preserve the dtype of `x`.
 
     Raises
     ------
@@ -264,7 +270,8 @@ def resample_nu(
     shape[axis] = len(t_out)
 
     if np.issubdtype(x.dtype, np.integer):
-        dtype = np.float32
+        x = x.astype(np.float64)
+        dtype = np.float64
     else:
         dtype = x.dtype
     y = np.zeros_like(x, dtype=dtype, shape=shape)

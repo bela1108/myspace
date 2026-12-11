@@ -75,7 +75,9 @@ The next block illustrates resampling along an arbitrary dimension.
 Integer-valued samples
 ======================
 Integer-valued inputs are supported, but because resampy interpolates between
-sample values, it will always produce a floating-point output.
+sample values, it will always produce a floating-point output.  Integer inputs
+are promoted to 64-bit floating point so that small variations remain
+distinguishable even when the samples include a large offset.
 If you really need integer-valued outputs after resampling, you'll have to cast the
 output array as demonstrated below.
 
@@ -123,5 +125,4 @@ resampy allows you to control the design of the filters used in resampling opera
 
     # Or use the pre-built fast filter
     y = resampy.resample(x, sr_orig, sr_new, filter='kaiser_fast')
-
 
