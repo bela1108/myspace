@@ -12,3 +12,8 @@ DMD with control
 	:show-inheritance:
 	:noindex:
 
+.. autoclass:: DMDcStream
+	:members:
+	:undoc-members:
+	:show-inheritance:
+	:noindex:
