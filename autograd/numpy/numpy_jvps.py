@@ -4,6 +4,9 @@ from ..util import func
 from . import numpy_wrapper as anp
 from .numpy_boxes import ArrayBox
 from .numpy_vjps import (
+    _prod_axes,
+    _prod_exclusive,
+    _prod_exclusive_vjp_raw,
     balanced_eq,
     dot_adjoint_0,
     dot_adjoint_1,
@@ -159,12 +162,17 @@ defjvp(anp.tile, "same")
 defjvp(anp.transpose, "same")
 defjvp(anp.sum, "same")
 defjvp(anp._primitive_mean, "same")
-defjvp(
-    anp.prod,
-    lambda g, ans, x, axis=None, keepdims=False, **kwargs: (
-        ans * anp.sum(g / x, axis=axis, keepdims=keepdims)
-    ),
-)
+
+
+def forward_grad_np_prod(g, ans, x, axis=None, keepdims=False, **kwargs):
+    axes = _prod_axes(axis, anp.ndim(x))
+    return anp.sum(g * _prod_exclusive(x, axes), axis=axes, keepdims=keepdims)
+
+
+defjvp(anp.prod, forward_grad_np_prod)
+defjvp(_prod_exclusive, lambda g, ans, x, axes: _prod_exclusive_vjp_raw(x, g, axes))
+
+
 defjvp(
     anp.linspace,
     lambda g, ans, start, stop, *args, **kwargs: anp.linspace(g, 0, *args, **kwargs),

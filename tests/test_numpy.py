@@ -1,11 +1,12 @@
 import warnings
 
+import numpy as onp
 import pytest
 from numpy_utils import combo_check
 
 import autograd.numpy as np
 import autograd.numpy.random as npr
-from autograd import grad
+from autograd import grad, make_hvp
 from autograd.test_util import check_grads
 
 npr.seed(1)
@@ -618,6 +619,57 @@ def test_prod_4():
 
     mat = npr.randn(7) ** 2 + 0.1
     check_grads(fun)(mat)
+
+
+def test_prod_with_zeros_matches_independent_units():
+    x = npr.uniform(0.5, 1.5, size=(7, 6))
+    x[1, 3] = 0.0
+    x[3, 0] = 0.0
+    x[3, 4] = 0.0
+    x[5, 5] = 0.0
+    v = npr.randn(*x.shape)
+
+    fun = lambda y: np.sum(np.prod(y, axis=1))
+    expected_grad = onp.empty_like(x)
+    expected_hvp = onp.zeros_like(x)
+    for row in range(x.shape[0]):
+        for i in range(x.shape[1]):
+            expected_grad[row, i] = onp.prod(onp.delete(x[row], i))
+            for j in range(x.shape[1]):
+                if i != j:
+                    expected_hvp[row, i] += v[row, j] * onp.prod(onp.delete(x[row], [i, j]))
+
+    assert onp.allclose(fun(x), onp.sum(onp.prod(x, axis=1)), atol=1e-10)
+    assert onp.allclose(grad(fun)(x), expected_grad, atol=1e-10)
+    assert onp.allclose(make_hvp(fun)(x)[0](v), expected_hvp, atol=1e-10)
+
+
+def test_prod_zero_axes_and_keepdims_match_equivalent_inputs():
+    x = npr.uniform(0.5, 1.5, size=(2, 3, 4))
+    x[0, 1, 2] = 0.0
+    x[1, 0, 3] = 0.0
+    x[1, 2, 1] = 0.0
+    v = npr.randn(*x.shape)
+
+    flat = lambda y: np.sum(np.prod(y, axis=1))
+    multi = lambda y: np.sum(np.prod(y, axis=(1, 2)))
+    flat_grad = grad(flat)(x.reshape(2, 12)).reshape(x.shape)
+    multi_grad = grad(multi)(x)
+    flat_hvp = make_hvp(flat)(x.reshape(2, 12))[0](v.reshape(2, 12)).reshape(x.shape)
+    multi_hvp = make_hvp(multi)(x)[0](v)
+    assert onp.allclose(flat_grad, multi_grad, atol=1e-10)
+    assert onp.allclose(flat_hvp, multi_hvp, atol=1e-10)
+
+    keepdims = lambda y: np.sum(np.prod(y, axis=(1, 2), keepdims=True))
+    assert onp.allclose(grad(keepdims)(x), multi_grad, atol=1e-10)
+    assert onp.allclose(make_hvp(keepdims)(x)[0](v), multi_hvp, atol=1e-10)
+
+    last_axis = lambda y: np.sum(np.prod(y, axis=2))
+    first_axis = lambda y: np.sum(np.prod(y, axis=0))
+    transposed = onp.transpose(x, (1, 2, 0))
+    first_grad = grad(first_axis)(x)
+    transposed_grad = onp.transpose(grad(last_axis)(transposed), (2, 0, 1))
+    assert onp.allclose(first_grad, transposed_grad, atol=1e-10)
 
 
 def test_1d_array():

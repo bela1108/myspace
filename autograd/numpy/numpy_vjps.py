@@ -462,12 +462,128 @@ def grad_np_mean(ans, x, axis=None, keepdims=False, **kwargs):
 defvjp(anp._primitive_mean, grad_np_mean)
 
 
-def grad_np_prod(ans, x, axis=None, keepdims=False, **kwargs):  # TODO: Support tuples of axes.
+def _prod_axes(axis, ndim):
+    if ndim == 0:
+        return ()
+    if axis is None:
+        return tuple(range(ndim))
+    axis = axis if isinstance(axis, tuple) else (axis,)
+    return tuple(int(a) % ndim for a in axis)
+
+
+def _prod_reduction_view(x, axes):
+    ndim = x.ndim
+    kept = [i for i in range(ndim) if i not in axes]
+    perm = kept + list(axes)
+    transposed = onp.transpose(x, perm) if perm != list(range(ndim)) else x
+    reduced_size = int(onp.prod([x.shape[i] for i in axes]))
+    flat = onp.reshape(transposed, tuple(x.shape[i] for i in kept) + (reduced_size,))
+    return flat, perm
+
+
+def _prod_restore_view(x, flat, perm, original_shape):
+    restored = onp.reshape(flat, tuple(original_shape[i] for i in perm))
+    return restored if perm == list(range(len(perm))) else onp.transpose(restored, onp.argsort(perm))
+
+
+def _prod_exclusive_raw(x, axes):
+    x = onp.asarray(x)
+    if onp.ndim(x) == 0:
+        return onp.ones((), dtype=onp.result_type(x))[()]
+    if axes == ():
+        return onp.ones_like(x)
+
+    flat, perm = _prod_reduction_view(x, axes)
+    n = flat.shape[-1]
+    if n == 0:
+        return _prod_restore_view(x, onp.zeros_like(flat), perm, x.shape)
+
+    rows = onp.reshape(flat, (-1, n))
+    zero_count = onp.sum(rows == 0, axis=-1)
+    exclusive = onp.zeros_like(rows)
+
+    no_zero = zero_count == 0
+    if no_zero.any():
+        values = rows[no_zero]
+        exclusive[no_zero] = onp.prod(values, axis=-1, keepdims=True) / values
+
+    one_zero = zero_count == 1
+    if one_zero.any():
+        values = rows[one_zero]
+        zeros = values == 0
+        nonzero_product = onp.prod(values + zeros, axis=-1, keepdims=True)
+        result = onp.zeros_like(values)
+        result[zeros] = onp.broadcast_to(nonzero_product, values.shape)[zeros]
+        exclusive[one_zero] = result
+
+    return _prod_restore_view(x, onp.reshape(exclusive, flat.shape), perm, x.shape)
+
+
+def _prod_exclusive_vjp_raw(x, g, axes):
+    x = onp.asarray(x)
+    g = onp.asarray(g)
+    if onp.ndim(x) == 0:
+        return onp.zeros((), dtype=onp.result_type(x, g))[()]
+    if axes == ():
+        return onp.zeros_like(x, dtype=onp.result_type(x, g))
+
+    flat, perm = _prod_reduction_view(x, axes)
+    g_flat, _ = _prod_reduction_view(g, axes)
+    n = flat.shape[-1]
+    if n == 0:
+        return _prod_restore_view(x, onp.zeros_like(flat), perm, x.shape)
+
+    rows = onp.reshape(flat, (-1, n))
+    g_rows = onp.reshape(g_flat, (-1, n))
+    zero_count = onp.sum(rows == 0, axis=-1)
+    result = onp.zeros_like(rows)
+
+    no_zero = zero_count == 0
+    if no_zero.any():
+        values, grads = rows[no_zero], g_rows[no_zero]
+        quotient = onp.prod(values, axis=-1, keepdims=True) / values
+        grads_over_values = grads / values
+        reciprocal_sum = onp.sum(grads_over_values, axis=-1, keepdims=True)
+        result[no_zero] = quotient * (reciprocal_sum - grads_over_values)
+
+    one_zero = zero_count == 1
+    if one_zero.any():
+        values, grads = rows[one_zero], g_rows[one_zero]
+        zeros = values == 0
+        safe_values = values + zeros
+        nonzero_product = onp.prod(safe_values, axis=-1, keepdims=True)
+        grads_at_zero = onp.sum(grads * zeros, axis=-1, keepdims=True)
+        reciprocal_sum = onp.sum(grads / safe_values, axis=-1, keepdims=True) - grads_at_zero
+        partial = (nonzero_product / safe_values) * grads_at_zero
+        partial[zeros] = onp.broadcast_to(nonzero_product * reciprocal_sum, values.shape)[zeros]
+        result[one_zero] = partial
+
+    two_zeros = zero_count == 2
+    if two_zeros.any():
+        values, grads = rows[two_zeros], g_rows[two_zeros]
+        zeros = values == 0
+        nonzero_product = onp.prod(values + zeros, axis=-1, keepdims=True)
+        grads_at_zero = onp.sum(grads * zeros, axis=-1, keepdims=True)
+        partial = onp.zeros_like(values)
+        grads_at_zero = onp.broadcast_to(grads_at_zero, values.shape)[zeros]
+        nonzero_product = onp.broadcast_to(nonzero_product, values.shape)[zeros]
+        partial[zeros] = (grads_at_zero - grads[zeros]) * nonzero_product
+        result[two_zeros] = partial
+
+    return _prod_restore_view(x, onp.reshape(result, flat.shape), perm, x.shape)
+
+
+_prod_exclusive = primitive(_prod_exclusive_raw)
+defvjp(_prod_exclusive, lambda ans, x, axes: lambda g: _prod_exclusive_vjp_raw(x, g, axes))
+
+
+def grad_np_prod(ans, x, axis=None, keepdims=False, **kwargs):
     shape, dtype = anp.shape(x), anp.result_type(x)
+    axes = _prod_axes(axis, anp.ndim(x))
 
     def vjp(g):
-        g_repeated, _ = repeat_to_match_shape(g * ans, shape, dtype, axis, keepdims)
-        return g_repeated / x
+        g_repeated, _ = repeat_to_match_shape(g, shape, dtype, axes, keepdims)
+        return g_repeated * _prod_exclusive(x, axes)
 
     return vjp
 
