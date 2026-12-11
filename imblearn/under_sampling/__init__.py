@@ -14,7 +14,10 @@ from imblearn.under_sampling._prototype_selection import (
     OneSidedSelection,
     RandomUnderSampler,
     RepeatedEditedNearestNeighbours,
+    ShardedUnderSampler,
+    ShardManifest,
     TomekLinks,
+    global_reference_selection,
 )
 
 __all__ = [
@@ -29,4 +32,7 @@ __all__ = [
     "OneSidedSelection",
     "CondensedNearestNeighbour",
     "NeighbourhoodCleaningRule",
+    "ShardedUnderSampler",
+    "ShardManifest",
+    "global_reference_selection",
 ]

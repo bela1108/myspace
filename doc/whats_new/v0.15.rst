@@ -14,6 +14,14 @@ Bug fixes
 Enhancements
 ............
 
+- Added :class:`~imblearn.under_sampling.ShardedUnderSampler`, a
+  deterministic sharded under-sampler whose selected row ids and per-class
+  quotas match the offline global reference for any shard count, merge order,
+  row permutation or distance tie. Distances are computed in bounded chunks
+  so no dense all-pairs distance matrix is allocated. :func:`
+  ~imblearn.under_sampling.global_reference_selection` exposes the reference
+  selection directly.
+
 Compatibility
 .............
 

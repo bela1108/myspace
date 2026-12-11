@@ -25,6 +25,11 @@ from imblearn.under_sampling._prototype_selection._random_under_sampler import (
     RandomUnderSampler,
 )
 from imblearn.under_sampling._prototype_selection._tomek_links import TomekLinks
+from imblearn.under_sampling._sharded import (
+    ShardedUnderSampler,
+    ShardManifest,
+    global_reference_selection,
+)
 
 __all__ = [
     "RandomUnderSampler",
@@ -37,4 +42,7 @@ __all__ = [
     "OneSidedSelection",
     "CondensedNearestNeighbour",
     "NeighbourhoodCleaningRule",
+    "ShardedUnderSampler",
+    "ShardManifest",
+    "global_reference_selection",
 ]

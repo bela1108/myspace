@@ -44,4 +44,11 @@ Prototype selection
    NeighbourhoodCleaningRule
    OneSidedSelection
    RandomUnderSampler
+   ShardedUnderSampler
    TomekLinks
+
+.. autosummary::
+   :toctree: generated/
+   :template: function.rst
+
+   global_reference_selection
