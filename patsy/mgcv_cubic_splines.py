@@ -136,6 +136,38 @@ def _get_cyclic_f(knots):
 # Tensor Product
 
 
+def _tensor_product_sum(design_matrices):
+    """Sum a row-wise tensor product over rows without materializing it.
+
+    Returns an array of shape ``design_matrices[0].shape[1:] * ...`` whose
+    flattened (C order) form matches the column order of
+    :func:`_row_tensor_product` summed over rows.
+    """
+    if len(design_matrices) == 0:
+        raise ValueError("Tensor product arrays sequence should not be empty.")
+    for dm in design_matrices:
+        if dm.ndim != 2:
+            raise ValueError("Tensor product arguments should be 2-d arrays.")
+    nrows = design_matrices[0].shape[0]
+    for dm in design_matrices:
+        if dm.shape[0] != nrows:
+            raise ValueError(
+                "Tensor product arguments should have same number of rows."
+            )
+
+    if len(design_matrices) == 1:
+        return design_matrices[0].sum(axis=0)
+
+    import string
+
+    letters = [c for c in string.ascii_lowercase if c != "r"]
+    if len(design_matrices) > len(letters):  # pragma: no cover
+        return _row_tensor_product(design_matrices).sum(axis=0)
+    subscripts = ",".join("r" + letters[i] for i in range(len(design_matrices)))
+    subscripts += "->" + "".join(letters[: len(design_matrices)])
+    return np.einsum(subscripts, *design_matrices, optimize=False)
+
+
 def _row_tensor_product(dms):
     """Computes row-wise tensor product of given arguments.
 
@@ -220,6 +252,21 @@ def test__row_tensor_product():
     assert np.array_equal(tp6, expected_tp6)
 
 
+def test__tensor_product_sum():
+    rng = np.random.RandomState(0)
+    for shapes in [
+        ((5, 1),),
+        ((5, 2), (5, 3)),
+        ((5, 2), (5, 3), (5, 4)),
+        ((5, 2), (5, 1), (5, 3), (5, 2)),
+        ((0, 2), (0, 3), (0, 4)),
+    ]:
+        dms = [rng.normal(size=shape) for shape in shapes]
+        result = _tensor_product_sum(dms)
+        expected = _row_tensor_product(dms).sum(axis=0)
+        assert np.allclose(result.reshape(-1), expected, rtol=1e-14, atol=0.0)
+
+
 # Common code
 
 
@@ -301,10 +348,34 @@ def _absorb_constraints(design_matrix, constraints):
     """
     try:
         from scipy import linalg
+        from scipy.linalg import lapack
     except ImportError:  # pragma: no cover
         raise ImportError("Cubic spline functionality requires scipy.")
 
     m = constraints.shape[0]
+    if m == 1:
+        # A single constraint only requires one Householder reflector.  The
+        # null-space basis is the trailing part of that reflector; applying it
+        # directly avoids materializing the full (and potentially huge)
+        # p x p orthogonal matrix returned by a complete QR decomposition.
+        c = np.asarray(constraints, dtype=np.result_type(design_matrix, float))
+        x = np.asfortranarray(np.transpose(c))
+        qr, tau, work, info = lapack.dgeqrf(x)
+        if info != 0:  # pragma: no cover
+            raise ValueError("QR decomposition failed with info=%r" % (info,))
+        v = np.empty(x.shape[0], dtype=x.dtype)
+        v[0] = 1.0
+        v[1:] = qr[1:, 0]
+
+        dtype = np.result_type(design_matrix.dtype, c.dtype)
+        result = np.array(design_matrix[:, 1:], dtype=dtype, order="F")
+        if result.shape[1]:
+            proj = np.dot(design_matrix, v)
+            np.multiply(proj[:, None], v[None, 1:], out=result)
+            result *= -tau[0]
+            result += design_matrix[:, 1:]
+        return result
+
     q, r = linalg.qr(np.transpose(constraints))
 
     return np.dot(design_matrix, q[:, m:])
@@ -339,16 +410,25 @@ def _get_free_crs_dmatrix(x, knots, cyclic=False):
     if cyclic:
         j1[j1 == n] = 0
 
-    i = np.identity(n)
-
     if cyclic:
         f = _get_cyclic_f(knots)
     else:
         f = _get_natural_f(knots)
 
-    dmt = ajm * i[j, :].T + ajp * i[j1, :].T + cjm * f[j, :].T + cjp * f[j1, :].T
-
-    return dmt.T
+    # Build the basis one output column at a time.  The obvious vectorized
+    # expression materializes several full (nrows x n) temporary arrays,
+    # which is significant when nrows is large.  Here the two identity
+    # contributions are added directly at their (at most two) nonzero
+    # columns, and the two spline contributions are accumulated into one
+    # output buffer.
+    nrows = ajm.shape[0]
+    dm = np.empty((nrows, n), dtype=np.result_type(ajm, ajp, cjm, cjp, f))
+    for k in range(n):
+        dm[:, k] = cjm * f[j, k] + cjp * f[j1, k]
+    rows = np.arange(nrows)
+    dm[rows, j] += ajm
+    dm[rows, j1] += ajp
+    return dm
 
 
 def _get_crs_dmatrix(x, knots, constraints=None, cyclic=False):
@@ -962,13 +1042,12 @@ class TE(object):
                     )
                 args_2d.append(arg)
 
-            tp = _row_tensor_product(args_2d)
-            self._tmp.setdefault("count", 0)
-            self._tmp["count"] += tp.shape[0]
-
-            chunk_sum = np.atleast_2d(tp.sum(axis=0))
-            self._tmp.setdefault("sum", np.zeros(chunk_sum.shape))
-            self._tmp["sum"] += chunk_sum
+            chunk_sum = _tensor_product_sum(args_2d)
+            self._tmp["count"] = self._tmp.get("count", 0) + args_2d[0].shape[0]
+            if "sum" in self._tmp:
+                self._tmp["sum"] += chunk_sum
+            else:
+                self._tmp["sum"] = chunk_sum
 
     def memorize_finish(self):
         tmp = self._tmp
@@ -978,7 +1057,7 @@ class TE(object):
 
         if constraints is not None:
             if safe_string_eq(constraints, "center"):
-                constraints = np.atleast_2d(tmp["sum"] / tmp["count"])
+                constraints = np.atleast_2d(tmp["sum"].reshape(1, -1) / tmp["count"])
             else:
                 constraints = np.atleast_2d(constraints)
                 if constraints.ndim != 2:
@@ -1251,3 +1330,43 @@ def test_te_3smooths():
     )
     design_matrix = build_design_matrices([builder], new_data)[0]
     assert np.allclose(design_matrix, design_matrix_R, rtol=1e-12, atol=0.0)
+
+
+def test_te_center_constraint_chunk_invariance():
+    from patsy.highlevel import incr_dbuilder, build_design_matrices
+
+    rng = np.random.RandomState(0)
+    n = 60
+    data = {
+        "x1": rng.uniform(-2, 2, n),
+        "x2": rng.normal(size=n),
+        "x3": rng.uniform(0, 1, n),
+    }
+    cuts = [0, 3, 11, 19, 32, 47, 60]
+    shards = [
+        {key: value[a:b] for key, value in data.items()}
+        for a, b in zip(cuts[:-1], cuts[1:])
+    ]
+    new_data = {
+        "x1": np.array([0.1, -0.7, 1.3]),
+        "x2": np.array([0.2, -1.0, 0.5]),
+        "x3": np.array([0.1, 0.6, 0.9]),
+    }
+    formula = "te(cr(x1, df=3), cr(x2, df=4), cr(x3, df=3), constraints='center') - 1"
+
+    def fit(chunks):
+        builder = incr_dbuilder(formula, lambda: iter(chunks))
+        te_obj = [
+            obj
+            for name, obj in list(builder.factor_infos.values())[0]
+            .state["transforms"]
+            .items()
+            if name.endswith("te__")
+        ][0]
+        design_matrix = build_design_matrices([builder], new_data)[0]
+        return np.asarray(te_obj._constraints), np.asarray(design_matrix)
+
+    constraint_single, prediction_single = fit([data])
+    constraint_chunked, prediction_chunked = fit(shards)
+    assert np.allclose(constraint_single, constraint_chunked, rtol=0.0, atol=1e-10)
+    assert np.allclose(prediction_single, prediction_chunked, rtol=0.0, atol=1e-10)

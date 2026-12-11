@@ -482,16 +482,75 @@ def test__factors_memorize():
     assert factor_states == expected
 
 
+_EXAMINE_NROWS = 8
+
+
+def _slice_data_for_type_examination(data, nrows):
+    """Return a prefix of ``data`` for cheap factor type/shape sniffing.
+
+    The type examination only needs a factor's output dtype and number of
+    columns.  Evaluating a whole large chunk can be very expensive for
+    transforms whose output has many columns (e.g. a tensor product smooth),
+    so use a bounded prefix when possible.  Categorical factors are still
+    examined on the full chunk so that no levels are missed.
+    """
+    if have_pandas and isinstance(data, pandas.DataFrame):
+        if data.shape[0] > nrows:
+            return data.iloc[:nrows], True
+        return data, False
+    try:
+        keys = list(data.keys())
+    except (AttributeError, TypeError):
+        return data, False
+    sliced = {}
+    did_slice = False
+    for key in keys:
+        try:
+            value = data[key]
+        except Exception:
+            return data, False
+        if have_pandas and isinstance(value, (pandas.Series, pandas.DataFrame)):
+            if value.shape[0] > nrows:
+                value = value.iloc[:nrows]
+                did_slice = True
+        elif isinstance(value, np.ndarray):
+            if value.ndim >= 1 and value.shape[0] > nrows:
+                value = value[:nrows]
+                did_slice = True
+        elif isinstance(value, (list, tuple)):
+            if len(value) > nrows:
+                value = value[:nrows]
+                did_slice = True
+        sliced[key] = value
+    if not did_slice:
+        return data, False
+    return sliced, True
+
+
 def _examine_factor_types(factors, factor_states, data_iter_maker, NA_action):
     num_column_counts = {}
     cat_sniffers = {}
     examine_needed = set(factors)
     for data in data_iter_maker():
         for factor in list(examine_needed):
-            value = factor.eval(factor_states[factor], data)
-            if factor in cat_sniffers or guess_categorical(value):
-                if factor not in cat_sniffers:
-                    cat_sniffers[factor] = CategoricalSniffer(NA_action, factor.origin)
+            if factor in cat_sniffers:
+                value = factor.eval(factor_states[factor], data)
+                done = cat_sniffers[factor].sniff(value)
+                if done:
+                    examine_needed.remove(factor)
+                continue
+            sample, was_sliced = _slice_data_for_type_examination(data, _EXAMINE_NROWS)
+            try:
+                value = factor.eval(factor_states[factor], sample)
+            except Exception:
+                if not was_sliced:
+                    raise
+                value = factor.eval(factor_states[factor], data)
+                was_sliced = False
+            if guess_categorical(value):
+                if was_sliced:
+                    value = factor.eval(factor_states[factor], data)
+                cat_sniffers[factor] = CategoricalSniffer(NA_action, factor.origin)
                 done = cat_sniffers[factor].sniff(value)
                 if done:
                     examine_needed.remove(factor)
