@@ -10,9 +10,9 @@ from pylops import LinearOperator
 from pylops.utils._internal import _value_or_sized_to_tuple
 from pylops.utils.backend import (
     get_array_module,
+    get_csr_matrix,
     get_module_name,
     get_normalize_axis_index,
-    inplace_add,
 )
 from pylops.utils.typing import DTypeLike, InputDimsLike, IntNDArray, NDArray
 
@@ -152,6 +152,18 @@ class Restriction(LinearOperator):
 
         # check whether any index in iava is repeated
         self.repeated = ncp.unique(self.iava).size != self.iava.size
+        self._rmatvec_matrix = None
+
+        if self.repeated and get_module_name(ncp) in ("numpy", "cupy"):
+            order = ncp.argsort(self.iava, kind="stable")
+            indptr = ncp.zeros(n + 1, dtype=self.iava.dtype)
+            indptr[1:] = ncp.bincount(self.iava, minlength=n)
+            indptr = ncp.cumsum(indptr, out=indptr)
+            values = ncp.ones(self.iava.size, dtype=self.dtype)
+            self._rmatvec_matrix = get_csr_matrix(self.iava)(
+                (values, order, indptr),
+                shape=(n, self.iava.size),
+            )
 
     def _matvec(self, x: NDArray) -> NDArray:
         ncp = get_array_module(x)
@@ -167,29 +179,24 @@ class Restriction(LinearOperator):
         if not self.inplace:
             x = x.copy()
         x = ncp.reshape(x, self.dimsd)
+
+        if self._rmatvec_matrix is not None:
+            x = ncp.moveaxis(x, self.axis, 0)
+            batch_shape = x.shape[1:]
+            y = self._rmatvec_matrix @ x.reshape(x.shape[0], -1)
+            y = y.reshape((self.dims[self.axis],) + batch_shape)
+            y = ncp.moveaxis(y, 0, self.axis)
+            return y.ravel()
+
         indices = tuple(
             self.iava if ax == self.axis else slice(None) for ax in range(x.ndim)
         )
-        if get_module_name(ncp) == "cupy" and self.dtype.kind == "c":
-            # work on real/imag separately for cupy arrays as cp.add.at does
-            # not support complex dtype
-            rdtype = ncp.real(ncp.ones(1, self.dtype)).dtype
-            y_real = ncp.zeros(self.dims, dtype=rdtype)
-            y_imag = ncp.zeros(self.dims, dtype=rdtype)
-            ncp.add.at(
-                y_real,
-                indices,
-                x.real,
-            )
-            ncp.add.at(
-                y_imag,
-                indices,
-                x.imag,
-            )
-            y = y_real + 1j * y_imag
+        if get_module_name(ncp) == "jax":
+            y = ncp.zeros(self.dims, dtype=self.dtype)
+            y = y.at[indices].add(x)
         else:
             y = ncp.zeros(self.dims, dtype=self.dtype)
-            y = inplace_add(x, y, indices, accumulate=self.repeated)
+            y[indices] = x
         y = y.ravel()
         return y
 
