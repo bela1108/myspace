@@ -44,3 +44,24 @@ class CwtTimeSuite(CwtTimeSuiteBase):
             # older PyWavelets does not support the axis argument
             raise NotImplementedError(
                 "axis argument not available.")
+
+
+class CwtMixedSamplingTimeSuite:
+    params = (['conv', 'fft'], )
+    param_names = ('method', )
+
+    def setup(self, method):
+        rstate = np.random.RandomState(0)
+        self.data = rstate.randn(4, 4096)
+        self.sampling_period = np.array([0.001, 0.00125, 0.002, 0.0025])
+        self.frequencies = np.linspace(1., 80., 18)
+        self.wavelet = 'cmor1.5-1.0'
+
+    def time_cwt_batch_mixed_sampling(self, method):
+        pywt.cwt_batch(
+            self.data,
+            self.sampling_period,
+            self.frequencies,
+            self.wavelet,
+            method=method,
+        )

@@ -44,6 +44,19 @@ of a one-dimensional signal.
 
 .. autofunction:: cwt
 
+Batch transforms with different sampling periods
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:func:`cwt_batch` analyzes a collection of signals at one shared set of
+physical center frequencies. Each signal uses its own sampling period when
+converting those frequencies to wavelet scales, so the same output row
+represents the same physical frequency on every device. The returned boolean
+mask marks device/frequency pairs above that device's Nyquist frequency (or
+outside the smallest scale supported by the discrete wavelet); the matching
+coefficient entries are set to zero.
+
+.. autofunction:: cwt_batch
+
 A comprehensive example of the CWT
 ----------------------------------
 

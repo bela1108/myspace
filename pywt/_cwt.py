@@ -6,10 +6,14 @@ from ._extensions._pywt import (
     Wavelet,
     _check_dtype,
 )
-from ._functions import integrate_wavelet, scale2frequency
+from ._functions import (
+    central_frequency,
+    integrate_wavelet,
+    scale2frequency,
+)
 from ._utils import AxisError
 
-__all__ = ["cwt"]
+__all__ = ["cwt", "cwt_batch"]
 
 
 import numpy as np
@@ -22,6 +26,52 @@ def next_fast_len(n):
     following this number to take advantage of FFT speedup.
     """
     return 2**ceil(np.log2(n))
+
+
+def _prepare_wavelet(wavelet, precision, dt):
+    int_psi, x = integrate_wavelet(wavelet, precision=precision)
+    int_psi = np.conj(int_psi) if wavelet.complex_cwt else int_psi
+
+    dt_cplx = np.result_type(dt, np.complex64)
+    dt_psi = dt_cplx if int_psi.dtype.kind == 'c' else dt
+    int_psi = np.asarray(int_psi, dtype=dt_psi)
+    x_dtype = dt if np.dtype(dt).kind == 'f' else np.empty(0, dt).real.dtype
+    x = np.asarray(x, dtype=x_dtype)
+    return int_psi, x
+
+
+def _cwt_single(data, scale, wavelet, int_psi, x, method, use_real_fft):
+    step = x[1] - x[0]
+    j = np.arange(scale * (x[-1] - x[0]) + 1) / (scale * step)
+    j = j.astype(int)
+    if j[-1] >= int_psi.size:
+        j = np.extract(j < int_psi.size, j)
+    int_psi_scale = int_psi[j][::-1]
+
+    if method == 'conv':
+        conv = np.convolve(data, int_psi_scale)
+    else:
+        size_scale = next_fast_len(data.size + int_psi_scale.size - 1)
+        if use_real_fft:
+            fft_data = np.fft.rfft(data, size_scale)
+            fft_wav = np.fft.rfft(int_psi_scale, size_scale)
+            conv = np.fft.irfft(fft_wav * fft_data, n=size_scale)
+        else:
+            fft_data = np.fft.fft(data, size_scale)
+            fft_wav = np.fft.fft(int_psi_scale, size_scale)
+            conv = np.fft.ifft(fft_wav * fft_data)
+        conv = conv[:data.size + int_psi_scale.size - 1]
+
+    coef = -np.sqrt(scale) * np.diff(conv)
+    if data.dtype.kind != 'c' and not wavelet.complex_cwt:
+        coef = coef.real
+
+    d = (coef.shape[-1] - data.shape[-1]) / 2.
+    if d > 0:
+        coef = coef[..., floor(d):-ceil(d)]
+    elif d < 0:
+        raise ValueError(f"Selected scale of {scale} too small.")
+    return coef
 
 
 def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
@@ -141,63 +191,42 @@ def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
     dt_out = dt_cplx if wavelet.complex_cwt else dt
     out = np.empty((np.size(scales),) + data.shape, dtype=dt_out)
 
-    int_psi, x = integrate_wavelet(wavelet, precision=precision)
-    int_psi = np.conj(int_psi) if wavelet.complex_cwt else int_psi
+    int_psi, x = _prepare_wavelet(wavelet, precision, dt)
 
-    # convert int_psi, x to the same precision as the data
-    dt_psi = dt_cplx if int_psi.dtype.kind == 'c' else dt
-    int_psi = np.asarray(int_psi, dtype=dt_psi)
-    x = np.asarray(x, dtype=data.real.dtype)
-
-    if method == 'fft':
-        size_scale0 = -1
-        fft_data = None
-        use_real_fft = data.dtype.kind != 'c' and int_psi.dtype.kind != 'c'
-    elif method != "conv":
+    if method not in ("conv", "fft"):
         raise ValueError("method must be 'conv' or 'fft'")
+    use_real_fft = data.dtype.kind != 'c' and int_psi.dtype.kind != 'c'
+    fft_size_previous = -1
 
     if data.ndim > 1:
         # move axis to be transformed last (so it is contiguous)
         data = data.swapaxes(-1, axis)
-
         # reshape to (n_batch, data.shape[-1])
         data_shape_pre = data.shape
         data = data.reshape((-1, data.shape[-1]))
 
     for i, scale in enumerate(scales):
-        step = x[1] - x[0]
-        j = np.arange(scale * (x[-1] - x[0]) + 1) / (scale * step)
-        j = j.astype(int)  # floor
-        if j[-1] >= int_psi.size:
-            j = np.extract(j < int_psi.size, j)
-        int_psi_scale = int_psi[j][::-1]
+        if data.ndim == 1:
+            coef = _cwt_single(
+                data, scale, wavelet, int_psi, x, method, use_real_fft
+            )
+        elif method == 'fft':
+            step = x[1] - x[0]
+            j = np.arange(scale * (x[-1] - x[0]) + 1) / (scale * step)
+            j = j.astype(int)
+            if j[-1] >= int_psi.size:
+                j = np.extract(j < int_psi.size, j)
+            int_psi_scale = int_psi[j][::-1]
 
-        if method == 'conv':
-            if data.ndim == 1:
-                conv = np.convolve(data, int_psi_scale)
-            else:
-                # batch convolution via loop
-                conv_shape = list(data.shape)
-                conv_shape[-1] += int_psi_scale.size - 1
-                conv_shape = tuple(conv_shape)
-                conv = np.empty(conv_shape, dtype=dt_out)
-                for n in range(data.shape[0]):
-                    conv[n, :] = np.convolve(data[n], int_psi_scale)
-        else:
-            # The padding is selected for:
-            # - optimal FFT complexity
-            # - to be larger than the two signals length to avoid circular
-            #   convolution
             size_scale = next_fast_len(
                 data.shape[-1] + int_psi_scale.size - 1
             )
-            if size_scale != size_scale0:
-                # Must recompute fft_data when the padding size changes.
+            if size_scale != fft_size_previous:
                 if use_real_fft:
                     fft_data = np.fft.rfft(data, size_scale, axis=-1)
                 else:
                     fft_data = np.fft.fft(data, size_scale, axis=-1)
-            size_scale0 = size_scale
+            fft_size_previous = size_scale
             if use_real_fft:
                 fft_wav = np.fft.rfft(int_psi_scale, size_scale, axis=-1)
                 conv = np.fft.irfft(
@@ -208,18 +237,22 @@ def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
                 conv = np.fft.ifft(fft_wav * fft_data, axis=-1)
             conv = conv[..., :data.shape[-1] + int_psi_scale.size - 1]
 
-        coef = - np.sqrt(scale) * np.diff(conv, axis=-1)
-        if out.dtype.kind != 'c':
-            coef = coef.real
-        # transform axis is always -1 due to the data reshape above
-        d = (coef.shape[-1] - data.shape[-1]) / 2.
-        if d > 0:
-            coef = coef[..., floor(d):-ceil(d)]
-        elif d < 0:
-            raise ValueError(
-                f"Selected scale of {scale} too small.")
+            coef = -np.sqrt(scale) * np.diff(conv, axis=-1)
+            if out.dtype.kind != 'c':
+                coef = coef.real
+            d = (coef.shape[-1] - data.shape[-1]) / 2.
+            if d > 0:
+                coef = coef[..., floor(d):-ceil(d)]
+            elif d < 0:
+                raise ValueError(f"Selected scale of {scale} too small.")
+        else:
+            coef = np.empty((data.shape[0], data.shape[1]), dtype=dt_out)
+            for n in range(data.shape[0]):
+                coef[n] = _cwt_single(
+                    data[n], scale, wavelet, int_psi, x, method,
+                    use_real_fft
+                )
         if data.ndim > 1:
-            # restore original data shape and axis position
             coef = coef.reshape(data_shape_pre)
             coef = coef.swapaxes(axis, -1)
         out[i, ...] = coef
@@ -229,3 +262,112 @@ def cwt(data, scales, wavelet, sampling_period=1., method='conv', axis=-1,
         frequencies = np.array([frequencies])
     frequencies /= sampling_period
     return out, frequencies
+
+
+def cwt_batch(data, sampling_period, frequencies, wavelet, method='conv',
+              axis=-1, *, precision=12):
+    """
+    Batch CWT for signals with different sampling periods.
+
+    Each physical frequency is converted to a wavelet scale independently for
+    every signal using that signal's own sampling period. The frequency and
+    device ordering in the output match the input ordering.
+
+    Parameters
+    ----------
+    data : array_like
+        Input signals, with samples arranged along ``axis``.
+    sampling_period : float or array_like
+        Sampling period of each signal. A scalar applies to every signal.
+    frequencies : array_like
+        Physical center frequencies shared by all signals.
+    wavelet : Wavelet object or name
+        Continuous wavelet to use.
+    method : {'conv', 'fft'}, optional
+        Convolution method used by the CWT.
+    axis : int, optional
+        Axis containing samples. The remaining axes index devices.
+    precision : int, optional
+        Length of wavelet (``2 ** precision``) used to compute the CWT.
+
+    Returns
+    -------
+    coefs : ndarray
+        Coefficients with shape ``(len(frequencies), *data.shape)``. Entries
+        outside a device's reportable frequency range are zero.
+    frequencies : ndarray
+        One-dimensional physical frequency labels, in input order.
+    valid : ndarray of bool
+        Validity mask with shape ``(*data.shape[:axis], *data.shape[axis+1:],
+        len(frequencies))``. ``False`` marks an unavailable device/frequency
+        pair.
+    """
+    dt = _check_dtype(data)
+    data = np.asarray(data, dtype=dt)
+    if data.ndim == 0:
+        raise ValueError("data must contain at least one sample")
+    if not np.isscalar(axis):
+        raise AxisError("axis must be a scalar.")
+    axis = axis + data.ndim if axis < 0 else axis
+    if not 0 <= axis < data.ndim:
+        raise AxisError("axis is out of bounds for data")
+
+    if not isinstance(wavelet, (ContinuousWavelet, Wavelet)):
+        wavelet = DiscreteContinuousWavelet(wavelet)
+    if not isinstance(wavelet, ContinuousWavelet):
+        raise ValueError(
+            f"cwt_batch() requires a continuous wavelet, but {wavelet.name!r} "
+            f"is a discrete wavelet. Use a continuous wavelet such as those "
+            f"returned by pywt.wavelist(kind='continuous') (e.g. 'morl', "
+            f"'mexh', 'cmor')."
+        )
+    if method not in ("conv", "fft"):
+        raise ValueError("method must be 'conv' or 'fft'")
+
+    frequencies = np.atleast_1d(np.asarray(frequencies, dtype=np.float64))
+    if frequencies.ndim != 1 or np.any(frequencies <= 0):
+        raise ValueError("frequencies must be a one-dimensional positive array")
+
+    device_shape = data.shape[:axis] + data.shape[axis + 1:]
+    sampling_period = np.asarray(sampling_period, dtype=np.float64)
+    if sampling_period.ndim == 0:
+        sampling_period = np.broadcast_to(
+            sampling_period, device_shape, subok=True
+        ).copy()
+    elif sampling_period.shape != device_shape:
+        raise ValueError(
+            "sampling_period must be scalar or match the non-sample axes of "
+            "data"
+        )
+    if np.any(sampling_period <= 0):
+        raise ValueError("sampling_period must only include positive values")
+
+    moved = data.swapaxes(axis, -1)
+    moved_shape = moved.shape
+    signals = moved.reshape((-1, moved.shape[-1]))
+    periods = sampling_period.reshape(-1)
+
+    dt_cplx = np.result_type(dt, np.complex64)
+    dt_out = dt_cplx if wavelet.complex_cwt else dt
+    coefs = np.zeros((frequencies.size,) + signals.shape, dtype=dt_out)
+    valid = np.zeros((signals.shape[0], frequencies.size), dtype=bool)
+    int_psi, x = _prepare_wavelet(wavelet, precision, dt)
+    use_real_fft = signals.dtype.kind != 'c' and int_psi.dtype.kind != 'c'
+    central = central_frequency(wavelet, precision=precision)
+    min_scale = 1.0 / (x[-1] - x[0])
+
+    for device_index, (signal, period) in enumerate(zip(signals, periods)):
+        nyquist = 0.5 / period
+        scales = central / (frequencies * period)
+        device_valid = (frequencies <= nyquist) & (scales >= min_scale)
+        valid[device_index] = device_valid
+        for frequency_index in np.flatnonzero(device_valid):
+            coefs[frequency_index, device_index] = _cwt_single(
+                signal, scales[frequency_index], wavelet, int_psi, x, method,
+                use_real_fft
+            )
+
+    coefs = coefs.reshape((frequencies.size,) + moved_shape)
+    coefs = coefs.swapaxes(axis + 1, -1)
+    valid = valid.reshape(device_shape + (frequencies.size,))
+    return coefs, frequencies, valid

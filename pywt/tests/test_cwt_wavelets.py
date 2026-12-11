@@ -430,6 +430,139 @@ def test_cwt_batch(axis, method):
                         decimal=12)
 
 
+@pytest.mark.parametrize('method', ['conv', 'fft'])
+def test_cwt_batch_mixed_sampling_periods(method):
+    rstate = np.random.RandomState(2)
+    data = rstate.randn(4, 96)
+    sampling_period = np.array([0.01, 0.0125, 0.02, 0.025])
+    frequencies = np.array([8., 31., 17., 40.])
+    wavelet = 'cmor1.5-1.0'
+
+    coefs, labels, valid = pywt.cwt_batch(
+        data, sampling_period, frequencies, wavelet, method=method,
+        precision=12
+    )
+
+    assert_equal(coefs.shape, (4, 4, 96))
+    assert_equal(labels, frequencies)
+    assert_equal(valid.shape, (4, 4))
+
+    for device_index, (signal, period) in enumerate(zip(data, sampling_period)):
+        scales = pywt.frequency2scale(
+            wavelet, frequencies * period, precision=12
+        )
+        expected, expected_labels = pywt.cwt(
+            signal, scales, wavelet, period, method=method, precision=12
+        )
+        expected_valid = frequencies <= 0.5 / period
+        assert_allclose(expected_labels, frequencies)
+        assert_equal(valid[device_index], expected_valid)
+        for frequency_index in np.flatnonzero(expected_valid):
+            assert_allclose(
+                coefs[frequency_index, device_index],
+                expected[frequency_index],
+                atol=0,
+                rtol=0,
+            )
+        assert_allclose(coefs[~valid[device_index], device_index], 0.)
+
+
+def test_cwt_batch_preserves_shuffled_axes_and_real_dtype():
+    rstate = np.random.RandomState(3)
+    data = rstate.randn(64, 3)
+    sampling_period = np.array([0.01, 0.02, 0.04])
+    frequencies = np.array([24., 6., 40.])
+    wavelet = 'morl'
+
+    coefs, labels, valid = pywt.cwt_batch(
+        data, sampling_period, frequencies, wavelet, axis=0
+    )
+
+    assert_equal(coefs.shape, (3, 64, 3))
+    assert_equal(coefs.dtype, data.dtype)
+    assert_equal(labels, frequencies)
+    assert_equal(valid.shape, (3, 3))
+
+    for device_index, period in enumerate(sampling_period):
+        scales = pywt.frequency2scale(
+            wavelet, frequencies * period, precision=12
+        )
+        expected, _ = pywt.cwt(
+            data[:, device_index], scales, wavelet, period, precision=12
+        )
+        expected_valid = frequencies <= 0.5 / period
+        assert_equal(valid[device_index], expected_valid)
+        for frequency_index in np.flatnonzero(expected_valid):
+            assert_allclose(
+                coefs[frequency_index, :, device_index],
+                expected[frequency_index],
+                atol=0,
+                rtol=0,
+            )
+
+
+def test_cwt_batch_scalar_sampling_period_and_validation():
+    data = np.zeros((2, 32))
+    frequencies = np.array([2., 5.])
+    coefs, labels, valid = pywt.cwt_batch(
+        data, 0.1, frequencies, 'morl'
+    )
+
+    assert_equal(coefs.shape, (2, 2, 32))
+    assert_allclose(labels, frequencies)
+    assert_equal(valid, np.ones((2, 2), dtype=bool))
+
+    nyquist_data = np.zeros(16)
+    period = 0.1
+    nyquist_frequency = np.array([0.5 / period])
+    _, _, nyquist_valid = pywt.cwt_batch(
+        nyquist_data, period, nyquist_frequency, 'morl'
+    )
+    assert_equal(nyquist_valid, np.ones((1,), dtype=bool))
+
+    invalid_coefs, _, invalid_valid = pywt.cwt_batch(
+        data,
+        np.array([0.01, 0.02]),
+        np.array([100., 200.]),
+        'morl',
+    )
+    assert_equal(invalid_valid, np.zeros((2, 2), dtype=bool))
+    assert_allclose(invalid_coefs, 0.)
+
+    assert_raises(
+        ValueError,
+        pywt.cwt_batch,
+        data,
+        np.array([0.1, 0.2, 0.3]),
+        frequencies,
+        'morl',
+    )
+    assert_raises(
+        ValueError,
+        pywt.cwt_batch,
+        data,
+        np.array([[0.1, 0.2]]),
+        frequencies,
+        'morl',
+    )
+    assert_raises(
+        ValueError,
+        pywt.cwt_batch,
+        data,
+        -0.1,
+        frequencies,
+        'morl',
+    )
+    assert_raises(
+        ValueError,
+        pywt.cwt_batch,
+        data,
+        0.1,
+        np.array([1., -2.]),
+        'morl',
+    )
+
+
 def test_cwt_small_scales():
     data = np.zeros(32)
 
