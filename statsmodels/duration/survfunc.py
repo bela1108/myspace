@@ -122,6 +122,23 @@ def _calc_survfunc_right(time, status, weights=None, entry=None, compress=True,
     return sp, se, utime, rtime, n, d
 
 
+def _compact_cause_codes(status):
+    """Map observed positive event codes to compact curve indices.
+
+    The original codes are returned in ascending order.  Compact indices
+    are -1 for censored or otherwise non-positive status values.
+    """
+    status = np.asarray(status)
+    codes, inverse = np.unique(status, return_inverse=True)
+    observed = codes > 0
+    cause_codes = codes[observed]
+
+    code_to_cause = np.full(codes.shape, -1, dtype=np.intp)
+    code_to_cause[observed] = np.arange(cause_codes.size, dtype=np.intp)
+    cause_index = code_to_cause[inverse]
+    return cause_codes, cause_index
+
+
 def _calc_incidence_right(time, status, weights=None):
     """
     Calculate the cumulative incidence function and its standard error
@@ -131,70 +148,97 @@ def _calc_incidence_right(time, status, weights=None):
     time : array_like
         An array of times (censoring times or event times)
     status : array_like
-        If status >= 1 indicates which event occurred at time t.  If
-        status = 0, the subject was censored at time t.
+        Event statuses at the observed times.  Zero indicates censoring;
+        positive integer values identify competing causes.  Only the
+        positive codes that occur are returned, in ascending order.
     weights : array_like, optional
         Optional frequency weights
 
     Returns
     -------
     ip : list of ndarray
-        ip[k-1] contains the estimated cumulative incidence rates
-        for outcome k=1, 2, ...
+        ip[k] contains the estimated cumulative incidence rates for
+        cause_codes[k].
     se : list of ndarray or None
-        The standard errors for the values in `ip`.  None if
-        `weights` is provided.
+        The standard errors for the values in ip.  None if weights is
+        provided.
     utime : ndarray
         The unique times at which the incidence rates are estimated
+    cause_codes : ndarray
+        The original positive event codes corresponding in order to ip
+        and se.
     """
 
+    time = np.asarray(time)
+    status = np.asarray(status)
+    cause_codes, cause_index = _compact_cause_codes(status)
+    n_causes = cause_codes.size
+    event_mask = cause_index >= 0
+
     # Calculate the all-cause survival function.
-    status0 = (status >= 1).astype(np.float64)
-    sp, utime, rtime, n, d = _calc_survfunc_right(time, status0, weights,
-                                                  compress=False, retall=False)
+    all_cause_status = event_mask.astype(np.float64)
+    sp, utime, rtime, n_risk, _ = _calc_survfunc_right(
+        time, all_cause_status, weights, compress=False, retall=False
+    )
+    n_times = utime.size
 
-    ngrp = int(status.max())
-
-    # Number of cause-specific deaths at each unique time.
-    d = []
-    for k in range(ngrp):
-        status0 = (status == k + 1).astype(np.float64)
-        if weights is None:
-            d0 = np.bincount(rtime, weights=status0, minlength=len(utime))
-        else:
-            d0 = np.bincount(rtime, weights=status0*weights,
-                             minlength=len(utime))
-        d.append(d0)
+    # Count all causes in one flattened bincount.  Sparse original codes are
+    # never used as bin indices or as the number of returned curves.
+    cause_bins = cause_index[event_mask] * n_times + rtime[event_mask]
+    if weights is None:
+        cause_counts = np.bincount(
+            cause_bins, minlength=n_causes * n_times
+        )
+    else:
+        weights = np.asarray(weights)
+        cause_counts = np.bincount(
+            cause_bins,
+            weights=weights[event_mask],
+            minlength=n_causes * n_times,
+        )
+    cause_counts = cause_counts.reshape(n_causes, n_times).astype(
+        np.float64, copy=False
+    )
+    d = [cause_counts[k] for k in range(n_causes)]
+    da = cause_counts.sum(axis=0)
 
     # The cumulative incidence function probabilities.
-    ip = []
-    sp0 = np.r_[1, sp[:-1]] / n
-    for k in range(ngrp):
-        ip0 = np.cumsum(sp0 * d[k])
-        ip.append(ip0)
+    sp0 = np.r_[1.0, sp[:-1]] / n_risk
+    ip = [np.cumsum(sp0 * d[k]) for k in range(n_causes)]
 
     # The standard error of the cumulative incidence function.
     if weights is not None:
-        return ip, None, utime
+        return ip, None, utime, cause_codes
+
+    # At a time when every member of the risk set fails, the Greenwood
+    # total-event increment has a zero denominator.  Its endpoint term
+    # cancels in the cumulative variance decomposition because the current
+    # and accumulated CIF values are equal at that same time.  Use a finite
+    # zero increment for that terminal self term rather than propagating NaN.
+    total_ra = np.zeros(n_times, dtype=np.float64)
+    has_remaining_risk = n_risk > da
+    total_ra[has_remaining_risk] = da[has_remaining_risk] / (
+        n_risk[has_remaining_risk]
+        * (n_risk[has_remaining_risk] - da[has_remaining_risk])
+    )
     se = []
-    da = sum(d)
-    for k in range(ngrp):
+    for k in range(n_causes):
+        cif = ip[k]
+        dk = d[k]
+        v = cif**2 * np.cumsum(total_ra)
+        v -= 2 * cif * np.cumsum(cif * total_ra)
+        v += np.cumsum(cif**2 * total_ra)
 
-        ra = da / (n * (n - da))
-        v = ip[k]**2 * np.cumsum(ra)
-        v -= 2 * ip[k] * np.cumsum(ip[k] * ra)
-        v += np.cumsum(ip[k]**2 * ra)
-
-        ra = (n - d[k]) * d[k] / n
+        ra = (n_risk - dk) * dk / n_risk
         v += np.cumsum(sp0**2 * ra)
 
-        ra = sp0 * d[k] / n
-        v -= 2 * ip[k] * np.cumsum(ra)
-        v += 2 * np.cumsum(ip[k] * ra)
+        ra = sp0 * dk / n_risk
+        v -= 2 * cif * np.cumsum(ra)
+        v += 2 * np.cumsum(cif * ra)
 
-        se.append(np.sqrt(v))
+        se.append(np.sqrt(np.maximum(v, 0.0)))
 
-    return ip, se, utime
+    return ip, se, utime, cause_codes
 
 
 def _checkargs(time, status, entry, freq_weights, exog):
@@ -234,8 +278,11 @@ class CumIncidenceRight:
     time : array_like
         An array of times (censoring times or event times)
     status : array_like
-        If status >= 1 indicates which event occurred at time t.  If
-        status = 0, the subject was censored at time t.
+        Event status at each time.  Zero indicates censoring.  Positive
+        integer codes identify competing causes.  Only positive codes that
+        occur are returned, in ascending order, and cause_codes preserves
+        the original codes in the same order as the returned curves.  Sparse
+        codes such as 1, 67, and 241 do not create additional zero curves.
     title : str, optional
         Optional title used for plots and summary output.
     freq_weights : array_like, optional
@@ -258,11 +305,17 @@ class CumIncidenceRight:
     times : ndarray
         The distinct times at which the incidence rates are estimated
     cinc : list of ndarray
-        cinc[k-1] contains the estimated cumulative incidence rates
-        for outcome k=1,2,...
+        cinc[k] contains the estimated cumulative incidence rates for
+        cause_codes[k].
     cinc_se : list of ndarray or None
-        The standard errors for the values in `cinc`.  Not available when
+        The standard errors for the values in cinc.  Not available when
         exog and/or frequency weights are provided.
+    cause_codes : ndarray
+        The original positive event codes corresponding in order to
+        cinc and cinc_se.  Only codes observed in status are included and
+        they are sorted in ascending order.
+    event_codes : ndarray
+        An alias for cause_codes.
 
     Notes
     -----
@@ -290,6 +343,15 @@ class CumIncidenceRight:
     adjusting for dependent censoring using many covariates.  Annals
     of Statistics 32:4.
     https://arxiv.org/pdf/math/0409180.pdf
+
+    .. versionchanged:: 0.16.0
+
+       Sparse positive event codes are compacted to the codes that are
+       actually observed instead of returning a curve for every integer
+       through the largest code.  The original codes are available in
+       cause_codes in curve order.  The cumulative incidence standard error
+       is finite at the final time when the entire last risk set exits at
+       the same time.
     """
 
     def __init__(
@@ -324,12 +386,16 @@ class CumIncidenceRight:
             self.times = x[0]
             self.cinc = x[1]
             self.cinc_se = np.full_like(x[1], np.nan)
+            self.cause_codes, _ = _compact_cause_codes(status)
+            self.event_codes = self.cause_codes
             return
 
         x = _calc_incidence_right(time, status, freq_weights)
         self.cinc = x[0]
         self.cinc_se = x[1]
         self.times = x[2]
+        self.cause_codes = x[3]
+        self.event_codes = self.cause_codes
 
 
 class SurvfuncRight:

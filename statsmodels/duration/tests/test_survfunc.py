@@ -839,6 +839,127 @@ def test_incidence2():
     assert_allclose(x, y)
 
 
+def test_cumincidence_sparse_cause_codes():
+    # Sparse event dictionary codes must not create one curve per code.
+    rng = np.random.default_rng(20261212)
+    nobs = 256
+    times = rng.integers(1, 17, size=nobs).astype(float)
+    cause = rng.integers(0, 3, size=nobs)
+    cause[:3] = (0, 1, 2)
+
+    continuous_status = cause + 1
+    sparse_codes = np.array([1, 67, 241])
+    sparse_status = sparse_codes[cause]
+
+    continuous = CumIncidenceRight(times, continuous_status)
+    sparse = CumIncidenceRight(times, sparse_status)
+
+    assert sparse.cause_codes.tolist() == [1, 67, 241]
+    assert sparse.event_codes.tolist() == [1, 67, 241]
+    assert len(sparse.cinc) == 3
+    assert len(sparse.cinc_se) == 3
+    assert_allclose(sparse.times, continuous.times)
+    for k in range(3):
+        assert_allclose(sparse.cinc[k], continuous.cinc[k], rtol=1e-12)
+        assert_allclose(
+            sparse.cinc_se[k], continuous.cinc_se[k], rtol=1e-12
+        )
+
+    all_events = SurvfuncRight(times, np.ones(nobs, dtype=int))
+    assert_allclose(all_events.surv_times, sparse.times)
+    assert_allclose(
+        np.sum(sparse.cinc, axis=0),
+        1.0 - all_events.surv_prob,
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
+    weights = rng.integers(1, 4, size=nobs)
+    weighted_continuous = CumIncidenceRight(
+        times, continuous_status, freq_weights=weights
+    )
+    weighted_sparse = CumIncidenceRight(
+        times, sparse_status, freq_weights=weights
+    )
+    assert weighted_sparse.cinc_se is None
+    for k in range(3):
+        assert_allclose(
+            weighted_sparse.cinc[k],
+            weighted_continuous.cinc[k],
+            rtol=1e-12,
+        )
+
+
+def test_cumincidence_terminal_all_risk_events_se():
+    # All seven subjects are events; the final risk set of three subjects
+    # exits at the same time.  At the endpoint the CIFs are the empirical
+    # cause proportions, so their SEs are the multinomial proportion SEs.
+    times = np.array([1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 3.0])
+    status = np.array([1, 1, 2, 3, 2, 3, 2])
+    result = CumIncidenceRight(times, status)
+
+    assert result.cause_codes.tolist() == [1, 2, 3]
+    assert np.all(np.isfinite(np.concatenate(result.cinc_se)))
+
+    counts = np.array([2, 3, 2], dtype=float)
+    proportions = counts / len(status)
+    expected_se = np.sqrt(proportions * (1.0 - proportions) / len(status))
+    endpoint_se = np.array([se[-1] for se in result.cinc_se])
+    assert_allclose(endpoint_se, expected_se, atol=1e-10)
+
+
+def test_cumincidence_conservation_with_censoring():
+    from statsmodels.duration.survfunc import _calc_survfunc_right
+
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        nobs = 128
+        times = rng.integers(1, 20, size=nobs).astype(float)
+        status = rng.choice(
+            [0, 1, 67, 241], size=nobs, p=[0.2, 0.35, 0.25, 0.2]
+        )
+        status[:3] = [1, 67, 241]
+        result = CumIncidenceRight(times, status)
+
+        assert result.cause_codes.tolist() == [1, 67, 241]
+        assert len(result.cinc) == 3
+        assert np.all(np.isfinite(np.concatenate(result.cinc_se)))
+
+        event_status = (status > 0).astype(np.float64)
+        survival, utime, _, _, _ = _calc_survfunc_right(
+            times, event_status, compress=False, retall=False
+        )
+        assert_allclose(utime, result.times)
+        assert_allclose(
+            np.sum(result.cinc, axis=0) + survival,
+            np.ones_like(survival),
+            rtol=1e-12,
+            atol=1e-12,
+        )
+
+
+def test_cumincidence_sparse_8192_tied_times():
+    rng = np.random.default_rng(8192)
+    nobs = 8192
+    times = np.repeat(np.arange(1, 65, dtype=float), 128)
+    cause = rng.integers(0, 3, size=nobs)
+    continuous_status = cause + 1
+    sparse_status = np.array([1, 67, 241])[cause]
+
+    continuous = CumIncidenceRight(times, continuous_status)
+    sparse = CumIncidenceRight(times, sparse_status)
+
+    assert sparse.cause_codes.tolist() == [1, 67, 241]
+    assert len(sparse.cinc) == 3
+    assert [curve.shape for curve in sparse.cinc] == [(64,)] * 3
+    assert [se.shape for se in sparse.cinc_se] == [(64,)] * 3
+    assert_allclose(sparse.times, continuous.times)
+    for k in range(3):
+        assert_allclose(sparse.cinc[k], continuous.cinc[k], rtol=1e-12)
+        assert_allclose(sparse.cinc_se[k], continuous.cinc_se[k], rtol=1e-12)
+    assert np.all(np.isfinite(np.concatenate(sparse.cinc_se)))
+
+
 def test_kernel_survfunc1():
     # Regression test
     n = 100

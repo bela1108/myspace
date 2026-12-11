@@ -52,7 +52,9 @@ def _kernel_cumincidence(time, status, exog, kfunc, freq_weights,
     # Last index where each unique time occurs.
     ie = np.searchsorted(time, utime, side="right") - 1
 
-    ngrp = int(status.max())
+    from .survfunc import _compact_cause_codes
+
+    cause_codes, _ = _compact_cause_codes(status)
 
     # All-cause status
     statusa = (status >= 1).astype(np.float64)
@@ -64,8 +66,8 @@ def _kernel_cumincidence(time, status, exog, kfunc, freq_weights,
     sp = [None] * nobs
     n_risk = [None] * nobs
     kd = [None] * nobs
-    for k in range(ngrp):
-        status0 = (status == k + 1).astype(np.float64)
+    for k, cause_code in enumerate(cause_codes):
+        status0 = (status == cause_code).astype(np.float64)
 
         # Dimension reduction step
         if dimred:
