@@ -27,6 +27,7 @@ from .IMM import *
 from .unscented_transform import unscented_transform
 from .information_filter import *
 from .mmae import *
+from .packet_filter import *
 from .sigma_points import *
 from .square_root import *
 from .UKF import *
