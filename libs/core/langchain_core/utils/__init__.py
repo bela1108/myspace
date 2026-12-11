@@ -21,6 +21,14 @@ if TYPE_CHECKING:
         print_text,
     )
     from langchain_core.utils.iter import batch_iterate
+    from langchain_core.utils.json_stream import (
+        JsonPatchStream,
+        JsonStreamParser,
+        JsonStreamPatchEvent,
+        JsonStreamPatchParser,
+        StreamingJsonPatchParser,
+        stream_json_patches,
+    )
     from langchain_core.utils.pydantic import pre_init
     from langchain_core.utils.strings import (
         comma_list,
@@ -42,6 +50,11 @@ if TYPE_CHECKING:
     )
 
 __all__ = (
+    "JsonPatchStream",
+    "JsonStreamParser",
+    "JsonStreamPatchEvent",
+    "JsonStreamPatchParser",
+    "StreamingJsonPatchParser",
     "StrictFormatter",
     "abatch_iterate",
     "batch_iterate",
@@ -65,6 +78,7 @@ __all__ = (
     "raise_for_status_with_text",
     "sanitize_for_postgres",
     "secret_from_env",
+    "stream_json_patches",
     "stringify_dict",
     "stringify_value",
     "xor_args",
@@ -72,6 +86,10 @@ __all__ = (
 
 _dynamic_imports = {
     "image": "__module__",
+    "JsonPatchStream": "json_stream",
+    "JsonStreamParser": "json_stream",
+    "JsonStreamPatchEvent": "json_stream",
+    "JsonStreamPatchParser": "json_stream",
     "abatch_iterate": "aiter",
     "get_from_dict_or_env": "env",
     "get_from_env": "env",
@@ -87,6 +105,8 @@ _dynamic_imports = {
     "sanitize_for_postgres": "strings",
     "stringify_dict": "strings",
     "stringify_value": "strings",
+    "StreamingJsonPatchParser": "json_stream",
+    "stream_json_patches": "json_stream",
     "build_extra_kwargs": "utils",
     "check_package_version": "utils",
     "convert_to_secret_str": "utils",

@@ -27,6 +27,12 @@ EXPECTED_ALL = [
     "from_env",
     "secret_from_env",
     "sanitize_for_postgres",
+    "JsonPatchStream",
+    "JsonStreamParser",
+    "JsonStreamPatchEvent",
+    "JsonStreamPatchParser",
+    "StreamingJsonPatchParser",
+    "stream_json_patches",
 ]
 
 

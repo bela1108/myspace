@@ -18,6 +18,9 @@ EXPECTED_ALL = [
     "JsonOutputToolsParser",
     "JsonOutputKeyToolsParser",
     "PydanticToolsParser",
+    "JsonStreamPatchEvent",
+    "JsonStreamPatchParser",
+    "stream_json_patches",
 ]
 
 

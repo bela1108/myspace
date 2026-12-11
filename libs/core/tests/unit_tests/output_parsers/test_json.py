@@ -1,7 +1,9 @@
 import json
+import math
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+import jsonpatch
 import pytest
 from pydantic import BaseModel, Field
 
@@ -9,11 +11,16 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers.json import (
     SimpleJsonOutputParser,
 )
+from langchain_core.utils import json_stream
 from langchain_core.utils.function_calling import convert_to_openai_function
 from langchain_core.utils.json import (
     parse_and_check_json_markdown,
     parse_json_markdown,
     parse_partial_json,
+)
+from langchain_core.utils.json_stream import (
+    JsonStreamPatchParser,
+    stream_json_patches,
 )
 from tests.unit_tests.pydantic_utils import _schema
 
@@ -658,3 +665,130 @@ def test_unicode_handling() -> None:
     assert "科学文章的标题" in format_instructions, (
         "Unicode characters should not be escaped"
     )
+
+
+def _stream_chunk_patches(chunks: Iterator[str]) -> list[dict[str, Any]]:
+    """Collect merged patch operations for a stream of chunks."""
+    parser = SimpleJsonOutputParser(diff=True)
+    patches: list[dict[str, Any]] = []
+    for group in parser.transform(chunks):
+        patches.extend(group)
+    return patches
+
+
+def _stream_patches(text: str, size: int) -> list[dict[str, Any]]:
+    """Collect merged patch operations for a fixed-size chunking of text."""
+    chunks = (text[index : index + size] for index in range(0, len(text), size))
+    return _stream_chunk_patches(chunks)
+
+
+def _numbers(value: Any) -> list[int | float]:
+    """Collect numbers from a patch value in traversal order."""
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, (int, float)):
+        return [value]
+    if isinstance(value, dict):
+        numbers: list[int | float] = []
+        for item in value.values():
+            numbers.extend(_numbers(item))
+        return numbers
+    if isinstance(value, list):
+        numbers = []
+        for item in value:
+            numbers.extend(_numbers(item))
+        return numbers
+    return []
+
+
+@pytest.mark.parametrize("size", [1, 17])
+def test_streaming_number_commits_once(size: int) -> None:
+    """A number is not published until a delimiter seals it."""
+    patches = _stream_patches('{"score":1e-7}', size)
+    numbers = [number for patch in patches for number in _numbers(patch["value"])]
+    assert numbers == [1e-7]
+    assert jsonpatch.apply_patch(None, patches) == {"score": 1e-7}
+
+
+@pytest.mark.parametrize("size", [1, 2, 17])
+def test_streaming_negative_zero_is_preserved(size: int) -> None:
+    """A chunk ending at -0 must not commit a positive zero preview."""
+    patches = _stream_patches('{"score":-0.0}', size)
+    numbers = [number for patch in patches for number in _numbers(patch["value"])]
+    assert len(numbers) == 1
+    assert numbers[0] == 0
+    assert math.copysign(1.0, numbers[0]) == -1.0
+    state = jsonpatch.apply_patch(None, patches)
+    assert math.copysign(1.0, state["score"]) == -1.0
+
+
+def test_streaming_incomplete_exponent_is_not_committed() -> None:
+    """A stream ending inside an exponent stays distinct from its integer prefix."""
+    patches = _stream_patches('{"score":1e}', 1)
+    numbers = [number for patch in patches for number in _numbers(patch["value"])]
+    assert numbers == []
+    assert jsonpatch.apply_patch(None, patches) == {}
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        '{"a":[],"b":{},"c":[1,-0.0,1e-7,[],{}]}',
+        '{"nested":{"x":[1e-7,-0.0,true,false,null,"s"]}}',
+        '{"text":"a\\"b\\\\c"}',
+        "[1,2,3]",
+    ],
+)
+def test_streaming_patches_merge_to_offline_document(document: str) -> None:
+    """Every split point produces patches that merge to the offline document."""
+    expected = json.loads(document)
+    for cut in range(len(document) + 1):
+        patches = _stream_chunk_patches(iter([document[:cut], document[cut:]]))
+        assert jsonpatch.apply_patch(None, patches) == expected
+
+
+def test_streaming_preview_flag_is_retractable() -> None:
+    """Preview operations are marked so consumers can retract them."""
+    operations = list(stream_json_patches(['{"score":1e-7}'], previews=True))
+    previews = [op for op in operations if op.get("preview")]
+    assert previews
+    preview_numbers = [number for op in previews for number in _numbers(op["value"])]
+    assert 1 in preview_numbers
+    final_numbers = [
+        number
+        for op in operations
+        if not op.get("preview")
+        for number in _numbers(op["value"])
+    ]
+    assert final_numbers == [1e-7]
+
+
+def test_streaming_empty_container_is_distinguishable() -> None:
+    """A closed empty container commits; an open one never does."""
+    closed = JsonStreamPatchParser(previews=True)
+    closed_events = closed.feed_events("[]") + closed.finish_events()
+    assert [event.committed for event in closed_events] == [False, True]
+
+    opened = JsonStreamPatchParser(previews=True)
+    opened_events = opened.feed_events("[") + opened.finish_events()
+    assert [event.committed for event in opened_events] == [False]
+    assert not opened.is_complete
+
+
+def test_streaming_patch_parser_is_single_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The parser decodes each number once instead of reparsing the full text."""
+    document = "[" + ",".join(str(index) for index in range(800)) + "]"
+    real_loads = json.loads
+    calls = 0
+
+    def counting_loads(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return real_loads(*args, **kwargs)
+
+    monkeypatch.setattr(json_stream.json, "loads", counting_loads)
+    parser = JsonStreamPatchParser()
+    for char in document:
+        parser.feed(char)
+    parser.finish()
+    assert calls <= 800

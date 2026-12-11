@@ -28,7 +28,10 @@ if TYPE_CHECKING:
     )
     from langchain_core.output_parsers.json import (
         JsonOutputParser,
+        JsonStreamPatchEvent,
+        JsonStreamPatchParser,
         SimpleJsonOutputParser,
+        stream_json_patches,
     )
     from langchain_core.output_parsers.list import (
         CommaSeparatedListOutputParser,
@@ -59,6 +62,8 @@ __all__ = [
     "JsonOutputKeyToolsParser",
     "JsonOutputParser",
     "JsonOutputToolsParser",
+    "JsonStreamPatchEvent",
+    "JsonStreamPatchParser",
     "ListOutputParser",
     "MarkdownListOutputParser",
     "NumberedListOutputParser",
@@ -67,6 +72,7 @@ __all__ = [
     "SimpleJsonOutputParser",
     "StrOutputParser",
     "XMLOutputParser",
+    "stream_json_patches",
 ]
 
 _dynamic_imports = {
@@ -75,6 +81,9 @@ _dynamic_imports = {
     "BaseOutputParser": "base",
     "JsonOutputParser": "json",
     "SimpleJsonOutputParser": "json",
+    "JsonStreamPatchEvent": "json",
+    "JsonStreamPatchParser": "json",
+    "stream_json_patches": "json",
     "ListOutputParser": "list",
     "CommaSeparatedListOutputParser": "list",
     "MarkdownListOutputParser": "list",

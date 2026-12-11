@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from json import JSONDecodeError
-from typing import Annotated, Any, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
 import jsonpatch  # type: ignore[import-untyped]
 import pydantic
@@ -13,15 +13,24 @@ from pydantic.v1 import BaseModel
 from typing_extensions import override
 
 from langchain_core.exceptions import OutputParserException
+from langchain_core.messages import BaseMessage, BaseMessageChunk
 from langchain_core.output_parsers._refusal import raise_if_refused
 from langchain_core.output_parsers.format_instructions import JSON_FORMAT_INSTRUCTIONS
 from langchain_core.output_parsers.transform import BaseCumulativeTransformOutputParser
-from langchain_core.outputs import ChatGeneration, Generation
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, Generation
 from langchain_core.utils.json import (
     parse_and_check_json_markdown,
     parse_json_markdown,
     parse_partial_json,
 )
+from langchain_core.utils.json_stream import (
+    JsonStreamPatchEvent,
+    JsonStreamPatchParser,
+    stream_json_patches,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterator
 
 # Union type needs to be last assignment to PydanticBaseModel to make mypy happy.
 PydanticBaseModel = BaseModel | pydantic.BaseModel
@@ -39,7 +48,9 @@ class JsonOutputParser(BaseCumulativeTransformOutputParser[Any]):
     keys that have been returned so far.
 
     In streaming, if `diff` is set to `True`, yields `JSONPatch` operations describing
-    the difference between the previous and the current object.
+    the difference between the previous and the current object. Numbers are committed
+    once a delimiter seals them, so a partial value such as `1` is not published
+    before it can no longer become `1e-7`.
     """
 
     pydantic_object: Annotated[type[TBaseModel] | None, SkipValidation()] = None  # type: ignore[valid-type]
@@ -51,6 +62,55 @@ class JsonOutputParser(BaseCumulativeTransformOutputParser[Any]):
     @override
     def _diff(self, prev: Any | None, next: Any) -> Any:
         return jsonpatch.make_patch(prev, next).patch
+
+    def _can_stream_incrementally(self) -> bool:
+        """Whether this parser can use the single-pass diff implementation."""
+        return self.diff and type(self) is JsonOutputParser
+
+    @staticmethod
+    def _chunk_text(chunk: str | BaseMessage) -> str:
+        """Extract the text delta from a streamed chunk."""
+        if isinstance(chunk, BaseMessageChunk):
+            return ChatGenerationChunk(message=chunk).text
+        if isinstance(chunk, BaseMessage):
+            message = BaseMessageChunk(**chunk.model_dump())
+            return ChatGenerationChunk(message=message).text
+        return chunk
+
+    @override
+    def _transform(self, input: Iterator[str | BaseMessage]) -> Iterator[Any]:
+        if not self._can_stream_incrementally():
+            yield from super()._transform(input)
+            return
+        parser = JsonStreamPatchParser()
+        for chunk in input:
+            text = self._chunk_text(chunk)
+            if text:
+                patches = parser.feed(text)
+                if patches:
+                    yield patches
+        patches = parser.finish()
+        if patches:
+            yield patches
+
+    @override
+    async def _atransform(
+        self, input: AsyncIterator[str | BaseMessage]
+    ) -> AsyncIterator[Any]:
+        if not self._can_stream_incrementally():
+            async for item in super()._atransform(input):
+                yield item
+            return
+        parser = JsonStreamPatchParser()
+        async for chunk in input:
+            text = self._chunk_text(chunk)
+            if text:
+                patches = parser.feed(text)
+                if patches:
+                    yield patches
+        patches = parser.finish()
+        if patches:
+            yield patches
 
     @staticmethod
     def _get_schema(pydantic_object: type[TBaseModel]) -> dict[str, Any]:
@@ -137,7 +197,10 @@ SimpleJsonOutputParser = JsonOutputParser
 
 __all__ = [
     "JsonOutputParser",
+    "JsonStreamPatchEvent",
+    "JsonStreamPatchParser",
     "SimpleJsonOutputParser",  # For backwards compatibility
     "parse_and_check_json_markdown",  # For backwards compatibility
     "parse_partial_json",  # For backwards compatibility
+    "stream_json_patches",
 ]
