@@ -21,6 +21,7 @@ from ._message_queue import KeyedMessage, LogTimeOrderQueue
 from .data_stream import ReadDataStream, RecordBuilder
 from .decoder import DecoderFactory
 from .exceptions import DecoderNotFoundError, EndOfFile, McapError
+from .multiplexer import SharedTopicStream, TopicSubscription
 from .opcode import Opcode
 from .records import (
     Attachment,
@@ -652,6 +653,7 @@ class NonSeekingReader(McapReader):
         self._schemas: Dict[int, Schema] = {}
         self._channels: Dict[int, Channel] = {}
         self._spent: bool = False
+        self._topic_multiplexer: Optional[SharedTopicStream] = None
 
     def _check_spent(self):
         if self._spent:
@@ -659,6 +661,31 @@ class NonSeekingReader(McapReader):
                 "cannot use more than one query against a non-seeking data source"
             )
         self._spent = True
+
+    def subscribe_topics(
+        self,
+        topics: Union[str, Iterable[str]],
+        *,
+        max_buffered_messages: int = 64,
+        lag_limit: int = 64,
+    ) -> Union[TopicSubscription, List[TopicSubscription]]:
+        """Register independent topic subscriptions sharing this source.
+
+        Unlike calling iter_messages twice, all subscriptions pull from the
+        same forward-only stream through one lazy multiplexer. Registration
+        order and polling order do not affect per-topic file order.
+        """
+        if self._topic_multiplexer is None:
+            self._check_spent()
+            self._topic_multiplexer = SharedTopicStream(
+                self._stream_reader,
+                max_buffered_messages=max_buffered_messages,
+                lag_limit=lag_limit,
+            )
+        multiplexer = self._topic_multiplexer
+        if isinstance(topics, str):
+            return multiplexer.register_topic(topics)
+        return multiplexer.subscribe(topics)
 
     def get_header(self) -> Header:
         """Reads the Header record from the beginning of the MCAP file."""
