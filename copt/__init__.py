@@ -14,3 +14,6 @@ from .randomized import minimize_vrtos
 from .randomized import minimize_sfw
 from .splitting import minimize_primal_dual
 from .splitting import minimize_three_split
+from .tiled_tv import TiledTV2D
+from .tiled_tv import tiled_denoise_tv2d
+from .tv_prox import prox_tv2d_tiled

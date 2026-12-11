@@ -225,6 +225,26 @@ def prox_tv2d(w, step_size, n_rows, n_cols, max_iter=500, tol=1e-6):
     return c_prox_tv2d(step_size, x, n_rows, n_cols, max_iter, tol)
 
 
+def prox_tv2d_tiled(w, step_size, n_rows, n_cols, max_iter=10000, tol=1e-8):
+    """Memory-bounded, resumable tiled proximal operator for 2-D TV."""
+    from .tiled_tv import TiledTV2D
+
+    original_shape = (n_rows, n_cols)
+    image = np.asarray(w, dtype=np.float64).reshape(original_shape)
+    runner = TiledTV2D(
+        image,
+        regularization=step_size,
+        max_sweeps=max_iter,
+        tol=tol,
+    )
+    runner.run()
+    if not runner.converged:
+        warnings.warn(
+            "prox_tv2d_tiled did not converge to the requested accuracy"
+        )
+    return runner.output.ravel()
+
+
 def tv2d_linear_operator(n_rows, n_cols):
     """
     Return the linear operator L such ||L x||_1 is the 2D total variation norm.
