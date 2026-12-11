@@ -184,7 +184,8 @@ def test_NumPyPrinter():
         "numpy.fromfunction(lambda a, b: a + b, (4, 5))"
     assert p.doprint(HadamardProduct(A, B)) == "numpy.multiply(A, B)"
     assert p.doprint(KroneckerProduct(A, B)) == "numpy.kron(A, B)"
-    assert p.doprint(Adjoint(A)) == "numpy.conjugate(numpy.transpose(A))"
+    assert p.doprint(Adjoint(A)) == \
+        "numpy.conjugate((A if A.ndim == 1 else numpy.swapaxes(A, -2, -1)))"
     assert p.doprint(conjugate(x)) == "numpy.conjugate(x)"
     assert p.doprint(DiagonalOf(A)) == "numpy.reshape(numpy.diag(A), (-1, 1))"
     assert p.doprint(DiagMatrix(C)) == "numpy.diagflat(C)"

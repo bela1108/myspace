@@ -60,6 +60,20 @@ def test_numpy_conjugate():
     assert NumPyPrinter().doprint(conjugate(x)) == 'numpy.conjugate(x)'
 
 
+def test_numpy_matrix_batch_operations():
+    from sympy.matrices.expressions.conjugate import Conjugate
+
+    A = MatrixSymbol("A", 2, 3)
+    B = MatrixSymbol("B", 3, 4)
+    printer = NumPyPrinter()
+    assert printer.doprint(A * B) == "numpy.matmul(A, B)"
+    assert printer.doprint(A.T) == "(A if A.ndim == 1 else numpy.swapaxes(A, -2, -1))"
+    assert printer.doprint(Conjugate(A)) == "numpy.conjugate(A)"
+    assert printer.doprint(A.adjoint()) == \
+        "numpy.conjugate((A if A.ndim == 1 else numpy.swapaxes(A, -2, -1)))"
+    assert printer.doprint(2 * A * B) == "numpy.multiply(numpy.matmul(A, B), 2)"
+
+
 def test_sum():
     if not np:
         skip("NumPy not installed")

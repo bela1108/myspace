@@ -896,6 +896,137 @@ def test_numpy_matmul():
     f = lambdify((x, y, z), xmat*xmat*xmat, modules="numpy")
     numpy.testing.assert_array_equal(f(0.5, 3, 4), numpy.array([[72.125, 119.25],
                                                                 [159, 251]]))
+    A = MatrixSymbol("A", 2, 3)
+    B = MatrixSymbol("B", 3, 4)
+    k = symbols("k")
+    scalar_matmul = lambdify((A, B, k), k * A * B, modules="numpy")
+    a = numpy.ones((5, 2, 3))
+    b = numpy.ones((5, 3, 4))
+    numpy.testing.assert_allclose(scalar_matmul(a, b, 3), 3 * a @ b)
+    source = inspect.getsource(scalar_matmul)
+    assert "matmul(" in source
+    assert "multiply(" in source
+    assert ".dot(" not in source
+
+
+def test_numpy_batch_matmul_transpose_and_derivative():
+    if not numpy:
+        skip("numpy not installed.")
+
+    A = MatrixSymbol("A", 3, 4)
+    B = MatrixSymbol("B", 4, 2)
+    C = MatrixSymbol("C", 2, 5)
+    dA = MatrixSymbol("dA", 3, 4)
+    dB = MatrixSymbol("dB", 4, 2)
+    expr = A.T * (A * B * C)
+    derivative = dA.T * (A * B * C) + A.T * (dA * B * C + A * dB * C)
+    f = lambdify((A, B, C), expr, modules="numpy")
+    df = lambdify((A, B, C, dA, dB), derivative, modules="numpy")
+
+    rng = numpy.random.default_rng(1)
+    a = rng.normal(size=(7, 3, 4)) + 1j * rng.normal(size=(7, 3, 4))
+    b = rng.normal(size=(7, 4, 2)) + 1j * rng.normal(size=(7, 4, 2))
+    c = rng.normal(size=(7, 2, 5)) + 1j * rng.normal(size=(7, 2, 5))
+    da = rng.normal(size=a.shape) + 1j * rng.normal(size=a.shape)
+    db = rng.normal(size=b.shape) + 1j * rng.normal(size=b.shape)
+    a_views = (
+        a[::-1],
+        a[:, :, ::-1],
+        numpy.swapaxes(numpy.swapaxes(a, 0, 1), 0, 1),
+        numpy.broadcast_to(a[:1], a.shape),
+    )
+
+    for av in a_views:
+        expected = numpy.stack([
+            av_item.T @ (av_item @ b_item @ c_item)
+            for av_item, b_item, c_item in zip(av, b, c)
+        ])
+        numpy.testing.assert_allclose(f(av, b, c), expected, atol=1e-12, rtol=1e-12)
+
+    expected_derivative = numpy.stack([
+        dav.T @ (av @ bv @ cv) + av.T @ (dav @ bv @ cv + av @ dbv @ cv)
+        for av, bv, cv, dav, dbv in zip(a, b, c, da, db)
+    ])
+    numpy.testing.assert_allclose(df(a, b, c, da, db), expected_derivative,
+                                  atol=1e-12, rtol=1e-12)
+
+    singleton_b = numpy.broadcast_to(b[:1], b.shape)
+    expected = numpy.stack([av @ bv for av, bv in zip(a, singleton_b)])
+    numpy.testing.assert_allclose(lambdify((A, B), A * B, modules="numpy")(a, singleton_b),
+                                  expected, atol=1e-12, rtol=1e-12)
+    matmul = lambdify((A, B), A * B, modules="numpy")
+    numpy.testing.assert_allclose(matmul(a[:1], b),
+                                  numpy.stack([a[0] @ bv for bv in b]),
+                                  atol=1e-12, rtol=1e-12)
+    numpy.testing.assert_allclose(matmul(a[0], b),
+                                  numpy.stack([a[0] @ bv for bv in b]),
+                                  atol=1e-12, rtol=1e-12)
+    numpy.testing.assert_allclose(matmul(a, b[0]),
+                                  numpy.stack([av @ b[0] for av in a]),
+                                  atol=1e-12, rtol=1e-12)
+
+    transpose = lambdify(A, A.T, modules="numpy")
+    conjugate = lambdify(A, A.conjugate(), modules="numpy")
+    adjoint = lambdify(A, A.adjoint(), modules="numpy")
+    for av in a_views:
+        transposed = transpose(av)
+        assert numpy.shares_memory(transposed, av)
+        numpy.testing.assert_allclose(transpose(av),
+                                      numpy.stack([item.T for item in av]),
+                                      atol=1e-12, rtol=1e-12)
+        numpy.testing.assert_allclose(conjugate(av),
+                                      numpy.stack([item.conjugate() for item in av]),
+                                      atol=1e-12, rtol=1e-12)
+        numpy.testing.assert_allclose(adjoint(av),
+                                      numpy.stack([item.conjugate().T for item in av]),
+                                      atol=1e-12, rtol=1e-12)
+
+    read_only = numpy.broadcast_to(a[:1], a.shape)
+    assert not read_only.flags.writeable
+    assert not transpose(read_only).flags.writeable
+    numpy.testing.assert_allclose(transpose(read_only),
+                                  numpy.stack([item.T for item in read_only]),
+                                  atol=1e-12, rtol=1e-12)
+    numpy.testing.assert_allclose(conjugate(read_only),
+                                  numpy.stack([item.conjugate() for item in read_only]),
+                                  atol=1e-12, rtol=1e-12)
+    numpy.testing.assert_allclose(adjoint(read_only),
+                                  numpy.stack([item.conjugate().T for item in read_only]),
+                                  atol=1e-12, rtol=1e-12)
+
+    source = inspect.getsource(f)
+    assert "matmul(" in source
+    assert ".dot(" not in source
+
+
+def test_numpy_batch_matmul_warmup_performance():
+    if not numpy:
+        skip("numpy not installed.")
+
+    import statistics
+    import time
+
+    A = MatrixSymbol("A", 3, 4)
+    B = MatrixSymbol("B", 4, 2)
+    f = lambdify((A, B), A * B, modules="numpy")
+    rng = numpy.random.default_rng(2)
+    a = rng.normal(size=(12000, 3, 4))
+    b = rng.normal(size=(12000, 4, 2))
+
+    f(a, b)
+    vectorized_samples = []
+    for _ in range(5):
+        start = time.perf_counter_ns()
+        f(a, b)
+        vectorized_samples.append(time.perf_counter_ns() - start)
+
+    loop_samples = []
+    for _ in range(5):
+        start = time.perf_counter_ns()
+        [av @ bv for av, bv in zip(a, b)]
+        loop_samples.append(time.perf_counter_ns() - start)
+
+    assert statistics.median(vectorized_samples) < statistics.median(loop_samples) / 4
 
 
 def test_numpy_numexpr():

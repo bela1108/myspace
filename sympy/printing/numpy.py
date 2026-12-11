@@ -71,10 +71,24 @@ class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
 
     def _print_MatMul(self, expr):
         "Matrix multiplication printer"
-        if expr.as_coeff_matrices()[0] is not S.One:
-            expr_list = expr.as_coeff_matrices()[1]+[(expr.as_coeff_matrices()[0])]
-            return '({})'.format(').dot('.join(self._print(i) for i in expr_list))
-        return '({})'.format(').dot('.join(self._print(i) for i in expr.args))
+        coeff, matrices = expr.as_coeff_matrices()
+        result = self._print(matrices[0])
+        for matrix in matrices[1:]:
+            matmul = self._module_format(self._module + '.matmul')
+            result = f"{matmul}({result}, {self._print(matrix)})"
+        if coeff is not S.One:
+            multiply = self._module_format(self._module + '.multiply')
+            result = f"{multiply}({result}, {self._print(coeff)})"
+        return result
+
+    def _print_Transpose(self, expr):
+        arg = self._print(expr.arg)
+        swapaxes = self._module_format(self._module + '.swapaxes')
+        return f"({arg} if {arg}.ndim == 1 else {swapaxes}({arg}, -2, -1))"
+
+    def _print_Conjugate(self, expr):
+        conjugate = self._module_format(self._module + '.conjugate')
+        return f"{conjugate}({self._print(expr.arg)})"
 
     def _print_Contains(self, expr):
         item, s = expr.args
@@ -140,10 +154,11 @@ class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
             ')' * (len(expr.args) - 1))
 
     def _print_Adjoint(self, expr):
-        return '{}({}({}))'.format(
-            self._module_format(self._module + '.conjugate'),
-            self._module_format(self._module + '.transpose'),
-            self._print(expr.args[0]))
+        arg = self._print(expr.arg)
+        conjugate = self._module_format(self._module + '.conjugate')
+        swapaxes = self._module_format(self._module + '.swapaxes')
+        transpose = f"({arg} if {arg}.ndim == 1 else {swapaxes}({arg}, -2, -1))"
+        return f"{conjugate}({transpose})"
 
     def _print_DiagonalOf(self, expr):
         vect = '{}({})'.format(
