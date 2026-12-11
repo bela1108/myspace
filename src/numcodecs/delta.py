@@ -19,6 +19,9 @@ class Delta(Codec):
     If `astype` is an integer data type, please ensure that it is
     sufficiently large to store encoded values. No checks are made and data
     may become corrupted due to integer overflow if `astype` is too small.
+    When `dtype` is an integer type, differences are computed in `astype`,
+    so the encoded differences are not truncated in the narrower input type
+    before being widened.
     Note also that the encoded data for each chunk includes the absolute
     value of the first element in the chunk, and so the encoded data type in
     general needs to be large enough to store absolute values from the array.
@@ -59,11 +62,27 @@ class Delta(Codec):
         # setup encoded output
         enc = np.empty_like(arr, dtype=self.astype)
 
+        # empty buffers have no absolute first value or differences
+        if arr.size == 0:
+            return enc
+
         # set first element
         enc[0] = arr[0]
 
         # compute differences
-        enc[1:] = np.diff(arr)
+        if arr.size > 1:
+            if self.dtype.kind in 'iu' and self.astype.kind in 'iufc':
+                # Compute in the encoded (potentially wider) type to
+                # avoid wrapping the difference in the input type first.
+                np.subtract(
+                    arr[1:],
+                    arr[:-1],
+                    out=enc[1:],
+                    dtype=self.astype.newbyteorder('='),
+                    casting='unsafe',
+                )
+            else:
+                enc[1:] = np.diff(arr)
         return enc
 
     def decode(self, buf, out=None):
