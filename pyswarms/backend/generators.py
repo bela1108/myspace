@@ -194,6 +194,7 @@ def create_swarm(
     center=1.0,
     init_pos=None,
     clamp=None,
+    ids=None,
 ):
     """Abstract the generate_swarm() and generate_velocity() methods
 
@@ -222,6 +223,9 @@ def create_swarm(
         a tuple of size 2 where the first entry is the minimum velocity
         and the second entry is the maximum velocity. It
         sets the limits for velocity clamping.
+    ids : numpy.ndarray, optional
+        stable original identities of length n_particles. When omitted,
+        Swarm row indices are used as identities.
 
     Returns
     -------
@@ -242,4 +246,4 @@ def create_swarm(
         )
 
     velocity = generate_velocity(n_particles, dimensions, clamp=clamp)
-    return Swarm(position, velocity, options=options)
+    return Swarm(position, velocity, options=options, ids=ids)

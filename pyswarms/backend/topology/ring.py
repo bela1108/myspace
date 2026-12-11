@@ -20,10 +20,11 @@ from .. import operators as ops
 from ..handlers import BoundaryHandler, VelocityHandler
 from ...utils.reporter import Reporter
 from .base import Topology
+from .neighbor_cache import NeighborCache, NeighborSnapshot
 
 
 class Ring(Topology):
-    def __init__(self, static=False):
+    def __init__(self, static=False, deterministic=True):
         """Initializes the class
 
         Parameters
@@ -34,6 +35,11 @@ class Ring(Topology):
         """
         super(Ring, self).__init__(static)
         self.rep = Reporter(logger=logging.getLogger(__name__))
+        self.deterministic = deterministic
+        self.neighbor_cache = None
+        self.neighbor_ids = None
+        self.neighbor_distances = None
+        self._last_neighbor_key = None
 
     def compute_gbest(self, swarm, p, k, **kwargs):
         """Update the global best using a ring-like neighborhood approach
@@ -61,25 +67,67 @@ class Ring(Topology):
             Best cost
         """
         try:
-            # Check if the topology is static or not and assign neighbors
-            if (self.static and self.neighbor_idx is None) or not self.static:
-                # Obtain the nearest-neighbors for each particle
-                tree = cKDTree(swarm.position)
-                _, self.neighbor_idx = tree.query(swarm.position, p=p, k=k)
+            particle_ids = kwargs.get(
+                "ids", getattr(swarm, "ids", None)
+            )
+            neighbor_key = (
+                int(k),
+                float(p),
+                swarm.n_particles,
+                None
+                if particle_ids is None
+                else np.asarray(particle_ids).tobytes(),
+            )
+            should_build = (
+                (not self.static)
+                or self.neighbor_idx is None
+                or self._last_neighbor_key != neighbor_key
+            )
 
-            # Map the computed costs to the neighbour indices and take the
-            # argmin. If k-neighbors is equal to 1, then the swarm acts
-            # independently of each other.
+            if should_build:
+                if self.deterministic:
+                    if (
+                        self.neighbor_cache is None
+                        or self.neighbor_cache.n_particles
+                        != swarm.n_particles
+                        or self.neighbor_cache.k != int(k)
+                        or self.neighbor_cache.p != float(p)
+                    ):
+                        self.neighbor_cache = NeighborCache(
+                            swarm.position,
+                            ids=particle_ids,
+                            k=k,
+                            p=p,
+                        )
+                    else:
+                        self.neighbor_cache.sync(
+                            swarm.position, ids=particle_ids
+                        )
+                    self._sync_neighbor_attributes()
+                else:
+                    tree = cKDTree(swarm.position)
+                    _, self.neighbor_idx = tree.query(
+                        swarm.position, p=p, k=k
+                    )
+                    if k == 1:
+                        self.neighbor_idx = self.neighbor_idx[:, np.newaxis]
+                    self.neighbor_ids = None
+                    self.neighbor_distances = None
+                self._last_neighbor_key = neighbor_key
+            elif self.deterministic and self.neighbor_cache is not None:
+                self._sync_neighbor_attributes()
+
             if k == 1:
-                # The minimum index is itself, no mapping needed.
-                self.neighbor_idx = self.neighbor_idx[:, np.newaxis]
                 best_neighbor = np.arange(swarm.n_particles)
+            elif self.deterministic and self.neighbor_cache is not None:
+                best_neighbor, _, _ = self.neighbor_cache.best_neighbors(
+                    swarm.pbest_cost
+                )
             else:
                 idx_min = swarm.pbest_cost[self.neighbor_idx].argmin(axis=1)
                 best_neighbor = self.neighbor_idx[
                     np.arange(len(self.neighbor_idx)), idx_min
                 ]
-            # Obtain best cost and position
             best_cost = np.min(swarm.pbest_cost[best_neighbor])
             best_pos = swarm.pbest_pos[best_neighbor]
         except AttributeError:
@@ -89,6 +137,63 @@ class Ring(Topology):
             raise
         else:
             return (best_pos, best_cost)
+
+    def _sync_neighbor_attributes(self):
+        """Copy identity-cache arrays onto the topology's legacy attribute."""
+        self.neighbor_idx = self.neighbor_cache.neighbor_idx
+        self.neighbor_ids = self.neighbor_cache.neighbor_ids
+        self.neighbor_distances = self.neighbor_cache.neighbor_distances
+
+    def snapshot_neighbors(self):
+        """Return an independent snapshot of the current neighbor cache."""
+        if self.neighbor_cache is None:
+            raise RuntimeError(
+                "Build Ring neighbors before taking a snapshot"
+            )
+        return self.neighbor_cache.snapshot()
+
+    def restore_neighbors(self, snapshot):
+        """Restore a previously captured neighbor-cache snapshot."""
+        if isinstance(snapshot, dict):
+            snapshot = NeighborSnapshot.from_dict(snapshot)
+        if self.neighbor_cache is None:
+            self.neighbor_cache = NeighborCache(
+                snapshot.positions,
+                ids=snapshot.ids,
+                k=snapshot.k,
+                p=snapshot.p,
+            )
+        self.neighbor_cache.restore(snapshot)
+        self._sync_neighbor_attributes()
+        self._last_neighbor_key = (
+            self.neighbor_cache.k,
+            self.neighbor_cache.p,
+            self.neighbor_cache.n_particles,
+            np.asarray(self.neighbor_cache.ids).tobytes(),
+        )
+        return self
+
+    def reorder_neighbors(self, order):
+        """Reorder the underlying cache layout while preserving identities."""
+        if self.neighbor_cache is None:
+            raise RuntimeError("Build Ring neighbors before reordering")
+        self.neighbor_cache.reorder(order)
+        self._sync_neighbor_attributes()
+        return self
+
+    def update_neighbor_positions(
+        self, positions, ids=None, rows=None
+    ):
+        """Batch-update positions and refresh only affected neighborhoods."""
+        if self.neighbor_cache is None:
+            raise RuntimeError(
+                "Build Ring neighbors before updating positions"
+            )
+        self.neighbor_cache.batch_update(
+            positions, ids=ids, rows=rows
+        )
+        self._sync_neighbor_attributes()
+        return self
 
     def compute_velocity(
         self,

@@ -107,6 +107,7 @@ class Swarm(object):
         default=np.array([]),
         validator=instance_of(np.ndarray),
     )
+    ids = attrib(default=None)
 
     @n_particles.default
     def n_particles_default(self):

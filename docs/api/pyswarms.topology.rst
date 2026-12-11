@@ -36,6 +36,15 @@ pyswarms.backend.topology.ring module
    :show-inheritance:
    :special-members: __init__
 
+pyswarms.backend.topology.neighbor_cache module
+-----------------------------------------------
+
+.. automodule:: pyswarms.backend.topology.neighbor_cache
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :special-members: __init__
+
 pyswarms.backend.topology.von_neumann module
 --------------------------------------
 
