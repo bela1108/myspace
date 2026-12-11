@@ -30,3 +30,22 @@ You can reduce temporary bytes object by using ``Unpacker.getbuffer()``.
         f.write(packer.getbuffer())
 
     packer.reset()  # reset internal buffer
+
+Streaming map pairs
+~~~~~~~~~~~~~~~~~~~
+
+Use :meth:`~msgpack.Packer.pack_map_pairs_stream` when the key-value pairs are
+available as a one-shot iterable and their count is known. The map header is
+written first, then each pair is packed as it is produced:
+
+.. code-block:: python
+
+    def feature_pairs():
+        for index in range(feature_count):
+            yield key[index], value[index]
+
+    packed = packer.pack_map_pairs_stream(feature_count, feature_pairs())
+
+``Packer.pack_map_pairs(pairs, size=feature_count)`` is equivalent. If the
+iterable yields fewer or more pairs than the declared size, packing raises
+``ValueError`` and discards the incomplete record from the packer's buffer.

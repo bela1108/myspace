@@ -324,21 +324,46 @@ cdef class Packer:
             return buf
 
     @cython.critical_section
-    def pack_map_pairs(self, object pairs):
+    def pack_map_pairs(self, object pairs, object size=None):
         """
         Pack *pairs* as msgpack map type.
 
-        *pairs* should be a sequence of pairs.
-        (`len(pairs)` and `for k, v in pairs:` should be supported.)
+        *pairs* should be a sequence or one-shot iterable of pairs.
+        When *size* is omitted, *pairs* must support ``len(pairs)``.
         """
         self._check_exports()
-        size = len(pairs)
+        if size is None:
+            size = len(pairs)
+        return self.pack_map_pairs_stream(size, pairs)
+
+    @cython.critical_section
+    def pack_map_pairs_stream(self, object size, object pairs):
+        """
+        Pack an iterable of *pairs* using a declared map *size*.
+
+        Unlike :meth:`pack_map_pairs`, *pairs* does not need ``len()``.
+        """
+        self._check_exports()
+        if isinstance(size, bool) or not isinstance(size, int):
+            raise TypeError("map size must be an integer")
         if size > ITEM_LIMIT:
             raise ValueError("map too large")
-        msgpack_pack_map(&self.pk, size)
-        for k, v in pairs:
-            self._pack(k)
-            self._pack(v)
+        if size < 0:
+            raise ValueError("map size must be non-negative")
+        try:
+            msgpack_pack_map(&self.pk, size)
+            count = 0
+            for k, v in pairs:
+                if count >= size:
+                    raise ValueError("map has more pairs than declared size")
+                self._pack(k)
+                self._pack(v)
+                count += 1
+            if count != size:
+                raise ValueError("map has fewer pairs than declared size")
+        except:
+            self.pk.length = 0
+            raise
         if self.autoreset:
             buf = PyBytes_FromStringAndSize(self.pk.buf, self.pk.length)
             self.pk.length = 0

@@ -835,8 +835,29 @@ class Packer:
             self._buffer = BytesIO()
             return ret
 
-    def pack_map_pairs(self, pairs):
-        self._pack_map_pairs(len(pairs), pairs)
+    def pack_map_pairs(self, pairs, size=None):
+        if size is None:
+            size = len(pairs)
+        return self.pack_map_pairs_stream(size, pairs)
+
+    def pack_map_pairs_stream(self, size, pairs):
+        """Pack an iterable of *pairs* using a declared map *size*."""
+        self._check_map_size(size)
+        try:
+            self._pack_map_header(size)
+            count = 0
+            for pair in pairs:
+                if count >= size:
+                    raise ValueError("map has more pairs than declared size")
+                key, value = pair
+                self._pack(key)
+                self._pack(value)
+                count += 1
+            if count != size:
+                raise ValueError("map has fewer pairs than declared size")
+        except:
+            self._buffer = BytesIO()
+            raise
         if self._autoreset:
             ret = self._buffer.getvalue()
             self._buffer = BytesIO()
@@ -907,6 +928,7 @@ class Packer:
         raise ValueError("Array is too large")
 
     def _pack_map_header(self, n):
+        self._check_map_size(n)
         if n <= 0x0F:
             return self._buffer.write(struct.pack("B", 0x80 + n))
         if n <= 0xFFFF:
@@ -914,6 +936,14 @@ class Packer:
         if n <= 0xFFFFFFFF:
             return self._buffer.write(struct.pack(">BI", 0xDF, n))
         raise ValueError("Dict is too large")
+
+    def _check_map_size(self, n):
+        if isinstance(n, bool) or not isinstance(n, int):
+            raise TypeError("map size must be an integer")
+        if n < 0:
+            raise ValueError("map size must be non-negative")
+        if n >= 2**32:
+            raise ValueError("map too large")
 
     def _pack_map_pairs(self, n, pairs, nest_limit=DEFAULT_RECURSE_LIMIT):
         self._pack_map_header(n)

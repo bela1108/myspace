@@ -2,6 +2,12 @@
 
 Release Date: 2026-10-27
 
+## Improvements
+
+- Add `Packer.pack_map_pairs_stream()` and an optional `size` argument to
+  `Packer.pack_map_pairs()`, allowing one-shot key-value iterables to be packed
+  without collecting their pairs in a list first.
+
 - Limit container preallocation to 10000 items to prevent excessive memory
   allocation from deeply nested, large array or map headers. Larger containers
   grow as their contents are decoded; `max_array_len` and `max_map_len` still

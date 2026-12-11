@@ -190,6 +190,111 @@ def test_pairlist():
     assert pairlist == unpacked
 
 
+def test_streaming_pairlist():
+    pairlist = [(b"a", 1), (2, b"b"), (b"foo", b"bar")]
+    expected = Packer().pack_map_pairs(pairlist)
+
+    packed = Packer().pack_map_pairs_stream(len(pairlist), iter(pairlist))
+    assert packed == expected
+    assert unpackb(packed, object_pairs_hook=list, strict_map_key=False) == pairlist
+
+    packed = Packer().pack_map_pairs(iter(pairlist), size=len(pairlist))
+    assert packed == expected
+
+
+def test_streaming_pairs_do_not_need_length():
+    pairlist = [(str(i), i) for i in range(5)]
+
+    def pairs():
+        for pair in pairlist:
+            yield pair
+
+    packed = Packer().pack_map_pairs_stream(len(pairlist), pairs())
+    assert unpackb(packed, object_pairs_hook=list) == pairlist
+
+
+def test_streaming_pairs_preserve_order_with_duplicate_keys():
+    pairlist = [("a", 1), ("a", 2), (None, 3)]
+    packed = Packer().pack_map_pairs_stream(len(pairlist), iter(pairlist))
+    assert packed == Packer().pack_map_pairs(pairlist)
+
+    unpacker = Unpacker(object_pairs_hook=list, strict_map_key=False)
+    unpacker.feed(packed)
+    assert unpacker.unpack() == pairlist
+
+
+@pytest.mark.parametrize("size", [0, 15, 16, 0xFFFF, 0x10000])
+def test_streaming_map_headers_match_legacy(size):
+    pairlist = [(index, index + 1) for index in range(size)]
+    streamed = Packer().pack_map_pairs_stream(size, iter(pairlist))
+    assert streamed == Packer().pack_map_pairs(pairlist)
+
+
+@pytest.mark.parametrize("declared_size", [0, 2, 4])
+def test_streaming_pairs_size_mismatch(declared_size):
+    pairlist = [(str(i), i) for i in range(3)]
+    packer = Packer()
+
+    with pytest.raises(ValueError, match="fewer|more"):
+        packer.pack_map_pairs_stream(declared_size, iter(pairlist))
+
+    packed = packer.pack("next record")
+    assert unpackb(packed, raw=False) == "next record"
+
+
+@pytest.mark.parametrize("invalid_size", [None, 1.0, "1", object()])
+def test_streaming_pairs_size_must_be_integer(invalid_size):
+    with pytest.raises(TypeError, match="integer"):
+        Packer().pack_map_pairs_stream(invalid_size, iter(()))
+
+
+def test_streaming_pairs_failure_resets_record():
+    packer = Packer()
+
+    with pytest.raises(TypeError):
+        packer.pack_map_pairs_stream(2, iter([("ok", 1), (object(), 2)]))
+
+    packed = packer.pack("next record")
+    assert unpackb(packed, raw=False) == "next record"
+
+
+def test_streaming_pairs_can_be_read_in_arbitrary_chunks():
+    pairlist = [(str(i), i) for i in range(20)]
+    packed = Packer().pack_map_pairs_stream(len(pairlist), iter(pairlist))
+
+    for chunk_size in range(1, len(packed) + 1):
+        unpacker = Unpacker(object_pairs_hook=list)
+        for offset in range(0, len(packed), chunk_size):
+            unpacker.feed(packed[offset : offset + chunk_size])
+        assert unpacker.unpack() == pairlist
+
+
+def test_streaming_60000_pairs_match_legacy_and_read_back():
+    size = 60_000
+    pairlist = [(f"key-{index}", index) for index in range(size)]
+    legacy_packed = Packer().pack_map_pairs(pairlist)
+
+    class OneShotPairs:
+        def __init__(self):
+            self._index = 0
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            if self._index >= size:
+                raise StopIteration
+            index = self._index
+            self._index += 1
+            return pairlist[index]
+
+    streaming_packed = Packer().pack_map_pairs_stream(size, OneShotPairs())
+    assert streaming_packed == legacy_packed
+
+    unpacker = Unpacker(BytesIO(streaming_packed), object_pairs_hook=list)
+    assert unpacker.unpack() == pairlist
+
+
 def test_get_buffer():
     packer = Packer(autoreset=0, use_bin_type=True)
     packer.pack([1, 2])
