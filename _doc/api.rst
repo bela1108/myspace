@@ -291,3 +291,29 @@ that instance. Representers, etc., are added to a reusable instance and
 different YAML instances can co-exists.
 
 This change eases development and helps prevent regressions.
+
+## Streaming sequence items
+
+For a large sequence, the round-trip loader and dumper can process one entry
+at a time.  The input may be a stream or an iterable of ``str``/``bytes``
+chunks; chunk boundaries do not need to follow YAML lines or item boundaries.
+Quotes, comments, scalar style, and anchors are kept by the round-trip types.
+
+--- !code |
+import ruyaml
+
+# Read one item, edit it, and write it before asking for the next one.
+def edit(item):
+    if item['id'] == 1:
+        item['text'] = 'new text'
+
+with open('samples.yaml', 'r', encoding='utf-8') as source:
+    with open('samples.out.yaml', 'w', encoding='utf-8') as target:
+        ruyaml.stream_items(source, target, transform=edit)
+
+The lower-level API is ``ruyaml.ItemStreamReader`` and
+``ruyaml.ItemStreamWriter`` (also available as ``YAML.iter_items()``,
+``YAML.write_items()``, and their short aliases).  ``key`` or ``path`` selects
+a sequence value inside a top-level mapping.  A truncated trailing item is
+ignored after the preceding complete items have been consumed; the writer still
+closes the output as a valid sequence.

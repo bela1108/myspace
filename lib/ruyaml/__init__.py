@@ -33,3 +33,29 @@ except (ImportError, ValueError):  # for Jython
     __with_libyaml__ = False
 
 from ruyaml.main import *  # NOQA
+from ruyaml.streaming import (  # NOQA
+    ItemStreamError,
+    ItemStreamReader,
+    ItemStreamWriter,
+    StreamingItemReader,
+    StreamingItemWriter,
+    YAMLItemReader,
+    YAMLItemWriter,
+    dump_items,
+    dump_stream,
+    dump_sequence,
+    iter_dump,
+    iter_load,
+    iter_items,
+    iter_sequence,
+    load_items,
+    load_sequence,
+    load_stream,
+    read_items,
+    stream_items,
+    stream_copy,
+    stream_dump,
+    stream_load,
+    write_items,
+    write_sequence,
+)

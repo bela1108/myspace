@@ -493,6 +493,67 @@ class YAML:
                 except AttributeError:
                     pass
 
+    def iter_items(self, stream: Any, **kwargs: Any) -> Any:
+        """Yield the items of a YAML sequence as they are parsed.
+
+        Unlike ``load_all()`` (which iterates documents), this iterates the
+        entries of one sequence.  Each entry is a normal round-trip object and
+        can be modified before being passed to ``write_items()``.
+        """
+        from ruyaml.streaming import ItemStreamReader
+
+        return iter(ItemStreamReader(stream, yaml=self, **kwargs))
+
+    def load_items(self, stream: Any, **kwargs: Any) -> Any:
+        """Read all items of a YAML sequence into a list."""
+        from ruyaml.streaming import load_items
+
+        return load_items(stream, yaml=self, **kwargs)
+
+    def write_items(self, items: Any, stream: Any, **kwargs: Any) -> Any:
+        """Write items to a YAML sequence as they become available."""
+        from ruyaml.streaming import write_items
+
+        return write_items(items, stream, yaml=self, **kwargs)
+
+    def dump_items(self, items: Any, stream: Any, **kwargs: Any) -> Any:
+        return self.write_items(items, stream, **kwargs)
+
+    def item_reader(self, stream: Any, **kwargs: Any) -> Any:
+        from ruyaml.streaming import ItemStreamReader
+
+        return ItemStreamReader(stream, yaml=self, **kwargs)
+
+    def item_writer(self, stream: Any, **kwargs: Any) -> Any:
+        from ruyaml.streaming import ItemStreamWriter
+
+        return ItemStreamWriter(stream, yaml=self, **kwargs)
+
+    def stream_items(self, source: Any, sink: Any, **kwargs: Any) -> Any:
+        """Read, transform and write sequence items with bounded buffering."""
+        from ruyaml.streaming import stream_items
+
+        kwargs.setdefault('yaml', self)
+        return stream_items(source, sink, **kwargs)
+
+    def stream_copy(self, source: Any, sink: Any, **kwargs: Any) -> Any:
+        return self.stream_items(source, sink, **kwargs)
+
+    def load_stream(self, stream: Any, **kwargs: Any) -> Any:
+        return self.iter_items(stream, **kwargs)
+
+    def read_items(self, stream: Any, **kwargs: Any) -> Any:
+        return self.iter_items(stream, **kwargs)
+
+    def dump_stream(self, items: Any, stream: Any, **kwargs: Any) -> Any:
+        return self.write_items(items, stream, **kwargs)
+
+    def stream_load(self, stream: Any, **kwargs: Any) -> Any:
+        return self.iter_items(stream, **kwargs)
+
+    def stream_dump(self, items: Any, stream: Any, **kwargs: Any) -> Any:
+        return self.write_items(items, stream, **kwargs)
+
     def get_constructor_parser(self, stream: StreamTextType) -> Any:
         """
         the old cyaml needs special setup, and therefore the stream
@@ -1585,3 +1646,47 @@ class YAMLObject(metaclass=YAMLObjectMetaclass):  # type: ignore
             cls,
             flow_style=cls.yaml_flow_style,
         )
+
+
+def iter_items(stream: Any, **kwargs: Any) -> Any:
+    from ruyaml.streaming import iter_items as _iter_items
+
+    return _iter_items(stream, **kwargs)
+
+
+def load_items(stream: Any, **kwargs: Any) -> Any:
+    from ruyaml.streaming import load_items as _load_items
+
+    return _load_items(stream, **kwargs)
+
+
+def write_items(items: Any, stream: Any, **kwargs: Any) -> Any:
+    from ruyaml.streaming import write_items as _write_items
+
+    return _write_items(items, stream, **kwargs)
+
+
+def dump_items(items: Any, stream: Any, **kwargs: Any) -> Any:
+    return write_items(items, stream, **kwargs)
+
+
+def stream_items(source: Any, sink: Any, **kwargs: Any) -> Any:
+    from ruyaml.streaming import stream_items as _stream_items
+
+    return _stream_items(source, sink, **kwargs)
+
+
+def load_stream(stream: Any, **kwargs: Any) -> Any:
+    return iter_items(stream, **kwargs)
+
+
+def stream_load(stream: Any, **kwargs: Any) -> Any:
+    return iter_items(stream, **kwargs)
+
+
+def dump_stream(items: Any, stream: Any, **kwargs: Any) -> Any:
+    return write_items(items, stream, **kwargs)
+
+
+def stream_dump(items: Any, stream: Any, **kwargs: Any) -> Any:
+    return write_items(items, stream, **kwargs)
