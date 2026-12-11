@@ -10,10 +10,16 @@ Move-Split-Merge (MSM)
 :license: Apache License, Version 2.0, see LICENSE for details.
 
 """
-import logging
-import math
 
-import numpy as np
+
+UNDEFINED = None
+
+
+def _cost(value, left, right, sm_cost):
+    """Cost of inserting one value between two neighbouring values."""
+    if (left <= value <= right) or (left >= value >= right):
+        return sm_cost
+    return sm_cost + min(abs(value - left), abs(value - right))
 
 
 def distance(x, y, sm_cost=0.1):
@@ -22,36 +28,53 @@ def distance(x, y, sm_cost=0.1):
     A. Stefan, V. Athitsos, and G. Das.
     The move-split-merge metric for time series.
     IEEE transactions on Knowledge and Data Engineering,
-    25(6):1425–1438, 2012.
+    25(6):1425-1438, 2012.
+
+    The sequences may have different lengths; neither sequence is padded,
+    trimmed, or otherwise resampled. The dynamic-programming workspace is
+    kept proportional to the shorter sequence.
 
     :param x: first time series
     :param y: second time series
     :param sm_cost: Split-Merge cost
-    :return: MSM distance
+    :return: MSM distance, or ``None`` when either sequence is empty
     """
-    # setup
-    def c(a, b, c):
-        if (b <= a <= c) or (b >= a >= c):
-            return sm_cost
-        return sm_cost + min(abs(a - b), abs(a - c))
     m = len(x)
     n = len(y)
-    cost = np.zeros((m, n))
+    if m == 0 or n == 0:
+        return UNDEFINED
 
-    # initialization
-    cost[0, 0] = abs(x[0] - y[0])
-    for i in range(1, m):
-        cost[i, 0] = cost[i-1, 0] + c(x[i], x[i-1], y[0])
+    # Keep the shorter sequence on the columns so that the two rolling rows
+    # use O(min(m, n)) memory. Swapping the sequences is allowed because MSM
+    # is symmetric.
+    if n > m:
+        x, y = y, x
+        m, n = n, m
+
+    # For equal lengths, canonicalise the order as well. This makes the
+    # floating-point operation order identical for distance(x, y) and
+    # distance(y, x), so symmetry also holds exactly at the bit level.
+    if m == n and tuple(x) > tuple(y):
+        x, y = y, x
+
+    cost_fn = _cost
+    previous = [0.0] * n
+    previous[0] = abs(x[0] - y[0])
     for j in range(1, n):
-        cost[0, j] = cost[0, j-1] + c(y[j], x[0], y[j-1])
+        previous[j] = previous[j - 1] + cost_fn(y[j], x[0], y[j - 1], sm_cost)
 
-    # main loop
-    for i in range(1, n):
-        for j in range(1, m):
-            d = [cost[i - 1][j - 1] + abs(x[i] - y[j]),
-                 cost[i - 1][j] + c(x[i], x[i - 1], y[j]),
-                 cost[i][j - 1] + c(y[j], x[i], y[j - 1])]
-            # print(d)
-            cost[i, j] = np.min(d)
+    for i in range(1, m):
+        current = [0.0] * n
+        xi = x[i]
+        x_prev = x[i - 1]
+        current[0] = previous[0] + cost_fn(xi, x_prev, y[0], sm_cost)
+        for j in range(1, n):
+            yj = y[j]
+            current[j] = min(
+                previous[j - 1] + abs(xi - yj),
+                previous[j] + cost_fn(xi, x_prev, yj, sm_cost),
+                current[j - 1] + cost_fn(yj, xi, y[j - 1], sm_cost),
+            )
+        previous = current
 
-    return cost[m-1, n-1]
+    return previous[n - 1]
