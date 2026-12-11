@@ -183,6 +183,135 @@ class LaxBackedScipySignalTests(jtu.JaxTestCase):
     self._CompileAndCheck(jsp_fun, args_maker, rtol=tol, atol=tol)
 
   @jtu.sample_product(
+      mode=['full', 'same', 'valid'],
+      boundary=['fill', 'wrap', 'symm'],
+      dtype=[np.float32, np.complex64],
+      case=[
+          ((12, 24), (4, 4)),
+          ((12, 24), (3, 4)),
+          ((3, 4), (2, 2)),
+          ((5, 6), (3, 2)),
+          ((1, 3), (1, 2)),
+          ((3, 4), (5, 6)),
+      ],
+  )
+  def testCorrelate2DBoundaries(self, mode, boundary, dtype, case):
+    xshape, yshape = case
+    rng = jtu.rand_default(self.rng())
+    args_maker = lambda: [rng(xshape, dtype), rng(yshape, dtype)]
+    osp_fun = partial(
+        osp_signal.correlate2d, mode=mode, boundary=boundary)
+    jsp_fun = partial(
+        jsp_signal.correlate2d,
+        mode=mode,
+        boundary=boundary,
+        precision=lax.Precision.HIGHEST,
+    )
+    tol = 2e-4 if dtype == np.float32 or dtype == np.complex64 else 1e-10
+    self._CheckAgainstNumpy(
+        osp_fun, jsp_fun, args_maker, check_dtypes=False,
+        rtol=tol, atol=tol)
+    self._CompileAndCheck(jsp_fun, args_maker, rtol=tol, atol=tol)
+
+  def testCorrelate2DBoundaryBatchLayoutAndAdjoint(self):
+    with jax.enable_x64(True):
+      rng = np.random.RandomState(130124)
+      batch_size, height, width = 530, 12, 24
+      x = rng.normal(size=(batch_size, height, width))
+      kernel = rng.normal(size=(4, 4))
+      x_jax = jnp.asarray(x)
+      kernel_jax = jnp.asarray(kernel)
+
+      @jax.jit
+      def batch_correlate(x_batch):
+        return jax.vmap(
+            lambda image: jsp_signal.correlate2d(
+                image, kernel_jax, mode='same', boundary='symm',
+                precision=lax.Precision.HIGHEST))(x_batch)
+
+      actual = np.asarray(batch_correlate(x_jax).block_until_ready())
+      expected = np.stack([
+          osp_signal.correlate2d(
+              image, kernel, mode='same', boundary='symm')
+          for image in x
+      ])
+      self.assertAllClose(actual, expected, check_dtypes=False,
+                          rtol=1e-10, atol=1e-10)
+
+      permutation = rng.permutation(batch_size)
+      permuted = np.asarray(
+          batch_correlate(jnp.asarray(x[permutation])).block_until_ready())
+      self.assertAllClose(permuted, actual[permutation], check_dtypes=False)
+
+      for view in (x[0][::-1, :], x[0][:, ::-1], x[0][::-1, ::-1]):
+        actual_view = jsp_signal.correlate2d(
+            jnp.asarray(view), kernel_jax, mode='same', boundary='wrap',
+            precision=lax.Precision.HIGHEST)
+        expected_view = osp_signal.correlate2d(
+            view, kernel, mode='same', boundary='wrap')
+        self.assertAllClose(actual_view, expected_view, check_dtypes=False,
+                            rtol=1e-10, atol=1e-10)
+
+      def forward(image):
+        return jsp_signal.correlate2d(
+            image, kernel_jax, mode='same', boundary='symm',
+            precision=lax.Precision.HIGHEST)
+
+      output, vjp = jax.vjp(forward, jnp.asarray(x[0]))
+      cotangent = rng.normal(size=output.shape)
+      adjoint = np.asarray(vjp(jnp.asarray(cotangent))[0])
+      forward_inner = np.sum(np.asarray(output) * cotangent)
+      adjoint_inner = np.sum(x[0] * adjoint)
+      relative_error = abs(forward_inner - adjoint_inner) / max(
+          1.0, abs(forward_inner), abs(adjoint_inner))
+      self.assertLess(relative_error, 1e-8)
+
+      x_complex = (
+          rng.normal(size=(height, width))
+          + 1j * rng.normal(size=(height, width)))
+      kernel_complex = (
+          rng.normal(size=(4, 4)) + 1j * rng.normal(size=(4, 4)))
+      x_complex_jax = jnp.asarray(x_complex)
+      kernel_complex_jax = jnp.asarray(kernel_complex)
+
+      def complex_forward(image):
+        return jsp_signal.correlate2d(
+            image, kernel_complex_jax, mode='same', boundary='wrap',
+            precision=lax.Precision.HIGHEST)
+
+      complex_output, complex_vjp = jax.vjp(complex_forward, x_complex_jax)
+      complex_cotangent = (
+          rng.normal(size=complex_output.shape)
+          + 1j * rng.normal(size=complex_output.shape))
+      complex_adjoint = np.asarray(
+          complex_vjp(jnp.asarray(complex_cotangent))[0])
+      complex_forward_inner = np.sum(
+          np.asarray(complex_output) * complex_cotangent)
+      complex_adjoint_inner = np.sum(x_complex * complex_adjoint)
+      complex_error = abs(
+          complex_forward_inner - complex_adjoint_inner) / max(
+              1.0, abs(complex_forward_inner), abs(complex_adjoint_inner))
+      self.assertLess(complex_error, 1e-8)
+
+  def testCorrelate2DBoundaryAliasesAndErrors(self):
+    x = np.arange(12, dtype=np.float64).reshape(3, 4)
+    kernel = np.ones((2, 2), dtype=np.float64)
+    periodic = jsp_signal.correlate2d(
+        x, kernel, boundary='periodic')
+    wrapped = jsp_signal.correlate2d(x, kernel, boundary='wrap')
+    self.assertAllClose(periodic, wrapped, check_dtypes=False)
+
+    reflected = jsp_signal.correlate2d(
+        x, kernel, boundary='reflect')
+    symmetric = jsp_signal.correlate2d(x, kernel, boundary='symm')
+    self.assertAllClose(reflected, symmetric, check_dtypes=False)
+
+    with self.assertRaisesRegex(ValueError, "boundary must be one of"):
+      jsp_signal.correlate2d(x, kernel, boundary='unknown')
+    with self.assertRaisesRegex(NotImplementedError, "fillvalue=0"):
+      jsp_signal.correlate2d(x, kernel, fillvalue=1)
+
+  @jtu.sample_product(
     shape=[(5,), (4, 5), (3, 4, 5)],
     dtype=jtu.dtypes.floating + jtu.dtypes.integer,
     axis=[0, -1],

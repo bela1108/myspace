@@ -42,6 +42,11 @@ When releasing, please add the new-release-boilerplate to docs/pallas/CHANGELOG.
   * Added {func}`jax.scipy.special.betaincinv`, the inverse of the regularized
     incomplete beta function in its last argument, with gradients with respect
     to that argument only, like {func}`jax.scipy.special.betainc`.
+  * {func}`jax.scipy.signal.correlate2d` now supports periodic
+    (`boundary="wrap"`) and symmetric reflection (`boundary="symm"`)
+    boundaries in addition to zero-fill (`boundary="fill"`). The new path
+    is compatible with `jax.vmap`, JIT compilation, and automatic
+    differentiation.
 * Breaking changes
   * JAX now requires ml_dtypes version 0.7.0 or newer.
 * Deprecations

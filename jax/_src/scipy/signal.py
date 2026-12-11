@@ -44,6 +44,97 @@ from jax._src.util import canonicalize_axis, tuple_delete, tuple_insert
 
 ModeString = Literal["full", "same", "valid"]
 
+_CORRELATE2D_BOUNDARY_ALIASES = {
+    "fill": "fill",
+    "zero": "fill",
+    "zeros": "fill",
+    "constant": "fill",
+    "pad": "fill",
+    "wrap": "wrap",
+    "circular": "wrap",
+    "periodic": "wrap",
+    "symm": "symmetric",
+    "symmetric": "symmetric",
+    "reflect": "symmetric",
+    "mirror": "symmetric",
+}
+
+
+def _canonicalize_correlate2d_boundary(boundary: str) -> str:
+  try:
+    return _CORRELATE2D_BOUNDARY_ALIASES[boundary]
+  except KeyError as e:
+    raise ValueError(
+        "correlate2d() boundary must be one of 'fill', 'wrap', or 'symm'; "
+        f"got {boundary!r}") from e
+
+
+def _correlate2d_boundary_full(
+    in1: Array, in2: Array, boundary: str, precision: PrecisionLike
+) -> Array:
+  """Full correlation with a coordinate boundary applied to ``in1``.
+
+  The padding width is one kernel extent minus one on each side.  After
+  padding, a valid cross-correlation with ``conj(in2)`` has exactly the
+  SciPy coordinate convention for the full output.
+  """
+  in1, in2 = promote_dtypes_inexact(in1, in2)
+  kernel_height, kernel_width = in2.shape
+  padded = jnp.pad(
+      in1,
+      ((kernel_height - 1, kernel_height - 1),
+       (kernel_width - 1, kernel_width - 1)),
+      mode=boundary,
+  )
+  result = lax.conv_general_dilated(
+      padded[None, None],
+      jnp.conj(in2)[None, None],
+      window_strides=(1, 1),
+      padding="VALID",
+      precision=precision,
+  )
+  return result[0, 0]
+
+
+def _correlate2d_boundary_same(
+    in1: Array, in2: Array, boundary: str, precision: PrecisionLike
+) -> Array:
+  """Same-size correlation using the ``(kernel_size - 1) // 2`` anchor."""
+  in1, in2 = promote_dtypes_inexact(in1, in2)
+  kernel_height, kernel_width = in2.shape
+  before_height = (kernel_height - 1) // 2
+  before_width = (kernel_width - 1) // 2
+  padded = jnp.pad(
+      in1,
+      ((before_height, kernel_height // 2),
+       (before_width, kernel_width // 2)),
+      mode=boundary,
+  )
+  result = lax.conv_general_dilated(
+      padded[None, None],
+      jnp.conj(in2)[None, None],
+      window_strides=(1, 1),
+      padding="VALID",
+      precision=precision,
+  )
+  return result[0, 0]
+
+
+def _correlate2d_boundary_valid(
+    in1: Array, in2: Array, precision: PrecisionLike
+) -> Array:
+  """Valid correlation; every accessed feature coordinate is in bounds."""
+  in1, in2 = promote_dtypes_inexact(in1, in2)
+  result = lax.conv_general_dilated(
+      in1[None, None],
+      jnp.conj(in2)[None, None],
+      window_strides=(1, 1),
+      padding="VALID",
+      precision=precision,
+  )
+  return result[0, 0]
+
+
 def fftconvolve(in1: ArrayLike, in2: ArrayLike, mode: ModeString = "full",
                 axes: Sequence[int] | None = None) -> Array:
   """
@@ -405,7 +496,14 @@ def correlate2d(in1: Array, in2: Array, mode: ModeString = 'full', boundary: str
       * ``"valid"``: return the portion of the ``"full"`` output which do not
         depend on padding at the array edges.
 
-    boundary: only ``"fill"`` is supported.
+    boundary: boundary handling. Supported values are:
+
+      * ``"fill"``: zero-fill out-of-bounds coordinates (default).
+      * ``"wrap"``: periodic or circular boundary conditions.
+      * ``"symm"``: symmetric reflection, repeating the edge sample.
+
+    ``"periodic"`` and ``"reflect"`` are accepted as aliases for
+    ``"wrap"`` and ``"symm"`` respectively.
     fillvalue: only ``0`` is supported.
     precision: Specify the precision of the computation. Refer to
       :class:`jax.lax.Precision` for a description of available values.
@@ -450,32 +548,57 @@ def correlate2d(in1: Array, in2: Array, mode: ModeString = 'full', boundary: str
     Array([[15., 24.],
            [28., 14.]], dtype=float32)
   """
-  if boundary != 'fill' or fillvalue != 0:
-    raise NotImplementedError("correlate2d() only supports boundary='fill', fillvalue=0")
   if np.ndim(in1) != 2 or np.ndim(in2) != 2:
     raise ValueError("correlate2d() only supports 2-dimensional inputs.")
+
+  if fillvalue != 0:
+    raise NotImplementedError(
+        "correlate2d() only supports fillvalue=0; got "
+        f"fillvalue={fillvalue!r}")
+
+  boundary_mode = _canonicalize_correlate2d_boundary(boundary)
 
   swap = all(s1 <= s2 for s1, s2 in zip(in1.shape, in2.shape))
   same_shape =  all(s1 == s2 for s1, s2 in zip(in1.shape, in2.shape))
 
+  if boundary_mode == "fill":
+    if mode == "same":
+      in1, in2 = jnp.flip(in1), in2.conj()
+      result = jnp.flip(_convolve_nd(in1, in2, mode, precision=precision))
+    elif mode == "valid":
+      if swap and not same_shape:
+        in1, in2 = jnp.flip(in2), in1.conj()
+        result = _convolve_nd(in1, in2, mode, precision=precision)
+      else:
+        in1, in2 = jnp.flip(in1), in2.conj()
+        result = jnp.flip(_convolve_nd(in1, in2, mode, precision=precision))
+    elif mode == "full":
+      if swap:
+        in1, in2 = jnp.flip(in2), in1.conj()
+        result = _convolve_nd(in1, in2, mode, precision=precision).conj()
+      else:
+        in1, in2 = jnp.flip(in1), in2.conj()
+        result = jnp.flip(_convolve_nd(in1, in2, mode, precision=precision))
+    else:
+      raise ValueError("mode must be one of ['full', 'same', 'valid']")
+    return result
+
+  if mode == "full":
+    return _correlate2d_boundary_full(
+        in1, in2, boundary_mode, precision=precision)
   if mode == "same":
-    in1, in2 = jnp.flip(in1), in2.conj()
-    result = jnp.flip(_convolve_nd(in1, in2, mode, precision=precision))
-  elif mode == "valid":
+    return _correlate2d_boundary_same(
+        in1, in2, boundary_mode, precision=precision)
+  if mode == "valid":
+    no_swap = all(s1 >= s2 for s1, s2 in zip(in1.shape, in2.shape))
+    if not (no_swap or swap):
+      raise ValueError(
+          "One input must be smaller than the other in every dimension.")
     if swap and not same_shape:
-      in1, in2 = jnp.flip(in2), in1.conj()
-      result = _convolve_nd(in1, in2, mode, precision=precision)
-    else:
-      in1, in2 = jnp.flip(in1), in2.conj()
-      result = jnp.flip(_convolve_nd(in1, in2, mode, precision=precision))
-  else:
-    if swap:
-      in1, in2 = jnp.flip(in2), in1.conj()
-      result = _convolve_nd(in1, in2, mode, precision=precision).conj()
-    else:
-      in1, in2 = jnp.flip(in1), in2.conj()
-      result = jnp.flip(_convolve_nd(in1, in2, mode, precision=precision))
-  return result
+      result = _correlate2d_boundary_valid(in2, in1, precision=precision)
+      return jnp.flip(result, axis=(0, 1))
+    return _correlate2d_boundary_valid(in1, in2, precision=precision)
+  raise ValueError("mode must be one of ['full', 'same', 'valid']")
 
 
 def detrend(data: ArrayLike, axis: int = -1, type: str = 'linear',
