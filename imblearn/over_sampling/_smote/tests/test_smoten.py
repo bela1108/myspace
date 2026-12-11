@@ -54,7 +54,25 @@ def test_smoten_resampling():
     X_res, y_res = sampler.fit_resample(X, y)
 
     X_generated, y_generated = X_res[X.shape[0] :], y_res[X.shape[0] :]
-    np.testing.assert_array_equal(X_generated, "blue")
+    # The seed-0 base draws select the red minority sample (global row 5) as
+    # the fourth generated base. Its neighbourhood splits into three red and
+    # three blue votes; the identity-stable tie break keeps the earliest
+    # supporter (the red base itself). The other five bases are blue. This
+    # deterministic result is independent of the category encoding order.
+    np.testing.assert_array_equal(
+        X_generated,
+        np.array(
+            [
+                ["blue"],
+                ["blue"],
+                ["blue"],
+                ["red"],
+                ["blue"],
+                ["blue"],
+            ],
+            dtype=object,
+        ),
+    )
     np.testing.assert_array_equal(y_generated, "not apple")
 
 

@@ -12,7 +12,6 @@ import warnings
 
 import numpy as np
 from scipy import sparse
-from scipy.stats import mode
 from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
@@ -35,6 +34,73 @@ from imblearn.over_sampling.base import BaseOverSampler
 from imblearn.utils import Substitution, check_neighbors_object, check_target_type
 from imblearn.utils._docstring import _random_state_docstring
 from imblearn.utils._validation import _check_X
+
+
+def _stable_neighbor_indices(distance_matrix, k_neighbors):
+    """Select nearest neighbours with ties resolved by sample identity.
+
+    The returned neighbourhood contains at most k_neighbors + 1 samples
+    and always includes the query sample itself, matching the historical
+    SMOTEN behaviour. Candidates are ordered by increasing distance; equal
+    distances keep the original class-block order (the order of the samples
+    in the input). The selection therefore does not depend on the integer
+    values used to encode the nominal categories.
+
+    When the class contains fewer samples than k_neighbors + 1, all the
+    available samples are returned so that the neighbourhood still has
+    support.
+    """
+    n_class_samples = distance_matrix.shape[0]
+    n_neighbors = min(int(k_neighbors) + 1, n_class_samples)
+    # A stable sort along each row preserves column order for equal distances.
+    ordered = np.argsort(distance_matrix, axis=1, kind="stable")
+    return ordered[:, :n_neighbors]
+
+
+def _stable_modal_categories(encoded_class, neighbor_indices):
+    """Modal category of each neighbourhood, with identity-based tie breaks.
+
+    For every generated sample and feature, the most frequent category among
+    its neighbourhood is returned. If several categories share the maximal
+    frequency, the winner is the category supported by the neighbour with the
+    smallest original class-block index. This makes the consensus invariant
+    to a permutation of the category codes and fully deterministic.
+
+    The aggregation only compares the small neighbourhood votes (its size is
+    k_neighbors + 1): its time and temporary memory do not grow with the
+    number of categories of any feature and never with a product of category
+    counts.
+    """
+    n_generated = neighbor_indices.shape[0]
+    n_features = encoded_class.shape[1]
+    n_class_samples = encoded_class.shape[0]
+    modal_codes = np.empty((n_generated, n_features), dtype=np.int64)
+    row_index = np.arange(n_generated)
+
+    for feature_idx in range(n_features):
+        codes = encoded_class[neighbor_indices, feature_idx].astype(
+            np.int64, copy=False
+        )
+        identities = neighbor_indices
+
+        # same_code[g, j, k] is True when voters j and k of generated sample
+        # g carry the same category for the current feature.
+        same_code = codes[:, :, np.newaxis] == codes[:, np.newaxis, :]
+        counts = same_code.sum(axis=2)
+
+        identity_matrix = np.broadcast_to(identities[:, np.newaxis, :], same_code.shape)
+        first_supporter = np.where(same_code, identity_matrix, n_class_samples).min(
+            axis=2
+        )
+
+        # Largest count wins. For equal counts the earliest supporter wins;
+        # the bonus stays below the count multiplier so the two keys cannot
+        # carry into each other.
+        score = counts * (n_class_samples + 1) + (n_class_samples - first_supporter)
+        winning_voter = score.argmax(axis=1)
+        modal_codes[:, feature_idx] = codes[row_index, winning_voter]
+
+    return modal_codes
 
 
 class BaseSMOTE(BaseOverSampler):
@@ -930,12 +996,13 @@ class SMOTEN(SMOTE):
         samples_indices = random_state.choice(
             np.arange(X_class.shape[0]), size=n_samples, replace=True
         )
-        # for each drawn samples, select its k-neighbors and generate a sample
-        # where for each feature individually, each category generated is the
-        # most common category
-        X_new = np.squeeze(
-            mode(X_class[nn_indices[samples_indices]], axis=1, keepdims=True).mode,
-            axis=1,
+        # For each drawn base sample, aggregate its neighbourhood feature by
+        # feature. The modal choice and any tie are resolved using the
+        # original sample identities (see _stable_modal_categories), so the
+        # generated categories do not depend on the encoding order.
+        X_new = _stable_modal_categories(
+            X_class,
+            nn_indices[samples_indices],
         )
         y_new = np.full(n_samples, fill_value=klass, dtype=y_dtype)
         return X_new, y_new
@@ -977,9 +1044,14 @@ class SMOTEN(SMOTE):
 
             X_class_dist = vdm.pairwise(X_class)
             self.nn_k_.fit(X_class_dist)
-            # the kneigbors search will include the sample itself which is
-            # expected from the original algorithm
-            nn_indices = self.nn_k_.kneighbors(X_class_dist, return_distance=False)
+            if isinstance(self.k_neighbors, (numbers.Integral, np.integer)):
+                # Stable ordering by (distance, original class-block index)
+                # makes distance ties reproducible and encoding-independent.
+                nn_indices = _stable_neighbor_indices(X_class_dist, self.k_neighbors)
+            else:
+                # A user-provided neighbour estimator keeps its own selection.
+                # The consensus tie break below remains identity-stable.
+                nn_indices = self.nn_k_.kneighbors(X_class_dist, return_distance=False)
             X_new, y_new = self._make_samples(
                 X_class, class_sample, y.dtype, nn_indices, n_samples
             )

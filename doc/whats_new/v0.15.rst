@@ -11,6 +11,14 @@ Changelog
 Bug fixes
 .........
 
+- Fix SMOTEN so that neighbour selection and the per-feature majority vote
+  used to generate synthetic categorical samples are independent of the
+  integer encoding of the nominal categories. Distance and frequency ties
+  are now resolved deterministically from the original sample order, so the
+  generated subset and every per-column marginal distribution stay identical
+  under category-code permutations, encoder reordering, class/column grouping
+  and when fewer neighbours than requested are available.
+
 Enhancements
 ............
 
