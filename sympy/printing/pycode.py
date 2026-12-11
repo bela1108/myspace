@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections import defaultdict
 from itertools import chain
 from sympy.core import S
+from sympy.core.expr import Expr
 from sympy.core.mod import Mod
 from sympy.core.symbol import Dummy
 from .precedence import precedence, PRECEDENCE
@@ -76,6 +77,29 @@ def _print_known_func(self, expr):
 def _print_known_const(self, expr):
     known = self.known_constants[expr.__class__.__name__]
     return self._module_format(known)
+
+
+class _ScopedCSE(Expr):
+    """A CSE block whose substitutions are evaluated at its use site."""
+
+    def __new__(cls, expr, *cses):
+        return Expr.__new__(cls, expr, *cses)
+
+    @property
+    def expr(self):
+        return self.args[0]
+
+    @property
+    def cses(self):
+        return tuple(zip(self.args[1::2], self.args[2::2]))
+
+    @property
+    def free_symbols(self):
+        bound = {symbol for symbol, _ in self.cses}
+        symbols = set(self.expr.free_symbols)
+        for _, replacement in self.cses:
+            symbols.update(replacement.free_symbols)
+        return symbols - bound
 
 
 class AbstractPythonCodePrinter(CodePrinter):
@@ -211,6 +235,13 @@ class AbstractPythonCodePrinter(CodePrinter):
         if isinstance(rhs, Piecewise):
             return f"{self._print(lhs)} = {self._print(rhs)}"
         return super()._print_Assignment(expr)
+
+    def _print__ScopedCSE(self, expr):
+        body = self._print(expr.expr)
+        for symbol, replacement in reversed(expr.cses):
+            body = '(lambda {}: {})({})'.format(
+                self._print(symbol), body, self._print(replacement))
+        return body
 
     def _print_Mod(self, expr):
         PREC = precedence(expr)

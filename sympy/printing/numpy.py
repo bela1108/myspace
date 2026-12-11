@@ -35,6 +35,77 @@ _known_constants_numpy = {
 _numpy_known_functions = {k: 'numpy.' + v for k, v in _known_functions_numpy.items()}
 _numpy_known_constants = {k: 'numpy.' + v for k, v in _known_constants_numpy.items()}
 
+
+_piecewise_safe_functions = frozenset({
+    'Abs', 'Max', 'Min', 'arg', 'atan', 'atan2', 'ceiling', 'conjugate',
+    'erf', 'floor', 'im', 'isinf', 'isnan', 're', 'sign', 'tanh',
+})
+
+
+def _piecewise_total(expr):
+    """Return False if *expr* can be undefined for some real input."""
+    from sympy.core.add import Add
+    from sympy.core.mul import Mul
+    from sympy.core.power import Pow
+    from sympy.core.function import Function
+    from sympy.functions.elementary.piecewise import Piecewise
+
+    if expr.is_Number or expr.is_Symbol:
+        return True
+    if isinstance(expr, Piecewise):
+        return True
+    if isinstance(expr, (Add, Mul)):
+        return all(_piecewise_total(arg) for arg in expr.args)
+    if isinstance(expr, Pow):
+        exp = expr.exp
+        return (exp.is_Integer and exp.is_nonnegative
+                and _piecewise_total(expr.base))
+    if isinstance(expr, Function):
+        return expr.func.__name__ in _piecewise_safe_functions and all(
+            _piecewise_total(arg) for arg in expr.args)
+    return False
+
+
+def _lazy_piecewise(conds, funcs, args):
+    """Evaluate piecewise branches only on the samples selecting them.
+
+    ``funcs`` are callables taking the subset of ``args`` selected by their
+    condition.  This keeps operations that are only defined on a branch's own
+    domain away from all other samples.
+    """
+    import numpy
+
+    arrays = [numpy.asarray(arg) for arg in args]
+    if arrays:
+        arrays = numpy.broadcast_arrays(*arrays)
+        shape = arrays[0].shape
+    else:
+        shape = ()
+
+    chosen = numpy.zeros(shape, dtype=bool)
+    pieces = []
+    for cond, func in zip(conds, funcs):
+        cond = numpy.broadcast_to(numpy.asarray(cond, dtype=bool), shape)
+        mask = cond & ~chosen
+        if mask.any():
+            values = numpy.asarray(func(*[array[mask] for array in arrays]))
+            if values.shape == ():
+                values = numpy.full(numpy.count_nonzero(mask), values,
+                                    dtype=values.dtype)
+            pieces.append((mask, values))
+        chosen = chosen | cond
+
+    if not pieces:
+        return numpy.full(shape, numpy.nan)
+
+    dtype = numpy.result_type(numpy.float64,
+                              *(values.dtype for _, values in pieces))
+    result = numpy.full(shape, numpy.nan, dtype=dtype)
+    for mask, values in pieces:
+        result[mask] = values
+    return result
+
+
 class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
     """
     Numpy printer which handles vectorized piecewise functions,
@@ -161,8 +232,8 @@ class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
             self._print(expr.arg), self._module_format(self._module + '.eye'),
             self._print(expr.shape[0]), self._print(expr.shape[1]))
 
-    def _print_Piecewise(self, expr):
-        "Piecewise function printer"
+    def _print_Piecewise_select(self, expr):
+        "Piecewise function printer using numpy.select"
         from sympy.logic.boolalg import ITE, simplify_logic
         def print_cond(cond):
             """ Problem having an ITE in the cond. """
@@ -179,6 +250,47 @@ class NumPyPrinter(ArrayPrinter, PythonCodePrinter):
         return '{}({}, {}, default={})'.format(
             self._module_format(self._module + '.select'), conds, exprs,
             self._print(S.NaN))
+
+    def _print_Piecewise(self, expr):
+        "Piecewise function printer"
+        if all(_piecewise_total(arg.expr) for arg in expr.args):
+            return self._print_Piecewise_select(expr)
+
+        from sympy.core.sorting import default_sort_key
+        from sympy.logic.boolalg import ITE, simplify_logic
+
+        def print_cond(cond):
+            """ Problem having an ITE in the cond. """
+            if cond.has(ITE):
+                return self._print(simplify_logic(cond))
+            return self._print(cond)
+
+        symbols = set()
+        for arg in expr.args:
+            symbols.update(arg.expr.free_symbols)
+            symbols.update(arg.cond.free_symbols)
+
+        names = []
+        seen = set()
+        for symbol in sorted(symbols, key=default_sort_key):
+            name = self._print(symbol)
+            if name not in seen:
+                seen.add(name)
+                names.append(name)
+
+        params = ', '.join(names)
+        if params:
+            funcs = '[{}]'.format(','.join(
+                'lambda {}: {}'.format(params, self._print(arg.expr))
+                for arg in expr.args))
+        else:
+            funcs = '[{}]'.format(','.join(
+                'lambda: {}'.format(self._print(arg.expr))
+                for arg in expr.args))
+        conds = '[{}]'.format(','.join(print_cond(arg.cond) for arg in expr.args))
+        args = '[{}]'.format(params)
+        self.module_imports['sympy.printing.numpy'].add('_lazy_piecewise')
+        return '_lazy_piecewise({}, {}, {})'.format(conds, funcs, args)
 
     def _print_Relational(self, expr):
         "Relational printer for Equality and Unequality"
@@ -509,6 +621,8 @@ class CuPyPrinter(NumPyPrinter):
     _kf = _cupy_known_functions
     _kc = _cupy_known_constants
 
+    _print_Piecewise = NumPyPrinter._print_Piecewise_select
+
     def __init__(self, settings=None):
         super().__init__(settings=settings)
 
@@ -531,6 +645,8 @@ class JaxPrinter(NumPyPrinter):
 
     _kf = _jax_known_functions
     _kc = _jax_known_constants
+
+    _print_Piecewise = NumPyPrinter._print_Piecewise_select
 
     def __init__(self, settings=None):
         super().__init__(settings=settings)

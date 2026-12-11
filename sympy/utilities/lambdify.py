@@ -209,6 +209,99 @@ def _import(module, reload=False):
 _lambdify_generated_counter = 1
 
 
+def _contains_piecewise(expr):
+    from sympy.functions.elementary.piecewise import Piecewise
+
+    if isinstance(expr, (list, tuple, set)):
+        return any(_contains_piecewise(arg) for arg in expr)
+    try:
+        return expr.has(Piecewise)
+    except AttributeError:
+        return False
+
+
+def _xreplace_piecewise_dummies(expr, mapping):
+    if isinstance(expr, (list, tuple, set)):
+        return type(expr)(_xreplace_piecewise_dummies(arg, mapping) for arg in expr)
+    return expr.xreplace(mapping)
+
+
+def _transform_piecewise(expr):
+    from sympy.core.symbol import Dummy
+    from sympy.utilities.iterables import numbered_symbols
+    from sympy.functions.elementary.piecewise import Piecewise
+    from sympy.printing.pycode import _ScopedCSE
+    from sympy.simplify.cse_main import cse
+
+    new_args = []
+    for pair in expr.args:
+        cond = _transform_piecewise_nodes(pair.cond)
+        hidden, mapping = _hide_piecewise(pair.expr)
+        cses, reduced = cse(hidden, list=False,
+                            symbols=numbered_symbols('_pw', cls=Dummy))
+        cses = [(symbol, replacement.xreplace(mapping))
+                for symbol, replacement in cses]
+        reduced = reduced.xreplace(mapping)
+        if cses:
+            reduced = _ScopedCSE(reduced, *[item for cse in cses for item in cse])
+        new_args.append((reduced, cond))
+    return Piecewise(*new_args, evaluate=False)
+
+
+def _transform_piecewise_nodes(expr):
+    from sympy.functions.elementary.piecewise import Piecewise
+
+    if isinstance(expr, (list, tuple, set)):
+        return type(expr)(_transform_piecewise_nodes(arg) for arg in expr)
+    if isinstance(expr, Piecewise):
+        return _transform_piecewise(expr)
+    args = getattr(expr, 'args', ())
+    if args:
+        newargs = tuple(_transform_piecewise_nodes(arg) for arg in args)
+        if newargs != args:
+            try:
+                return expr.func(*newargs)
+            except (TypeError, ValueError):
+                pass
+    return expr
+
+
+def _hide_piecewise(expr, mapping=None):
+    from sympy.core.symbol import Dummy
+    from sympy.functions.elementary.piecewise import Piecewise
+
+    if mapping is None:
+        mapping = {}
+    if isinstance(expr, (list, tuple, set)):
+        return type(expr)(_hide_piecewise(arg, mapping)[0] for arg in expr), mapping
+    if isinstance(expr, Piecewise):
+        dummy = Dummy()
+        mapping[dummy] = _transform_piecewise(expr)
+        return dummy, mapping
+
+    args = getattr(expr, 'args', ())
+    if args:
+        newargs = tuple(_hide_piecewise(arg, mapping)[0] for arg in args)
+        if newargs != args:
+            try:
+                return expr.func(*newargs), mapping
+            except (TypeError, ValueError):
+                pass
+    return expr, mapping
+
+
+def _piecewise_cse(expr):
+    """Run CSE without letting branch-local intermediates escape a Piecewise."""
+    from sympy.simplify.cse_main import cse
+
+    hidden, mapping = _hide_piecewise(expr)
+    cses, reduced = cse(hidden, list=False)
+    cses = [(symbol, replacement.xreplace(mapping))
+            for symbol, replacement in cses]
+    reduced = _xreplace_piecewise_dummies(reduced, mapping)
+    return cses, reduced
+
+
 @doctest_depends_on(modules=('numpy', 'scipy', 'tensorflow', 'uncertainties'), python_version=(3,))
 def lambdify(args, expr, modules=None, printer=None, use_imps=True,
              dummify=False, cse=False, docstring_limit=1000):
@@ -935,9 +1028,19 @@ or tuple for the function arguments.
 
     if cse == True:
         from sympy.simplify.cse_main import cse as _cse
-        cses, _expr = _cse(expr, list=False)
+        if _contains_piecewise(expr):
+            cses, _expr = _piecewise_cse(expr)
+        else:
+            cses, _expr = _cse(expr, list=False)
     elif callable(cse):
-        cses, _expr = cse(expr)
+        if _contains_piecewise(expr):
+            hidden, mapping = _hide_piecewise(expr)
+            cses, _expr = cse(hidden)
+            cses = [(symbol, _xreplace_piecewise_dummies(replacement, mapping))
+                    for symbol, replacement in cses]
+            _expr = _xreplace_piecewise_dummies(_expr, mapping)
+        else:
+            cses, _expr = cse(expr)
     else:
         cses, _expr = (), expr
     funcstr = funcprinter.doprint(funcname, iterable_args, _expr, cses=cses)
@@ -960,6 +1063,9 @@ or tuple for the function arguments.
 
     # Provide lambda expression with builtins, and compatible implementation of range
     namespace.update({'builtins':builtins, 'range':range})
+
+    from sympy.printing.numpy import _lazy_piecewise
+    namespace['_lazy_piecewise'] = _lazy_piecewise
 
     funclocals = {}
     global _lambdify_generated_counter

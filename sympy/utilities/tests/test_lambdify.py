@@ -866,6 +866,60 @@ def test_numpy_piecewise():
                                      numpy.array([1, numpy.nan, 1]))
 
 
+def test_numpy_piecewise_lazy_branches():
+    if not numpy:
+        skip("numpy not installed.")
+
+    normal = sqrt(x) + sin(x)*sin(y) + log(1 + y**2)
+    other = log(-x) + exp(x) + sin(x)*sin(y)
+    pieces = Piecewise((normal, x >= 0), (other, True))
+    swapped = Piecewise((other, x < 0), (normal, True))
+
+    xvals = numpy.array([-2.0, -0.5, 0.0, 0.5, 4.0])
+    yvals = numpy.array([0.5, 1.0, 1.5, 2.0, 0.25])
+    expected = numpy.array([
+        math.log(2) + math.exp(-2) + math.sin(-2)*math.sin(0.5),
+        math.log(0.5) + math.exp(-0.5) + math.sin(-0.5)*math.sin(1.0),
+        math.log(3.25),
+        math.sqrt(0.5) + math.sin(0.5)*math.sin(2.0) + math.log(5),
+        math.sqrt(4) + math.sin(4)*math.sin(0.25) + math.log(1 + 0.25**2),
+    ])
+
+    for cse in (False, True):
+        f = lambdify([x, y], pieces, 'numpy', cse=cse)
+        g = lambdify([x, y], swapped, 'numpy', cse=cse)
+        with numpy.errstate(all='raise'):
+            numpy.testing.assert_allclose(f(xvals, yvals), expected)
+            numpy.testing.assert_allclose(g(xvals, yvals), expected)
+
+        perm = numpy.array([3, 0, 4, 1, 2])
+        numpy.testing.assert_array_equal(f(xvals[perm], yvals[perm]),
+                                         f(xvals, yvals)[perm])
+
+    # CSE must not hoist a branch-local intermediate onto all samples.
+    repeated = Piecewise((sqrt(x)*sin(x) + sin(x), x > 0),
+                         (log(-x)**2 + log(-x), True))
+    f = lambdify(x, repeated, 'numpy', cse=True)
+    with numpy.errstate(all='raise'):
+        result = f(numpy.array([-1.0, 0.5, 4.0]))
+    numpy.testing.assert_allclose(
+        result,
+        [0.0, math.sqrt(0.5)*math.sin(0.5) + math.sin(0.5),
+         math.sqrt(4)*math.sin(4) + math.sin(4)])
+
+    # A branch that is differentiable at its boundary stays differentiable.
+    boundary = Piecewise((x**2, x < 0), (x, True))
+    f = lambdify(x, boundary.diff(x), 'numpy')
+    with numpy.errstate(all='raise'):
+        numpy.testing.assert_array_equal(f(numpy.array([-1.0, 0.0, 2.0])),
+                                         numpy.array([-2.0, 1.0, 1.0]))
+
+    # A selected branch that is genuinely undefined must still raise.
+    f = lambdify(x, Piecewise((sqrt(x), True)), 'numpy')
+    with numpy.errstate(all='raise'):
+        raises(FloatingPointError, lambda: f(numpy.array([-1.0])))
+
+
 def test_numpy_logical_ops():
     if not numpy:
         skip("numpy not installed.")
