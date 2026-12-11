@@ -21,7 +21,6 @@ from .utils import (
     log_multivariate_normal_density,
     preprocess_arguments,
 )
-from .utils_numpy import newbyteorder
 
 # Dimensionality of each Kalman Filter parameter for a single time step
 DIM = {
@@ -118,6 +117,13 @@ def _last_dims(X, t, ndims=2):
             ("X only has %d dimensions when %d" + " or more are required")
             % (len(X.shape), ndims)
         )
+
+
+def _legacy_multivariate_normal_factor(covariance):
+    """Factor used by legacy ``RandomState.multivariate_normal`` sampling."""
+    covariance = np.asarray(covariance, dtype=np.float64)
+    _, singular_values, vectors = np.linalg.svd(covariance)
+    return np.sqrt(singular_values)[:, np.newaxis] * vectors
 
 
 def _loglikelihoods(
@@ -1119,6 +1125,12 @@ class KalmanFilter:
         ----------
         n_timesteps : int
             number of timesteps
+        initial_state : [n_dim_state] array-like, optional
+            State at time zero.  If omitted, the initial state is sampled
+            from the configured initial state distribution.
+        random_state : int, numpy.random.RandomState, or None, optional
+            Random generator or seed used for sampling.  If omitted, the
+            filter's random state is used.
 
         Returns
         -------
@@ -1143,42 +1155,89 @@ class KalmanFilter:
         states = np.zeros((n_timesteps, n_dim_state))
         observations = np.zeros((n_timesteps, n_dim_obs))
 
-        # logic for instantiating rng
         if random_state is None:
             rng = check_random_state(self.random_state)
         else:
             rng = check_random_state(random_state)
 
-        # logic for selecting initial state
         if initial_state is None:
-            initial_state = rng.multivariate_normal(
-                initial_state_mean, initial_state_covariance
-            )
+            initial_state = initial_state_mean + rng.standard_normal(
+                n_dim_state
+            ) @ _legacy_multivariate_normal_factor(initial_state_covariance)
 
-        # logic for generating samples
+        states[0] = initial_state
+
+        constant_transition_covariance = transition_covariance.ndim == 2
+        constant_observation_covariance = observation_covariance.ndim == 2
+        transition_covariance_factor = (
+            _legacy_multivariate_normal_factor(transition_covariance)
+            if constant_transition_covariance
+            else None
+        )
+        observation_covariance_factor = (
+            _legacy_multivariate_normal_factor(observation_covariance)
+            if constant_observation_covariance
+            else None
+        )
+        transition_covariance_factors = {}
+        observation_covariance_factors = {}
+
         for t in range(n_timesteps):
             if t == 0:
                 states[t] = initial_state
             else:
                 transition_matrix = _last_dims(transition_matrices, t - 1)
                 transition_offset = _last_dims(transition_offsets, t - 1, ndims=1)
-                transition_covariance = _last_dims(transition_covariance, t - 1)
-                cov = newbyteorder(transition_covariance, "=")
+                transition_covariance_at_t = _last_dims(transition_covariance, t - 1)
+                if constant_transition_covariance:
+                    transition_noise_factor = transition_covariance_factor
+                else:
+                    covariance_key = transition_covariance_at_t.tobytes()
+                    transition_noise_factor = transition_covariance_factors.get(
+                        covariance_key
+                    )
+                    if transition_noise_factor is None:
+                        transition_noise_factor = _legacy_multivariate_normal_factor(
+                            transition_covariance_at_t
+                        )
+                        transition_covariance_factors[covariance_key] = (
+                            transition_noise_factor
+                        )
+
+                transition_noise = (
+                    rng.standard_normal(n_dim_state) @ transition_noise_factor
+                )
                 states[t] = (
                     np.dot(transition_matrix, states[t - 1])
                     + transition_offset
-                    + rng.multivariate_normal(np.zeros(n_dim_state), cov)
+                    + transition_noise
                 )
 
             observation_matrix = _last_dims(observation_matrices, t)
             observation_offset = _last_dims(observation_offsets, t, ndims=1)
-            observation_covariance = _last_dims(observation_covariance, t)
+            observation_covariance_at_t = _last_dims(observation_covariance, t)
+            if constant_observation_covariance:
+                observation_noise_factor = observation_covariance_factor
+            else:
+                covariance_key = observation_covariance_at_t.tobytes()
+                observation_noise_factor = observation_covariance_factors.get(
+                    covariance_key
+                )
+                if observation_noise_factor is None:
+                    observation_noise_factor = _legacy_multivariate_normal_factor(
+                        observation_covariance_at_t
+                    )
+                    observation_covariance_factors[covariance_key] = (
+                        observation_noise_factor
+                    )
+
+            observation_noise = (
+                rng.standard_normal(n_dim_obs) @ observation_noise_factor
+            )
             observations[t] = (
                 np.dot(observation_matrix, states[t])
                 + observation_offset
-                + rng.multivariate_normal(
-                    np.zeros(n_dim_obs), newbyteorder(observation_covariance, "=")
-                )
+                + observation_noise
             )
 
         return (states, np.ma.array(observations))
