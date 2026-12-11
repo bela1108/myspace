@@ -287,6 +287,44 @@ def _compute_base_functions(x, knots):
     return ajm, ajp, cjm, cjp, j
 
 
+def _independent_constraint_rows(constraints):
+    """Finds a maximal set of linearly independent constraint rows.
+
+    Uses column-pivoted modified Gram-Schmidt on the transposed constraint
+    matrix. This is cheap because constraint matrices are wide (a handful of
+    rows constraining many parameters), so only a few short columns of the
+    transposed matrix are ever orthogonalized.
+
+    :param constraints: The 2-d array constraints matrix.
+    :return: The sorted list of row indices of ``constraints`` spanning its
+     row space.
+    """
+    a = np.array(constraints, dtype=float, copy=True).T
+    n, m = a.shape
+    perm = list(range(m))
+    residual_norm_sq = np.einsum("ij,ij->j", a, a)
+    if not np.any(residual_norm_sq):
+        return []
+    tol = np.finfo(float).eps * max(n, m) * np.sqrt(residual_norm_sq.max())
+    rank = 0
+    for k in range(m):
+        p = k + int(np.argmax(residual_norm_sq[k:]))
+        if np.sqrt(residual_norm_sq[p]) <= tol:
+            break
+        if p != k:
+            a[:, [k, p]] = a[:, [p, k]]
+            perm[k], perm[p] = perm[p], perm[k]
+            residual_norm_sq[[k, p]] = residual_norm_sq[[p, k]]
+        q = a[:, k] / np.sqrt(residual_norm_sq[k])
+        a[:, k] = q
+        for j in range(k + 1, m):
+            r = np.dot(q, a[:, j])
+            a[:, j] -= r * q
+            residual_norm_sq[j] = np.dot(a[:, j], a[:, j])
+        rank += 1
+    return sorted(perm[:rank])
+
+
 def _absorb_constraints(design_matrix, constraints):
     """Absorb model parameters constraints into the design matrix.
 
@@ -295,19 +333,120 @@ def _absorb_constraints(design_matrix, constraints):
      (``betas``) constraints (``np.dot(constraints, betas) = 0``).
     :return: The new design matrix with absorbed parameters constraints.
 
-    :raise ImportError: if scipy is not found, used for ``scipy.linalg.qr()``
-      which is cleaner than numpy's version requiring a call like
-      ``qr(..., mode='complete')`` to get a full QR decomposition.
+    Only the row space of ``constraints`` matters: redundant constraints
+    (duplicated, rescaled, reordered or linearly combined rows) define the
+    same feasible parameter set, so the number of absorbed degrees of
+    freedom is the *rank* of ``constraints``, not its row count.
+
+    The constraints null space basis is taken from the QR decomposition of
+    the transposed (independent) constraints, whose Householder reflectors
+    are applied directly to the design matrix. This avoids forming the full
+    ``n_betas`` x ``n_betas`` Q factor, so peak memory stays proportional
+    to the design matrix size instead of growing quadratically with the
+    number of constrained parameters.
     """
+    constraints = np.atleast_2d(np.asarray(constraints, dtype=float))
+    independent = _independent_constraint_rows(constraints)
+    dm = np.array(design_matrix, dtype=float, copy=True)
+    if not independent:
+        return dm
+    if len(independent) < constraints.shape[0]:
+        constraints = constraints[independent]
+    # np.linalg.qr(mode="raw") wraps LAPACK *geqrf*: it returns the
+    # Householder reflectors (in a transposed array) and their scales,
+    # defining Q = H_1 H_2 ... H_k. Applying them to the design matrix
+    # computes np.dot(dm, Q) without ever forming Q.
+    qr, tau = np.linalg.qr(constraints.T, mode="raw")
+    n_constraints = qr.shape[0]
+    for i in range(n_constraints):
+        v = qr[i, i:].copy()
+        v[0] = 1.0
+        w = np.dot(dm[:, i:], v)
+        dm[:, i:] -= (tau[i] * w)[:, np.newaxis] * v[np.newaxis, :]
+
+    return dm[:, n_constraints:]
+
+
+def test__absorb_constraints():
+    rng = np.random.RandomState(20261212)
+    n_samples, n_basis = 96, 2048
+    x_train = rng.normal(size=(n_samples, n_basis))
+    x_pred = rng.normal(size=(n_samples, n_basis))
+    y = rng.normal(size=n_samples)
+
+    # Two genuine independent constraints
+    clean = rng.normal(size=(2, n_basis))
+    # Constraint sets with the same solution set as the clean one:
+    equivalent = [
+        np.vstack([clean, clean, clean]),  # duplicated rows
+        np.vstack([clean[0], 1000.0 * clean[1]]),  # single row unit conversion
+        np.vstack([clean[1], clean[0]]),  # reordered rows
+        # extra rows obtained as linear combinations of the genuine ones:
+        np.vstack([clean, clean[0] + clean[1], 2 * clean[0] - 3 * clean[1]]),
+        np.vstack([clean, clean, 1000.0 * clean[0], clean[0] - clean[1]]),
+    ]
+
+    def fit_and_predict(constraints):
+        absorbed_train = _absorb_constraints(x_train, constraints)
+        beta, _, _, _ = np.linalg.lstsq(absorbed_train, y, rcond=None)
+        absorbed_pred = _absorb_constraints(x_pred, constraints)
+        return absorbed_train.shape[1], np.dot(absorbed_pred, beta)
+
+    ref_ncols, ref_pred = fit_and_predict(clean)
+    assert ref_ncols == n_basis - 2
+    for constraints in equivalent:
+        ncols, pred = fit_and_predict(constraints)
+        # Same usable feature dimension and same per-sample predictions
+        assert ncols == ref_ncols
+        assert np.allclose(pred, ref_pred, rtol=0, atol=1e-9)
+
+    # A genuinely new independent constraint still removes one dimension
+    ncols, _ = fit_and_predict(np.vstack([clean, rng.normal(size=n_basis)]))
+    assert ncols == ref_ncols - 1
+
+    # Same basis as the historical explicit-QR implementation
+    q, _ = np.linalg.qr(clean.T, mode="complete")
+    historical = np.dot(x_train, q[:, clean.shape[0] :])
+    assert np.allclose(
+        _absorb_constraints(x_train, clean), historical, rtol=1e-12, atol=1e-12
+    )
+
+
+def test__absorb_constraints_memory():
+    # Absorbing up to 6 constraints into a 96 x 2048 design matrix must stay
+    # memory-cheap from training to projection: the historical implementation
+    # formed a full 2048 x 2048 Q factor (~32 MiB) by itself.
     try:
-        from scipy import linalg
+        import resource
     except ImportError:  # pragma: no cover
-        raise ImportError("Cubic spline functionality requires scipy.")
+        import pytest
 
-    m = constraints.shape[0]
-    q, r = linalg.qr(np.transpose(constraints))
+        pytest.skip("resource module is not available")
+    import sys
 
-    return np.dot(design_matrix, q[:, m:])
+    rng = np.random.RandomState(20261212)
+    n_samples, n_basis = 96, 2048
+    x_train = rng.normal(size=(n_samples, n_basis))
+    x_pred = rng.normal(size=(n_samples, n_basis))
+    y = rng.normal(size=n_samples)
+    clean = rng.normal(size=(2, n_basis))
+    # 6 constraint rows, only 2 of them independent
+    constraints = np.vstack(
+        [clean, clean, 1000.0 * clean[0], clean[0] + clean[1], clean[0] - clean[1]]
+    )
+
+    def peak_rss_bytes():
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # macOS reports bytes, Linux reports KiB
+        return rss if sys.platform == "darwin" else rss * 1024.0
+
+    before = peak_rss_bytes()
+    absorbed_train = _absorb_constraints(x_train, constraints)
+    beta, _, _, _ = np.linalg.lstsq(absorbed_train, y, rcond=None)
+    absorbed_pred = _absorb_constraints(x_pred, constraints)
+    np.dot(absorbed_pred, beta)
+    after = peak_rss_bytes()
+    assert after - before <= 12 * 1024 * 1024
 
 
 def _get_free_crs_dmatrix(x, knots, cyclic=False):
@@ -356,8 +495,8 @@ def _get_crs_dmatrix(x, knots, constraints=None, cyclic=False):
 
     Returns design matrix with dimensions len(x) x n
     where:
-     - ``n = len(knots) - nrows(constraints)`` for natural CRS
-     - ``n = len(knots) - nrows(constraints) - 1`` for cyclic CRS
+     - ``n = len(knots) - rank(constraints)`` for natural CRS
+     - ``n = len(knots) - rank(constraints) - 1`` for cyclic CRS
     for a cubic regression spline smoother
 
     :param x: The 1-d array values.
@@ -650,7 +789,11 @@ class CubicRegressionSpline(object):
                 constraints = np.atleast_2d(constraints)
                 if constraints.ndim != 2:
                     raise ValueError("Constraints must be 2-d array or 1-d vector.")
-                n_constraints = constraints.shape[0]
+                # Only independent constraints absorb degrees of freedom:
+                # redundant rows (duplicates, rescalings or linear
+                # combinations of other rows) must not change the
+                # requested number of knots.
+                n_constraints = len(_independent_constraint_rows(constraints))
 
         n_inner_knots = None
         if args["df"] is not None:
