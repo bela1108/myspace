@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import heapq
+import pickle
 from collections import OrderedDict
 from collections.abc import Hashable, Iterable, Iterator, Mapping, MutableMapping
 from itertools import count
@@ -17,6 +19,86 @@ import numpy as np
 
 _MISSING = object()
 _T = TypeVar("_T")
+
+
+def _copy_point(point: Any) -> Any:
+    if isinstance(point, np.ndarray):
+        return np.array(point, copy=True, subok=True)
+    point_copy = getattr(point, "copy", None)
+    if callable(point_copy):
+        return point_copy()
+    return copy.deepcopy(point)
+
+
+def _point_nbytes(point: Any) -> int:
+    nbytes = getattr(point, "nbytes", None)
+    if nbytes is not None:
+        return int(nbytes)
+    return len(pickle.dumps(point, protocol=pickle.HIGHEST_PROTOCOL))
+
+
+class _VectorStore:
+    def __init__(self) -> None:
+        self._records: dict[int, Any] = {}
+        self._refcounts: dict[int, int] = {}
+        self._bytes: dict[int, int] = {}
+        self._next_record_id = 0
+        self._net_allocated_bytes = 0
+        self._cumulative_allocated_bytes = 0
+
+    def copy(self) -> _VectorStore:
+        new_store = _VectorStore()
+        for record_id, point in self._records.items():
+            new_store._records[record_id] = point
+            new_store._refcounts[record_id] = self._refcounts[record_id]
+            new_store._bytes[record_id] = self._bytes[record_id]
+        new_store._next_record_id = self._next_record_id
+        new_store._net_allocated_bytes = self._net_allocated_bytes
+        new_store._cumulative_allocated_bytes = self._cumulative_allocated_bytes
+        return new_store
+
+    def store(self, point: Any) -> Any:
+        snapshot = _copy_point(point)
+        return self._add_record(snapshot)
+
+    def _add_record(self, point: Any) -> "_VectorRecord":
+        record_id = self._next_record_id
+        self._next_record_id += 1
+        self._records[record_id] = point
+        self._refcounts[record_id] = 1
+        nbytes = _point_nbytes(point)
+        self._bytes[record_id] = nbytes
+        self._net_allocated_bytes += nbytes
+        self._cumulative_allocated_bytes += nbytes
+        return _VectorRecord(record_id, point)
+
+    def adopt_record(self, record: "_VectorRecord") -> "_VectorRecord":
+        return self._add_record(record.point)
+
+    def release(self, record: "_VectorRecord") -> None:
+        record_id = record.record_id
+        refcount = self._refcounts[record_id] - 1
+        if refcount:
+            self._refcounts[record_id] = refcount
+            return
+        self._net_allocated_bytes -= self._bytes[record_id]
+        del self._records[record_id]
+        del self._refcounts[record_id]
+        del self._bytes[record_id]
+
+    def storage_bytes(self) -> int:
+        return sum(self._bytes.values())
+
+    def allocated_bytes(self) -> int:
+        return self._cumulative_allocated_bytes
+
+
+class _VectorRecord:
+    __slots__ = ("point", "record_id")
+
+    def __init__(self, record_id: int, point: Any) -> None:
+        self.record_id = record_id
+        self.point = point
 
 
 class _Layer:
@@ -126,10 +208,19 @@ class _LayerWithReversedEdges(_Layer):
 class _Node:
     """A node in the HNSW graph."""
 
-    def __init__(self, key: Hashable, point: np.ndarray, is_deleted=False) -> None:
+    def __init__(self, key: Hashable, point: Any, is_deleted=False) -> None:
         self.key = key
-        self.point = point
+        self._point_record = point
         self.is_deleted = is_deleted
+
+    @property
+    def point(self) -> Any:
+        record = self._point_record
+        return record.point if isinstance(record, _VectorRecord) else record
+
+    @point.setter
+    def point(self, value: Any) -> None:
+        self._point_record = value
 
     def __eq__(self, __value: object) -> bool:
         if not isinstance(__value, _Node):
@@ -147,7 +238,7 @@ class _Node:
         return f"_Node(key={self.key}, point={self.point}, is_deleted={self.is_deleted})"
 
     def copy(self) -> _Node:
-        return _Node(self.key, self.point, self.is_deleted)
+        return _Node(self.key, self._point_record, self.is_deleted)
 
 
 class HNSW(MutableMapping):
@@ -222,6 +313,7 @@ class HNSW(MutableMapping):
         reversed_edges: bool = False,
     ) -> None:
         self._nodes: OrderedDict[Hashable, _Node] = OrderedDict()
+        self._vector_store = _VectorStore()
         self._distance_func = distance_func
         self._m = m
         self._ef_construction = ef_construction
@@ -235,6 +327,13 @@ class HNSW(MutableMapping):
 
     def __setstate__(self, state: dict) -> None:
         self.__dict__.update(state)
+        if "_vector_store" not in state:
+            vector_store = _VectorStore()
+            for node in self._nodes.values():
+                old_point = node.__dict__.pop("point", None)
+                if old_point is not None:
+                    node._point_record = vector_store.store(old_point)
+            self._vector_store = vector_store
         if "_reversed_edges" not in state:
             # Older pickles stored the mode only in the layer class.
             self._reversed_edges = issubclass(self._layer_class, _LayerWithReversedEdges)
@@ -257,7 +356,7 @@ class HNSW(MutableMapping):
         """
         if key not in self:
             raise KeyError(key)
-        return self._nodes[key].point
+        return _copy_point(self._nodes[key].point)
 
     def __setitem__(self, key: Hashable, value: np.ndarray) -> None:
         """Set the point associated with the key and update the index.
@@ -326,13 +425,13 @@ class HNSW(MutableMapping):
         """
         if key not in self:
             return default
-        return self._nodes[key].point
+        return _copy_point(self._nodes[key].point)
 
     def items(self) -> Iterator[tuple[Hashable, np.ndarray]]:
         """Return an iterator of the indexed points that were not soft-removed
         as (key, point) pairs.
         """
-        return ((key, node.point) for key, node in self._nodes.items() if not node.is_deleted)
+        return ((key, _copy_point(node.point)) for key, node in self._nodes.items() if not node.is_deleted)
 
     def keys(self) -> Iterator[Hashable]:
         """Return an iterator of the keys of the index points that were not
@@ -342,7 +441,7 @@ class HNSW(MutableMapping):
 
     def values(self) -> Iterator[np.ndarray]:
         """Return an iterator of the index points that were not soft-removed."""
-        return (node.point for node in self._nodes.values() if not node.is_deleted)
+        return (_copy_point(node.point) for node in self._nodes.values() if not node.is_deleted)
 
     @overload
     def pop(self, key: Hashable, *, hard: bool = False) -> np.ndarray: ...
@@ -360,7 +459,7 @@ class HNSW(MutableMapping):
             if default is _MISSING:
                 raise KeyError(key)
             return default
-        point = self._nodes[key].point
+        point = _copy_point(self._nodes[key].point)
         self.remove(key, hard=hard)
         return point
 
@@ -386,7 +485,7 @@ class HNSW(MutableMapping):
             key = next((key for key in self._nodes if not self._nodes[key].is_deleted), None)
         if key is None:
             raise KeyError("popitem(): index is empty")
-        point = self._nodes[key].point
+        point = _copy_point(self._nodes[key].point)
         self.remove(key, hard=hard)
         return key, point
 
@@ -395,6 +494,7 @@ class HNSW(MutableMapping):
         number generator.
         """
         self._nodes = {}
+        self._vector_store = _VectorStore()
         self._graphs = []
         self._entry_point = None
 
@@ -413,6 +513,7 @@ class HNSW(MutableMapping):
             reversed_edges=self._reversed_edges,
         )
         new_index._nodes = OrderedDict((key, node.copy()) for key, node in self._nodes.items())
+        new_index._vector_store = self._vector_store.copy()
         new_index._graphs = [layer.copy() for layer in self._graphs]
         new_index._entry_point = self._entry_point
         new_index._random.set_state(self._random.get_state())
@@ -457,8 +558,14 @@ class HNSW(MutableMapping):
                 index2.update(index1)
 
         """
-        for key, point in other.items():
-            self.insert(key, point)
+        if isinstance(other, HNSW):
+            for key, node in other._nodes.items():
+                if node.is_deleted:
+                    continue
+                self.insert(key, node._point_record, adopt_point=True)
+        else:
+            for key, point in other.items():
+                self.insert(key, point)
 
     def setdefault(self, key: Hashable, default: np.ndarray) -> np.ndarray:
         """If key is in the index and it was not soft-removed, return
@@ -469,7 +576,7 @@ class HNSW(MutableMapping):
             raise ValueError("Default value cannot be None.")
         if key not in self._nodes or self._nodes[key].is_deleted:
             self.insert(key, default)
-        return self._nodes[key].point
+        return _copy_point(self._nodes[key].point)
 
     def insert(
         self,
@@ -477,6 +584,7 @@ class HNSW(MutableMapping):
         new_point: np.ndarray,
         ef: Optional[int] = None,
         level: Optional[int] = None,
+        adopt_point: bool = False,
     ) -> None:
         """Add a new point to the index.
 
@@ -488,34 +596,48 @@ class HNSW(MutableMapping):
                 If None, use the construction ef.
             level (Optional[int]): The level at which to insert the new point.
                 If None, the level will be chosen automatically.
+            adopt_point (bool): Used internally to share an already immutable
+                point snapshot between indexes.
 
         """
         if ef is None:
             ef = self._ef_construction
         if key in self._nodes:
+            if adopt_point and new_point is self._nodes[key]._point_record:
+                return
             if self._nodes[key].is_deleted:
                 self._nodes[key].is_deleted = False
-            self._update(key, new_point, ef)
+            snapshot_point = (
+                self._vector_store.adopt_record(new_point) if adopt_point else self._vector_store.store(new_point)
+            )
+            self._update(key, snapshot_point, ef)
             return
+        snapshot_point = (
+            self._vector_store.adopt_record(new_point) if adopt_point else self._vector_store.store(new_point)
+        )
         # level is the level at which we insert the element.
         if level is None:
             level = int(-np.log(self._random.random_sample()) * self._level_mult)
-        self._nodes[key] = _Node(key, new_point)
+        self._nodes[key] = _Node(key, snapshot_point)
         if self._entry_point is not None:  # The HNSW is not empty, we have an entry point
-            dist = self._distance_func(new_point, self._nodes[self._entry_point].point)
-            point = self._entry_point
+            dist = self._distance_func(snapshot_point.point, self._nodes[self._entry_point].point)
+            entry_point_key = self._entry_point
             # For all levels in which we dont have to insert elem,
             # we search for the closest neighbor using greedy search.
             for layer in reversed(self._graphs[level + 1 :]):
-                point, dist = self._search_ef1(new_point, point, dist, layer, allow_soft_deleted=True)
+                entry_point_key, dist = self._search_ef1(
+                    snapshot_point.point, entry_point_key, dist, layer, allow_soft_deleted=True
+                )
             # Entry points for search at each level to insert.
-            entry_points = [(-dist, point)]
+            entry_points = [(-dist, entry_point_key)]
             for layer in reversed(self._graphs[: level + 1]):
                 # Maximum number of neighbors to keep at this level.
                 level_m = self._m if layer is not self._graphs[0] else self._m0
                 # Search this layer for neighbors to insert, and update entry points
                 # for the next level.
-                entry_points = self._search_base_layer(new_point, entry_points, layer, ef, allow_soft_deleted=True)
+                entry_points = self._search_base_layer(
+                    snapshot_point.point, entry_points, layer, ef, allow_soft_deleted=True
+                )
                 # Insert the new node into the graph with out-going edges.
                 # We prune the out-going edges to keep only the top level_m neighbors.
                 layer[key] = {
@@ -538,7 +660,7 @@ class HNSW(MutableMapping):
             # We set the entry point for each new level to be the new node.
             self._entry_point = key
 
-    def _update(self, key: Hashable, new_point: np.ndarray, ef: int) -> None:
+    def _update(self, key: Hashable, new_point: Any, ef: int) -> None:
         """Update the point associated with the key in the index.
 
         Args:
@@ -553,7 +675,10 @@ class HNSW(MutableMapping):
         if key not in self._nodes:
             raise KeyError(key)
         # Update the point.
+        old_point = self._nodes[key]._point_record
         self._nodes[key].point = new_point
+        if old_point is not new_point:
+            self._vector_store.release(old_point)
         # If the entry point is the only point in the index, we do not need to
         # update the index.
         if self._entry_point == key and len(self._nodes) == 1:
@@ -583,7 +708,7 @@ class HNSW(MutableMapping):
                     elif dist < -cands[0][0]:
                         heapq.heappushpop(cands, (-dist, next(tie_breaker), candidate_key))
                 layer[p] = {p2: d2 for d2, p2 in self._heuristic_prune([(-md, p) for md, _, p in cands], layer_m)}
-        self._repair_connections(key, new_point, ef)
+        self._repair_connections(key, new_point.point, ef)
 
     def _repair_connections(
         self,
@@ -653,22 +778,30 @@ class HNSW(MutableMapping):
             ef = self._ef_construction
         if self._entry_point is None:
             raise ValueError("Entry point not found.")
-        entry_point_dist = self._distance_func(query_point, self._nodes[self._entry_point].point)
-        entry_point = self._entry_point
-        # Search for the closest neighbor from the highest level to the 2nd
-        # level using greedy search.
-        for layer in reversed(self._graphs[1:]):
-            entry_point, entry_point_dist = self._search_ef1(query_point, entry_point, entry_point_dist, layer)
-        # Search for the neighbors at the base layer using ef search.
-        candidates = self._search_base_layer(query_point, [(-entry_point_dist, entry_point)], self._graphs[0], ef)
-        if k is not None:
-            # If k is specified, we return the k nearest neighbors.
-            candidates = heapq.nlargest(k, candidates, key=lambda candidate: candidate[0])
-        else:
-            # Otherwise, we return all neighbors found.
-            candidates.sort(key=lambda candidate: candidate[0], reverse=True)
-        # Return the neighbors as a list of (id, distance) pairs.
-        return [(key, -mdist) for mdist, key in candidates]
+        query_record = self._vector_store.store(query_point)
+        try:
+            entry_point_dist = self._distance_func(query_record.point, self._nodes[self._entry_point].point)
+            entry_point = self._entry_point
+            # Search for the closest neighbor from the highest level to the 2nd
+            # level using greedy search.
+            for layer in reversed(self._graphs[1:]):
+                entry_point, entry_point_dist = self._search_ef1(
+                    query_record.point, entry_point, entry_point_dist, layer
+                )
+            # Search for the neighbors at the base layer using ef search.
+            candidates = self._search_base_layer(
+                query_record.point, [(-entry_point_dist, entry_point)], self._graphs[0], ef
+            )
+            if k is not None:
+                # If k is specified, we return the k nearest neighbors.
+                candidates = heapq.nlargest(k, candidates, key=lambda candidate: candidate[0])
+            else:
+                # Otherwise, we return all neighbors found.
+                candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+            # Return the neighbors as a list of (id, distance) pairs.
+            return [(key, -mdist) for mdist, key in candidates]
+        finally:
+            self._vector_store.release(query_record)
 
     def _search_ef1(
         self,
@@ -983,6 +1116,7 @@ class HNSW(MutableMapping):
                 break
             del layer[key]
         # Remove the point from the index.
+        self._vector_store.release(self._nodes[key]._point_record)
         del self._nodes[key]
 
     def clean(self, ef: Optional[int] = None) -> None:

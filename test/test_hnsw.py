@@ -128,7 +128,134 @@ def test_hnsw_pruning_hashable_keys_at_equal_distance(hashable_keys, reversed_ed
     assert [distance for distance, _ in selected] == [2.0, 2.0]
 
 
+@pytest.mark.parametrize("reversed_edges", [False, True])
+def test_hnsw_batch_mutations_keep_committed_snapshots(reversed_edges):
+    rng = np.random.RandomState(20261212)
+    data = rng.random_sample((512, 32))
+    original_vectors = data.copy()
+    index = HNSW(l2_distance, m=8, m0=8, seed=17, reversed_edges=reversed_edges)
+
+    for batch_start in range(0, len(data), 64):
+        batch = data[batch_start : batch_start + 64]
+        for offset, vector in enumerate(batch):
+            index.insert(batch_start + offset, vector, level=0)
+        batch.fill(0.0)
+
+    snapshot_index = index.copy()
+    query_indices = list(range(0, 512, 64))
+    expected_results = [
+        snapshot_index.query(original_vectors[query_index], k=8, ef=512) for query_index in query_indices
+    ]
+
+    for query_number, query_index in enumerate(query_indices):
+        replica = index.copy()
+        query = data[query_index].copy()
+        query[:] = original_vectors[query_index]
+        assert index.query(query, k=8, ef=512) == expected_results[query_number]
+        assert replica.query(query, k=8, ef=512) == expected_results[query_number]
+        query.fill(99.0)
+        assert index.query(original_vectors[query_index], k=8, ef=512) == expected_results[query_number]
+        assert replica.query(original_vectors[query_index], k=8, ef=512) == expected_results[query_number]
+
+    sliced = original_vectors[:16].copy()
+    slice_index = HNSW(l2_distance, m=8, m0=8, seed=17, reversed_edges=reversed_edges)
+    for key, vector in enumerate(sliced):
+        slice_index.insert(key, vector[::2], level=0)
+    sliced.fill(0.0)
+    for key in range(16):
+        assert np.array_equal(slice_index[key], original_vectors[key, ::2])
+
+    source_index = HNSW(l2_distance, m=8, m0=8, seed=17, reversed_edges=reversed_edges)
+    for key in range(16):
+        source_index.insert(key, original_vectors[key], level=0)
+    target_index = HNSW(l2_distance, m=8, m0=8, seed=17, reversed_edges=reversed_edges)
+    target_index.update(source_index)
+    read_back = source_index[0]
+    read_back.fill(0.0)
+    source_index[0].fill(0.0)
+    assert np.array_equal(target_index[0], original_vectors[0])
+    assert np.array_equal(source_index[0], original_vectors[0])
+
+    removed_vector = original_vectors[7].copy()
+    expected_after_remove = snapshot_index.query(removed_vector, k=8, ef=512)
+    index.remove(7)
+    results_after_remove = index.query(removed_vector, k=8, ef=512)
+    assert 7 not in dict(results_after_remove)
+    assert results_after_remove[:7] == expected_after_remove[1:]
+    index.insert(7, removed_vector, level=0)
+    removed_vector.fill(0.0)
+    assert np.array_equal(index[7], original_vectors[7])
+    results_after_readd = index.query(original_vectors[7], k=8, ef=512)
+    assert results_after_readd[0] == (7, 0.0)
+
+
+def test_hnsw_copy_allocates_storage_only_for_changed_vectors():
+    rng = np.random.RandomState(20261212)
+    data = rng.random_sample((512, 32))
+    index = HNSW(l2_distance, m=8, m0=8, seed=17)
+    for key, vector in enumerate(data):
+        index.insert(key, vector, level=0)
+
+    original_bytes = index._vector_store.storage_bytes()
+    assert original_bytes == data.nbytes
+    replicas = [index.copy() for _ in range(8)]
+    added_bytes = sum(replica._vector_store.allocated_bytes() - original_bytes for replica in replicas)
+    assert added_bytes <= data.nbytes
+    assert all(replica._nodes[key].point is index._nodes[key].point for replica in replicas for key in range(512))
+
+    changed_bytes = index._vector_store.storage_bytes()
+    allocated_bytes = index._vector_store.allocated_bytes()
+    changed_vector = rng.random_sample(32)
+    index.insert(0, changed_vector, level=0)
+    assert index._vector_store.storage_bytes() == changed_bytes
+    assert index._vector_store.allocated_bytes() - allocated_bytes == changed_vector.nbytes
+    index.remove(1, hard=True)
+    replacement_vector = rng.random_sample(32)
+    index.insert(512, replacement_vector, level=0)
+    assert index._vector_store.storage_bytes() == changed_bytes
+
+    replicas[0].insert(512, data[0], level=0)
+    assert replicas[0]._vector_store.storage_bytes() == original_bytes + data[0].nbytes
+    replicas[1].update(index)
+    assert replicas[1]._nodes[0].point is index._nodes[0].point
+
+
+def test_hnsw_distance_callback_uses_one_committed_snapshot():
+    rng = np.random.RandomState(20261212)
+    data = rng.random_sample((32, 4))
+    index = HNSW(l2_distance, m=4, m0=4, seed=17)
+    for key, vector in enumerate(data):
+        index.insert(key, vector, level=0)
+
+    observed = []
+    point_keys = {id(node.point): key for key, node in index._nodes.items()}
+
+    def recording_distance(x, y):
+        observed.append((x.copy(), id(y), y.copy()))
+        return l2_distance(x, y)
+
+    recording_index = index.copy()
+    recording_index._distance_func = recording_distance
+    query = data[0].copy()
+    expected = recording_index.query(query, k=4, ef=32)
+    query.fill(99.0)
+
+    for first_vector, second_id, second_vector in observed:
+        assert np.array_equal(first_vector, data[0])
+        key = point_keys[second_id]
+        assert np.array_equal(second_vector, data[key])
+    expected_keys = [key for key, _ in expected]
+    actual_keys = [key for key, _ in recording_index.query(data[0], k=4, ef=32)]
+    assert expected_keys == actual_keys
+
+
 class TestHNSW(unittest.TestCase):
+    def assertPointEqual(self, first, second):
+        if isinstance(first, np.ndarray):
+            self.assertTrue(np.array_equal(first, second))
+        else:
+            self.assertEqual(first, second)
+
     def test_pop_explicit_defaults_for_absent_points(self):
         points = self._create_random_points(n=3)
         index = self._create_index(points)
@@ -159,7 +286,9 @@ class TestHNSW(unittest.TestCase):
         for hard in [False, True]:
             index = self._create_index(points)
             stored = index[0]
-            self.assertIs(index.pop(0, None, hard=hard), stored)
+            returned = index.pop(0, None, hard=hard)
+            self.assertIsNot(returned, stored)
+            self.assertPointEqual(returned, stored)
             self.assertNotIn(0, index)
             self.assertEqual(len(index), 2)
             self.assertEqual(len(index.query(points[1], k=2)), 2)
@@ -168,14 +297,14 @@ class TestHNSW(unittest.TestCase):
         point, other = self._create_random_points(n=2)
         index = self._create_index([point])
 
-        self.assertIs(index.setdefault(0, other), index[0])
+        self.assertPointEqual(index.setdefault(0, other), index[0])
         self.assertTrue(np.array_equal(index[0], point))
-        self.assertIs(index.setdefault(1, other), index[1])
-        self.assertTrue(np.array_equal(index[1], other))
+        self.assertIsNot(index.setdefault(1, other), index[1])
+        self.assertPointEqual(index[1], other)
 
         index.remove(1)
-        self.assertIs(index.setdefault(1, point), index[1])
-        self.assertTrue(np.array_equal(index[1], point))
+        self.assertIsNot(index.setdefault(1, point), index[1])
+        self.assertPointEqual(index[1], point)
 
     def _create_random_points(self, n=100, dim=10):
         return np.random.rand(n, dim)
