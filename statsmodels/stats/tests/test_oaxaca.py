@@ -1,0 +1,424 @@
+# STATA adds a constant no matter if you want to or not,
+# so I cannot test for having no intercept. This also would make
+# no sense for Oaxaca. All of these stata_results
+# are from using the oaxaca command in STATA.
+# Variance from STATA is bootstrapped. Sometimes STATA
+# does not converge correctly, so mulitple iterations
+# must be done.
+
+import numpy as np
+import pytest
+
+from statsmodels.datasets.ccard.data import load_pandas
+from statsmodels.stats.oaxaca import OaxacaBlinder, OaxacaResults
+from statsmodels.tools.tools import add_constant
+
+pandas_df = load_pandas()
+endog = pandas_df.endog.values
+exog = add_constant(pandas_df.exog.values, prepend=False)
+pd_endog, pd_exog = pandas_df.endog, add_constant(pandas_df.exog, prepend=False)
+
+
+def test_oaxaca_results():
+    rs = np.random.RandomState(0)
+    model = OaxacaBlinder(endog, exog, 3, rng=rs)
+
+    stata_results = np.array([158.7504, 321.7482, 75.45371, -238.4515])
+    stata_results_pooled = np.array([158.7504, 130.8095, 27.94091])
+    stata_results_std = np.array([653.10389, 64.584796, 655.0323717])
+    endow, coef, inter, gap = model.three_fold().params
+    unexp, exp, gap = model.two_fold().params
+    endow_var, coef_var, inter_var = model.three_fold(True).std
+    np.testing.assert_almost_equal(gap, stata_results[0], 3)
+    np.testing.assert_almost_equal(endow, stata_results[1], 3)
+    np.testing.assert_almost_equal(coef, stata_results[2], 3)
+    np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+    np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+    np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+    np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+    np.testing.assert_almost_equal(endow_var, stata_results_std[0], 3)
+    np.testing.assert_almost_equal(coef_var, stata_results_std[1], 3)
+    np.testing.assert_almost_equal(inter_var, stata_results_std[2], 3)
+
+
+class TestOaxacaNoSwap:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(endog, exog, 3, swap=False)
+
+    def test_results(self):
+        stata_results = np.array([-158.7504, -83.29674, 162.9978, -238.4515])
+        stata_results_pooled = np.array([-158.7504, -130.8095, -27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOaxacaPandas:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(pd_endog, pd_exog, "OWNRENT")
+
+    def test_results(self):
+        stata_results = np.array([158.7504, 321.7482, 75.45371, -238.4515])
+        stata_results_pooled = np.array([158.7504, 130.8095, 27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOaxacaPandasNoSwap:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(pd_endog, pd_exog, "OWNRENT", swap=False)
+
+    def test_results(self):
+        stata_results = np.array([-158.7504, -83.29674, 162.9978, -238.4515])
+        stata_results_pooled = np.array([-158.7504, -130.8095, -27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOaxacaNoConstPassed:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(
+            pandas_df.endog.values, pandas_df.exog.values, 3, hasconst=False
+        )
+
+    def test_results(self):
+        stata_results = np.array([158.7504, 321.7482, 75.45371, -238.4515])
+        stata_results_pooled = np.array([158.7504, 130.8095, 27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOaxacaNoSwapNoConstPassed:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(
+            pandas_df.endog.values,
+            pandas_df.exog.values,
+            3,
+            hasconst=False,
+            swap=False,
+        )
+
+    def test_results(self):
+        stata_results = np.array([-158.7504, -83.29674, 162.9978, -238.4515])
+        stata_results_pooled = np.array([-158.7504, -130.8095, -27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOaxacaPandasNoConstPassed:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(
+            pandas_df.endog, pandas_df.exog, "OWNRENT", hasconst=False
+        )
+
+    def test_results(self):
+        stata_results = np.array([158.7504, 321.7482, 75.45371, -238.4515])
+        stata_results_pooled = np.array([158.7504, 130.8095, 27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOaxacaPandasNoSwapNoConstPassed:
+    @classmethod
+    def setup_class(cls):
+        cls.model = OaxacaBlinder(
+            pandas_df.endog,
+            pandas_df.exog,
+            "OWNRENT",
+            hasconst=False,
+            swap=False,
+        )
+
+    def test_results(self):
+        stata_results = np.array([-158.7504, -83.29674, 162.9978, -238.4515])
+        stata_results_pooled = np.array([-158.7504, -130.8095, -27.94091])
+        endow, coef, inter, gap = self.model.three_fold().params
+        unexp, exp, gap = self.model.two_fold().params
+        np.testing.assert_almost_equal(gap, stata_results[0], 3)
+        np.testing.assert_almost_equal(endow, stata_results[1], 3)
+        np.testing.assert_almost_equal(coef, stata_results[2], 3)
+        np.testing.assert_almost_equal(inter, stata_results[3], 3)
+
+        np.testing.assert_almost_equal(gap, stata_results_pooled[0], 3)
+        np.testing.assert_almost_equal(exp, stata_results_pooled[1], 3)
+        np.testing.assert_almost_equal(unexp, stata_results_pooled[2], 3)
+
+
+class TestOneModel:
+    @classmethod
+    def setup_class(cls):
+        rs = np.random.RandomState(0)
+        cls.one_model = OaxacaBlinder(
+            pandas_df.endog, pandas_df.exog, "OWNRENT", hasconst=False, rng=rs
+        ).two_fold(True, two_fold_type="self_submitted", submitted_weight=1)
+
+    def test_results(self):
+        unexp, exp, gap = self.one_model.params
+        unexp_std, exp_std = self.one_model.std
+        one_params_stata_results = np.array([75.45370, 83.29673, 158.75044])
+        one_std_stata_results = np.array([64.58479, 71.05619])
+
+        np.testing.assert_almost_equal(unexp, one_params_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp, one_params_stata_results[1], 3)
+        np.testing.assert_almost_equal(gap, one_params_stata_results[2], 3)
+
+        np.testing.assert_almost_equal(unexp_std, one_std_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp_std, one_std_stata_results[1], 3)
+
+
+class TestZeroModel:
+    @classmethod
+    def setup_class(cls):
+        rs = np.random.RandomState(0)
+        cls.zero_model = OaxacaBlinder(
+            pandas_df.endog, pandas_df.exog, "OWNRENT", hasconst=False, rng=rs
+        ).two_fold(True, two_fold_type="self_submitted", submitted_weight=0)
+
+    def test_results(self):
+        unexp, exp, gap = self.zero_model.params
+        unexp_std, exp_std = self.zero_model.std
+        zero_params_stata_results = np.array([-162.9978, 321.7482, 158.75044])
+        zero_std_stata_results = np.array([668.1512, 653.10389])
+
+        np.testing.assert_almost_equal(unexp, zero_params_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp, zero_params_stata_results[1], 3)
+        np.testing.assert_almost_equal(gap, zero_params_stata_results[2], 3)
+
+        np.testing.assert_almost_equal(unexp_std, zero_std_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp_std, zero_std_stata_results[1], 3)
+
+
+@pytest.mark.slow
+class TestOmegaModel:
+    @classmethod
+    def setup_class(cls):
+        rs = np.random.RandomState(0)
+        cls.omega_model = OaxacaBlinder(
+            pandas_df.endog, pandas_df.exog, "OWNRENT", hasconst=False, rng=rs
+        ).two_fold(True, two_fold_type="nuemark")
+
+    def test_results(self):
+        unexp, exp, gap = self.omega_model.params
+        unexp_std, exp_std = self.omega_model.std
+        nue_params_stata_results = np.array([19.52467, 139.22577, 158.75044])
+        nue_std_stata_results = np.array([59.82744, 48.25425])
+
+        np.testing.assert_almost_equal(unexp, nue_params_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp, nue_params_stata_results[1], 3)
+        np.testing.assert_almost_equal(gap, nue_params_stata_results[2], 3)
+
+        np.testing.assert_almost_equal(unexp_std, nue_std_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp_std, nue_std_stata_results[1], 3)
+
+
+@pytest.mark.slow
+class TestPooledModel:
+    @classmethod
+    def setup_class(cls):
+        rs = np.random.RandomState(0)
+        cls.pooled_model = OaxacaBlinder(
+            pandas_df.endog, pandas_df.exog, "OWNRENT", hasconst=False, rng=rs
+        ).two_fold(True)
+
+    def test_results(self):
+        unexp, exp, gap = self.pooled_model.params
+        unexp_std, exp_std = self.pooled_model.std
+        pool_params_stata_results = np.array([27.940908, 130.809536, 158.75044])
+        pool_std_stata_results = np.array([89.209487, 58.612367])
+
+        np.testing.assert_almost_equal(unexp, pool_params_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp, pool_params_stata_results[1], 3)
+        np.testing.assert_almost_equal(gap, pool_params_stata_results[2], 3)
+
+        np.testing.assert_almost_equal(unexp_std, pool_std_stata_results[0], 3)
+        np.testing.assert_almost_equal(exp_std, pool_std_stata_results[1], 3)
+
+
+@pytest.mark.parametrize("swap", [True, False])
+def test_cotton_weights_follow_swapped_groups(swap):
+    # The Cotton (1988) weights are the sample shares of the groups, which
+    # are 27 owners and 45 renters in this data. By default the groups are
+    # swapped so that the owners, with the higher mean, come first. Reference
+    # values from R 4.5.2, with the group regressions fit by lm:
+    # f1 <- lm(AVGEXP ~ AGE + INCOME + INCOMESQ, data=subset(d, OWNRENT == 1))
+    # f0 <- lm(AVGEXP ~ AGE + INCOME + INCOMESQ, data=subset(d, OWNRENT == 0))
+    # bstar <- (27 * coef(f1) + 45 * coef(f0)) / 72
+    # x1 <- colMeans(model.matrix(f1)); x0 <- colMeans(model.matrix(f0))
+    # explained <- sum((x1 - x0) * bstar)
+    # unexplained <- sum(x1 * (coef(f1) - bstar)) + sum(x0 * (bstar - coef(f0)))
+    # The decomposition of renters minus owners, without the swap, has the
+    # opposite signs.
+    sign = 1 if swap else -1
+    res = OaxacaBlinder(endog, exog, 3, swap=swap).two_fold(two_fold_type="cotton")
+    unexp, exp, gap = res.params
+    np.testing.assert_allclose(unexp, sign * -73.5784839291, rtol=1e-9)
+    np.testing.assert_allclose(exp, sign * 232.328928374, rtol=1e-9)
+    np.testing.assert_allclose(gap, sign * 158.750444444, rtol=1e-9)
+
+
+@pytest.mark.slow
+def test_oaxaca_results_summary(capsys):
+    # Check the returned summary against the same Stata-verified values
+    # test_oaxaca_results checks the underlying params/std against above.
+    rs = np.random.RandomState(0)
+    model = OaxacaBlinder(endog, exog, 3, rng=rs)
+
+    three_fold = model.three_fold()
+    out = three_fold.summary()
+    assert capsys.readouterr().out == ""
+    assert "Oaxaca-Blinder Three-fold Effects" in out
+    endow, coef, inter, gap = three_fold.params
+    assert f"Endowment Effect: {endow:.5f}" in out
+    assert f"Coefficient Effect: {coef:.5f}" in out
+    assert f"Interaction Effect: {inter:.5f}" in out
+    assert f"Gap: {gap:.5f}" in out
+    assert "Standard Error" not in out
+
+    three_fold_std = model.three_fold(True)
+    out_std = three_fold_std.summary()
+    assert capsys.readouterr().out == ""
+    endow_var, coef_var, inter_var = three_fold_std.std
+    assert f"Endowment Standard Error: {endow_var:.5f}" in out_std
+    assert f"Coefficient Standard Error: {coef_var:.5f}" in out_std
+    assert f"Interaction Standard Error: {inter_var:.5f}" in out_std
+
+    two_fold = model.two_fold()
+    out_two = two_fold.summary()
+    assert capsys.readouterr().out == ""
+    assert "Oaxaca-Blinder Two-fold Effects" in out_two
+    unexp, exp, gap2 = two_fold.params
+    assert f"Unexplained Effect: {unexp:.5f}" in out_two
+    assert f"Explained Effect: {exp:.5f}" in out_two
+    assert f"Gap: {gap2:.5f}" in out_two
+
+    two_fold_std = model.two_fold(True)
+    out_two_std = two_fold_std.summary()
+    assert capsys.readouterr().out == ""
+    unexp_std, exp_std = two_fold_std.std
+    assert f"Unexplained Standard Error: {unexp_std:.5f}" in out_two_std
+    assert f"Explained Standard Error: {exp_std:.5f}" in out_two_std
+
+
+@pytest.mark.parametrize(
+    "model_type, params, std, expected",
+    [
+        (
+            2,
+            (1.234567, -2.345678, 0.0),
+            None,
+            (
+                "Oaxaca-Blinder Two-fold Effects\n"
+                "Unexplained Effect: 1.23457\n"
+                "Explained Effect: -2.34568\n"
+                "Gap: 0.00000"
+            ),
+        ),
+        (
+            2,
+            (1.234567, -2.345678, 0.0),
+            (0.123456, 0.234567),
+            (
+                "Oaxaca-Blinder Two-fold Effects\n"
+                "Unexplained Effect: 1.23457\n"
+                "Unexplained Standard Error: 0.12346\n"
+                "Explained Effect: -2.34568\n"
+                "Explained Standard Error: 0.23457\n"
+                "Gap: 0.00000"
+            ),
+        ),
+        (
+            3,
+            (1.234567, -2.345678, 3.456789, 0.0),
+            None,
+            (
+                "Oaxaca-Blinder Three-fold Effects\n"
+                "Endowment Effect: 1.23457\n"
+                "Coefficient Effect: -2.34568\n"
+                "Interaction Effect: 3.45679\n"
+                "Gap: 0.00000"
+            ),
+        ),
+        (
+            3,
+            (1.234567, -2.345678, 3.456789, 0.0),
+            (0.123456, 0.234567, 0.345678),
+            (
+                "Oaxaca-Blinder Three-fold Effects\n"
+                "Endowment Effect: 1.23457\n"
+                "Endowment Standard Error: 0.12346\n"
+                "Coefficient Effect: -2.34568\n"
+                "Coefficient Standard Error: 0.23457\n"
+                "Interaction Effect: 3.45679\n"
+                "Interaction Standard Error: 0.34568\n"
+                "Gap: 0.00000"
+            ),
+        ),
+    ],
+    ids=["two-fold", "two-fold-std", "three-fold", "three-fold-std"],
+)
+def test_oaxaca_summary_returns_text(model_type, params, std, expected, capsys):
+    # Literal values isolate the display contract from estimation accuracy.
+    result = OaxacaResults(params, model_type, std_val=std)
+
+    summary = result.summary()
+
+    assert isinstance(summary, str)
+    assert summary == expected
+    assert capsys.readouterr().out == ""
+    assert result.params == params
+    assert result.std == std

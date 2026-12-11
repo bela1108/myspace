@@ -1,0 +1,3704 @@
+"""
+Test functions for GEE
+
+External comparisons are to R and Stata.  The statsmodels GEE
+implementation should generally agree with the R GEE implementation
+for the independence and exchangeable correlation structures.  For
+other correlation structures, the details of the correlation
+estimation differ among implementations and the results will not agree
+exactly.
+"""
+from statsmodels.compat import lrange
+from statsmodels.compat.python import PYTHON_IMPL_WASM
+
+import itertools
+from pathlib import Path
+import warnings
+
+import numpy as np
+from numpy.testing import (
+    assert_,
+    assert_allclose,
+    assert_almost_equal,
+    assert_array_less,
+    assert_equal,
+)
+import pandas as pd
+import pytest
+from scipy import stats
+from scipy.stats.distributions import norm
+
+from statsmodels import tools
+import statsmodels.discrete.discrete_model as discrete
+from statsmodels.genmod import cov_struct, families
+import statsmodels.genmod.generalized_estimating_equations as gee
+from statsmodels.iolib.summary import Summary
+import statsmodels.regression.linear_model as lm
+from statsmodels.tools.sm_exceptions import (
+    ConvergenceWarning,
+    DomainWarning,
+    SingularMatrixWarning,
+    SpecificationWarning,
+)
+
+
+def load_data(fname, icept=True):
+    """
+    Load a data set from the results directory.  The data set should
+    be a CSV file with the following format:
+
+    Column 0: Group indicator
+    Column 1: endog variable
+    Columns 2-end: exog variables
+
+    If `icept` is True, an intercept is prepended to the exog
+    variables.
+    """
+
+    cur_dir = Path(__file__).resolve().parent
+    Z = pd.read_csv(Path(cur_dir).joinpath("results", fname), header=None).values
+
+    group = Z[:, 0]
+    endog = Z[:, 1]
+    exog = Z[:, 2:]
+
+    if icept:
+        exog = np.concatenate((np.ones((exog.shape[0], 1)), exog), axis=1)
+
+    return endog, exog, group
+
+
+def check_wrapper(results):
+    # check wrapper
+    assert_(isinstance(results.params, pd.Series))
+    assert_(isinstance(results.fittedvalues, pd.Series))
+    assert_(isinstance(results.resid, pd.Series))
+    assert_(isinstance(results.centered_resid, pd.Series))
+
+    assert_(isinstance(results._results.params, np.ndarray))
+    assert_(isinstance(results._results.fittedvalues, np.ndarray))
+    assert_(isinstance(results._results.resid, np.ndarray))
+    assert_(isinstance(results._results.centered_resid, np.ndarray))
+
+
+class _WideDesignSolverFails(cov_struct.Independence):
+    # A user-defined dependence structure whose solver fails for designs with
+    # more than two columns. CovStruct.covariance_matrix_solve returns None
+    # when its solver fails.
+    def covariance_matrix_solve(self, expval, index, stdev, rhs):
+        if rhs[0].ndim == 2 and rhs[0].shape[1] > 2:
+            return None
+        return super().covariance_matrix_solve(expval, index, stdev, rhs)
+
+
+def _solver_fails_data():
+    rng = np.random.default_rng(6432)
+    n = 200
+    exog = rng.normal(size=(n, 3))
+    group = np.repeat(np.arange(n // 4), 4)
+    endog = exog[:, 0] + rng.normal(size=n)
+    return endog, exog, group
+
+
+class TestGEE:
+
+    def test_margins_gaussian(self):
+        # Check marginal effects for a Gaussian GEE fit.  Marginal
+        # effects and ordinary effects should be equal.
+
+        n = 40
+        rs = np.random.RandomState(34234)
+        exog = rs.normal(size=(n, 3))
+        exog[:, 0] = 1
+
+        groups = np.kron(np.arange(n / 4), np.r_[1, 1, 1, 1])
+        endog = exog[:, 1] + rs.normal(size=n)
+
+        model = gee.GEE(endog, exog, groups)
+        result = model.fit(start_params=[-4.88085602e-04, 1.18501903, 4.78820100e-02])
+
+        marg = result.get_margeff()
+
+        assert_allclose(marg.margeff, result.params[1:])
+        assert_allclose(marg.margeff_se, result.bse[1:])
+
+        # smoke test
+        marg.summary()
+
+        # summary_frame: its columns must reproduce the marginal-effects
+        # arrays exactly, in the documented column order
+        frame = marg.summary_frame()
+        assert_allclose(frame.iloc[:, 0].values, marg.margeff)
+        assert_allclose(frame.iloc[:, 1].values, marg.margeff_se)
+        assert_allclose(frame.iloc[:, 2].values, marg.tvalues)
+        assert_allclose(frame.iloc[:, 3].values, marg.pvalues)
+        assert_allclose(frame.iloc[:, 4:6].values, marg.conf_int())
+        # only non-constant exog columns are included
+        assert list(frame.index) == ["x1", "x2"]
+
+    def test_summary_after_remove_data(self):
+        # summary() must still work after remove_data() has been called
+        n = 40
+        rs = np.random.RandomState(34234)
+        exog = rs.normal(size=(n, 3))
+        exog[:, 0] = 1
+
+        groups = np.kron(np.arange(n / 4), np.r_[1, 1, 1, 1])
+        endog = exog[:, 1] + rs.normal(size=n)
+
+        model = gee.GEE(endog, exog, groups)
+        res = model.fit(start_params=[-4.88085602e-04, 1.18501903, 4.78820100e-02])
+
+        smry = res.summary()
+        assert isinstance(smry, Summary)
+        res.remove_data()
+        assert "resid_response" not in res._results._cache
+        smry2 = res.summary()
+        assert isinstance(smry2, Summary)
+        # The skew and kurtosis of the residuals are kept
+        assert smry2.tables[2].as_text() == smry.tables[2].as_text()
+        assert "Skew" in smry2.tables[2].as_text()
+
+    def test_margins_gaussian_lists_tuples(self):
+        # Check marginal effects for a Gaussian GEE fit using lists and
+        # tuples. Marginal effects and ordinary effects should be equal.
+
+        n = 40
+        rs = np.random.RandomState(34234)
+        exog_arr = rs.normal(size=(n, 3))
+        exog_arr[:, 0] = 1
+
+        groups_arr = np.kron(np.arange(n / 4), np.r_[1, 1, 1, 1])
+        endog_arr = exog_arr[:, 1] + rs.normal(size=n)
+
+        # check that GEE accepts lists
+        exog_list = [list(row) for row in exog_arr]
+        groups_list = list(groups_arr)
+        endog_list = list(endog_arr)
+
+        model = gee.GEE(endog_list, exog_list, groups_list)
+        result = model.fit(start_params=[-4.88085602e-04, 1.18501903, 4.78820100e-02])
+
+        marg = result.get_margeff()
+
+        assert_allclose(marg.margeff, result.params[1:])
+        assert_allclose(marg.margeff_se, result.bse[1:])
+
+        # check that GEE accepts tuples
+        exog_tuple = tuple(tuple(row) for row in exog_arr)
+        groups_tuple = tuple(groups_arr)
+        endog_tuple = tuple(endog_arr)
+
+        model = gee.GEE(endog_tuple, exog_tuple, groups_tuple)
+        result = model.fit(start_params=[-4.88085602e-04, 1.18501903, 4.78820100e-02])
+
+        marg = result.get_margeff()
+
+        assert_allclose(marg.margeff, result.params[1:])
+        assert_allclose(marg.margeff_se, result.bse[1:])
+
+    def test_margins_logistic(self):
+        # Check marginal effects for a binomial GEE fit.  Comparison
+        # comes from Stata.
+
+        endog = np.r_[0, 0, 0, 0, 1, 1, 1, 1]
+        exog = np.ones((8, 2))
+        exog[:, 1] = np.r_[1, 2, 1, 1, 2, 1, 2, 2]
+
+        groups = np.arange(8)
+
+        model = gee.GEE(endog, exog, groups, family=families.Binomial())
+        result = model.fit(cov_type="naive", start_params=[-3.29583687, 2.19722458])
+
+        marg = result.get_margeff()
+
+        assert_allclose(marg.margeff, np.r_[0.4119796])
+        assert_allclose(marg.margeff_se, np.r_[0.1379962], rtol=1e-6)
+
+    def test_margins_multinomial(self):
+        # Check marginal effects for a 2-class multinomial GEE fit,
+        # which should be equivalent to logistic regression.  Comparison
+        # comes from Stata.
+
+        endog = np.r_[0, 0, 0, 0, 1, 1, 1, 1]
+        exog = np.ones((8, 2))
+        exog[:, 1] = np.r_[1, 2, 1, 1, 2, 1, 2, 2]
+
+        groups = np.arange(8)
+
+        model = gee.NominalGEE(endog, exog, groups)
+        result = model.fit(cov_type="naive", start_params=[3.295837, -2.197225])
+
+        marg = result.get_margeff()
+
+        assert_allclose(marg.margeff, np.r_[-0.41197961], rtol=1e-5)
+        assert_allclose(marg.margeff_se, np.r_[0.1379962], rtol=1e-6)
+
+    @pytest.mark.smoke
+    @pytest.mark.thread_unsafe(reason="Uses matplotlib")
+    @pytest.mark.matplotlib
+    def test_nominal_plot(self, close_figures):
+        endog = np.r_[0, 0, 0, 0, 1, 1, 1, 1]
+        exog = np.ones((8, 2))
+        exog[:, 1] = np.r_[1, 2, 1, 1, 2, 1, 2, 2]
+
+        groups = np.arange(8)
+
+        model = gee.NominalGEE(endog, exog, groups)
+        result = model.fit(cov_type="naive", start_params=[3.295837, -2.197225])
+
+        import matplotlib.pyplot as plt
+
+        fig = result.plot_distribution()
+        assert_equal(isinstance(fig, plt.Figure), True)
+
+    def test_margins_poisson(self):
+        # Check marginal effects for a Poisson GEE fit.
+
+        endog = np.r_[10, 15, 12, 13, 20, 18, 26, 29]
+        exog = np.ones((8, 2))
+        exog[:, 1] = np.r_[0, 0, 0, 0, 1, 1, 1, 1]
+
+        groups = np.arange(8)
+
+        model = gee.GEE(endog, exog, groups, family=families.Poisson())
+        result = model.fit(cov_type="naive", start_params=[2.52572864, 0.62057649])
+
+        marg = result.get_margeff()
+
+        assert_allclose(marg.margeff, np.r_[11.0928], rtol=1e-6)
+        assert_allclose(marg.margeff_se, np.r_[3.269015], rtol=1e-6)
+
+    @pytest.mark.parametrize(
+        "method, dummy, count",
+        [
+            ("dydx", False, False),
+            ("eyex", False, False),
+            ("dyex", False, False),
+            ("eydx", False, False),
+            ("dydx", True, False),
+            ("dydx", False, True),
+            ("eydx", True, True),
+        ],
+    )
+    def test_margins_poisson_closed_form(self, method, dummy, count):
+        # Average marginal effects of a Poisson GEE with log link, against
+        # their closed forms in the estimated parameters. Columns: constant,
+        # two continuous variables, a dummy and a count variable.
+        rng = np.random.default_rng(4158)
+        n = 200
+        exog = np.column_stack(
+            [
+                np.ones(n),
+                rng.uniform(0.5, 2, size=(n, 2)),
+                rng.integers(0, 2, size=n),
+                rng.integers(0, 5, size=n),
+            ]
+        )
+        endog = rng.poisson(np.exp(exog @ [-0.3, 0.4, -0.3, 0.5, 0.1]))
+        groups = np.repeat(np.arange(n // 4), 4)
+        model = gee.GEE(
+            endog,
+            exog,
+            groups,
+            family=families.Poisson(),
+            cov_struct=cov_struct.Exchangeable(),
+        )
+        result = model.fit()
+        b = result.params
+        mu = np.exp(exog @ b)
+
+        expected = {
+            "dydx": b * mu.mean(),
+            "eyex": b * exog.mean(0),
+            "dyex": b * (mu[:, None] * exog).mean(0),
+            "eydx": b.copy(),
+        }[method]
+        if dummy:
+            # difference of the means with the dummy at 1 and at 0, or of
+            # their logarithms
+            if method == "dydx":
+                mu0 = np.exp(exog @ b - b[3] * exog[:, 3])
+                expected[3] = (mu0 * (np.exp(b[3]) - 1)).mean()
+            else:
+                expected[3] = b[3]
+        if count:
+            # half the difference of the means at count + 1 and count - 1
+            if method == "dydx":
+                expected[4] = (mu * np.sinh(b[4])).mean()
+            else:
+                expected[4] = b[4]
+
+        marg = result.get_margeff(method=method, dummy=dummy, count=count)
+        assert_allclose(marg.margeff, expected[1:], rtol=1e-10)
+
+    @pytest.mark.parametrize("dtype", [int, str])
+    def test_multinomial_input_type(self, dtype):
+        """
+        Check the 2-class multinomial (nominal) GEE fit against
+        logistic regression.
+        """
+
+        endog = np.r_[0, 0, 0, 0, 1, 1, 1, 1]
+        exog = np.ones((8, 2))
+        exog[:, 1] = np.r_[1, 2, 1, 1, 2, 1, 2, 2]
+
+        groups = np.arange(8)
+
+        model = gee.NominalGEE(endog, exog, groups)
+        results = model.fit(cov_type="naive", start_params=[3.295837, -2.197225])
+
+        # Ensure the correct type is used
+        groups = groups.astype(dtype)
+        # Check that groups can be strings
+        logit_model = gee.GEE(endog, exog, groups, family=families.Binomial())
+        logit_results = logit_model.fit(cov_type="naive")
+
+        assert_allclose(results.params, -logit_results.params, rtol=1e-5)
+        assert_allclose(results.bse, logit_results.bse, rtol=1e-5)
+
+    def test_weighted(self):
+
+        # Simple check where the answer can be computed by hand.
+        exog = np.ones(20)
+        weights = np.ones(20)
+        weights[0:10] = 2
+        endog = np.zeros(20)
+        endog[0:10] += 1
+        groups = np.kron(np.arange(10), np.r_[1, 1])
+        model = gee.GEE(endog, exog, groups, weights=weights)
+        result = model.fit()
+        assert_allclose(result.params, np.r_[2 / 3.0])
+
+        # Comparison against stata using groups with different sizes.
+        weights = np.ones(20)
+        weights[10:] = 2
+        endog = np.r_[1, 2, 3, 2, 3, 4, 3, 4, 5, 4, 5, 6, 5, 6, 7, 6, 7, 8, 7, 8]
+        exog1 = np.r_[1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 3, 3, 3, 3]
+        groups = np.r_[1, 1, 2, 2, 2, 2, 4, 4, 5, 5, 6, 6, 6, 6, 8, 8, 9, 9, 10, 10]
+        exog = np.column_stack((np.ones(20), exog1))
+
+        # Comparison using independence model
+        model = gee.GEE(
+            endog, exog, groups, weights=weights, cov_struct=cov_struct.Independence()
+        )
+        g = np.mean([2, 4, 2, 2, 4, 2, 2, 2])
+        fac = 20 / float(20 - g)
+        result = model.fit(ddof_scale=0, scaling_factor=fac)
+
+        assert_allclose(result.params, np.r_[1.247573, 1.436893], atol=1e-6)
+        assert_allclose(result.scale, 1.808576)
+
+        # Stata multiples robust SE by sqrt(N / (N - g)), where N is
+        # the total sample size and g is the average group size.
+        assert_allclose(result.bse, np.r_[0.895366, 0.3425498], atol=1e-5)
+
+        # Comparison using exchangeable model
+        # Smoke test for now
+        model = gee.GEE(
+            endog, exog, groups, weights=weights, cov_struct=cov_struct.Exchangeable()
+        )
+        model.fit(ddof_scale=0)
+
+    # This is in the release announcement for version 0.6.
+    def test_poisson_epil(self):
+
+        cur_dir = Path(__file__).resolve().parent
+        fname = Path(cur_dir).joinpath("results", "epil.csv")
+        data = pd.read_csv(fname)
+
+        fam = families.Poisson()
+        ind = cov_struct.Independence()
+        mod1 = gee.GEE.from_formula(
+            "y ~ age + trt + base", data["subject"], data, cov_struct=ind, family=fam
+        )
+        rslt1 = mod1.fit(cov_type="naive")
+
+        # Coefficients should agree with GLM
+        from statsmodels.genmod.generalized_linear_model import GLM
+
+        mod2 = GLM.from_formula("y ~ age + trt + base", data, family=families.Poisson())
+        rslt2 = mod2.fit()
+
+        # do not use wrapper, asserts_xxx do not work
+        rslt1 = rslt1._results
+        rslt2 = rslt2._results
+
+        assert_allclose(rslt1.params, rslt2.params, rtol=1e-6, atol=1e-6)
+        assert_allclose(rslt1.bse, rslt2.bse, rtol=1e-6, atol=1e-6)
+
+    def test_missing(self):
+        # Test missing data handling for calling from the api.  Missing
+        # data handling does not currently work for formulas.
+
+        rs = np.random.RandomState(34234)
+        endog = rs.normal(size=100)
+        exog = rs.normal(size=(100, 3))
+        exog[:, 0] = 1
+        groups = np.kron(lrange(20), np.ones(5))
+
+        endog[0] = np.nan
+        endog[5:7] = np.nan
+        exog[10:12, 1] = np.nan
+
+        mod1 = gee.GEE(endog, exog, groups, missing="drop")
+        rslt1 = mod1.fit()
+
+        assert_almost_equal(len(mod1.endog), 95)
+        assert_almost_equal(np.asarray(mod1.exog.shape), np.r_[95, 3])
+
+        ii = np.isfinite(endog) & np.isfinite(exog).all(1)
+
+        mod2 = gee.GEE(endog[ii], exog[ii, :], groups[ii], missing="none")
+        rslt2 = mod2.fit()
+
+        assert_almost_equal(rslt1.params, rslt2.params)
+        assert_almost_equal(rslt1.bse, rslt2.bse)
+
+    def test_missing_formula(self):
+        # Test missing data handling for formulas.
+
+        rs = np.random.RandomState(34234)
+        endog = rs.normal(size=100)
+        exog1 = rs.normal(size=100)
+        exog2 = rs.normal(size=100)
+        exog3 = rs.normal(size=100)
+        groups = np.kron(lrange(20), np.ones(5))
+
+        endog[0] = np.nan
+        endog[5:7] = np.nan
+        exog2[10:12] = np.nan
+
+        data0 = pd.DataFrame(
+            {
+                "endog": endog,
+                "exog1": exog1,
+                "exog2": exog2,
+                "exog3": exog3,
+                "groups": groups,
+            }
+        )
+
+        for k in 0, 1:
+            data = data0.copy()
+            kwargs = {}
+            if k == 1:
+                data["offset"] = 0
+                data["time"] = 0
+                kwargs["offset"] = "offset"
+                kwargs["time"] = "time"
+
+            mod1 = gee.GEE.from_formula(
+                "endog ~ exog1 + exog2 + exog3",
+                groups="groups",
+                data=data,
+                missing="drop",
+                **kwargs,
+            )
+            rslt1 = mod1.fit()
+
+            assert_almost_equal(len(mod1.endog), 95)
+            assert_almost_equal(np.asarray(mod1.exog.shape), np.r_[95, 4])
+
+            data = data.dropna()
+
+            kwargs = {}
+            if k == 1:
+                kwargs["offset"] = data["offset"]
+                kwargs["time"] = data["time"]
+
+            mod2 = gee.GEE.from_formula(
+                "endog ~ exog1 + exog2 + exog3",
+                groups=data["groups"],
+                data=data,
+                missing="none",
+                **kwargs,
+            )
+            rslt2 = mod2.fit()
+
+            assert_almost_equal(rslt1.params.values, rslt2.params.values)
+            assert_almost_equal(rslt1.bse.values, rslt2.bse.values)
+
+    def test_missing_formula_exposure(self):
+        # An exposure given as a column name loses the rows that from_formula
+        # drops for missing values, and is the logarithm of an offset.
+        rng = np.random.default_rng(5512)
+        n = 100
+        data = pd.DataFrame(
+            {
+                "x": rng.normal(size=n),
+                "g": np.repeat(np.arange(20), 5),
+                "expo": rng.uniform(1, 3, size=n),
+            }
+        )
+        data["y"] = rng.poisson(data["expo"] * np.exp(0.2 + 0.3 * data["x"]))
+        data["y"] = data["y"].astype(float)
+        data.loc[[3, 17, 50], "x"] = np.nan
+
+        fam = families.Poisson()
+        mod1 = gee.GEE.from_formula(
+            "y ~ x", "g", data, family=fam, exposure="expo", missing="drop"
+        )
+        rslt1 = mod1.fit()
+
+        data = data.dropna()
+        exog = np.column_stack((np.ones(len(data)), data["x"]))
+        mod2 = gee.GEE(
+            data["y"].to_numpy(),
+            exog,
+            data["g"].to_numpy(),
+            family=fam,
+            offset=np.log(data["expo"].to_numpy()),
+        )
+        rslt2 = mod2.fit()
+
+        assert_equal(mod1.nobs, 97)
+        assert_allclose(rslt1.params.to_numpy(), rslt2.params, rtol=1e-10)
+        assert_allclose(rslt1.bse.to_numpy(), rslt2.bse, rtol=1e-10)
+
+    @pytest.mark.parametrize("k1", [False, True])
+    @pytest.mark.parametrize("k2", [False, True])
+    def test_invalid_args(self, k1, k2):
+
+        for j in range(3):
+
+            p = [20, 20, 20]
+            p[j] = 18
+
+            endog = np.zeros(p[0])
+            exog = np.zeros((p[1], 2))
+
+            kwargs = {}
+            kwargs["groups"] = np.zeros(p[2])
+            if k1:
+                kwargs["exposure"] = np.ones(18)
+            if k2:
+                kwargs["time"] = np.zeros(18)
+            with pytest.raises(ValueError):
+                gee.GEE(endog, exog, **kwargs)
+
+    @pytest.mark.parametrize("name", ["endog", "time", "offset", "exposure"])
+    def test_invalid_args_size(self, name):
+        # Each argument needs one value per observation. GLM already rejects
+        # a one-dimensional offset or exposure of the wrong length, GEE also
+        # rejects two columns of the right length.
+        n = 20
+        kwargs = {
+            "endog": np.ones(n),
+            "exog": np.ones((n, 1)),
+            "groups": np.repeat(np.arange(10), 2),
+        }
+        if name == "time":
+            kwargs["time"] = np.zeros(n - 2)
+        else:
+            kwargs[name] = np.ones((n, 2))
+        if name == "exposure":
+            kwargs["family"] = families.Poisson()
+        match = "Leading dimension of 'exog'" if name == "endog" else f"'{name}"
+        with pytest.raises(ValueError, match=match):
+            gee.GEE(**kwargs)
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"family": families.Poisson}, "`family` must be a genmod family"),
+            ({"cov_struct": cov_struct.Exchangeable}, "`cov_struct` must be a genmod"),
+            ({"constraint": (np.ones((1, 3)),)}, "`constraint` must be a 2-tuple"),
+            ({"constraint": (np.ones((1, 2)), np.zeros(1))}, "same number of columns"),
+            ({"constraint": (np.eye(3), np.zeros((3, 3)))}, "must be a vector"),
+            ({"constraint": (np.eye(3), np.zeros(2))}, "must equal the length"),
+        ],
+    )
+    def test_invalid_model_args(self, kwargs, match):
+        rng = np.random.default_rng(3291)
+        endog = rng.poisson(2, size=20).astype(float)
+        exog = np.column_stack((np.ones(20), rng.normal(size=(20, 2))))
+        groups = np.repeat(np.arange(5), 4)
+        with warnings.catch_warnings():
+            # a family class instead of an instance has a property as link,
+            # which the link check before the type check warns about
+            warnings.simplefilter("ignore", DomainWarning)
+            with pytest.raises(ValueError, match=match):
+                gee.GEE(endog, exog, groups, **kwargs)
+
+    def test_unsafe_link_warns(self):
+        # A link that does not respect the domain of the family warns. With
+        # independence working dependence, the estimates are those of GLM.
+        from statsmodels.genmod.generalized_linear_model import GLM
+
+        rng = np.random.default_rng(8721)
+        n = 100
+        exog = np.column_stack((np.ones(n), rng.uniform(1, 2, size=n)))
+        endog = rng.poisson(exog @ [2.0, 1.0]).astype(float)
+        groups = np.repeat(np.arange(25), 4)
+        family = families.Poisson(link=families.links.Identity())
+
+        msg = "The Identity link function does not respect the domain of the Poisson"
+        with pytest.warns(DomainWarning, match=msg) as record:
+            model = gee.GEE(endog, exog, groups, family=family)
+        # GEE warns at the line of the caller, GLM again inside GEE
+        assert any(Path(w.filename) == Path(__file__) for w in record)
+        # the GLM that gives the starting values warns again
+        with pytest.warns(DomainWarning, match=msg):
+            result = model.fit()
+        with pytest.warns(DomainWarning, match=msg):
+            result_glm = GLM(endog, exog, family=family).fit()
+        # GEE stops when the norm of the score is below ctol=1e-6
+        assert_allclose(result.params, result_glm.params, rtol=1e-5)
+
+    def test_default_time(self):
+        # Check that the time defaults work correctly.
+
+        endog, exog, group = load_data("gee_logistic_1.csv")
+
+        # Time values for the autoregressive model
+        T = np.zeros(len(endog))
+        idx = set(group)
+        for ii in idx:
+            jj = np.flatnonzero(group == ii)
+            T[jj] = lrange(len(jj))
+
+        family = families.Binomial()
+        va = cov_struct.Autoregressive(grid=False)
+
+        md1 = gee.GEE(endog, exog, group, family=family, cov_struct=va)
+        mdf1 = md1.fit()
+
+        md2 = gee.GEE(endog, exog, group, time=T, family=family, cov_struct=va)
+        mdf2 = md2.fit()
+
+        assert_almost_equal(mdf1.params, mdf2.params, decimal=6)
+        assert_almost_equal(mdf1.standard_errors(), mdf2.standard_errors(), decimal=6)
+
+    def test_logistic(self):
+        # R code for comparing results:
+
+        # library(gee)
+        # Z = read.csv("results/gee_logistic_1.csv", header=FALSE)
+        # Y = Z[,2]
+        # Id = Z[,1]
+        # X1 = Z[,3]
+        # X2 = Z[,4]
+        # X3 = Z[,5]
+
+        # mi = gee(Y ~ X1 + X2 + X3, id=Id, family=binomial,
+        #         corstr="independence")
+        # smi = summary(mi)
+        # u = coefficients(smi)
+        # cfi = paste(u[,1], collapse=",")
+        # sei = paste(u[,4], collapse=",")
+
+        # me = gee(Y ~ X1 + X2 + X3, id=Id, family=binomial,
+        #         corstr="exchangeable")
+        # sme = summary(me)
+        # u = coefficients(sme)
+        # cfe = paste(u[,1], collapse=",")
+        # see = paste(u[,4], collapse=",")
+
+        # ma = gee(Y ~ X1 + X2 + X3, id=Id, family=binomial,
+        #         corstr="AR-M")
+        # sma = summary(ma)
+        # u = coefficients(sma)
+        # cfa = paste(u[,1], collapse=",")
+        # sea = paste(u[,4], collapse=",")
+
+        # sprintf("cf = [[%s],[%s],[%s]]", cfi, cfe, cfa)
+        # sprintf("se = [[%s],[%s],[%s]]", sei, see, sea)
+
+        endog, exog, group = load_data("gee_logistic_1.csv")
+
+        # Time values for the autoregressive model
+        T = np.zeros(len(endog))
+        idx = set(group)
+        for ii in idx:
+            jj = np.flatnonzero(group == ii)
+            T[jj] = lrange(len(jj))
+
+        family = families.Binomial()
+        ve = cov_struct.Exchangeable()
+        vi = cov_struct.Independence()
+        va = cov_struct.Autoregressive(grid=False)
+
+        # From R gee
+        cf = [
+            [0.0167272965285882, 1.13038654425893, -1.86896345082962, 1.09397608331333],
+            [0.0178982283915449, 1.13118798191788, -1.86133518416017, 1.08944256230299],
+            [0.0109621937947958, 1.13226505028438, -1.88278757333046, 1.09954623769449],
+        ]
+        se = [
+            [
+                0.127291720283049,
+                0.166725808326067,
+                0.192430061340865,
+                0.173141068839597,
+            ],
+            [
+                0.127045031730155,
+                0.165470678232842,
+                0.192052750030501,
+                0.173174779369249,
+            ],
+            [
+                0.127240302296444,
+                0.170554083928117,
+                0.191045527104503,
+                0.169776150974586,
+            ],
+        ]
+
+        for j, v in enumerate((vi, ve, va)):
+            md = gee.GEE(endog, exog, group, T, family, v)
+            mdf = md.fit()
+            if id(v) != id(va):
+                assert_almost_equal(mdf.params, cf[j], decimal=6)
+                assert_almost_equal(mdf.standard_errors(), se[j], decimal=6)
+
+        # Test with formulas
+        D = np.concatenate((endog[:, None], group[:, None], exog[:, 1:]), axis=1)
+        D = pd.DataFrame(D)
+        D.columns = [
+            "Y",
+            "Id",
+        ] + [f"X{k + 1:d}" for k in range(exog.shape[1] - 1)]
+        for j, v in enumerate((vi, ve)):
+            md = gee.GEE.from_formula(
+                "Y ~ X1 + X2 + X3", "Id", D, family=family, cov_struct=v
+            )
+            mdf = md.fit()
+            assert_almost_equal(mdf.params, cf[j], decimal=6)
+            assert_almost_equal(mdf.standard_errors(), se[j], decimal=6)
+
+        # FIXME: do not leave commented-out
+        # Check for run-time exceptions in summary
+        # print(mdf.summary())
+
+    def test_autoregressive(self):
+
+        dep_params_true = [0, 0.589208623896, 0.559823804948]
+
+        params_true = [
+            [1.08043787, 1.12709319, 0.90133927],
+            [0.9613677, 1.05826987, 0.90832055],
+            [1.05370439, 0.96084864, 0.93923374],
+        ]
+
+        rs = np.random.RandomState(342837482)
+
+        num_group = 100
+        ar_param = 0.5
+        k = 3
+
+        ga = families.Gaussian()
+
+        for gsize in 1, 2, 3:
+
+            ix = np.arange(gsize)[:, None] - np.arange(gsize)[None, :]
+            ix = np.abs(ix)
+            cmat = ar_param**ix
+            cmat_r = np.linalg.cholesky(cmat)
+
+            endog = []
+            exog = []
+            groups = []
+            for i in range(num_group):
+                x = rs.normal(size=(gsize, k))
+                exog.append(x)
+                expval = x.sum(1)
+                errors = np.dot(cmat_r, rs.normal(size=gsize))
+                endog.append(expval + errors)
+                groups.append(i * np.ones(gsize))
+
+            endog = np.concatenate(endog)
+            groups = np.concatenate(groups)
+            exog = np.concatenate(exog, axis=0)
+
+            ar = cov_struct.Autoregressive(grid=False)
+            md = gee.GEE(endog, exog, groups, family=ga, cov_struct=ar)
+            mdf = md.fit()
+            assert_almost_equal(ar.dep_params, dep_params_true[gsize - 1])
+            assert_almost_equal(mdf.params, params_true[gsize - 1])
+
+    def test_post_estimation(self):
+
+        family = families.Gaussian()
+        endog, exog, group = load_data("gee_linear_1.csv")
+
+        ve = cov_struct.Exchangeable()
+
+        md = gee.GEE(endog, exog, group, None, family, ve)
+        mdf = md.fit()
+
+        assert_almost_equal(np.dot(exog, mdf.params), mdf.fittedvalues)
+        assert_almost_equal(endog - np.dot(exog, mdf.params), mdf.resid)
+
+    def test_scoretest(self):
+        # Regression tests
+
+        rs = np.random.RandomState(6432)
+        n = 200  # Must be divisible by 4
+        exog = rs.normal(size=(n, 4))
+        endog = exog[:, 0] + exog[:, 1] + exog[:, 2]
+        endog += 3 * rs.normal(size=n)
+        group = np.kron(np.arange(n / 4), np.ones(4))
+
+        # Test under the null.
+        L = np.array([[1.0, -1, 0, 0]])
+        R = np.array(
+            [
+                0.0,
+            ]
+        )
+        family = families.Gaussian()
+        va = cov_struct.Independence()
+        mod1 = gee.GEE(
+            endog, exog, group, family=family, cov_struct=va, constraint=(L, R)
+        )
+        res1 = mod1.fit()
+        assert_almost_equal(res1.score_test()["statistic"], 1.08126334)
+        assert_almost_equal(res1.score_test()["p-value"], 0.2984151086)
+
+        # Test under the alternative.
+        L = np.array([[1.0, -1, 0, 0]])
+        R = np.array(
+            [
+                1.0,
+            ]
+        )
+        family = families.Gaussian()
+        va = cov_struct.Independence()
+        mod2 = gee.GEE(
+            endog, exog, group, family=family, cov_struct=va, constraint=(L, R)
+        )
+        res2 = mod2.fit()
+        assert_almost_equal(res2.score_test()["statistic"], 3.491110965)
+        assert_almost_equal(res2.score_test()["p-value"], 0.0616991659)
+
+        # Compare to Wald tests
+        exog = rs.normal(size=(n, 2))
+        L = np.array([[1, -1]])
+        R = np.array([0.0])
+        f = np.r_[1, -1]
+        for i in range(10):
+            endog = exog[:, 0] + (0.5 + i / 10.0) * exog[:, 1] + rs.normal(size=n)
+            family = families.Gaussian()
+            va = cov_struct.Independence()
+            mod0 = gee.GEE(endog, exog, group, family=family, cov_struct=va)
+            rslt0 = mod0.fit()
+            family = families.Gaussian()
+            va = cov_struct.Independence()
+            mod1 = gee.GEE(
+                endog, exog, group, family=family, cov_struct=va, constraint=(L, R)
+            )
+            res1 = mod1.fit()
+            se = np.sqrt(np.dot(f, np.dot(rslt0.cov_params(), f)))
+            wald_z = np.dot(f, rslt0.params) / se
+            wald_p = 2 * norm.cdf(-np.abs(wald_z))
+            score_p = res1.score_test()["p-value"]
+            assert_array_less(np.abs(wald_p - score_p), 0.02)
+
+    @pytest.mark.parametrize(
+        "cov_struct", [cov_struct.Independence, cov_struct.Exchangeable]
+    )
+    def test_compare_score_test(self, cov_struct):
+
+        rs = np.random.RandomState(6432)
+        n = 200  # Must be divisible by 4
+        exog = rs.normal(size=(n, 4))
+        group = np.kron(np.arange(n / 4), np.ones(4))
+
+        exog_sub = exog[:, [0, 3]]
+        endog = exog_sub.sum(1) + 3 * rs.normal(size=n)
+
+        L = np.asarray([[0, 1, 0, 0], [0, 0, 1, 0]])
+        R = np.zeros(2)
+        mod_lr = gee.GEE(endog, exog, group, constraint=(L, R), cov_struct=cov_struct())
+        mod_lr.fit()
+
+        mod_sub = gee.GEE(endog, exog_sub, group, cov_struct=cov_struct())
+        res_sub = mod_sub.fit()
+
+        for call_fit in [False, True]:
+            mod = gee.GEE(endog, exog, group, cov_struct=cov_struct())
+            if call_fit:
+                # Should work with or without fitting the parent model
+                mod.fit()
+            score_results = mod.compare_score_test(res_sub)
+            assert_almost_equal(
+                score_results["statistic"], mod_lr.score_test_results["statistic"]
+            )
+            assert_almost_equal(
+                score_results["p-value"], mod_lr.score_test_results["p-value"]
+            )
+            assert_almost_equal(score_results["df"], mod_lr.score_test_results["df"])
+
+    def test_compare_score_test_warnings(self):
+
+        rs = np.random.RandomState(6432)
+        n = 200  # Must be divisible by 4
+        exog = rs.normal(size=(n, 4))
+        group = np.kron(np.arange(n / 4), np.ones(4))
+        exog_sub = exog[:, [0, 3]]
+        endog = exog_sub.sum(1) + 3 * rs.normal(size=n)
+
+        # Mismatched cov_struct
+        mod_sub = gee.GEE(endog, exog_sub, group, cov_struct=cov_struct.Exchangeable())
+        res_sub = mod_sub.fit()
+        mod = gee.GEE(endog, exog, group, cov_struct=cov_struct.Independence())
+        with pytest.warns(UserWarning, match="Model and submodel have"):
+            mod.compare_score_test(res_sub)  # smoketest
+
+        # Mismatched family
+        mod_sub = gee.GEE(endog, exog_sub, group, family=families.Gaussian())
+        res_sub = mod_sub.fit()
+        # endog has negative values, which are outside of the Poisson support
+        with pytest.warns(DomainWarning, match="support of the Poisson"):
+            mod = gee.GEE(endog, exog, group, family=families.Poisson())
+        with pytest.warns(SpecificationWarning, match="Model and submodel have"):
+            mod.compare_score_test(res_sub)  # smoketest
+
+        # Mismatched size
+        with pytest.raises(ValueError):
+            mod_sub = gee.GEE(endog, exog_sub, group)
+            res_sub = mod_sub.fit()
+            mod = gee.GEE(endog[0:100], exog[:100, :], group[0:100])
+            mod.compare_score_test(res_sub)  # smoketest
+
+        # Mismatched weights
+        w = rs.uniform(size=n)
+        mod_sub = gee.GEE(endog, exog_sub, group, weights=w)
+        res_sub = mod_sub.fit()
+        mod = gee.GEE(endog, exog, group)
+        with pytest.warns(SpecificationWarning, match="Model and submodel should"):
+            mod.compare_score_test(res_sub)  # smoketest
+
+        # Parent and submodel are the same dimension
+        mod_sub = gee.GEE(endog, exog, group)
+        res_sub = mod_sub.fit()
+        mod = gee.GEE(endog, exog, group)
+        with pytest.warns(SpecificationWarning, match="Model and submodel have"):
+            mod.compare_score_test(res_sub)  # smoketest
+
+    def test_compare_score_test_solver_fails(self):
+        # The submodel has two columns, so its fit succeeds; the score test
+        # solves for the three columns of the model, and that solver fails.
+        endog, exog, group = _solver_fails_data()
+        cs_sub = _WideDesignSolverFails()
+        res_sub = gee.GEE(endog, exog[:, :2], group, cov_struct=cs_sub).fit()
+        mod = gee.GEE(endog, exog, group, cov_struct=_WideDesignSolverFails())
+        msg = "Singular matrix encountered in GEE score test"
+        with pytest.warns(ConvergenceWarning, match=msg):
+            assert mod.compare_score_test(res_sub) is None
+
+    def test_constraint_solver_fails(self):
+        # The constrained model is fit with the two columns of the reduced
+        # design; expanding the estimates to the three columns of the full
+        # design solves again, and that solver fails.
+        endog, exog, group = _solver_fails_data()
+        constraint = (np.array([[0.0, 1.0, 1.0]]), np.zeros(1))
+        mod = gee.GEE(
+            endog,
+            exog,
+            group,
+            cov_struct=_WideDesignSolverFails(),
+            constraint=constraint,
+        )
+        with pytest.warns(ConvergenceWarning, match="Unable to estimate constrained"):
+            with pytest.warns(ConvergenceWarning, match="Singular matrix") as record:
+                assert mod.fit() is None
+        # fit stops at the first failure
+        assert sum("Singular matrix" in str(w.message) for w in record) == 1
+
+    def test_constraint_covtype(self):
+        # Test constraints with different cov types
+        rs = np.random.RandomState(6432)
+        n = 200
+        exog = rs.normal(size=(n, 4))
+        endog = exog[:, 0] + exog[:, 1] + exog[:, 2]
+        endog += 3 * rs.normal(size=n)
+        group = np.kron(np.arange(n / 4), np.ones(4))
+        L = np.array([[1.0, -1, 0, 0]])
+        R = np.array(
+            [
+                0.0,
+            ]
+        )
+        family = families.Gaussian()
+        va = cov_struct.Independence()
+        for cov_type in "robust", "naive", "bias_reduced":
+            model = gee.GEE(
+                endog, exog, group, family=family, cov_struct=va, constraint=(L, R)
+            )
+            result = model.fit(cov_type=cov_type)
+            result.standard_errors(cov_type=cov_type)
+            assert_allclose(result.cov_robust.shape, np.r_[4, 4])
+            assert_allclose(result.cov_naive.shape, np.r_[4, 4])
+            if cov_type == "bias_reduced":
+                assert_allclose(result.cov_robust_bc.shape, np.r_[4, 4])
+
+    def test_linear(self):
+        # library(gee)
+
+        # Z = read.csv("results/gee_linear_1.csv", header=FALSE)
+        # Y = Z[,2]
+        # Id = Z[,1]
+        # X1 = Z[,3]
+        # X2 = Z[,4]
+        # X3 = Z[,5]
+        # mi = gee(Y ~ X1 + X2 + X3, id=Id, family=gaussian,
+        #         corstr="independence", tol=1e-8, maxit=100)
+        # smi = summary(mi)
+        # u = coefficients(smi)
+
+        # cfi = paste(u[,1], collapse=",")
+        # sei = paste(u[,4], collapse=",")
+
+        # me = gee(Y ~ X1 + X2 + X3, id=Id, family=gaussian,
+        #         corstr="exchangeable", tol=1e-8, maxit=100)
+        # sme = summary(me)
+        # u = coefficients(sme)
+
+        # cfe = paste(u[,1], collapse=",")
+        # see = paste(u[,4], collapse=",")
+
+        # sprintf("cf = [[%s],[%s]]", cfi, cfe)
+        # sprintf("se = [[%s],[%s]]", sei, see)
+
+        family = families.Gaussian()
+
+        endog, exog, group = load_data("gee_linear_1.csv")
+
+        vi = cov_struct.Independence()
+        ve = cov_struct.Exchangeable()
+
+        # From R gee
+        cf = [
+            [-0.01850226507491, 0.81436304278962, -1.56167635393184, 0.794239361055003],
+            [
+                -0.0182920577154767,
+                0.814898414022467,
+                -1.56194040106201,
+                0.793499517527478,
+            ],
+        ]
+        se = [
+            [
+                0.0440733554189401,
+                0.0479993639119261,
+                0.0496045952071308,
+                0.0479467597161284,
+            ],
+            [
+                0.0440369906460754,
+                0.0480069787567662,
+                0.049519758758187,
+                0.0479760443027526,
+            ],
+        ]
+
+        for j, v in enumerate((vi, ve)):
+            md = gee.GEE(endog, exog, group, None, family, v)
+            mdf = md.fit()
+            assert_almost_equal(mdf.params, cf[j], decimal=10)
+            assert_almost_equal(mdf.standard_errors(), se[j], decimal=10)
+
+        # Test with formulas
+        D = np.concatenate((endog[:, None], group[:, None], exog[:, 1:]), axis=1)
+        D = pd.DataFrame(D)
+        D.columns = [
+            "Y",
+            "Id",
+        ] + [f"X{k + 1:d}" for k in range(exog.shape[1] - 1)]
+        for j, v in enumerate((vi, ve)):
+            md = gee.GEE.from_formula(
+                "Y ~ X1 + X2 + X3", "Id", D, family=family, cov_struct=v
+            )
+            mdf = md.fit()
+            assert_almost_equal(mdf.params, cf[j], decimal=10)
+            assert_almost_equal(mdf.standard_errors(), se[j], decimal=10)
+
+    def test_linear_constrained(self):
+
+        family = families.Gaussian()
+
+        rs = np.random.RandomState(34234)
+        exog = rs.normal(size=(300, 4))
+        exog[:, 0] = 1
+        endog = np.dot(exog, np.r_[1, 1, 0, 0.2]) + rs.normal(size=300)
+        group = np.kron(np.arange(100), np.r_[1, 1, 1])
+
+        vi = cov_struct.Independence()
+        ve = cov_struct.Exchangeable()
+
+        L = np.r_[[[0, 0, 0, 1]]]
+        R = np.r_[0,]
+
+        for _, v in enumerate((vi, ve)):
+            md = gee.GEE(endog, exog, group, None, family, v, constraint=(L, R))
+            mdf = md.fit()
+            assert_almost_equal(mdf.params[3], 0, decimal=10)
+
+    def test_nested_linear(self):
+
+        family = families.Gaussian()
+
+        endog, exog, group = load_data("gee_nested_linear_1.csv")
+
+        group_n = []
+        for _ in range(endog.shape[0] // 10):
+            group_n.extend(
+                [
+                    0,
+                ]
+                * 5
+            )
+            group_n.extend(
+                [
+                    1,
+                ]
+                * 5
+            )
+        group_n = np.array(group_n)[:, None]
+
+        dp = cov_struct.Independence()
+        md = gee.GEE(endog, exog, group, None, family, dp)
+        mdf1 = md.fit()
+
+        # From statsmodels.GEE (not an independent test)
+        cf = np.r_[-0.1671073, 1.00467426, -2.01723004, 0.97297106]
+        se = np.r_[0.08629606, 0.04058653, 0.04067038, 0.03777989]
+        assert_almost_equal(mdf1.params, cf, decimal=6)
+        assert_almost_equal(mdf1.standard_errors(), se, decimal=6)
+
+        ne = cov_struct.Nested()
+        md = gee.GEE(endog, exog, group, None, family, ne, dep_data=group_n)
+        mdf2 = md.fit(start_params=mdf1.params)
+
+        # From statsmodels.GEE (not an independent test)
+        cf = np.r_[-0.16655319, 1.02183688, -2.00858719, 1.00101969]
+        se = np.r_[0.08632616, 0.02913582, 0.03114428, 0.02893991]
+        assert_almost_equal(mdf2.params, cf, decimal=6)
+        assert_almost_equal(mdf2.standard_errors(), se, decimal=6)
+
+        smry = mdf2.cov_struct.summary()
+        assert_allclose(
+            smry.Variance, np.r_[1.043878, 0.611656, 1.421205], atol=1e-5, rtol=1e-5
+        )
+
+    def test_nested_pandas(self):
+
+        rs = np.random.RandomState(4234)
+        n = 10000
+
+        # Outer groups
+        groups = np.kron(np.arange(n // 100), np.ones(100)).astype(int)
+
+        # Inner groups
+        groups1 = np.kron(np.arange(n // 50), np.ones(50)).astype(int)
+        groups2 = np.kron(np.arange(n // 10), np.ones(10)).astype(int)
+
+        # Group effects
+        groups_e = rs.normal(size=n // 100)
+        groups1_e = 2 * rs.normal(size=n // 50)
+        groups2_e = 3 * rs.normal(size=n // 10)
+
+        y = groups_e[groups] + groups1_e[groups1] + groups2_e[groups2]
+        y += 0.5 * rs.normal(size=n)
+
+        df = pd.DataFrame(
+            {"y": y, "TheGroups": groups, "groups1": groups1, "groups2": groups2}
+        )
+
+        model = gee.GEE.from_formula(
+            "y ~ 1",
+            groups="TheGroups",
+            dep_data="0 + groups1 + groups2",
+            cov_struct=cov_struct.Nested(),
+            data=df,
+        )
+        result = model.fit()
+
+        # The true variances are 1, 4, 9, 0.25
+        smry = result.cov_struct.summary()
+        assert_allclose(
+            smry.Variance,
+            np.r_[1.437299, 4.421543, 8.905295, 0.258480],
+            atol=1e-5,
+            rtol=1e-5,
+        )
+
+    def test_nested_dep_data_names(self):
+        # dep_data given as a sequence of column names is the same as the
+        # formula that selects these columns
+        rng = np.random.default_rng(4234)
+        n = 1000
+        groups = np.repeat(np.arange(n // 100), 100)
+        groups1 = np.repeat(np.arange(n // 50), 50)
+        groups2 = np.repeat(np.arange(n // 10), 10)
+        y = rng.normal(size=n // 100)[groups] + 2 * rng.normal(size=n // 50)[groups1]
+        y += 3 * rng.normal(size=n // 10)[groups2] + 0.5 * rng.normal(size=n)
+        df = pd.DataFrame(
+            {"y": y, "TheGroups": groups, "groups1": groups1, "groups2": groups2}
+        )
+
+        smry = []
+        for dep_data in [
+            "0 + groups1 + groups2",
+            ["groups1", "groups2"],
+            np.array(["groups1", "groups2"]),
+        ]:
+            model = gee.GEE.from_formula(
+                "y ~ 1",
+                groups="TheGroups",
+                dep_data=dep_data,
+                cov_struct=cov_struct.Nested(),
+                data=df,
+            )
+            smry.append(model.fit().cov_struct.summary())
+
+        names = ["TheGroups", "groups1", "groups2", "Residual"]
+        for table in smry:
+            assert table.index.tolist() == names
+            assert_allclose(table.Variance, smry[0].Variance, rtol=1e-10)
+
+    def test_ordinal(self):
+
+        family = families.Binomial()
+
+        endog, exog, groups = load_data("gee_ordinal_1.csv", icept=False)
+
+        va = cov_struct.GlobalOddsRatio("ordinal")
+
+        mod = gee.OrdinalGEE(endog, exog, groups, None, family, va)
+        rslt = mod.fit()
+
+        # Regression test
+        cf = np.r_[
+            1.09250002,
+            0.0217443,
+            -0.39851092,
+            -0.01812116,
+            0.03023969,
+            1.18258516,
+            0.01803453,
+            -1.10203381,
+        ]
+        assert_almost_equal(rslt.params, cf, decimal=5)
+
+        # Regression test
+        se = np.r_[
+            0.10883461,
+            0.10330197,
+            0.11177088,
+            0.05486569,
+            0.05997153,
+            0.09168148,
+            0.05953324,
+            0.0853862,
+        ]
+        assert_almost_equal(rslt.bse, se, decimal=5)
+
+        # Check that we get the correct results type
+        assert_equal(type(rslt), gee.OrdinalGEEResultsWrapper)
+        assert_equal(type(rslt._results), gee.OrdinalGEEResults)
+
+    @pytest.mark.smoke
+    def test_ordinal_formula(self):
+
+        rs = np.random.RandomState(434)
+        n = 40
+        y = rs.randint(0, 3, n)
+        groups = np.arange(n)
+        x1 = rs.normal(size=n)
+        x2 = rs.normal(size=n)
+
+        df = pd.DataFrame({"y": y, "groups": groups, "x1": x1, "x2": x2})
+
+        model = gee.OrdinalGEE.from_formula("y ~ 0 + x1 + x2", groups, data=df)
+        model.fit()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = gee.NominalGEE.from_formula("y ~ 0 + x1 + x2", groups, data=df)
+            model.fit()
+
+    @pytest.mark.smoke
+    def test_ordinal_independence(self):
+
+        rs = np.random.RandomState(434)
+        n = 40
+        y = rs.randint(0, 3, n)
+        groups = np.kron(np.arange(n / 2), np.r_[1, 1])
+        x = rs.normal(size=(n, 1))
+
+        odi = cov_struct.OrdinalIndependence()
+        model1 = gee.OrdinalGEE(y, x, groups, cov_struct=odi)
+        model1.fit()
+
+    @pytest.mark.smoke
+    def test_nominal_independence(self):
+
+        rs = np.random.RandomState(434)
+        n = 40
+        y = rs.randint(0, 3, n)
+        groups = np.kron(np.arange(n / 2), np.r_[1, 1])
+        x = rs.normal(size=(n, 1))
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            nmi = cov_struct.NominalIndependence()
+            model1 = gee.NominalGEE(y, x, groups, cov_struct=nmi)
+            model1.fit()
+
+    @pytest.mark.smoke
+    @pytest.mark.thread_unsafe(reason="Uses matplotlib")
+    @pytest.mark.matplotlib
+    def test_ordinal_plot(self, close_figures):
+        import matplotlib.pyplot as plt
+
+        family = families.Binomial()
+
+        endog, exog, groups = load_data("gee_ordinal_1.csv", icept=False)
+
+        va = cov_struct.GlobalOddsRatio("ordinal")
+
+        mod = gee.OrdinalGEE(endog, exog, groups, None, family, va)
+        rslt = mod.fit()
+
+        fig = rslt.plot_distribution()
+        assert_equal(isinstance(fig, plt.Figure), True)
+
+    def test_nominal(self):
+
+        endog, exog, groups = load_data("gee_nominal_1.csv", icept=False)
+
+        # Test with independence correlation
+        va = cov_struct.Independence()
+        mod1 = gee.NominalGEE(endog, exog, groups, cov_struct=va)
+        rslt1 = mod1.fit()
+
+        # Regression test
+        cf1 = np.r_[0.450009, 0.451959, -0.918825, -0.468266]
+        se1 = np.r_[0.08915936, 0.07005046, 0.12198139, 0.08281258]
+        assert_allclose(rslt1.params, cf1, rtol=1e-5, atol=1e-5)
+        assert_allclose(rslt1.standard_errors(), se1, rtol=1e-5, atol=1e-5)
+
+        # Test with global odds ratio dependence
+        va = cov_struct.GlobalOddsRatio("nominal")
+        mod2 = gee.NominalGEE(endog, exog, groups, cov_struct=va)
+        rslt2 = mod2.fit(start_params=rslt1.params)
+
+        # Regression test
+        cf2 = np.r_[0.455365, 0.415334, -0.916589, -0.502116]
+        se2 = np.r_[0.08803614, 0.06628179, 0.12259726, 0.08411064]
+        assert_allclose(rslt2.params, cf2, rtol=1e-5, atol=1e-5)
+        assert_allclose(rslt2.standard_errors(), se2, rtol=1e-5, atol=1e-5)
+
+        # Make sure we get the correct results type
+        assert_equal(type(rslt1), gee.NominalGEEResultsWrapper)
+        assert_equal(type(rslt1._results), gee.NominalGEEResults)
+
+    def test_poisson(self):
+        # library(gee)
+        # Z = read.csv("results/gee_poisson_1.csv", header=FALSE)
+        # Y = Z[,2]
+        # Id = Z[,1]
+        # X1 = Z[,3]
+        # X2 = Z[,4]
+        # X3 = Z[,5]
+        # X4 = Z[,6]
+        # X5 = Z[,7]
+
+        # mi = gee(Y ~ X1 + X2 + X3 + X4 + X5, id=Id, family=poisson,
+        #        corstr="independence", scale.fix=TRUE)
+        # smi = summary(mi)
+        # u = coefficients(smi)
+        # cfi = paste(u[,1], collapse=",")
+        # sei = paste(u[,4], collapse=",")
+
+        # me = gee(Y ~ X1 + X2 + X3 + X4 + X5, id=Id, family=poisson,
+        #        corstr="exchangeable", scale.fix=TRUE)
+        # sme = summary(me)
+
+        # u = coefficients(sme)
+        # cfe = paste(u[,1], collapse=",")
+        # see = paste(u[,4], collapse=",")
+
+        # sprintf("cf = [[%s],[%s]]", cfi, cfe)
+        # sprintf("se = [[%s],[%s]]", sei, see)
+
+        family = families.Poisson()
+
+        endog, exog, group_n = load_data("gee_poisson_1.csv")
+
+        vi = cov_struct.Independence()
+        ve = cov_struct.Exchangeable()
+
+        # From R gee
+        cf = [
+            [
+                -0.0364450410793481,
+                -0.0543209391301178,
+                0.0156642711741052,
+                0.57628591338724,
+                -0.00465659951186211,
+                -0.477093153099256,
+            ],
+            [
+                -0.0315615554826533,
+                -0.0562589480840004,
+                0.0178419412298561,
+                0.571512795340481,
+                -0.00363255566297332,
+                -0.475971696727736,
+            ],
+        ]
+        se = [
+            [
+                0.0611309237214186,
+                0.0390680524493108,
+                0.0334234174505518,
+                0.0366860768962715,
+                0.0304758505008105,
+                0.0316348058881079,
+            ],
+            [
+                0.0610840153582275,
+                0.0376887268649102,
+                0.0325168379415177,
+                0.0369786751362213,
+                0.0296141014225009,
+                0.0306115470200955,
+            ],
+        ]
+
+        for j, v in enumerate((vi, ve)):
+            md = gee.GEE(endog, exog, group_n, None, family, v)
+            mdf = md.fit()
+            assert_almost_equal(mdf.params, cf[j], decimal=5)
+            assert_almost_equal(mdf.standard_errors(), se[j], decimal=6)
+
+        # Test with formulas
+        D = np.concatenate((endog[:, None], group_n[:, None], exog[:, 1:]), axis=1)
+        D = pd.DataFrame(D)
+        D.columns = [
+            "Y",
+            "Id",
+        ] + [f"X{k + 1:d}" for k in range(exog.shape[1] - 1)]
+        for j, v in enumerate((vi, ve)):
+            md = gee.GEE.from_formula(
+                "Y ~ X1 + X2 + X3 + X4 + X5", "Id", D, family=family, cov_struct=v
+            )
+            mdf = md.fit()
+            assert_almost_equal(mdf.params, cf[j], decimal=5)
+            assert_almost_equal(mdf.standard_errors(), se[j], decimal=6)
+            # print(mdf.params)
+
+    def test_groups(self):
+        # Test various group structures (nonconsecutive, different
+        # group sizes, not ordered, string labels)
+
+        rs = np.random.RandomState(234)
+        n = 40
+        x = rs.normal(size=(n, 2))
+        y = rs.normal(size=n)
+
+        # groups with unequal group sizes
+        groups = np.kron(np.arange(n / 4), np.ones(4))
+        groups[8:12] = 3
+        groups[34:36] = 9
+
+        model1 = gee.GEE(y, x, groups=groups)
+        result1 = model1.fit()
+
+        # Unordered groups
+        ix = rs.permutation(n)
+        y1 = y[ix]
+        x1 = x[ix, :]
+        groups1 = groups[ix]
+
+        model2 = gee.GEE(y1, x1, groups=groups1)
+        result2 = model2.fit()
+
+        assert_allclose(result1.params, result2.params)
+        assert_allclose(result1.tvalues, result2.tvalues)
+
+        # group labels are strings
+        mp = {}
+        import string
+
+        for j, g in enumerate(set(groups)):
+            mp[g] = string.ascii_letters[j : j + 4]
+        groups2 = [mp[g] for g in groups]
+
+        model3 = gee.GEE(y, x, groups=groups2)
+        result3 = model3.fit()
+
+        assert_allclose(result1.params, result3.params)
+        assert_allclose(result1.tvalues, result3.tvalues)
+
+    def test_compare_OLS(self):
+        # Gaussian GEE with independence correlation should agree
+        # exactly with OLS for parameter estimates and standard errors
+        # derived from the naive covariance estimate.
+
+        vs = cov_struct.Independence()
+        family = families.Gaussian()
+
+        rs = np.random.RandomState(34234)
+        Y = rs.normal(size=100)
+        X1 = rs.normal(size=100)
+        X2 = rs.normal(size=100)
+        X3 = rs.normal(size=100)
+        groups = np.kron(lrange(20), np.ones(5))
+
+        D = pd.DataFrame({"Y": Y, "X1": X1, "X2": X2, "X3": X3})
+
+        md = gee.GEE.from_formula(
+            "Y ~ X1 + X2 + X3", groups, D, family=family, cov_struct=vs
+        )
+        mdf = md.fit()
+
+        ols = lm.OLS.from_formula("Y ~ X1 + X2 + X3", data=D).fit()
+
+        # do not use wrapper, asserts_xxx do not work
+        ols = ols._results
+
+        assert_almost_equal(ols.params, mdf.params, decimal=10)
+
+        se = mdf.standard_errors(cov_type="naive")
+        assert_almost_equal(ols.bse, se, decimal=10)
+
+        naive_tvalues = mdf.params / np.sqrt(np.diag(mdf.cov_naive))
+        assert_almost_equal(naive_tvalues, ols.tvalues, decimal=10)
+
+    def test_formulas(self):
+        # Check formulas, especially passing groups and time as either
+        # variable names or arrays.
+
+        n = 100
+        rs = np.random.RandomState(34234)
+        Y = rs.normal(size=n)
+        X1 = rs.normal(size=n)
+        mat = np.concatenate((np.ones((n, 1)), X1[:, None]), axis=1)
+        Time = rs.uniform(size=n)
+        groups = np.kron(lrange(20), np.ones(5))
+
+        data = pd.DataFrame({"Y": Y, "X1": X1, "Time": Time, "groups": groups})
+
+        va = cov_struct.Autoregressive(grid=False)
+        family = families.Gaussian()
+
+        mod1 = gee.GEE(Y, mat, groups, time=Time, family=family, cov_struct=va)
+        rslt1 = mod1.fit()
+
+        mod2 = gee.GEE.from_formula(
+            "Y ~ X1", groups, data, time=Time, family=family, cov_struct=va
+        )
+        rslt2 = mod2.fit()
+
+        mod3 = gee.GEE.from_formula(
+            "Y ~ X1", groups, data, time="Time", family=family, cov_struct=va
+        )
+        rslt3 = mod3.fit()
+
+        mod4 = gee.GEE.from_formula(
+            "Y ~ X1", "groups", data, time=Time, family=family, cov_struct=va
+        )
+        rslt4 = mod4.fit()
+
+        mod5 = gee.GEE.from_formula(
+            "Y ~ X1", "groups", data, time="Time", family=family, cov_struct=va
+        )
+        rslt5 = mod5.fit()
+
+        assert_almost_equal(rslt1.params, rslt2.params, decimal=8)
+        assert_almost_equal(rslt1.params, rslt3.params, decimal=8)
+        assert_almost_equal(rslt1.params, rslt4.params, decimal=8)
+        assert_almost_equal(rslt1.params, rslt5.params, decimal=8)
+
+        check_wrapper(rslt2)
+
+    def test_formula_environment(self):
+        """
+        Test that GEE uses the right environment for formulas."""
+
+        n = 100
+        rng = np.random.default_rng(34234)
+        X1 = rng.normal(size=n)
+        Y = X1 + rng.normal(size=n)
+        Time = rng.uniform(size=n)
+        groups = np.kron(lrange(20), np.ones(5))
+
+        data = pd.DataFrame({"Y": Y, "X1": X1, "Time": Time, "groups": groups})
+
+        va = cov_struct.Autoregressive(grid=False)
+        family = families.Gaussian()
+
+        def times_two(x):
+            return 2 * x
+
+        mat = np.concatenate((np.ones((n, 1)), times_two(X1[:, None])), axis=1)
+        result_direct = gee.GEE(
+            Y, mat, groups, time=Time, family=family, cov_struct=va
+        ).fit()
+        assert result_direct is not None
+
+        result_formula = gee.GEE.from_formula(
+            "Y ~ times_two(X1)",
+            groups,
+            data,
+            time=Time,
+            family=family,
+            cov_struct=va,
+        ).fit()
+        assert result_formula is not None
+
+        assert_almost_equal(
+            result_direct.params,
+            result_formula.params,
+            decimal=8,
+        )
+
+    def test_compare_logit(self):
+
+        vs = cov_struct.Independence()
+        family = families.Binomial()
+
+        rs = np.random.RandomState(34234)
+        Y = 1 * (rs.normal(size=100) < 0)
+        X1 = rs.normal(size=100)
+        X2 = rs.normal(size=100)
+        X3 = rs.normal(size=100)
+        groups = rs.randint(0, 4, size=100)
+
+        D = pd.DataFrame({"Y": Y, "X1": X1, "X2": X2, "X3": X3})
+
+        mod1 = gee.GEE.from_formula(
+            "Y ~ X1 + X2 + X3", groups, D, family=family, cov_struct=vs
+        )
+        rslt1 = mod1.fit()
+
+        mod2 = discrete.Logit.from_formula("Y ~ X1 + X2 + X3", data=D)
+        rslt2 = mod2.fit(disp=False)
+
+        assert_almost_equal(rslt1.params.values, rslt2.params.values, decimal=10)
+
+    def test_compare_poisson(self):
+
+        vs = cov_struct.Independence()
+        family = families.Poisson()
+
+        rs = np.random.RandomState(34234)
+        Y = np.ceil(-np.log(rs.uniform(size=100)))
+        X1 = rs.normal(size=100)
+        X2 = rs.normal(size=100)
+        X3 = rs.normal(size=100)
+        groups = rs.randint(0, 4, size=100)
+
+        D = pd.DataFrame({"Y": Y, "X1": X1, "X2": X2, "X3": X3})
+
+        mod1 = gee.GEE.from_formula(
+            "Y ~ X1 + X2 + X3", groups, D, family=family, cov_struct=vs
+        )
+        rslt1 = mod1.fit()
+
+        mod2 = discrete.Poisson.from_formula("Y ~ X1 + X2 + X3", data=D)
+        rslt2 = mod2.fit(disp=False)
+
+        assert_almost_equal(rslt1.params.values, rslt2.params.values, decimal=10)
+
+    def test_predict(self):
+
+        n = 50
+        rs = np.random.RandomState(4324)
+        X1 = rs.normal(size=n)
+        X2 = rs.normal(size=n)
+        groups = np.kron(np.arange(n / 2), np.r_[1, 1])
+        offset = rs.uniform(1, 2, size=n)
+        Y = rs.normal(0.1 * (X1 + X2) + offset, size=n)
+        data = pd.DataFrame(
+            {"Y": Y, "X1": X1, "X2": X2, "groups": groups, "offset": offset}
+        )
+
+        fml = "Y ~ X1 + X2"
+        model = gee.GEE.from_formula(
+            fml, groups, data, family=families.Gaussian(), offset="offset"
+        )
+        result = model.fit(start_params=[0, 0.1, 0.1])
+        assert_equal(result.converged, True)
+
+        pred1 = result.predict()
+        pred2 = result.predict(offset=data.offset)
+        pred3 = result.predict(exog=data[["X1", "X2"]], offset=data.offset)
+        pred4 = result.predict(exog=data[["X1", "X2"]], offset=0 * data.offset)
+        pred5 = result.predict(offset=0 * data.offset)
+
+        assert_allclose(pred1, pred2)
+        assert_allclose(pred1, pred3)
+        assert_allclose(pred1, pred4 + data.offset)
+        assert_allclose(pred1, pred5 + data.offset)
+
+        x1_new = rs.normal(size=10)
+        x2_new = rs.normal(size=10)
+        new_exog = pd.DataFrame({"X1": x1_new, "X2": x2_new})
+        pred6 = result.predict(exog=new_exog)
+        params = np.asarray(result.params)
+        pred6_correct = params[0] + params[1] * x1_new + params[2] * x2_new
+        assert_allclose(pred6, pred6_correct)
+
+    def test_stationary_grid(self):
+
+        endog = np.r_[4, 2, 3, 1, 4, 5, 6, 7, 8, 3, 2, 4.0]
+        exog = np.r_[2, 3, 1, 4, 3, 2, 5, 4, 5, 6, 3, 2]
+        group = np.r_[0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]
+        exog = tools.add_constant(exog)
+
+        cs = cov_struct.Stationary(max_lag=2, grid=True)
+        model = gee.GEE(endog, exog, group, cov_struct=cs)
+        result = model.fit()
+        se = result.bse * np.sqrt(12 / 9.0)  # Stata adjustment
+
+        assert_allclose(
+            cs.covariance_matrix(np.r_[1, 1, 1], 0)[0].sum(), 6.4633538285149452
+        )
+
+        # Obtained from Stata using:
+        # xtgee y x, i(g) vce(robust) corr(Stationary2)
+        assert_allclose(
+            result.params, np.r_[4.463968, -0.0386674], rtol=1e-5, atol=1e-5
+        )
+        assert_allclose(se, np.r_[0.5217202, 0.2800333], rtol=1e-5, atol=1e-5)
+
+    def test_stationary_nogrid(self):
+
+        # First test special case where the data follow a grid but we
+        # fit using nogrid
+        endog = np.r_[4, 2, 3, 1, 4, 5, 6, 7, 8, 3, 2, 4.0]
+        exog = np.r_[2, 3, 1, 4, 3, 2, 5, 4, 5, 6, 3, 2]
+        time = np.r_[0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2]
+        group = np.r_[0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]
+
+        exog = tools.add_constant(exog)
+
+        model = gee.GEE(
+            endog, exog, group, cov_struct=cov_struct.Stationary(max_lag=2, grid=False)
+        )
+        result = model.fit()
+        se = result.bse * np.sqrt(12 / 9.0)  # Stata adjustment
+
+        # Obtained from Stata using:
+        # xtgee y x, i(g) vce(robust) corr(Stationary2)
+        assert_allclose(
+            result.params, np.r_[4.463968, -0.0386674], rtol=1e-5, atol=1e-5
+        )
+        assert_allclose(se, np.r_[0.5217202, 0.2800333], rtol=1e-5, atol=1e-5)
+
+        # Smoke test for no grid  # TODO: pytest.mark.smoke>
+        time = np.r_[0, 1, 3, 0, 2, 3, 0, 2, 3, 0, 1, 2][:, None]
+        model = gee.GEE(
+            endog,
+            exog,
+            group,
+            time=time,
+            cov_struct=cov_struct.Stationary(max_lag=4, grid=False),
+        )
+        model.fit()
+
+    def test_predict_exposure(self):
+
+        n = 50
+        rs = np.random.RandomState(34234)
+        X1 = rs.normal(size=n)
+        X2 = rs.normal(size=n)
+        groups = np.kron(np.arange(25), np.r_[1, 1])
+        offset = rs.uniform(1, 2, size=n)
+        exposure = rs.uniform(1, 2, size=n)
+        Y = rs.poisson(0.1 * (X1 + X2) + offset + np.log(exposure), size=n)
+        data = pd.DataFrame(
+            {
+                "Y": Y,
+                "X1": X1,
+                "X2": X2,
+                "groups": groups,
+                "offset": offset,
+                "exposure": exposure,
+            }
+        )
+
+        fml = "Y ~ X1 + X2"
+        model = gee.GEE.from_formula(
+            fml,
+            groups,
+            data,
+            family=families.Poisson(),
+            offset="offset",
+            exposure="exposure",
+        )
+        result = model.fit()
+        assert_equal(result.converged, True)
+
+        pred1 = result.predict()
+        pred2 = result.predict(offset=data["offset"])
+        pred3 = result.predict(exposure=data["exposure"])
+        pred4 = result.predict(offset=data["offset"], exposure=data["exposure"])
+        pred5 = result.predict(
+            exog=data[-10:],
+            offset=data["offset"][-10:],
+            exposure=data["exposure"][-10:],
+        )
+        # without patsy
+        pred6 = result.predict(
+            exog=result.model.exog[-10:],
+            offset=data["offset"][-10:],
+            exposure=data["exposure"][-10:],
+            transform=False,
+        )
+        assert_allclose(pred1, pred2)
+        assert_allclose(pred1, pred3)
+        assert_allclose(pred1, pred4)
+        assert_allclose(pred1[-10:], pred5)
+        assert_allclose(pred1[-10:], pred6)
+
+    def test_predict_exposure_lists(self):
+
+        n = 50
+        rs = np.random.RandomState(34234)
+        exog = [[1, rs.normal(), rs.normal()] for _ in range(n)]
+        groups = list(np.kron(np.arange(25), np.r_[1, 1]))
+        offset = list(rs.uniform(1, 2, size=n))
+        exposure = list(rs.uniform(1, 2, size=n))
+        endog = [
+            rs.poisson(0.1 * (exog_i[1] + exog_i[2]) + offset_i + np.log(exposure_i))
+            for exog_i, offset_i, exposure_i in zip(exog, offset, exposure, strict=True)
+        ]
+
+        model = gee.GEE(
+            endog,
+            exog,
+            groups=groups,
+            family=families.Poisson(),
+            offset=offset,
+            exposure=exposure,
+        )
+        result = model.fit()
+
+        pred1 = result.predict()
+        pred2 = result.predict(exog=exog, offset=offset, exposure=exposure)
+
+        assert_allclose(pred1, pred2)
+
+    def test_offset_formula(self):
+        # Test various ways of passing offset and exposure to `from_formula`.
+
+        n = 50
+        rs = np.random.RandomState(34234)
+        X1 = rs.normal(size=n)
+        X2 = rs.normal(size=n)
+        groups = np.kron(np.arange(25), np.r_[1, 1])
+        offset = rs.uniform(1, 2, size=n)
+        exposure = np.exp(offset)
+        Y = rs.poisson(0.1 * (X1 + X2) + 2 * offset, size=n)
+        data = pd.DataFrame(
+            {
+                "Y": Y,
+                "X1": X1,
+                "X2": X2,
+                "groups": groups,
+                "offset": offset,
+                "exposure": exposure,
+            }
+        )
+
+        fml = "Y ~ X1 + X2"
+        model1 = gee.GEE.from_formula(
+            fml, groups, data, family=families.Poisson(), offset="offset"
+        )
+        result1 = model1.fit()
+        assert_equal(result1.converged, True)
+
+        model2 = gee.GEE.from_formula(
+            fml, groups, data, family=families.Poisson(), offset=offset
+        )
+        result2 = model2.fit(start_params=result1.params)
+        assert_allclose(result1.params, result2.params)
+        assert_equal(result2.converged, True)
+
+        model3 = gee.GEE.from_formula(
+            fml, groups, data, family=families.Poisson(), exposure=exposure
+        )
+        result3 = model3.fit(start_params=result1.params)
+        assert_allclose(result1.params, result3.params)
+        assert_equal(result3.converged, True)
+
+        model4 = gee.GEE.from_formula(
+            fml, groups, data, family=families.Poisson(), exposure="exposure"
+        )
+        result4 = model4.fit(start_params=result1.params)
+        assert_allclose(result1.params, result4.params)
+        assert_equal(result4.converged, True)
+
+        model5 = gee.GEE.from_formula(
+            fml,
+            groups,
+            data,
+            family=families.Poisson(),
+            exposure="exposure",
+            offset="offset",
+        )
+        result5 = model5.fit()
+        assert_equal(result5.converged, True)
+
+        model6 = gee.GEE.from_formula(
+            fml, groups, data, family=families.Poisson(), offset=2 * offset
+        )
+        result6 = model6.fit(start_params=result5.params)
+        assert_allclose(result5.params, result6.params)
+        assert_equal(result6.converged, True)
+
+    @pytest.mark.parametrize("use_offset", [False, True])
+    def test_mean_deriv_exog(self, use_offset):
+        # Element (i, j) is the derivative of the mean of observation i with
+        # respect to exog[i, j], compared with central differences of predict
+        rng = np.random.default_rng(1203)
+        n = 30
+        exog = np.column_stack((np.ones(n), rng.normal(size=(n, 2))))
+        offset = rng.uniform(-0.5, 0.5, size=n)
+        groups = np.repeat(np.arange(10), 3)
+        endog = rng.poisson(np.exp(exog @ [0.5, 0.3, -0.2] + offset))
+        model = gee.GEE(endog, exog, groups, family=families.Poisson())
+        params = np.array([0.4, 0.25, -0.3])
+        oe = offset if use_offset else None
+
+        deriv = model.mean_deriv_exog(exog, params, oe)
+
+        h = 1e-6
+        numderiv = np.empty((n, 3))
+        for j in range(3):
+            xp, xm = exog.copy(), exog.copy()
+            xp[:, j] += h
+            xm[:, j] -= h
+            off = offset if use_offset else 0.0
+            numderiv[:, j] = (
+                model.predict(params, xp, offset=off)
+                - model.predict(params, xm, offset=off)
+            ) / (2 * h)
+        # central differences of exp have a relative error of about 1e-10
+        assert_allclose(deriv, numderiv, rtol=1e-7)
+
+    def test_sensitivity(self):
+
+        va = cov_struct.Exchangeable()
+        family = families.Gaussian()
+
+        rs = np.random.RandomState(34234)
+        n = 100
+        Y = rs.normal(size=n)
+        X1 = rs.normal(size=n)
+        X2 = rs.normal(size=n)
+        groups = np.kron(np.arange(50), np.r_[1, 1])
+
+        D = pd.DataFrame({"Y": Y, "X1": X1, "X2": X2})
+
+        mod = gee.GEE.from_formula(
+            "Y ~ X1 + X2", groups, D, family=family, cov_struct=va
+        )
+        rslt = mod.fit()
+        ps = rslt.params_sensitivity(0, 0.5, 2)
+        assert_almost_equal(len(ps), 2)
+        assert_almost_equal([x.cov_struct.dep_params for x in ps], [0.0, 0.5])
+
+        # Regression test
+        assert_almost_equal(
+            [np.asarray(x.params)[0] for x in ps],
+            [0.1696214707458818, 0.17836097387799127],
+        )
+
+    def test_equivalence(self):
+        """
+        The Equivalence covariance structure can represent an
+        exchangeable covariance structure.  Here we check that the
+        results are identical using the two approaches.
+        """
+
+        rs = np.random.RandomState(3424)
+        endog = rs.normal(size=20)
+        exog = rs.normal(size=(20, 2))
+        exog[:, 0] = 1
+        groups = np.kron(np.arange(5), np.ones(4))
+        groups[12:] = 3  # Create unequal size groups
+
+        # Set up an Equivalence covariance structure to mimic an
+        # Exchangeable covariance structure.
+        pairs = {}
+        start = [0, 4, 8, 12]
+        for k in range(4):
+            pairs[k] = {}
+
+            # Diagonal values (variance parameters)
+            if k < 3:
+                pairs[k][0] = (
+                    start[k] + np.r_[0, 1, 2, 3],
+                    start[k] + np.r_[0, 1, 2, 3],
+                )
+            else:
+                pairs[k][0] = (
+                    start[k] + np.r_[0, 1, 2, 3, 4, 5, 6, 7],
+                    start[k] + np.r_[0, 1, 2, 3, 4, 5, 6, 7],
+                )
+
+            # Off-diagonal pairs (covariance parameters)
+            if k < 3:
+                a, b = np.tril_indices(4, -1)
+                pairs[k][1] = (start[k] + a, start[k] + b)
+            else:
+                a, b = np.tril_indices(8, -1)
+                pairs[k][1] = (start[k] + a, start[k] + b)
+
+        ex = cov_struct.Exchangeable()
+        model1 = gee.GEE(endog, exog, groups, cov_struct=ex)
+        result1 = model1.fit()
+
+        for return_cov in False, True:
+
+            ec = cov_struct.Equivalence(pairs, return_cov=return_cov)
+            model2 = gee.GEE(endog, exog, groups, cov_struct=ec)
+            result2 = model2.fit()
+
+            # Use large atol/rtol for the correlation case since there
+            # are some small differences in the results due to degree
+            # of freedom differences.
+            if return_cov is True:
+                atol, rtol = 1e-6, 1e-6
+            else:
+                atol, rtol = 1e-3, 1e-3
+            assert_allclose(result1.params, result2.params, atol=atol, rtol=rtol)
+            assert_allclose(result1.bse, result2.bse, atol=atol, rtol=rtol)
+            assert_allclose(result1.scale, result2.scale, atol=atol, rtol=rtol)
+
+    def test_equivalence_from_pairs(self):
+
+        rs = np.random.RandomState(3424)
+        endog = rs.normal(size=50)
+        exog = rs.normal(size=(50, 2))
+        exog[:, 0] = 1
+        groups = np.kron(np.arange(5), np.ones(10))
+        groups[30:] = 3  # Create unequal size groups
+
+        # Set up labels.
+        labels = np.kron(np.arange(5), np.ones(10)).astype(np.int32)
+        labels = labels[rs.permutation(len(labels))]
+
+        eq = cov_struct.Equivalence(labels=labels, return_cov=True)
+        model1 = gee.GEE(endog, exog, groups, cov_struct=eq)
+
+        # Call this directly instead of letting init do it to get the
+        # result before reindexing.
+        rs = np.random.RandomState(4234)
+        eq._pairs_from_labels(rng=rs)
+
+        # Make sure the size is correct to hold every element.
+        for g in model1.group_labels:
+            p = eq.pairs[g]
+            vl = [len(x[0]) for x in p.values()]
+            m = sum(groups == g)
+            assert_allclose(sum(vl), m * (m + 1) / 2)
+
+        # Check for duplicates.
+        ixs = set()
+        for g in model1.group_labels:
+            for v in eq.pairs[g].values():
+                for a, b in zip(v[0], v[1], strict=True):
+                    ky = (a, b)
+                    assert ky not in ixs
+                    ixs.add(ky)
+
+        # Smoke test  # TODO: pytest.mark.smoke?
+        eq = cov_struct.Equivalence(labels=labels, return_cov=True)
+        model1 = gee.GEE(endog, exog, groups, cov_struct=eq)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model1.fit(maxiter=2)
+
+
+class CheckConsistency:
+
+    start_params = None
+
+    @pytest.mark.thread_unsafe("GEE.dit is not thread safe")
+    def test_cov_type(self):
+        # fit is not thread safe
+        mod = self.mod
+        res_robust = mod.fit(start_params=self.start_params)
+        res_naive = mod.fit(start_params=self.start_params, cov_type="naive")
+        res_robust_bc = mod.fit(start_params=self.start_params, cov_type="bias_reduced")
+        res_robust_kc = mod.fit(
+            start_params=self.start_params, cov_type="kauermann_carroll"
+        )
+
+        # call summary to make sure it does not change cov_type
+        res_naive.summary()
+        res_robust_bc.summary()
+        res_robust_kc.summary()
+
+        # check cov_type
+        assert_equal(res_robust.cov_type, "robust")
+        assert_equal(res_naive.cov_type, "naive")
+        assert_equal(res_robust_bc.cov_type, "bias_reduced")
+        assert_equal(res_robust_kc.cov_type, "kauermann_carroll")
+
+        # check bse and cov_params
+        # we are comparing different runs of the optimization
+        # bse in ordinal and multinomial have an atol around 5e-10 for two
+        # consecutive calls to fit.
+        rtol = 1e-8
+        for res, cov_type, cov in [
+            (res_robust, "robust", res_robust.cov_robust),
+            (res_naive, "naive", res_robust.cov_naive),
+            (res_robust_bc, "bias_reduced", res_robust_bc.cov_robust_bc),
+            (res_robust_kc, "kauermann_carroll", res_robust_kc.cov_robust_kc),
+        ]:
+            bse = np.sqrt(np.diag(cov))
+            assert_allclose(res.bse, bse, rtol=rtol)
+            if cov_type not in ("bias_reduced", "kauermann_carroll"):
+                # cov_type=naive shortcuts calculation of bias reduced
+                # covariance for efficiency
+                bse = res_naive.standard_errors(cov_type=cov_type)
+                assert_allclose(res.bse, bse, rtol=rtol)
+            assert_allclose(res.cov_params(), cov, rtol=rtol, atol=1e-10)
+            assert_allclose(res.cov_params_default, cov, rtol=rtol, atol=1e-10)
+
+        # assert that we do not have a copy
+        assert_(res_robust.cov_params_default is res_robust.cov_robust)
+        assert_(res_naive.cov_params_default is res_naive.cov_naive)
+        assert_(res_robust_bc.cov_params_default is res_robust_bc.cov_robust_bc)
+        assert_(res_robust_kc.cov_params_default is res_robust_kc.cov_robust_kc)
+
+        # check exception for misspelled cov_type
+        with pytest.raises(ValueError):
+            mod.fit(cov_type="robust_bc")
+
+
+class TestGEEPoissonCovType(CheckConsistency):
+
+    @classmethod
+    def setup_class(cls):
+
+        endog, exog, group_n = load_data("gee_poisson_1.csv")
+
+        family = families.Poisson()
+        vi = cov_struct.Independence()
+
+        cls.mod = gee.GEE(endog, exog, group_n, None, family, vi)
+
+        cls.start_params = np.array(
+            [-0.03644504, -0.05432094, 0.01566427, 0.57628591, -0.0046566, -0.47709315]
+        )
+
+    def test_wrapper(self):
+
+        endog, exog, group_n = load_data("gee_poisson_1.csv", icept=False)
+        endog = pd.Series(endog)
+        exog = pd.DataFrame(exog)
+        group_n = pd.Series(group_n)
+
+        family = families.Poisson()
+        vi = cov_struct.Independence()
+
+        mod = gee.GEE(endog, exog, group_n, None, family, vi)
+        rslt2 = mod.fit()
+
+        check_wrapper(rslt2)
+
+
+class TestGEEPoissonFormulaCovType(CheckConsistency):
+
+    @classmethod
+    def setup_class(cls):
+
+        endog, exog, group_n = load_data("gee_poisson_1.csv")
+
+        family = families.Poisson()
+        vi = cov_struct.Independence()
+        # Test with formulas
+        D = np.concatenate((endog[:, None], group_n[:, None], exog[:, 1:]), axis=1)
+        D = pd.DataFrame(D)
+        D.columns = [
+            "Y",
+            "Id",
+        ] + [f"X{k + 1:d}" for k in range(exog.shape[1] - 1)]
+
+        cls.mod = gee.GEE.from_formula(
+            "Y ~ X1 + X2 + X3 + X4 + X5", "Id", D, family=family, cov_struct=vi
+        )
+
+        cls.start_params = np.array(
+            [-0.03644504, -0.05432094, 0.01566427, 0.57628591, -0.0046566, -0.47709315]
+        )
+
+
+@pytest.mark.slow
+class TestGEEOrdinalCovType(CheckConsistency):
+
+    @classmethod
+    def setup_class(cls):
+
+        family = families.Binomial()
+
+        endog, exog, groups = load_data("gee_ordinal_1.csv", icept=False)
+
+        va = cov_struct.GlobalOddsRatio("ordinal")
+
+        cls.mod = gee.OrdinalGEE(endog, exog, groups, None, family, va)
+        cls.start_params = np.array(
+            [
+                1.09250002,
+                0.0217443,
+                -0.39851092,
+                -0.01812116,
+                0.03023969,
+                1.18258516,
+                0.01803453,
+                -1.10203381,
+            ]
+        )
+
+    def test_wrapper(self):
+
+        endog, exog, groups = load_data("gee_ordinal_1.csv", icept=False)
+
+        endog = pd.Series(endog, name="yendog")
+        exog = pd.DataFrame(exog)
+        groups = pd.Series(groups, name="the_group")
+
+        family = families.Binomial()
+        va = cov_struct.GlobalOddsRatio("ordinal")
+        mod = gee.OrdinalGEE(endog, exog, groups, None, family, va)
+        rslt2 = mod.fit()
+
+        check_wrapper(rslt2)
+
+
+class TestGEEMultinomialCovType(CheckConsistency):
+
+    @classmethod
+    def setup_class(cls):
+
+        endog, exog, groups = load_data("gee_nominal_1.csv", icept=False)
+
+        # Test with independence correlation
+        va = cov_struct.Independence()
+        cls.mod = gee.NominalGEE(endog, exog, groups, cov_struct=va)
+        cls.start_params = np.array([0.44944752, 0.45569985, -0.92007064, -0.46766728])
+
+    def test_wrapper(self):
+
+        endog, exog, groups = load_data("gee_nominal_1.csv", icept=False)
+        endog = pd.Series(endog, name="yendog")
+        exog = pd.DataFrame(exog)
+        groups = pd.Series(groups, name="the_group")
+
+        va = cov_struct.Independence()
+        mod = gee.NominalGEE(endog, exog, groups, cov_struct=va)
+        rslt2 = mod.fit()
+
+        check_wrapper(rslt2)
+
+
+def _ddof_scale_data():
+    rng = np.random.default_rng(2290)
+    n = 120
+    exog = np.column_stack((np.ones(n), rng.normal(size=(n, 2))))
+    endog = exog @ [1.0, 0.5, 0.0] + rng.normal(size=n)
+    groups = np.repeat(np.arange(n // 4), 4)
+    return endog, exog, groups
+
+
+@pytest.mark.parametrize("method", ["fit", "fit_regularized"])
+@pytest.mark.parametrize("ddof_scale, ddof", [(None, 3), (0, 0), (2, 2)])
+def test_ddof_scale(method, ddof_scale, ddof):
+    # The scale is the sum of squared Pearson residuals divided by
+    # nobs - ddof_scale, where None is the rank of exog
+    endog, exog, groups = _ddof_scale_data()
+    model = gee.GEE(endog, exog, groups)
+    if method == "fit":
+        result = model.fit(ddof_scale=ddof_scale)
+    else:
+        result = model.fit_regularized(0.01, ddof_scale=ddof_scale)
+    resid = endog - exog @ result.params
+    assert_allclose(result.scale, resid @ resid / (len(endog) - ddof), rtol=1e-10)
+
+
+@pytest.mark.parametrize("method", ["fit", "fit_regularized"])
+def test_ddof_scale_negative(method):
+    endog, exog, groups = _ddof_scale_data()
+    model = gee.GEE(endog, exog, groups)
+    fit = getattr(model, method)
+    args = () if method == "fit" else (0.01,)
+    with pytest.raises(ValueError, match="ddof_scale must be a non-negative"):
+        fit(*args, ddof_scale=-1)
+
+
+def test_regularized_not_converged():
+    # Convergence is only checked after 20 iterations, so maxiter=5 stops
+    # early. The estimates are the last iterate with small values set to 0
+    # (ztol=0.1 sets the third coefficient, about 0.05, to 0).
+    endog, exog, groups = _ddof_scale_data()
+    model = gee.GEE(endog, exog, groups)
+    with pytest.warns(ConvergenceWarning, match="fit_regularized did not converge"):
+        result = model.fit_regularized(0.01, maxiter=5, ztol=0.1)
+    history = result.fit_history["params"]
+    assert_equal(len(history), 5)
+    last = history[-1].copy()
+    last[np.abs(last) < 0.1] = 0
+    assert_allclose(result.params, last, rtol=1e-10)
+
+
+def test_regularized_poisson():
+
+    rs = np.random.RandomState(8735)
+
+    ng, gs, p = 1000, 5, 5
+
+    x = rs.normal(size=(ng * gs, p))
+    r = 0.5
+    x[:, 2] = r * x[:, 1] + np.sqrt(1 - r**2) * x[:, 2]
+    lpr = 0.7 * (x[:, 1] - x[:, 3])
+    mean = np.exp(lpr)
+    y = rs.poisson(mean)
+
+    groups = np.kron(np.arange(ng), np.ones(gs))
+
+    model = gee.GEE(y, x, groups=groups, family=families.Poisson())
+    result = model.fit_regularized(0.0000001)
+
+    assert_allclose(result.params, 0.7 * np.r_[0, 1, 0, -1, 0], rtol=0.01, atol=0.12)
+
+
+def test_regularized_gaussian():
+
+    # Example 1 from Wang et al.
+
+    rs = np.random.RandomState(8735)
+
+    ng, gs, p = 200, 4, 200
+
+    groups = np.kron(np.arange(ng), np.ones(gs))
+
+    x = np.zeros((ng * gs, p))
+    x[:, 0] = 1 * (rs.uniform(size=ng * gs) < 0.5)
+    x[:, 1] = rs.normal(size=ng * gs)
+    r = 0.5
+    for j in range(2, p):
+        eps = rs.normal(size=ng * gs)
+        x[:, j] = r * x[:, j - 1] + np.sqrt(1 - r**2) * eps
+    lpr = np.dot(x[:, 0:4], np.r_[2, 3, 1.5, 2])
+    s = 0.4
+    e = np.sqrt(s) * np.kron(rs.normal(size=ng), np.ones(gs))
+    e += np.sqrt(1 - s) * rs.normal(size=ng * gs)
+
+    y = lpr + e
+
+    model = gee.GEE(y, x, cov_struct=cov_struct.Exchangeable(), groups=groups)
+    result = model.fit_regularized(0.01, maxiter=100)
+
+    ex = np.zeros(200)
+    ex[0:4] = np.r_[2, 3, 1.5, 2]
+    assert_allclose(result.params, ex, rtol=0.01, atol=0.2)
+
+    assert_allclose(model.cov_struct.dep_params, np.r_[s], rtol=0.01, atol=0.05)
+
+
+@pytest.mark.smoke
+@pytest.mark.thread_unsafe(reason="Uses matplotlib")
+@pytest.mark.matplotlib
+def test_plots(close_figures):
+    import matplotlib.pyplot as plt
+
+    rs = np.random.RandomState(378)
+    exog = rs.normal(size=100)
+    endog = rs.normal(size=(100, 2))
+    groups = np.kron(np.arange(50), np.r_[1, 1])
+
+    model = gee.GEE(exog, endog, groups)
+    result = model.fit()
+    fig = result.plot_added_variable(1)
+    assert_equal(isinstance(fig, plt.Figure), True)
+    fig = result.plot_partial_residuals(1)
+    assert_equal(isinstance(fig, plt.Figure), True)
+    fig = result.plot_ceres_residuals(1)
+    assert_equal(isinstance(fig, plt.Figure), True)
+    fig = result.plot_isotropic_dependence()
+    assert_equal(isinstance(fig, plt.Figure), True)
+
+
+def test_missing():
+    # gh-1877
+    data = [
+        ["id", "al", "status", "fake", "grps"],
+        ["4A", "A", 1, 1, 0],
+        ["5A", "A", 1, 2.0, 1],
+        ["6A", "A", 1, 3, 2],
+        ["7A", "A", 1, 2.0, 3],
+        ["8A", "A", 1, 1, 4],
+        ["9A", "A", 1, 2.0, 5],
+        ["11A", "A", 1, 1, 6],
+        ["12A", "A", 1, 2.0, 7],
+        ["13A", "A", 1, 1, 8],
+        ["14A", "A", 1, 1, 9],
+        ["15A", "A", 1, 1, 10],
+        ["16A", "A", 1, 2.0, 11],
+        ["17A", "A", 1, 3.0, 12],
+        ["18A", "A", 1, 3.0, 13],
+        ["19A", "A", 1, 2.0, 14],
+        ["20A", "A", 1, 2.0, 15],
+        ["2C", "C", 0, 3.0, 0],
+        ["3C", "C", 0, 1, 1],
+        ["4C", "C", 0, 1, 2],
+        ["5C", "C", 0, 2.0, 3],
+        ["6C", "C", 0, 1, 4],
+        ["9C", "C", 0, 1, 5],
+        ["10C", "C", 0, 3, 6],
+        ["12C", "C", 0, 3, 7],
+        ["14C", "C", 0, 2.5, 8],
+        ["15C", "C", 0, 1, 9],
+        ["17C", "C", 0, 1, 10],
+        ["22C", "C", 0, 1, 11],
+        ["23C", "C", 0, 1, 12],
+        ["24C", "C", 0, 1, 13],
+        ["32C", "C", 0, 2.0, 14],
+        ["35C", "C", 0, 1, 15],
+    ]
+
+    df = pd.DataFrame(data[1:], columns=data[0])
+    df.loc[df.fake == 1, "fake"] = np.nan
+    mod = gee.GEE.from_formula(
+        "status ~ fake",
+        data=df,
+        groups="grps",
+        cov_struct=cov_struct.Independence(),
+        family=families.Binomial(),
+    )
+
+    df = df.dropna().copy()
+    df["constant"] = 1
+
+    mod2 = gee.GEE(
+        df.status,
+        df[["constant", "fake"]],
+        groups=df.grps,
+        cov_struct=cov_struct.Independence(),
+        family=families.Binomial(),
+    )
+
+    assert_equal(mod.endog, mod2.endog)
+    assert_equal(mod.exog, mod2.exog)
+    assert_equal(mod.groups, mod2.groups)
+
+    res = mod.fit()
+    res2 = mod2.fit()
+
+    assert_almost_equal(res.params.values, res2.params.values)
+
+
+def test_df_resid_rank_deficient():
+    # GH1928, the degrees of freedom are based on the rank of exog. GLM gives
+    # the reference degrees of freedom; the scale is checked against GEE's own
+    # residuals, since GLM's fit of a singular design differs on Pyodide.
+    from statsmodels.genmod.generalized_linear_model import GLM
+
+    rs = np.random.RandomState(4)
+    nobs = 40
+    x1 = rs.normal(size=nobs)
+    endog = rs.normal(size=nobs)
+    groups = np.repeat(np.arange(8), 5)
+
+    # the third column is a multiple of the second, so the rank is 2
+    exog = np.column_stack((np.ones(nobs), x1, 2 * x1))
+    with pytest.warns(SingularMatrixWarning, match="rank-deficient"):
+        res = gee.GEE(endog, exog, groups=groups).fit()
+    with pytest.warns(SingularMatrixWarning, match="rank-deficient"):
+        res_glm = GLM(endog, exog).fit()
+    assert_equal(res.df_model, res_glm.df_model)
+    assert_equal(res.df_resid, res_glm.df_resid)
+    resid = endog - res.fittedvalues
+    assert_allclose(res.scale, np.sum(resid**2) / res.df_resid, rtol=1e-10)
+
+    # more columns than observations, exog has rank 22 and the scale
+    # estimate divides by df_resid
+    exog = rs.normal(size=(nobs, 22))
+    exog[:, 0] = 1
+    exog = np.column_stack((exog, exog[:, 1:]))
+    with pytest.warns(SingularMatrixWarning, match="rank-deficient"):
+        res = gee.GEE(endog, exog, groups=groups).fit()
+    assert_equal(res.df_resid, nobs - 22)
+    resid = endog - res.fittedvalues
+    assert_allclose(res.scale, np.sum(resid**2) / res.df_resid, rtol=1e-10)
+
+
+def test_df_resid_rank_unfitted():
+    # The degrees of freedom are set from the rank of exog when the model is
+    # created. They do not depend on the fit of a singular design, which is
+    # not the same on all platforms.
+    rng = np.random.default_rng(4)
+    nobs = 40
+    x1 = rng.normal(size=nobs)
+    endog = rng.normal(size=nobs)
+    groups = np.repeat(np.arange(8), 5)
+
+    # constant and two regressors
+    exog_full = np.column_stack((np.ones(nobs), x1, rng.normal(size=nobs)))
+    # the third column is a multiple of the second
+    exog_dup = np.column_stack((np.ones(nobs), x1, 2 * x1))
+    # more columns than observations, the rank is 22
+    exog_wide = rng.normal(size=(nobs, 22))
+    exog_wide[:, 0] = 1
+    exog_wide = np.column_stack((exog_wide, exog_wide[:, 1:]))
+    assert exog_wide.shape[1] > nobs
+
+    for exog, rank in [(exog_full, 3), (exog_dup, 2), (exog_wide, 22)]:
+        assert np.linalg.matrix_rank(exog) == rank
+        mod = gee.GEE(endog, exog, groups=groups)
+        assert mod.nobs == nobs
+        assert mod.df_model == rank - 1
+        assert mod.df_resid == nobs - rank
+
+
+def simple_qic_data(fam):
+
+    y = np.r_[0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0]
+    x1 = np.r_[0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0]
+    x2 = np.r_[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    g = np.r_[0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]
+    x1 = x1[:, None]
+    x2 = x2[:, None]
+
+    return y, x1, x2, g
+
+
+# Test quasi-likelihood by numerical integration in two settings
+# where there is a closed form expression.
+@pytest.mark.parametrize("family", [families.Gaussian, families.Poisson])
+def test_ql_known(family):
+
+    fam = family()
+
+    y, x1, x2, g = simple_qic_data(family)
+
+    model1 = gee.GEE(y, x1, family=fam, groups=g)
+    result1 = model1.fit(ddof_scale=0)
+    mean1 = result1.fittedvalues
+
+    model2 = gee.GEE(y, x2, family=fam, groups=g)
+    result2 = model2.fit(ddof_scale=0)
+    mean2 = result2.fittedvalues
+
+    if family is families.Gaussian:
+        ql1 = -len(y) / 2.0
+        ql2 = -len(y) / 2.0
+    elif family is families.Poisson:
+        c = np.zeros_like(y)
+        ii = y > 0
+        c[ii] = y[ii] * np.log(y[ii]) - y[ii]
+        ql1 = np.sum(y * np.log(mean1) - mean1 - c)
+        ql2 = np.sum(y * np.log(mean2) - mean2 - c)
+    else:
+        raise ValueError("Unknown family")
+
+    qle1 = model1.qic(result1.params, result1.scale, result1.cov_params())
+    qle2 = model2.qic(result2.params, result2.scale, result2.cov_params())
+
+    assert_allclose(ql1, qle1[0], rtol=1e-4)
+    assert_allclose(ql2, qle2[0], rtol=1e-4)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        qler1 = result1.qic()
+        qler2 = result2.qic()
+    assert_allclose(qler1, qle1[1:], rtol=1e-5)
+    assert_allclose(qler2, qle2[1:], rtol=1e-5)
+
+
+# Compare differences of QL values computed by numerical integration.
+#  Use difference here so that constants that are inconvenient to compute
+#  cancel out.
+@pytest.mark.parametrize(
+    "family", [families.Gaussian, families.Binomial, families.Poisson]
+)
+def test_ql_diff(family):
+
+    fam = family()
+
+    y, x1, x2, g = simple_qic_data(family)
+
+    model1 = gee.GEE(y, x1, family=fam, groups=g)
+    result1 = model1.fit(ddof_scale=0)
+    mean1 = result1.fittedvalues
+
+    model2 = gee.GEE(y, x2, family=fam, groups=g)
+    result2 = model2.fit(ddof_scale=0)
+    mean2 = result2.fittedvalues
+
+    if family is families.Gaussian:
+        qldiff = 0
+    elif family is families.Binomial:
+        qldiff = np.sum(y * np.log(mean1 / (1 - mean1)) + np.log(1 - mean1))
+        qldiff -= np.sum(y * np.log(mean2 / (1 - mean2)) + np.log(1 - mean2))
+    elif family is families.Poisson:
+        qldiff = np.sum(y * np.log(mean1) - mean1) - np.sum(y * np.log(mean2) - mean2)
+    else:
+        raise ValueError("unknown family")
+
+    qle1, _, _ = model1.qic(result1.params, result1.scale, result1.cov_params())
+    qle2, _, _ = model2.qic(result2.params, result2.scale, result2.cov_params())
+
+    assert_allclose(qle1 - qle2, qldiff, rtol=1e-5, atol=1e-5)
+
+
+def test_qic_warnings():
+    fam = families.Gaussian()
+    y, x1, _, g = simple_qic_data(fam)
+    model = gee.GEE(y, x1, family=fam, groups=g)
+    result = model.fit()
+    with pytest.warns(UserWarning, match="QIC values obtained using"):
+        result.qic()
+
+
+# R 4.6.2, geepack 1.3.13, on the data of simple_qic_data:
+#   m <- geeglm(y ~ x, family=family, id=g, corstr="independence")
+#   sum(diag(solve(m$geese$vbeta.naiv) %*% m$geese$vbeta)) * m$geese$gamma
+# is the penalty of the QIC at scale 1 (QIC() reports it as CIC at the
+# estimated scale gamma): 0.24 (gaussian), 4/3 (binomial), 0.4 (poisson).
+@pytest.mark.parametrize(
+    "family, trace",
+    [(families.Gaussian, 0.24), (families.Binomial, 4 / 3), (families.Poisson, 0.4)],
+)
+def test_qic_penalty(family, trace):
+    y, x1, x2, g = simple_qic_data(family)
+    exog = np.column_stack((x2, x1))
+    model = gee.GEE(
+        y, exog, family=family(), groups=g, cov_struct=cov_struct.Independence()
+    )
+    result = model.fit()
+    ql, qic, _ = model.qic(result.params, 1.0, result.cov_params())
+    assert_allclose((qic + 2 * ql) / 2, trace, rtol=1e-6)
+
+
+@pytest.mark.parametrize("reg", [False, True])
+def test_quasipoisson(reg):
+
+    rs = np.random.RandomState(343)
+
+    n = 1000
+    x = rs.normal(size=(n, 3))
+    g = rs.gamma(1, 1, size=n)
+    y = rs.poisson(g)
+    grp = np.kron(np.arange(100), np.ones(n // 100))
+
+    model1 = gee.GEE(
+        y,
+        x,
+        family=families.Poisson(),
+        groups=grp,
+    )
+    model2 = gee.GEE(
+        y,
+        x,
+        family=families.Poisson(),
+        groups=grp,
+    )
+
+    if reg:
+        result1 = model1.fit_regularized(pen_wt=0.1)
+        result2 = model2.fit_regularized(pen_wt=0.1, scale="X2")
+    else:
+        result1 = model1.fit(cov_type="naive")
+        result2 = model2.fit(scale="X2", cov_type="naive")
+
+    # The parameter estimates are the same regardless of how
+    # the scale parameter is handled
+    assert_allclose(result1.params, result2.params)
+
+    if not reg:
+        # The robust covariance does not depend on the scale parameter,
+        # but the naive covariance does.
+        assert_allclose(
+            result2.cov_naive / result1.cov_naive,
+            result2.scale * np.ones_like(result2.cov_naive),
+        )
+
+
+def test_grid_ar():
+
+    rs = np.random.RandomState(243)
+
+    r = 0.5
+    m = 10
+    ng = 100
+    ii = np.arange(m)
+    cov = r ** np.abs(np.subtract.outer(ii, ii))
+    covr = np.linalg.cholesky(cov)
+
+    e = [np.dot(covr, rs.normal(size=m)) for k in range(ng)]
+    e = 2 * np.concatenate(e)
+
+    grps = [[k] * m for k in range(ng)]
+    grps = np.concatenate(grps)
+
+    x = rs.normal(size=(ng * m, 3))
+    y = np.dot(x, np.r_[1, -1, 0]) + e
+
+    model1 = gee.GEE(
+        y, x, groups=grps, cov_struct=cov_struct.Autoregressive(grid=False)
+    )
+    result1 = model1.fit()
+
+    model2 = gee.GEE(y, x, groups=grps, cov_struct=cov_struct.Autoregressive(grid=True))
+    result2 = model2.fit()
+
+    model3 = gee.GEE(
+        y, x, groups=grps, cov_struct=cov_struct.Stationary(max_lag=1, grid=False)
+    )
+    result3 = model3.fit()
+
+    assert_allclose(
+        result1.cov_struct.dep_params, result2.cov_struct.dep_params, rtol=0.05
+    )
+    assert_allclose(
+        result1.cov_struct.dep_params, result3.cov_struct.dep_params[1], rtol=0.05
+    )
+
+
+def test_unstructured_complete():
+
+    rs = np.random.RandomState(43)
+    ngrp = 400
+    cov = np.asarray([[1, 0.7, 0.2], [0.7, 1, 0.5], [0.2, 0.5, 1]])
+    covr = np.linalg.cholesky(cov)
+    e = rs.normal(size=(ngrp, 3))
+    e = np.dot(e, covr.T)
+    xmat = rs.normal(size=(3 * ngrp, 3))
+    par = np.r_[1, -2, 0.1]
+    ey = np.dot(xmat, par)
+    y = ey + e.ravel()
+    g = np.kron(np.arange(ngrp), np.ones(3))
+    t = np.kron(np.ones(ngrp), np.r_[0, 1, 2]).astype(int)
+
+    m = gee.GEE(y, xmat, time=t, cov_struct=cov_struct.Unstructured(), groups=g)
+    r = m.fit()
+
+    assert_allclose(r.params, par, 0.05, 0.5)
+    assert_allclose(m.cov_struct.dep_params, cov, 0.05, 0.5)
+
+
+def test_unstructured_incomplete():
+
+    rs = np.random.RandomState(43)
+    ngrp = 400
+    cov = np.asarray([[1, 0.7, 0.2], [0.7, 1, 0.5], [0.2, 0.5, 1]])
+    covr = np.linalg.cholesky(cov)
+    e = rs.normal(size=(ngrp, 3))
+    e = np.dot(e, covr.T)
+    xmat = rs.normal(size=(3 * ngrp, 3))
+    par = np.r_[1, -2, 0.1]
+    ey = np.dot(xmat, par)
+
+    yl, xl, tl, gl = [], [], [], []
+    for i in range(ngrp):
+
+        # Omit one observation from each group of 3
+        ix = [0, 1, 2]
+        ix.pop(i % 3)
+        ix = np.asarray(ix)
+        tl.append(ix)
+
+        yl.append(ey[3 * i + ix] + e[i, ix])
+        x = xmat[3 * i + ix, :]
+        xl.append(x)
+        gl.append(i * np.ones(2))
+
+    y = np.concatenate(yl)
+    x = np.concatenate(xl, axis=0)
+    t = np.concatenate(tl)
+    t = np.asarray(t, dtype=int)
+    g = np.concatenate(gl)
+
+    m = gee.GEE(y, x, time=t[:, None], cov_struct=cov_struct.Unstructured(), groups=g)
+    r = m.fit()
+
+    assert_allclose(r.params, par, 0.05, 0.5)
+    assert_allclose(m.cov_struct.dep_params, cov, 0.05, 0.5)
+
+
+def test_ar_covsolve():
+
+    rs = np.random.RandomState(123)
+
+    c = cov_struct.Autoregressive(grid=True)
+    c.dep_params = 0.4
+
+    for d in 1, 2, 4:
+        for q in 1, 4:
+
+            ii = np.arange(d)
+            mat = 0.4 ** np.abs(np.subtract.outer(ii, ii))
+            sd = rs.uniform(size=d)
+
+            if q == 1:
+                z = rs.normal(size=d)
+            else:
+                z = rs.normal(size=(d, q))
+
+            sm = np.diag(sd)
+            z1 = np.linalg.solve(sm, np.linalg.solve(mat, np.linalg.solve(sm, z)))
+            z2 = c.covariance_matrix_solve(
+                np.zeros_like(sd), np.zeros_like(sd), sd, [z]
+            )
+
+            assert_allclose(z1, z2[0], rtol=1e-5, atol=1e-5)
+
+
+def test_ex_covsolve():
+
+    rs = np.random.RandomState(123)
+
+    c = cov_struct.Exchangeable()
+    c.dep_params = 0.4
+
+    for d in 1, 2, 4:
+        for q in 1, 4:
+
+            mat = 0.4 * np.ones((d, d)) + 0.6 * np.eye(d)
+            sd = rs.uniform(size=d)
+
+            if q == 1:
+                z = rs.normal(size=d)
+            else:
+                z = rs.normal(size=(d, q))
+
+            sm = np.diag(sd)
+            z1 = np.linalg.solve(sm, np.linalg.solve(mat, np.linalg.solve(sm, z)))
+            z2 = c.covariance_matrix_solve(
+                np.zeros_like(sd), np.arange(d, dtype=int), sd, [z]
+            )
+
+            assert_allclose(z1, z2[0], rtol=1e-5, atol=1e-5)
+
+
+def test_gee_results_resid_split():
+    rs = np.random.RandomState(872341)
+    n_groups, n_per_group = 15, 6
+    n = n_groups * n_per_group
+    groups = np.repeat(np.arange(n_groups), n_per_group)
+    exog = np.column_stack([np.ones(n), rs.standard_normal(n)])
+    endog = exog @ [0.5, 1.0] + rs.standard_normal(n)
+
+    mod = gee.GEE(endog, exog, groups=groups,
+                  cov_struct=cov_struct.Independence())
+    res = mod.fit()
+
+    split = res.resid_split
+    assert len(split) == n_groups
+    for v, part in zip(mod.group_labels, split, strict=True):
+        assert_allclose(part, res.resid[mod.group_indices[v]])
+
+    centered_split = res.resid_centered_split
+    assert len(centered_split) == n_groups
+    for v, part in zip(mod.group_labels, centered_split, strict=True):
+        assert_allclose(part, res.centered_resid[mod.group_indices[v]])
+        assert_allclose(part.mean(), 0, atol=1e-10)
+
+
+def test_stationary_covsolve():
+
+    rs = np.random.RandomState(123)
+
+    c = cov_struct.Stationary(grid=True)
+    c.time = np.arange(10, dtype=int)
+
+    for d in 1, 2, 4:
+        for q in 1, 4:
+
+            c.dep_params = 2.0 ** (-np.arange(d))
+            c.max_lag = d - 1
+            mat, _ = c.covariance_matrix(np.zeros(d), np.arange(d, dtype=int))
+            sd = rs.uniform(size=d)
+
+            if q == 1:
+                z = rs.normal(size=d)
+            else:
+                z = rs.normal(size=(d, q))
+
+            sm = np.diag(sd)
+            z1 = np.linalg.solve(sm, np.linalg.solve(mat, np.linalg.solve(sm, z)))
+            z2 = c.covariance_matrix_solve(
+                np.zeros_like(sd), np.arange(d, dtype=int), sd, [z]
+            )
+
+            assert_allclose(z1, z2[0], rtol=1e-5, atol=1e-5)
+
+
+def test_autoregressive_covariance_matrix_and_summary():
+    rs = np.random.RandomState(20260821)
+    c = cov_struct.Autoregressive(grid=False)
+    c.dep_params = 0.6
+    d = 5
+    index = np.arange(d, dtype=int)
+
+    cmat, is_cor = c.covariance_matrix(np.zeros(d), index)
+    assert is_cor is True
+    expected = 0.6 ** np.abs(np.subtract.outer(index, index))
+    assert_allclose(cmat, expected)
+
+    # covariance_matrix agrees with the already-tested fast tridiagonal
+    # solve: applying the explicit matrix inverse must give the same
+    # answer as covariance_matrix_solve for the same (dep_params, stdev)
+    sd = rs.uniform(0.5, 2, d)
+    z = rs.normal(size=d)
+    scaled_cov = np.diag(sd) @ cmat @ np.diag(sd)
+    z1 = np.linalg.solve(scaled_cov, z)
+    z2 = c.covariance_matrix_solve(np.zeros(d), index, sd, [z])
+    assert_allclose(z1, z2[0], rtol=1e-8)
+
+    # dep_params == 0 special-cases to the identity
+    c0 = cov_struct.Autoregressive(grid=False)
+    c0.dep_params = 0
+    cmat0, _ = c0.covariance_matrix(np.zeros(d), index)
+    assert_allclose(cmat0, np.eye(d))
+
+    assert c.summary() == "Autoregressive(1) dependence parameter: 0.600\n"
+
+
+def test_independence_covariance_matrix_and_summary():
+    # Independence.covariance_matrix must reproduce the identity matrix
+    # regardless of the requested dimension, and summary() must describe
+    # the (fixed, parameter-free) independence assumption.
+    c = cov_struct.Independence()
+    for d in 1, 3, 5:
+        cmat, is_cor = c.covariance_matrix(np.zeros(d), 0)
+        assert is_cor is True
+        assert_allclose(cmat, np.eye(d))
+
+    assert (
+        c.summary() == "Observations within a cluster are modeled as being independent."
+    )
+
+
+def test_exchangeable_covariance_matrix_and_summary():
+    # Exchangeable.covariance_matrix with dependence parameter rho must
+    # reproduce the closed-form (1 - rho) * I + rho * J structure, and
+    # summary() must report the fitted rho.
+    c = cov_struct.Exchangeable()
+    c.dep_params = 0.4
+    d = 4
+
+    cmat, is_cor = c.covariance_matrix(np.zeros(d), 0)
+    assert is_cor is True
+    expected = (1 - 0.4) * np.eye(d) + 0.4 * np.ones((d, d))
+    assert_allclose(cmat, expected)
+
+    assert c.summary() == (
+        "The correlation between two observations in the same cluster is 0.400"
+    )
+
+
+def test_unstructured_summary():
+    # summary() must return (not merely print) a description that
+    # contains the actual fitted correlation values.
+    c = cov_struct.Unstructured()
+    c.dep_params = np.array([[1.0, 0.25], [0.25, 1.0]])
+
+    smry = c.summary()
+    assert isinstance(smry, str)
+    assert "Estimated covariance structure" in smry
+    assert "0.25" in smry
+
+
+def test_stationary_summary():
+    # summary() must return a DataFrame whose Lag/Cov columns reproduce
+    # the fitted per-lag dependence parameters exactly.
+    c = cov_struct.Stationary(max_lag=3, grid=True)
+    c.dep_params = np.array([1.0, 0.5, 0.25, 0.1])
+
+    smry = c.summary()
+    assert isinstance(smry, pd.DataFrame)
+    assert_allclose(smry["Lag"].values, [0, 1, 2, 3])
+    assert_allclose(smry["Cov"].values, c.dep_params)
+
+
+def test_global_odds_ratio_summary():
+    # summary() must report the fitted global odds ratio value.
+    c = cov_struct.GlobalOddsRatio("ordinal")
+    c.dep_params = 2.5
+    assert c.summary() == "Global odds ratio: 2.500\n"
+
+
+@pytest.mark.parametrize("rho", [0.25, 0.3, 0.625, 0.8, 0.9, 0.99])
+@pytest.mark.parametrize("spacing", [0.5, 1, 2.5])
+def test_autoregressive_bracketing(rho, spacing):
+    # Symmetric pairs keep the fitted intercept at zero. Each pair contributes
+    # a constant times (rho**spacing - a**spacing)**2, minimized at a=rho.
+    ratio = rho**spacing
+    endog = np.array([1.0, ratio, -1.0, -ratio])
+    ar = cov_struct.Autoregressive(grid=False)
+    model = gee.GEE(
+        endog,
+        np.ones((4, 1)),
+        groups=np.repeat([0, 1], 2),
+        time=np.tile([0, spacing], 2),
+        cov_struct=ar,
+        family=families.Gaussian(),
+    )
+    result = model.fit(scale=1.0)
+    assert_allclose(result.params, [0], atol=1e-12)
+    assert_allclose(ar.dep_params, rho, rtol=1e-7, atol=1e-8)
+
+
+@pytest.mark.parametrize("rho", [0, -0.2])
+def test_autoregressive_zero_boundary(rho):
+    # Fit the mean under independence, then test the public covariance update.
+    # For a non-positive target ratio the constrained minimum is at zero.
+    ar = cov_struct.Autoregressive(grid=False)
+    model = gee.GEE(
+        [1.0, rho, -1.0, -rho],
+        np.ones((4, 1)),
+        groups=np.repeat([0, 1], 2),
+        cov_struct=ar,
+        update_dep=False,
+    )
+    result = model.fit(scale=1.0)
+    ar.update(result.params)
+    assert ar.dep_params == 0
+    assert isinstance(ar.dep_params, float)
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.5])
+def test_autoregressive_no_right_bracket(ratio):
+    # A minimum at one, or above it, still has no interior right bracket. This
+    # pins the current behavior, which raises instead of using the boundary.
+    ar = cov_struct.Autoregressive(grid=False)
+    model = gee.GEE(
+        [1.0, ratio, -1.0, -ratio],
+        np.ones((4, 1)),
+        groups=np.repeat([0, 1], 2),
+        cov_struct=ar,
+    )
+    with pytest.raises(ValueError, match="unable to find right bracket"):
+        model.fit(scale=1.0)
+
+
+def test_autoregressive_equal_objective():
+    # With a perfect fit all residuals are zero, so the objective is flat and
+    # there is no interior minimum.
+    ar = cov_struct.Autoregressive(grid=False)
+    model = gee.GEE(
+        [1.0, 2.0, 3.0, 5.0],
+        np.eye(4),
+        groups=np.repeat([0, 1], 2),
+        cov_struct=ar,
+        update_dep=False,
+    )
+    result = model.fit(scale=1.0, start_params=[1.0, 2.0, 3.0, 5.0])
+    ar.update(result.params)
+    assert ar.dep_params == 0.0
+
+
+def _small_cluster_data():
+    rng = np.random.default_rng(5243)
+    n_groups, m = 12, 4
+    groups = np.repeat(np.arange(n_groups), m)
+    exog = np.column_stack((np.ones(n_groups * m), rng.standard_normal((48, 2))))
+    endog = exog @ [1.0, 0.5, -0.3] + np.repeat(rng.standard_normal(n_groups), m)
+    endog += rng.standard_normal(n_groups * m)
+    return endog, exog, groups
+
+
+@pytest.mark.parametrize("use_t", [False, True])
+def test_use_t(use_t):
+    # GH 8610
+    endog, exog, groups = _small_cluster_data()
+
+    def fit(**kwds):
+        cs = cov_struct.Exchangeable()
+        return gee.GEE(endog, exog, groups, cov_struct=cs).fit(**kwds)
+
+    res = fit(use_t=use_t)
+
+    assert res.use_t is use_t
+    assert_equal(res.df_resid_inference, 12 - 3)
+    assert_allclose(res.bse, fit().bse, rtol=1e-12)
+
+    if use_t:
+        dist = stats.t(res.df_resid_inference)
+    else:
+        dist = stats.norm
+    assert_allclose(res.pvalues, 2 * dist.sf(np.abs(res.tvalues)), rtol=1e-10)
+    q = dist.ppf(0.975)
+    ci = np.column_stack((res.params - q * res.bse, res.params + q * res.bse))
+    assert_allclose(res.conf_int(), ci, rtol=1e-10)
+    assert_allclose(res.t_test(np.eye(3)).pvalue, res.pvalues, rtol=1e-10)
+    assert ("P>|t|" in str(res.summary())) is use_t
+
+
+def test_use_t_df_constraint():
+    # GH 8610
+    endog, exog, groups = _small_cluster_data()
+    constraint = (np.array([[0.0, 1.0, 1.0]]), np.zeros(1))
+    res = gee.GEE(endog, exog, groups, constraint=constraint).fit(use_t=True)
+    assert_equal(res.df_resid_inference, 12 - 2)
+
+
+@pytest.mark.parametrize("n_groups", [2, 3])
+def test_use_t_too_few_groups(n_groups):
+    # GH 8610, df_resid_inference would be <= 0
+    endog, exog, groups = _small_cluster_data()
+    keep = groups < n_groups
+    mod = gee.GEE(endog[keep], exog[keep], groups[keep])
+    with pytest.raises(ValueError, match="more groups"):
+        mod.fit(use_t=True)
+    mod.fit()
+
+    keep = groups < 4
+    res = gee.GEE(endog[keep], exog[keep], groups[keep]).fit(use_t=True)
+    assert_equal(res.df_resid_inference, 1)
+
+
+@pytest.mark.parametrize("model_class", [gee.OrdinalGEE, gee.NominalGEE])
+def test_use_t_multicategory(model_class):
+    # GH 8610
+    endog, exog, groups = _small_cluster_data()
+    endog = np.digitize(endog, [0.5, 1.5])
+    if model_class is gee.OrdinalGEE:
+        exog = exog[:, 1:]
+    res = model_class(endog, exog, groups).fit(use_t=True)
+
+    assert res.use_t
+    assert_equal(res.df_resid_inference, 12 - len(res.params))
+    pvalues = 2 * stats.t.sf(np.abs(res.tvalues), res.df_resid_inference)
+    assert_allclose(res.pvalues, pvalues, rtol=1e-10)
+
+
+def test_kauermann_carroll_constraint():
+    # GH 1183, the KC covariance must be projected onto the constraint
+    endog, exog, groups = _small_cluster_data()
+    lhs = np.array([[0.0, 1.0, 1.0]])
+    mod = gee.GEE(endog, exog, groups, constraint=(lhs, np.zeros(1)))
+    res = mod.fit(cov_type="kauermann_carroll", use_t=True)
+
+    assert_allclose(res.params @ lhs.T, 0, atol=1e-10)
+    cov = res.cov_robust_kc
+    assert_equal(cov.shape, (3, 3))
+    assert_allclose(lhs @ cov @ lhs.T, 0, atol=1e-12)
+    assert_allclose(res.bse, np.sqrt(np.diag(cov)), rtol=1e-12)
+
+
+def _small_sample_ref():
+    path = Path(__file__).parent / "results"
+    data = pd.read_csv(path / "gee_small_sample.csv")
+    ref = pd.read_csv(path / "gee_small_sample_geesmv.csv")
+    return data, ref
+
+
+_FAMILIES = {
+    "gaussian": ("y_gauss", families.Gaussian),
+    "poisson": ("y_pois", families.Poisson),
+    "binomial": ("y_bin", families.Binomial),
+}
+
+
+@pytest.mark.parametrize("row", range(4))
+def test_small_sample_cov_geesmv(row):
+    # GH 1183, reference values from R geesmv, see gee_small_sample.R
+    data, ref = _small_sample_ref()
+    ref = ref.iloc[row]
+    yname, family = _FAMILIES[ref["family"]]
+    cov_type = {"kc": "kauermann_carroll", "md": "bias_reduced"}[ref["method"]]
+    exog = tools.add_constant(data[["x1", "x2"]].to_numpy())
+    mod = gee.GEE(data[yname], exog, data["id"], family=family())
+    res = mod.fit(cov_type=cov_type)
+    var = ref[["var0", "var1", "var2"]].to_numpy(float)
+    assert_allclose(np.diag(res.cov_params()), var, rtol=1e-7)
+    assert_allclose(res.standard_errors(cov_type), np.sqrt(var), rtol=1e-7)
+
+
+@pytest.mark.parametrize(
+    "fam, cs",
+    [
+        ("poisson", cov_struct.Independence),
+        ("binomial", cov_struct.Independence),
+        ("gaussian", cov_struct.Exchangeable),
+    ],
+)
+def test_kauermann_carroll_root(fam, cs):
+    # GH 1183, I - H is not symmetric here, compare to the principal root
+    from scipy.linalg import sqrtm
+
+    data, _ = _small_sample_ref()
+    yname, family = _FAMILIES[fam]
+    exog = tools.add_constant(data[["x1", "x2"]].to_numpy())
+    mod = gee.GEE(data[yname], exog, data["id"], family=family(), cov_struct=cs())
+    res = mod.fit(cov_type="kauermann_carroll")
+
+    dmats, vmats, resids = [], [], []
+    for i in range(mod.num_group):
+        mu, lpr = mod.cached_means[i]
+        sd = np.sqrt(mod.family.variance(mu))
+        cmat, _ = mod.cov_struct.covariance_matrix(mu, i)
+        dmats.append(mod.mean_deriv(mod.exog_li[i], lpr))
+        vmats.append(np.outer(sd, sd) * cmat)
+        resids.append(mod.endog_li[i] - mu)
+    bread = np.linalg.inv(
+        sum(d.T @ np.linalg.solve(v, d) for d, v in zip(dmats, vmats, strict=True))
+    )
+    meat = 0
+    for d, v, r in zip(dmats, vmats, resids, strict=True):
+        hmat = d @ bread @ d.T @ np.linalg.inv(v)
+        root = np.real(sqrtm(np.linalg.inv(np.eye(len(r)) - hmat)))
+        u = d.T @ np.linalg.solve(v, root @ r)
+        meat = meat + np.outer(u, u)
+    assert_allclose(res.cov_robust_kc, bread @ meat @ bread, rtol=1e-8)
+
+
+@pytest.mark.parametrize("model_class", [gee.GEE, gee.OrdinalGEE, gee.NominalGEE])
+@pytest.mark.parametrize(
+    "cov_type", ["Robust", "NAIVE", "Bias_Reduced", "Kauermann_Carroll"]
+)
+def test_cov_type_case_insensitive(model_class, cov_type):
+    endog, exog, groups = _small_cluster_data()
+    if model_class is not gee.GEE:
+        endog = np.digitize(endog, [0.5, 1.5])
+    if model_class is gee.OrdinalGEE:
+        exog = exog[:, 1:]
+    mod = model_class(endog, exog, groups)
+    res = mod.fit(cov_type=cov_type)
+    res_lower = mod.fit(cov_type=cov_type.lower())
+    assert_equal(res.cov_type, cov_type.lower())
+    assert_allclose(res.bse, res_lower.bse, rtol=1e-12)
+
+
+def test_gee_results_regularized_deprecated():
+    # regularized is not used, the results are the same without it
+    endog, exog, groups = _small_cluster_data()
+    mod = gee.GEE(endog, exog, groups)
+    res = mod.fit()
+    args = (mod, res.params, res.normalized_cov_params, res.scale)
+    kwargs = {"attr_kwds": {"cov_robust": res.cov_robust}}
+    with pytest.warns(FutureWarning, match="regularized is not used"):
+        res_reg = gee.GEEResults(*args, regularized=True, **kwargs)
+    res_new = gee.GEEResults(*args, **kwargs)
+    assert_allclose(res_reg.bse, res.bse, rtol=1e-12)
+    assert_allclose(res_new.bse, res.bse, rtol=1e-12)
+
+    # fit_regularized does not pass it
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        mod.fit_regularized(0.01)
+
+
+def test_cov_type_case_weights_naive():
+    endog, exog, groups = _small_cluster_data()
+    mod = gee.GEE(endog, exog, groups, weights=np.ones(len(endog)))
+    with pytest.raises(ValueError, match="may not be naive"):
+        mod.fit(cov_type="Naive")
+
+
+@pytest.mark.parametrize("cov_type", ["bias_reduced", "kauermann_carroll"])
+def test_constraint_small_sample_cov_fails(cov_type, monkeypatch):
+    # The expansion fails only for the small-sample covariance. That call is
+    # found by its argument (the matrix returned by _bc_covmat), not by its
+    # position among the calls of fit.
+    endog, exog, groups = _small_cluster_data()
+    constraint = (np.array([[0.0, 1.0, 1.0]]), np.zeros(1))
+    mod = gee.GEE(endog, exog, groups, constraint=constraint)
+    handle = mod._handle_constraint
+    bc_covmat = mod._bc_covmat
+    small_sample_covs = []
+
+    def record_small_sample_cov(*args, **kwargs):
+        cov = bc_covmat(*args, **kwargs)
+        small_sample_covs.append(cov)
+        return cov
+
+    def fail_small_sample_cov(mean_params, bcov):
+        if any(bcov is cov for cov in small_sample_covs):
+            return None, None
+        return handle(mean_params, bcov)
+
+    monkeypatch.setattr(mod, "_bc_covmat", record_small_sample_cov)
+    monkeypatch.setattr(mod, "_handle_constraint", fail_small_sample_cov)
+    with pytest.warns(ConvergenceWarning, match="constrained GEE"):
+        assert mod.fit(cov_type=cov_type) is None
+    # the failing call was reached
+    assert len(small_sample_covs) == 1
+
+
+@pytest.mark.parametrize("cov_type", ["bias_reduced", "kauermann_carroll"])
+@pytest.mark.parametrize("family", [families.Gaussian, families.Poisson])
+def test_small_sample_cov_leverage_one(family, cov_type):
+    # a single observation with its own dummy has leverage 1; the labels are
+    # strings, so that the message cannot show the position of the group
+    rng = np.random.default_rng(1)
+    labels = np.array([f"site_{c}" for c in "abcdefghijk"])
+    groups = np.concatenate((np.repeat(labels[:10], 4), labels[10:]))
+    n = len(groups)
+    exog = np.column_stack((np.ones(n), rng.standard_normal(n), groups == "site_k"))
+    endog = rng.poisson(2, n).astype(float)
+    mod = gee.GEE(endog, exog, groups, family=family())
+    match = f'Group site_k has leverage 1.*cov_type="{cov_type}"'
+    with pytest.raises(ValueError, match=match):
+        mod.fit(cov_type=cov_type)
+    mod.fit()
+
+
+def _full_leverage(res, exog, groups):
+    # Largest eigenvalue of the full leverage matrix D_i B^{-1} D_i' V_i^{-1}
+    # of each group, for a Gaussian family and an exchangeable correlation
+    # (D_i = X_i, V_i = R_i up to a scale that cancels), in plain numpy.
+    rho = res.cov_struct.dep_params
+    blocks = {}
+    for g in np.unique(groups):
+        m = np.sum(groups == g)
+        blocks[g] = (1 - rho) * np.eye(m) + rho * np.ones((m, m))
+    bmat = sum(
+        exog[groups == g].T @ np.linalg.solve(r, exog[groups == g])
+        for g, r in blocks.items()
+    )
+    lev = []
+    for g, r in blocks.items():
+        x = exog[groups == g]
+        hmat = x @ np.linalg.solve(bmat, x.T) @ np.linalg.inv(r)
+        lev.append(np.linalg.eigvals(hmat).real.max())
+    return np.array(lev)
+
+
+@pytest.mark.parametrize("cov_type", ["bias_reduced", "kauermann_carroll"])
+@pytest.mark.parametrize(
+    "jitter, raises",
+    [(0.0, True), (1e-5, True), (1e-4, False)],
+    ids=["exact", "within_1e-8", "outside_1e-8"],
+)
+def test_small_sample_cov_leverage_exchangeable(jitter, raises, cov_type):
+    # The leverages are the eigenvalues of the full leverage matrix of each
+    # group. A single observation with a dummy that is 1 there and `jitter`
+    # times noise elsewhere has a leverage 1 - O(jitter**2), and leverages
+    # within 1e-8 of 1 count as 1.
+    rng = np.random.default_rng(1)
+    groups = np.r_[np.repeat(np.arange(10), 4), 10]
+    n = len(groups)
+    dummy = (groups == 10) + jitter * rng.standard_normal(n) * (groups != 10)
+    exog = np.column_stack((np.ones(n), rng.standard_normal(n), dummy))
+    endog = rng.standard_normal(n)
+    mod = gee.GEE(endog, exog, groups, cov_struct=cov_struct.Exchangeable())
+    lev = _full_leverage(mod.fit(), exog, groups)
+    assert lev[:10].max() < 0.5
+    assert bool(1 - lev[10] < 1e-8) is raises
+    if raises:
+        with pytest.raises(ValueError, match="Group 10 has leverage 1"):
+            mod.fit(cov_type=cov_type)
+    else:
+        assert np.all(np.isfinite(mod.fit(cov_type=cov_type).bse))
+
+
+@pytest.mark.parametrize("cov_type", ["bias_reduced", "kauermann_carroll"])
+def test_small_sample_cov_naive_not_finite(cov_type):
+    # An observation with y = 0 and its own dummy in a Poisson model drives
+    # the estimate of the dummy to -inf and the covariance to NaN.
+    rng = np.random.default_rng(3)
+    groups = np.repeat(np.arange(11), 4)
+    n = len(groups)
+    dummy = np.zeros(n)
+    dummy[-1] = 1.0
+    exog = np.column_stack((np.ones(n), rng.standard_normal(n), dummy))
+    endog = rng.poisson(2, n) + 1.0
+    endog[-1] = 0.0
+    mod = gee.GEE(
+        endog,
+        exog,
+        groups,
+        family=families.Poisson(),
+        cov_struct=cov_struct.Exchangeable(),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        assert not np.isfinite(mod.fit().cov_naive).all()
+        match = f'not finite.*cov_type="{cov_type}"'
+        with pytest.raises(ValueError, match=match):
+            mod.fit(cov_type=cov_type)
+
+
+def _margeff_model(model_class, use_t=False):
+    endog, exog, groups = _small_cluster_data()
+    if model_class is gee.OrdinalGEE:
+        endog = np.digitize(endog, [0.5, 1.5])
+        mod = gee.OrdinalGEE(endog, exog[:, 1:], groups)
+    else:
+        mod = gee.GEE(1.0 * (endog > 1), exog, groups, family=families.Binomial())
+    return mod.fit(use_t=use_t)
+
+
+@pytest.mark.parametrize("model_class", [gee.GEE, gee.OrdinalGEE])
+def test_margeff_summary(model_class):
+    marg = _margeff_model(model_class).get_margeff()
+    smry = str(marg.summary(alpha=0.1))
+    assert "[0.05" in smry
+    assert "0.95]" in smry
+
+
+@pytest.mark.parametrize("use_t", [False, True])
+@pytest.mark.parametrize("model_class", [gee.GEE, gee.OrdinalGEE])
+def test_margeff_use_t(model_class, use_t):
+    res = _margeff_model(model_class, use_t=use_t)
+    marg = res.get_margeff()
+
+    dist = stats.t(res.df_resid_inference) if use_t else stats.norm
+    assert_allclose(marg.pvalues, 2 * dist.sf(np.abs(marg.tvalues)), rtol=1e-12)
+    q = dist.ppf(0.975)
+    ci = marg.conf_int()
+    assert_allclose(ci[:, 0], marg.margeff - q * marg.margeff_se, rtol=1e-12)
+    assert_allclose(ci[:, 1], marg.margeff + q * marg.margeff_se, rtol=1e-12)
+    assert ("P>|t|" in str(marg.summary())) is use_t
+    assert ("t" in marg.summary_frame().columns) is use_t
+
+
+_FG_MBN_FAMILIES = ["y_gauss", "y_pois", "y_bin"]
+_FG_MBN_CORSTR = ["independence", "exchangeable"]
+_MBN_CASES = list(
+    itertools.product(["equal", "equal8"], _FG_MBN_FAMILIES, _FG_MBN_CORSTR)
+)
+# "hilev" has a cluster with a leverage of 0.985, above the bound b = 0.75
+_FG_CASES = [
+    *itertools.product(
+        ["equal", "equal8", "unequal"], _FG_MBN_FAMILIES, _FG_MBN_CORSTR
+    ),
+    ("hilev", "y_gauss", "exchangeable"),
+]
+
+
+@pytest.fixture(scope="module")
+def fg_mbn_ref():
+    path = Path(__file__).parent / "results"
+    ref = pd.read_csv(path / "gee_fg_mbn_ref.csv")
+    sim = pd.read_csv(path / "gee_fg_mbn.csv")
+    data = {
+        "equal": sim[sim["id"] <= 12],
+        "equal8": sim[sim["id"] <= 8],
+        "hilev": sim[sim["id"] > 100],
+        "unequal": pd.read_csv(path / "gee_small_sample.csv"),
+    }
+    return ref, data
+
+
+def _fg_mbn_case(fg_mbn_ref, method, data_name, endog, corstr):
+    ref, data = fg_mbn_ref
+    row = ref[
+        (ref["method"] == method)
+        & (ref["data"] == data_name)
+        & (ref["endog"] == endog)
+        & (ref["corstr"] == corstr)
+    ]
+    assert len(row) == 1
+    return data[data_name], row.iloc[0]
+
+
+def _fg_mbn_fit(data, endog, corstr, cov_type):
+    family = {
+        "y_gauss": families.Gaussian,
+        "y_pois": families.Poisson,
+        "y_bin": families.Binomial,
+    }[endog]
+    cs = {
+        "independence": cov_struct.Independence,
+        "exchangeable": cov_struct.Exchangeable,
+    }[corstr]
+    exog = tools.add_constant(data[["x1", "x2"]].to_numpy())
+    mod = gee.GEE(data[endog], exog, data["id"], family=family(), cov_struct=cs())
+    return mod.fit(cov_type=cov_type, ctol=1e-12, maxiter=200)
+
+
+@pytest.mark.parametrize(
+    "data_name, endog, corstr", _FG_CASES, ids=["-".join(c) for c in _FG_CASES]
+)
+def test_fay_graubard_saws(fg_mbn_ref, data_name, endog, corstr):
+    # reference values from R saws, see gee_fg_mbn.R
+    data, ref = _fg_mbn_case(fg_mbn_ref, "fg_saws", data_name, endog, corstr)
+    res = _fg_mbn_fit(data, endog, corstr, "fay_graubard")
+    cov = ref[[f"v{i}" for i in range(9)]].to_numpy(float).reshape(3, 3)
+    assert_equal(res.cov_type, "fay_graubard")
+    assert_allclose(res.cov_params(), cov, rtol=1e-9, atol=1e-12)
+    assert_allclose(res.standard_errors("fay_graubard"), np.sqrt(np.diag(cov)))
+    assert res.cov_params_default is res.cov_robust_fg
+
+
+def test_fay_graubard_weights():
+    # direct computation with each group's weighted score and information
+    endog, exog, groups = _small_cluster_data()
+    weights = np.repeat(np.linspace(0.5, 2, 12), 4)
+    mod = gee.GEE(endog, exog, groups, weights=weights)
+    res = mod.fit(cov_type="fay_graubard")
+
+    resid = endog - exog @ res.params
+    omega = [
+        exog[groups == g].T @ (weights[groups == g, None] * exog[groups == g])
+        for g in range(12)
+    ]
+    omegai = np.linalg.inv(sum(omega))
+    meat = meat_fg = 0
+    for g in range(12):
+        ix = groups == g
+        score = exog[ix].T @ (weights[ix] * resid[ix])
+        meat = meat + np.outer(score, score)
+        score = score / np.sqrt(1 - np.minimum(0.75, np.diag(omega[g] @ omegai)))
+        meat_fg = meat_fg + np.outer(score, score)
+    # the same convention as the robust covariance
+    assert_allclose(res.cov_robust, omegai @ meat @ omegai, rtol=1e-10)
+    assert_allclose(res.cov_robust_fg, omegai @ meat_fg @ omegai, rtol=1e-10)
+
+
+def test_fay_graubard_constraint():
+    endog, exog, groups = _small_cluster_data()
+    lhs = np.array([[0.0, 1.0, 1.0]])
+    mod = gee.GEE(endog, exog, groups, constraint=(lhs, np.zeros(1)))
+    res = mod.fit(cov_type="fay_graubard")
+    assert_equal(res.cov_robust_fg.shape, (3, 3))
+    assert_allclose(lhs @ res.cov_robust_fg @ lhs.T, 0, atol=1e-12)
+    assert_allclose(res.bse, np.sqrt(np.diag(res.cov_robust_fg)), rtol=1e-12)
+
+
+def test_fay_graubard_not_available():
+    endog, exog, groups = _small_cluster_data()
+    res = gee.GEE(endog, exog, groups).fit()
+    with pytest.raises(ValueError, match="fay_graubard"):
+        res.standard_errors("fay_graubard")
+
+
+@pytest.mark.skipif(
+    PYTHON_IMPL_WASM,
+    reason="np.linalg.inv does not raise for a singular matrix on WASM",
+)
+@pytest.mark.parametrize("cov_type", ["fay_graubard", "morel_bokossa_neerchal"])
+def test_fg_mbn_rank_deficient(cov_type):
+    # a duplicated column: like the robust covariance, the covariance
+    # uses the pseudoinverse of the information matrix
+    endog, exog, groups = _small_cluster_data()
+    exog = np.column_stack((exog, exog[:, 1]))
+    with pytest.warns(SingularMatrixWarning, match="rank-deficient"):
+        res = gee.GEE(endog, exog, groups).fit(cov_type=cov_type)
+
+    # direct computation for the Gaussian family and independence
+    n_groups, k_params = 12, exog.shape[1]
+    resid = endog - exog @ res.params
+    omega = [exog[groups == g].T @ exog[groups == g] for g in range(n_groups)]
+    omegai = np.linalg.pinv(sum(omega))
+    scores = [exog[groups == g].T @ resid[groups == g] for g in range(n_groups)]
+    if cov_type == "fay_graubard":
+        scores = [
+            s / np.sqrt(1 - np.minimum(0.75, np.diag(o @ omegai)))
+            for s, o in zip(scores, omega, strict=True)
+        ]
+        expected = omegai @ sum(np.outer(s, s) for s in scores) @ omegai
+    else:
+        # the scale of a Gaussian fit divides by the degrees of freedom of
+        # the rank of exog, see test_df_resid_rank_deficient
+        nobs = len(endog)
+        df_resid = nobs - np.linalg.matrix_rank(exog)
+        scale = np.sum(resid**2) / df_resid
+        meat = sum(np.outer(s, s) for s in scores)
+        c = (nobs - 1) / (nobs - k_params) * n_groups / (n_groups - 1)
+        delta = k_params / (n_groups - k_params)
+        xi = max(1.0, np.trace(omegai @ meat) / (k_params * scale))
+        expected = c * omegai @ meat @ omegai + delta * xi * scale * omegai
+    assert_allclose(res.cov_params(), expected, rtol=1e-8, atol=1e-12)
+    assert np.isfinite(res.bse).all()
+    assert_allclose(res.bse, np.sqrt(np.diag(expected)), rtol=1e-8)
+
+
+def test_fay_graubard_bound():
+    # x2 is nonzero only in group 0, so the share of group 0 is 1 for it and
+    # the bound b = 0.75 applies
+    endog, exog, groups = _small_cluster_data()
+    exog = exog.copy()
+    exog[groups != 0, 2] = 0
+    res = gee.GEE(endog, exog, groups).fit(cov_type="fay_graubard")
+
+    resid = endog - exog @ res.params
+    omega = [exog[groups == g].T @ exog[groups == g] for g in range(12)]
+    omegai = np.linalg.inv(sum(omega))
+    share = np.diag(omega[0] @ omegai)
+    assert share.max() > 0.75
+    meat = 0
+    for g in range(12):
+        ix = groups == g
+        score = exog[ix].T @ resid[ix]
+        score = score / np.sqrt(1 - np.minimum(0.75, np.diag(omega[g] @ omegai)))
+        meat = meat + np.outer(score, score)
+    assert np.isfinite(res.cov_robust_fg).all()
+    assert_allclose(res.cov_robust_fg, omegai @ meat @ omegai, rtol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "data_name, endog, corstr", _MBN_CASES, ids=["-".join(c) for c in _MBN_CASES]
+)
+def test_morel_bokossa_neerchal_geesmv(fg_mbn_ref, data_name, endog, corstr):
+    # reference variances from R geesmv, see gee_fg_mbn.R
+    data, ref = _fg_mbn_case(fg_mbn_ref, "mbn_geesmv", data_name, endog, corstr)
+    res = _fg_mbn_fit(data, endog, corstr, "morel_bokossa_neerchal")
+    var = ref[["v0", "v1", "v2"]].to_numpy(float)
+    assert_equal(res.cov_type, "morel_bokossa_neerchal")
+    assert_allclose(np.diag(res.cov_params()), var, rtol=1e-9)
+    assert_allclose(res.standard_errors("morel_bokossa_neerchal"), np.sqrt(var))
+    assert res.cov_params_default is res.cov_robust_mbn
+
+
+def test_morel_bokossa_neerchal_constraint():
+    endog, exog, groups = _small_cluster_data()
+    lhs = np.array([[0.0, 1.0, 1.0]])
+    mod = gee.GEE(endog, exog, groups, constraint=(lhs, np.zeros(1)))
+    res = mod.fit(cov_type="morel_bokossa_neerchal")
+    assert_equal(res.cov_robust_mbn.shape, (3, 3))
+    assert_allclose(lhs @ res.cov_robust_mbn @ lhs.T, 0, atol=1e-12)
+
+
+def test_morel_bokossa_neerchal_one_group():
+    # the constant c has the factor n_groups / (n_groups - 1)
+    endog, exog, _ = _small_cluster_data()
+    mod = gee.GEE(endog, exog, np.zeros(len(endog)))
+    with pytest.raises(ValueError, match="requires more than one group"):
+        mod.fit(cov_type="morel_bokossa_neerchal")
+
+
+def test_morel_bokossa_neerchal_nobs_equals_params():
+    # the constant c has the factor (nobs - 1) / (nobs - k_params); the start
+    # parameters keep the fit itself free of warnings
+    rng = np.random.default_rng(4182)
+    exog = np.column_stack((np.ones(3), rng.standard_normal((3, 2))))
+    endog = np.array([1.0, 3.0, 2.0])
+    mod = gee.GEE(endog, exog, [0, 0, 1], family=families.Poisson())
+    with pytest.raises(ValueError, match="more observations than parameters"):
+        mod.fit(cov_type="morel_bokossa_neerchal", start_params=np.zeros(3))
+
+
+def test_morel_bokossa_neerchal_not_available():
+    endog, exog, groups = _small_cluster_data()
+    res = gee.GEE(endog, exog, groups).fit()
+    with pytest.raises(ValueError, match="morel_bokossa_neerchal"):
+        res.standard_errors("morel_bokossa_neerchal")
+
+
+@pytest.mark.parametrize(
+    "scale",
+    [2, np.int64(2), np.float32(2.0), np.array(2.0)],
+    ids=["int", "int64", "float32", "0-d array"],
+)
+def test_gee_fixed_scale_numeric_types(scale):
+    # Only a Python float was used as a fixed scale; any other number was
+    # ignored and the scale estimated from the residuals
+    rng = np.random.default_rng(20261126)
+    exog = tools.add_constant(rng.standard_normal((200, 2)))
+    endog = exog @ [1.0, 0.5, -0.5] + rng.standard_normal(200)
+    groups = np.repeat(np.arange(40), 5)
+    expected = gee.GEE(endog, exog, groups).fit(scale=2.0)
+    res = gee.GEE(endog, exog, groups).fit(scale=scale)
+    assert res.scale == 2.0
+    assert_allclose(res.params, expected.params, rtol=1e-12)
+    assert_allclose(res.bse, expected.bse, rtol=1e-12)
+    estimated = gee.GEE(endog, exog, groups).fit()
+    assert abs(estimated.scale - 2.0) > 0.5
