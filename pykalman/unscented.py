@@ -14,7 +14,12 @@ import numpy as np
 from numpy import ma
 from scipy import linalg
 
-from .standard import _arg_or_default, _determine_dimensionality, _last_dims
+from .standard import (
+    _arg_or_default,
+    _determine_dimensionality,
+    _last_dims,
+    _parse_observations,
+)
 from .utils import (
     array1d,
     array2d,
@@ -732,10 +737,7 @@ class UnscentedMixin:
 
     def _parse_observations(self, obs):
         """Safely convert observations to their expected format."""
-        obs = ma.atleast_2d(obs)
-        if obs.shape[0] == 1 and obs.shape[1] > 1:
-            obs = obs.T
-        return obs
+        return _parse_observations(obs, self.n_dim_obs)
 
     def _converters(self):
         return {

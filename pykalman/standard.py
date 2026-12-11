@@ -120,6 +120,49 @@ def _last_dims(X, t, ndims=2):
         )
 
 
+def _parse_observations(obs, n_dim_obs):
+    """Convert observations to the canonical ``[n_timesteps, n_dim_obs]`` form.
+
+    A one-dimensional input represents a univariate time series, except when
+    the model is multivariate and the input length equals ``n_dim_obs``; then
+    it is a single observation.  A two-dimensional input is normally
+    interpreted as ``[n_timesteps, n_dim_obs]``; the legacy row-vector form
+    ``[1, n_timesteps]`` is still accepted for univariate models.  This keeps a
+    single multivariate observation, e.g. ``[[1.0, 2.0]]``, from being
+    mistaken for two univariate observations.
+    """
+    original_shape = np.shape(obs)
+    obs = np.ma.asarray(obs)
+
+    if obs.ndim == 0:
+        obs = obs.reshape(1, 1)
+    elif obs.ndim == 1:
+        if n_dim_obs == 1:
+            obs = obs.reshape(-1, 1)
+        elif obs.size == n_dim_obs:
+            obs = obs.reshape(1, -1)
+        else:
+            obs = obs.reshape(-1, 1)
+    elif obs.ndim == 2:
+        if obs.shape[1] != n_dim_obs and n_dim_obs == 1 and obs.shape[0] == 1:
+            obs = obs.T
+    else:
+        raise ValueError(
+            "Observations must be a one-dimensional sequence or a "
+            "two-dimensional [n_timesteps, n_dim_obs] array; got shape %s"
+            % (original_shape,)
+        )
+
+    if obs.shape[1] != n_dim_obs:
+        raise ValueError(
+            "Observations are not consistent with the model: expected "
+            "n_dim_obs=%d, got %d value(s) per time step (input shape %s)"
+            % (n_dim_obs, obs.shape[1], original_shape)
+        )
+
+    return obs
+
+
 def _loglikelihoods(
     observation_matrices,
     observation_offsets,
@@ -1642,7 +1685,4 @@ class KalmanFilter:
 
     def _parse_observations(self, obs):
         """Safely convert observations to their expected format."""
-        obs = np.ma.atleast_2d(obs)
-        if obs.shape[0] == 1 and obs.shape[1] > 1:
-            obs = obs.T
-        return obs
+        return _parse_observations(obs, self.n_dim_obs)
