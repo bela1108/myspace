@@ -566,35 +566,58 @@ class Array:
         self.to_file(f)
 
     @classmethod
-    def from_file(cls, dtype: str | Dtype, source: str | pathlib.Path | BinaryIO | None = None, /, n: int | None = None) -> Array:
+    def from_file(cls, dtype: str | Dtype, source: str | pathlib.Path | BinaryIO | None = None, /, n: int | None = None,
+                  *, chunk_size: int | None = None, stream: bool = False, **kwargs: Any) -> Array:
         """Create a new Array with items read from a file path or binary file object.
 
         If a file object is given the items are read from its current file position.
         If n is given then exactly n items are read, and an EOFError is raised if
         not enough data is available. Otherwise as many whole items as possible are read.
+
+        If stream is true, return a StreamingArray that yields items as their bits
+        arrive instead of waiting for the whole input.
         """
         if source is None:
             raise TypeError("Array.from_file() missing its 'source' argument: a file path or binary file object.")
+        for alias in ("streaming", "lazy", "incremental", "chunks", "iterable", "return_stream"):
+            if alias in kwargs:
+                stream = bool(kwargs.pop(alias))
+        for alias in ("read_size", "block_size", "buffer_size"):
+            if alias in kwargs:
+                if chunk_size is not None:
+                    raise TypeError(f"Specify only one of chunk_size and {alias}.")
+                chunk_size = kwargs.pop(alias)
+        if kwargs:
+            unexpected = next(iter(kwargs))
+            raise TypeError(f"Array.from_file() got an unexpected keyword argument {unexpected!r}.")
+        if stream:
+            from bitstring.stream import DEFAULT_CHUNK_SIZE, StreamingArray
+            return StreamingArray(dtype, source, n=n,
+                                  chunk_size=DEFAULT_CHUNK_SIZE if chunk_size is None else chunk_size)
+        if chunk_size is None:
+            chunk_size = 64 * 1024
+        elif chunk_size < 1:
+            raise ValueError(f"chunk_size must be at least 1, not {chunk_size}.")
         x = cls(dtype)
         if n is not None and n < 0:
             raise ValueError("n must be >= 0.")
         item_bits = x.itemsize
         bytes_wanted = None if n is None else (n * item_bits + 7) // 8
-        def read_data(f: BinaryIO) -> bytes:
-            if bytes_wanted is None:
-                return f.read()
-            data = f.read(bytes_wanted)
-            if not data or len(data) == bytes_wanted:
-                return data
-            parts = [data]
-            remaining = bytes_wanted - len(data)
-            while remaining:
-                part = f.read(remaining)
+        def read_data(f: BinaryIO) -> bytearray:
+            # Grow one buffer rather than collecting a list of fragments. With a
+            # transport that returns one byte at a time this keeps the temporary
+            # overhead proportional to the data itself, not to the number of reads.
+            data = bytearray()
+            remaining = bytes_wanted
+            while remaining is None or remaining > 0:
+                amount = chunk_size if remaining is None else min(chunk_size, remaining)
+                part = f.read(amount)
                 if not part:
                     break
-                parts.append(part)
-                remaining -= len(part)
-            return b''.join(parts)
+                data.extend(part)
+                if remaining is not None:
+                    remaining -= len(part)
+            return data
 
         if isinstance(source, (str, pathlib.Path)):
             with open(pathlib.Path(source), 'rb') as f:
@@ -609,6 +632,33 @@ class Array:
         if bits_to_use:
             x._data._bitstore += MutableBitStore.from_bytes(b, length=bits_to_use)
         return x
+
+    @classmethod
+    def stream_from_file(cls, dtype: str | Dtype, source: str | pathlib.Path | BinaryIO | Iterable | None = None,
+                         /, n: int | None = None, *, chunk_size: int | None = None) -> Any:
+        """Stream items from a path, file object or iterable of byte chunks.
+
+        Values are produced as soon as a complete item has been read. A short
+        final item is left available as the stream's ``partial`` record and is
+        not treated as a value.
+        """
+        from bitstring.stream import DEFAULT_CHUNK_SIZE, StreamingArray
+        return StreamingArray(dtype, source, n=n,
+                              chunk_size=DEFAULT_CHUNK_SIZE if chunk_size is None else chunk_size)
+
+    from_file_stream = stream_from_file
+    from_file_iter = stream_from_file
+    iter_from_file = stream_from_file
+    iter_file = stream_from_file
+    read_file = stream_from_file
+    open_stream = stream_from_file
+    from_stream = stream_from_file
+    from_chunks = stream_from_file
+    streaming_from_file = stream_from_file
+    replay_file = stream_from_file
+    replay_from_file = stream_from_file
+    replay = stream_from_file
+    stream = stream_from_file
 
     def reverse(self) -> None:
         itemsize = self.itemsize

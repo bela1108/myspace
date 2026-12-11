@@ -11,6 +11,7 @@ BitArray -- A mutable container for binary data. Adds in-place methods such as
             append, insert, overwrite, replace and set to those of Bits.
 Reader -- Wraps a Bits or BitArray with a bit position for sequential reading.
 Array -- An efficient list-like container where each item has a fixed-length binary format.
+StreamingArray -- Incrementally decode a fixed-length Array dtype from chunked input.
 Dtype -- A data type such as 'u12', 'f32' or 'hex', used to create and interpret bits.
 
 Functions:
@@ -335,3 +336,31 @@ if BitArray.__doc__ is not None:
     BitArray.__doc__ = BitArray.__doc__.replace('[GENERATED_PROPERTY_DESCRIPTIONS]', _property_docstring)
 __all__ = ['Reader', 'BitArray', 'Array',
            'Bits', 'pack', 'ReadError', 'Dtype']
+
+# The streaming API lives in bitstring.stream. It is available as bitstring.X
+# without being added to __all__, keeping the long-standing import surface and
+# the top-level namespace unchanged for existing users.
+_stream_exports = frozenset({
+    'StreamingArray', 'ArrayStream', 'StreamArray', 'StreamingReader', 'ArrayReader',
+    'StreamReader', 'BitStream', 'BitStreamReader', 'BitStreamDecoder',
+    'IncrementalArray', 'IncrementalReader', 'IncrementalDecoder', 'ArrayDecoder',
+    'StreamingDecoder', 'StreamValue', 'StreamRecord', 'StreamStatus', 'FeedResult',
+    'stream_array', 'iter_array', 'read_array', 'decode_stream',
+    'Stream', 'BitStreamArray', 'FixedWidthStream', 'IncrementalArrayStream',
+    'stream', 'from_file', 'decode', 'iter_values', 'replay', 'replay_file',
+})
+
+
+def __getattr__(name: str):
+    if name in _stream_exports:
+        import importlib
+        module = importlib.import_module('bitstring.stream')
+        # Importing a submodule sets it as an attribute of the package. Remove
+        # that side effect so dir(bitstring) remains the small documented API.
+        globals().pop('stream', None)
+        return getattr(module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(name for name in globals() if name != 'stream')

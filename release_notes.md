@@ -5,6 +5,16 @@
 
 This is a bug fix release, with several minor edge cases fixed.
 
+#### Additions
+
+* Added `StreamingArray` for incrementally decoding a fixed-length `Array` dtype from a
+  path, binary file object, bytes-like object or iterable of chunks. Values are produced
+  as soon as their bits arrive, even when an item spans chunk boundaries. A genuinely
+  short final item is reported separately as a `TRUNCATED` record rather than being
+  treated as a value, with its remaining bits available to the next stage.
+* Added `Array.stream_from_file()` (and `Array.from_file(..., stream=True)`) as the file
+  and stream entry point for `StreamingArray`.
+
 #### Fixes
 
 * Fixed extended slice assignment from an `Array` sharing the same data, when using the
@@ -59,6 +69,9 @@ This is a bug fix release, with several minor edge cases fixed.
   NumPy integer arrays.
 * Fixed `Array.from_file(..., n=...)` reporting premature EOF after a short read
   from a binary stream that still has more data.
+* `Array.from_file()` now grows a single read buffer instead of keeping a list of every
+  short-read fragment, so a byte-at-a-time transport doesn't retain one temporary object
+  per byte.
 
 #### Performance
 

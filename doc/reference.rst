@@ -20,5 +20,5 @@ This section gives more information and usually examples.
    bitarray
    reader
    array
+   stream
    functions
-
