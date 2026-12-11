@@ -257,9 +257,20 @@ class Parser:
         if self.scanner.check_token(DocumentEndToken):
             token = self.scanner.get_token()
             # if token.end_mark.line != self.peek_event().start_mark.line:
-            pt = self.scanner.peek_token()
-            if not isinstance(pt, StreamEndToken) and (
+            if self.scanner.tokens:
+                pt = self.scanner.peek_token()
+            else:
+                following_character = self.scanner.reader.peek()
+                if following_character in '\n\r\x85\u2028\u2029\0':
+                    pt = None
+                else:
+                    pt = self.scanner.peek_token()
+            if (
+                pt is not None
+                and not isinstance(pt, StreamEndToken)
+                and (
                 token.end_mark.line == pt.start_mark.line
+                )
             ):
                 raise ParserError(
                     None,

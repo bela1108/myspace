@@ -95,6 +95,7 @@ class Reader:
         self.index = 0
         self.line = 0
         self.column = 0
+        self.pending_error: Optional[ReaderError] = None
 
     @property
     def stream(self) -> Any:
@@ -115,6 +116,7 @@ class Reader:
         elif isinstance(val, bytes):
             self.name = '<byte string>'
             self.raw_buffer = val
+            self.stream_pointer = len(val)
             self.determine_encoding()
         else:
             if not hasattr(val, 'read'):
@@ -248,6 +250,12 @@ class Reader:
             return
         self.buffer = self.buffer[self.pointer :]
         self.pointer = 0
+
+        if self.pending_error is not None:
+            if len(self.buffer) >= length:
+                return
+            raise self.pending_error
+
         while len(self.buffer) < length:
             if not self.eof:
                 self.update_raw()
@@ -257,20 +265,8 @@ class Reader:
                         self.raw_buffer, 'strict', self.eof
                     )
                 except UnicodeDecodeError as exc:
-                    character = self.raw_buffer[exc.start]
-                    if self.stream is not None:
-                        position = (
-                            self.stream_pointer - len(self.raw_buffer) + exc.start
-                        )
-                    elif self.stream is not None:
-                        position = (
-                            self.stream_pointer - len(self.raw_buffer) + exc.start
-                        )
-                    else:
-                        position = exc.start
-                    raise ReaderError(
-                        self.name, position, character, exc.encoding, exc.reason
-                    )
+                    self._handle_decode_error(exc)
+                    break
             else:
                 data = self.raw_buffer
                 converted = len(data)
@@ -281,6 +277,32 @@ class Reader:
                 self.buffer += '\0'
                 self.raw_buffer = None
                 break
+
+        if self.pending_error is not None and len(self.buffer) < length:
+            raise self.pending_error
+
+    def _raw_position(self, offset: int) -> int:
+        return self.stream_pointer - len(self.raw_buffer) + offset
+
+    def _handle_decode_error(self, exc: UnicodeDecodeError) -> None:
+        assert self.raw_buffer is not None
+        position = self._raw_position(exc.start)
+        error = ReaderError(
+            self.name,
+            position,
+            self.raw_buffer[exc.start],
+            exc.encoding,
+            exc.reason,
+        )
+        prefix = self.raw_buffer[: exc.start]
+        try:
+            data, _ = self.raw_decode(prefix, 'strict', self.eof)
+        except UnicodeDecodeError:
+            data = ''
+        if data:
+            self.check_printable(data)
+            self.buffer += data
+        self.pending_error = error
 
     def update_raw(self, size: Optional[int] = None) -> None:
         if size is None:

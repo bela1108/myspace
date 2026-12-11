@@ -1802,6 +1802,10 @@ class RoundTripScanner(Scanner):
             self.tokens[0].add_pre_comments(comments)
         # pull in post comment on e.g. ':'
         if not self.done and len(self.tokens) < 2:
+            if isinstance(self.tokens[0], DocumentEndToken):
+                following_character = self.reader.peek()
+                if following_character in '\n\r\x85\u2028\u2029\0':
+                    return comments
             self.fetch_more_tokens()
 
     def get_token(self) -> Any:
