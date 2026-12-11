@@ -51,8 +51,6 @@ defvjp(
 
 
 def grad_solve_banded(argnum, ans, l_and_u, a, b):
-    updim = lambda x: x if x.ndim == a.ndim else x[..., None]
-
     def transpose_banded(l_and_u, a):
         # Compute the transpose of a banded matrix.
         # The transpose is itself a banded matrix.
@@ -71,22 +69,23 @@ def grad_solve_banded(argnum, ans, l_and_u, a, b):
         return T_l_and_u, T_a
 
     def banded_dot(l_and_u, uu, vv):
-        # Compute tensor product of vectors uu and vv.
-        # Tensor product elements are resticted to the bands specified by l_and_u.
-
-        # TODO: replace the brute-force ravel() by smarter dimension handeling of uu and vv
+        # Sum the tensor products of the columns of uu and vv, keeping only the
+        # bands specified by l_and_u.  With multiple right-hand sides, this is
+        # sum_k outer(uu[:, k], vv[:, k]).
+        column_sum = lambda x, y: x * y if x.ndim == 1 else anp.einsum("ij,ij->i", x, y)
+        zeros = lambda n: anp.zeros(n, dtype=uu.dtype)
 
         # main diagonal
-        banded_uv = anp.ravel(uu) * anp.ravel(vv)
+        banded_uv = column_sum(uu, vv)
 
         # stack below the sub-diagonals
         for rr in range(1, l_and_u[0] + 1):
-            banded_uv_rr = anp.hstack([anp.ravel(uu)[rr:] * anp.ravel(vv)[:-rr], anp.zeros(rr)])
+            banded_uv_rr = anp.hstack([column_sum(uu[rr:], vv[:-rr]), zeros(rr)])
             banded_uv = anp.vstack([banded_uv, banded_uv_rr])
 
         # stack above the sup-diagonals
         for rr in range(1, l_and_u[1] + 1):
-            banded_uv_rr = anp.hstack([anp.zeros(rr), anp.ravel(uu)[:-rr] * anp.ravel(vv)[rr:]])
+            banded_uv_rr = anp.hstack([zeros(rr), column_sum(uu[:-rr], vv[rr:])])
             banded_uv = anp.vstack([banded_uv_rr, banded_uv])
 
         return banded_uv
@@ -94,9 +93,7 @@ def grad_solve_banded(argnum, ans, l_and_u, a, b):
     T_l_and_u, T_a = transpose_banded(l_and_u, a)
 
     if argnum == 1:
-        return lambda g: (
-            -banded_dot(l_and_u, updim(solve_banded(T_l_and_u, T_a, g)), anp.transpose(updim(ans)))
-        )
+        return lambda g: -banded_dot(l_and_u, solve_banded(T_l_and_u, T_a, g), ans)
     elif argnum == 2:
         return lambda g: solve_banded(T_l_and_u, T_a, g)
 

@@ -433,3 +433,87 @@ else:
 
     def test_solve_banded():
         combo_check(spla.solve_banded, [1, 2], modes=["rev"], order=1)([(1, 1)], [R(3, 5)], [R(5)])
+
+    def test_solve_banded_multiple_rhs():
+        rng = npo.random.default_rng(0)
+
+        for n, (l, u), num_rhs in [(9, (2, 1), 3), (10, (0, 2), 4), (8, (3, 0), 2)]:
+            ab = rng.normal(size=(l + u + 1, n))
+            for diagonal in range(-u, l + 1):
+                ab[u + diagonal] += 8.0
+            rhs = rng.normal(size=(n, num_rhs))
+            weights = rng.normal(size=(n, num_rhs))
+
+            dense = npo.zeros((n, n))
+            for row, diagonal in enumerate(range(-u, l + 1)):
+                for column in range(n):
+                    matrix_row = column + diagonal
+                    if 0 <= matrix_row < n:
+                        dense[matrix_row, column] = ab[row, column]
+
+            solution = spla.solve_banded((l, u), ab, rhs)
+            solution_ref = npo.column_stack(
+                [npo.linalg.solve(dense, rhs[:, column]) for column in range(num_rhs)]
+            )
+            npo.testing.assert_allclose(solution, solution_ref)
+
+            def objective(x):
+                return np.sum(weights * x + 0.5 * x * x)
+
+            rhs_grad = grad(lambda b: objective(spla.solve_banded((l, u), ab, b)))(rhs)
+            rhs_grad_ref = npo.linalg.solve(dense.T, weights + solution_ref)
+            npo.testing.assert_allclose(rhs_grad, rhs_grad_ref)
+
+            ab_grad = grad(lambda a: objective(spla.solve_banded((l, u), a, rhs)))(ab)
+            ab_grad_ref = npo.zeros_like(ab)
+            for row, diagonal in enumerate(range(-u, l + 1)):
+                for column in range(n):
+                    matrix_row = column + diagonal
+                    if 0 <= matrix_row < n:
+                        ab_grad_ref[row, column] = -npo.sum(rhs_grad_ref[matrix_row] * solution_ref[column])
+            assert ab_grad.shape == ab.shape
+            npo.testing.assert_allclose(ab_grad, ab_grad_ref)
+
+            epsilon = 1e-6
+            ab_grad_fd = npo.zeros_like(ab)
+            for index in npo.ndindex(ab.shape):
+                ab_plus = ab.copy()
+                ab_minus = ab.copy()
+                ab_plus[index] += epsilon
+                ab_minus[index] -= epsilon
+                ab_grad_fd[index] = (
+                    objective(spla.solve_banded((l, u), ab_plus, rhs))
+                    - objective(spla.solve_banded((l, u), ab_minus, rhs))
+                ) / (2 * epsilon)
+            npo.testing.assert_allclose(ab_grad, ab_grad_fd, atol=1e-7, rtol=1e-7)
+
+            # Each RHS must keep the shape and gradient convention of its column.
+            single_weights = weights[:, 0]
+
+            def single_objective(x):
+                return np.sum(single_weights * x + 0.5 * x * x)
+
+            single_grad = grad(lambda b: single_objective(spla.solve_banded((l, u), ab, b)))(rhs[:, 0])
+            assert single_grad.shape == rhs[:, 0].shape
+            npo.testing.assert_allclose(single_grad, rhs_grad_ref[:, 0])
+            single_ab_grad = grad(lambda a: single_objective(spla.solve_banded((l, u), a, rhs[:, 0])))(ab)
+            single_ab_grad_ref = npo.zeros_like(ab)
+            for row, diagonal in enumerate(range(-u, l + 1)):
+                for column in range(n):
+                    matrix_row = column + diagonal
+                    if 0 <= matrix_row < n:
+                        single_ab_grad_ref[row, column] = -(
+                            rhs_grad_ref[matrix_row, 0] * solution_ref[column, 0]
+                        )
+            assert single_ab_grad.shape == ab.shape
+            npo.testing.assert_allclose(single_ab_grad, single_ab_grad_ref)
+
+            chunk = rhs[:, ::-1]
+            chunk_weights = weights[:, ::-1]
+
+            def chunk_objective(x):
+                return np.sum(chunk_weights * x + 0.5 * x * x)
+
+            chunk_grad = grad(lambda b: chunk_objective(spla.solve_banded((l, u), ab, b)))(chunk)
+            assert chunk_grad.shape == chunk.shape
+            npo.testing.assert_allclose(chunk_grad, rhs_grad_ref[:, ::-1])
