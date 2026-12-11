@@ -10,6 +10,73 @@ from typing import Iterator, Optional, Tuple, Union
 SURROGATE = 'Cs'
 
 
+class JSONStreamParseError(ValueError):
+    """A JSON syntax error with stable category and source byte range."""
+
+    def __init__(self, message, *, category="invalid_json", byte_start=None, byte_end=None,
+                 char_index=None):
+        super().__init__(message)
+        self.category = category
+        self.byte_start = byte_start
+        self.byte_end = byte_end
+        self.char_index = char_index
+        self.start = byte_start
+        self.end = byte_end
+        self.error_category = category
+
+    @property
+    def byte_offset(self):
+        return self.byte_start
+
+    @property
+    def byte_range(self):
+        if self.byte_start is None or self.byte_end is None:
+            return None
+        return self.byte_start, self.byte_end
+
+    @property
+    def range(self):
+        return self.byte_range
+
+    @property
+    def kind(self):
+        return self.category
+
+
+JSON_WHITESPACE = frozenset(" \t\r\n")
+
+
+def utf8_byte_length(char: str) -> int:
+    code_point = ord(char)
+    if code_point < 0x80:
+        return 1
+    if code_point < 0x800:
+        return 2
+    if code_point < 0x10000:
+        return 3
+    return 4
+
+
+def error_category(message: str) -> str:
+    if message.startswith("Invalid unescaped control character"):
+        return "unescaped_control_character"
+    if message.startswith("Invalid string escape"):
+        return "invalid_string_escape"
+    if message.startswith("Invalid unicode literal"):
+        return "invalid_unicode_escape"
+    if message.startswith("Unterminated unicode"):
+        return "unterminated_unicode_escape"
+    if message.startswith("Unpaired UTF-16 surrogate"):
+        return "unpaired_surrogate"
+    if message.startswith("Unterminated string"):
+        return "unterminated_string"
+    if message.startswith("Invalid JSON character"):
+        return "invalid_json_character"
+    if "number" in message.lower():
+        return "invalid_number"
+    return "invalid_json"
+
+
 class TokenType:
     OPERATOR = 0
     STRING = 1
@@ -107,9 +174,28 @@ class Tokenizer(Iterator[Token]):
         self.c = None
         self.advance = True
         self.eof = False
+        self.byte_extra = 0
+        self.string_start_byte = 0
+        self.string_start_char = -1
+        self.escape_start_byte = 0
+        self.unicode_start_byte = 0
 
     def is_delimiter(self, char: str):
-        return char.isspace() or char in "{}[]:," or char == SpecialChar.EOF
+        return char in JSON_WHITESPACE or char in "{}[]:," or char == SpecialChar.EOF
+
+    @property
+    def byte_offset(self):
+        if self.c:
+            return self.index + 1 + self.byte_extra
+        return self.index + self.byte_extra
+
+    def current_byte_range(self):
+        end = self.byte_offset
+        char = self.c
+        if char and char != SpecialChar.EOF:
+            length = 1 if char < "\x80" else utf8_byte_length(char)
+            return end - length, end
+        return end, end
 
     def process_char(self, char: str) -> Tuple[bool, Optional[Token]]:
         state = self.state
@@ -131,6 +217,8 @@ class Tokenizer(Iterator[Token]):
                 token = (TokenType.OPERATOR, ":")
             elif char == "\"":
                 state = State.STRING
+                self.string_start_char = self.index
+                self.string_start_byte = self.byte_offset - 1
             elif char in "123456789":
                 state = State.INTEGER
                 add_char = True
@@ -150,7 +238,7 @@ class Tokenizer(Iterator[Token]):
                 state = State.NAN_1
             elif char == "I":
                 state = State.INF_1
-            elif not char.isspace() and not char == SpecialChar.EOF:
+            elif char not in JSON_WHITESPACE and char != SpecialChar.EOF:
                 raise ValueError("Invalid JSON character: '{0}'".format(char))
         elif state == State.INTEGER:
             if char in "0123456789":
@@ -330,8 +418,24 @@ class Tokenizer(Iterator[Token]):
                 state = State.STRING_END
             elif char == "\\":
                 state = State.STRING_ESCAPE
+                self.escape_start_byte = self.byte_offset - 1
             elif char == SpecialChar.EOF:
-                raise ValueError("Unterminated string at end of file")
+                raise JSONStreamParseError(
+                    "Unterminated string at end of file",
+                    category="unterminated_string",
+                    byte_start=self.string_start_byte,
+                    byte_end=self.byte_offset,
+                    char_index=self.string_start_char,
+                )
+            elif char < " ":
+                byte_start, byte_end = self.current_byte_range()
+                raise JSONStreamParseError(
+                    "Invalid unescaped control character U+{0:04X} in string".format(ord(char)),
+                    category="unescaped_control_character",
+                    byte_start=byte_start,
+                    byte_end=byte_end,
+                    char_index=self.index,
+                )
             else:
                 add_char = True
         elif state == State.STRING_END:
@@ -342,6 +446,14 @@ class Tokenizer(Iterator[Token]):
                 raise ValueError("Expected whitespace or an operator after string.  Got '{}'".format(char))
         elif state == State.STRING_ESCAPE:
             state = State.STRING
+            if char == SpecialChar.EOF:
+                raise JSONStreamParseError(
+                    "Unterminated string escape at end of file",
+                    category="unterminated_string",
+                    byte_start=self.escape_start_byte,
+                    byte_end=self.byte_offset,
+                    char_index=self.index,
+                )
             if char == "\\" or char == "\"":
                 add_char = True
             elif char == "b":
@@ -365,17 +477,36 @@ class Tokenizer(Iterator[Token]):
             elif char == "u":
                 state = State.UNICODE
                 self.unicode_buffer = ""
+                self.unicode_start_byte = self.escape_start_byte
             else:
-                raise ValueError("Invalid string escape: {}".format(char))
+                raise JSONStreamParseError(
+                    "Invalid string escape: {}".format(char),
+                    category="invalid_string_escape",
+                    byte_start=self.escape_start_byte,
+                    byte_end=self.byte_offset,
+                    char_index=self.index,
+                )
         elif state == State.UNICODE:
             if char == SpecialChar.EOF:
-                raise ValueError('Unterminated unicode literal at end of file')
+                raise JSONStreamParseError(
+                    "Unterminated unicode literal at end of file",
+                    category="unterminated_unicode_escape",
+                    byte_start=self.unicode_start_byte,
+                    byte_end=self.byte_offset,
+                    char_index=self.index,
+                )
             self.unicode_buffer += char
             if len(self.unicode_buffer) == 4:
                 try:
                     code_point = int(self.unicode_buffer, 16)
                 except ValueError:
-                    raise ValueError(f"Invalid unicode literal: \\u{self.unicode_buffer}")
+                    raise JSONStreamParseError(
+                        f"Invalid unicode literal: \\u{self.unicode_buffer}",
+                        category="invalid_unicode_escape",
+                        byte_start=self.unicode_start_byte,
+                        byte_end=self.byte_offset,
+                        char_index=self.index,
+                    )
                 char = chr(code_point)
                 if unicodedata.category(char) == SURROGATE:
                     state = State.UNICODE_SURROGATE_START
@@ -435,6 +566,9 @@ class Tokenizer(Iterator[Token]):
             if self.advance:
                 self.c = self.stream.read(1)
                 self.index += 1
+                if self.c and self.c >= "\x80":
+                    code_point = ord(self.c)
+                    self.byte_extra += 1 + (code_point >= 0x800) + (code_point >= 0x10000)
                 if not self.c:
                     self.eof = True
                     _, token = self.process_char(SpecialChar.EOF)
@@ -443,8 +577,32 @@ class Tokenizer(Iterator[Token]):
                     break
             try:
                 self.advance, token = self.process_char(self.c)
+            except JSONStreamParseError as e:
+                message = "{0} at index {1}".format(e.args[0], self.index)
+                if e.byte_start is None:
+                    e.byte_start, e.byte_end = self.current_byte_range()
+                if e.char_index is None:
+                    e.char_index = self.index
+                raise JSONStreamParseError(
+                    message,
+                    category=e.category,
+                    byte_start=e.byte_start,
+                    byte_end=e.byte_end,
+                    char_index=e.char_index,
+                ) from e
             except ValueError as e:
-                raise ValueError("".join([e.args[0], " at index {}".format(self.index)]))
+                original_message = e.args[0] if e.args else str(e)
+                byte_start = getattr(e, "byte_start", None)
+                byte_end = getattr(e, "byte_end", None)
+                if byte_start is None or byte_end is None:
+                    byte_start, byte_end = self.current_byte_range()
+                raise JSONStreamParseError(
+                    "{0} at index {1}".format(original_message, self.index),
+                    category=getattr(e, "category", None) or error_category(original_message),
+                    byte_start=byte_start,
+                    byte_end=byte_end,
+                    char_index=self.index,
+                ) from e
             if token:
                 self.token_buffer = []
                 return token
