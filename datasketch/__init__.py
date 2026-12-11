@@ -11,7 +11,12 @@ from datasketch.aio import AsyncMinHashLSH  # Instantiation requires motor/redis
 from datasketch.b_bit_minhash import bBitMinHash
 from datasketch.hashfunc import sha1_hash32, sha1_hash64
 from datasketch.hnsw import HNSW
-from datasketch.hyperloglog import HyperLogLog, HyperLogLogPlusPlus
+from datasketch.hyperloglog import (
+    HyperLogLog,
+    HyperLogLogEstimate,
+    HyperLogLogPlusPlus,
+    HyperLogLogStatus,
+)
 from datasketch.lean_minhash import LeanMinHash
 from datasketch.lsh import MinHashLSH
 from datasketch.lsh_bloom import MinHashLSHBloom
@@ -28,7 +33,9 @@ __all__ = [
     "HNSW",
     "AsyncMinHashLSH",
     "HyperLogLog",
+    "HyperLogLogEstimate",
     "HyperLogLogPlusPlus",
+    "HyperLogLogStatus",
     "LeanMinHash",
     "MinHash",
     "MinHashLSH",

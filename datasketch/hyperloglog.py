@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import copy
+import math
 import struct
 import warnings
+from dataclasses import dataclass
+from enum import Enum
 from typing import Callable, Optional
 
 import numpy as np
@@ -20,6 +23,135 @@ _bit_length = lambda bits: bits.bit_length()
 # For < Python 2.7
 if not hasattr(int, "bit_length"):
     _bit_length = lambda bits: len(bin(bits)) - 2 if bits > 0 else 0
+
+
+class HyperLogLogStatus(str, Enum):
+    """Read-only lifecycle and 32-bit saturation state of a HyperLogLog."""
+
+    UNINITIALIZED = "uninitialized"
+    NORMAL = "normal"
+    NEAR_SATURATION = "near_saturation"
+    SATURATED = "saturated"
+    INVALID = "invalid"
+
+    # Convenient aliases for callers using adjective/state naming.
+    EMPTY = "uninitialized"
+    ORDINARY = "normal"
+    NEAR_SATURATED = "near_saturation"
+    SATURATION = "saturated"
+    MALFORMED = "invalid"
+
+    @classmethod
+    def _missing_(cls, value):
+        if not isinstance(value, str):
+            return None
+        normalized = value.strip().lower().replace("-", "_")
+        aliases = {
+            "uninitialized": cls.UNINITIALIZED,
+            "empty": cls.UNINITIALIZED,
+            "normal": cls.NORMAL,
+            "ordinary": cls.NORMAL,
+            "near_saturation": cls.NEAR_SATURATION,
+            "near_saturated": cls.NEAR_SATURATION,
+            "saturated": cls.SATURATED,
+            "saturation": cls.SATURATED,
+            "invalid": cls.INVALID,
+            "malformed": cls.INVALID,
+        }
+        return aliases.get(normalized)
+
+
+_DEFAULT_NEAR_SATURATION_RATIO = 0.5
+
+
+@dataclass(frozen=True)
+class HyperLogLogEstimate:
+    """Immutable register-only HyperLogLog reading.
+
+    The numeric estimate uses the same interval corrections as
+    HyperLogLog.count.  Status makes zero/uninitialized, ordinary,
+    near-saturation, and unrepresentable saturated readings explicit.
+    """
+
+    status: HyperLogLogStatus
+    estimate: Optional[float]
+    raw_estimate: float
+    zero_registers: int
+    register_count: int
+    saturation_bound: int
+    saturation_ratio: float
+    corrected_estimate: Optional[float] = None
+    valid: bool = True
+    near_saturation_ratio: float = _DEFAULT_NEAR_SATURATION_RATIO
+
+    @property
+    def value(self) -> Optional[float]:
+        return self.estimate
+
+    @property
+    def count(self) -> Optional[float]:
+        return self.estimate
+
+    @property
+    def state(self) -> HyperLogLogStatus:
+        return self.status
+
+    @property
+    def raw(self) -> float:
+        return self.raw_estimate
+
+    @property
+    def zeros(self) -> int:
+        return self.zero_registers
+
+    @property
+    def m(self) -> int:
+        return self.register_count
+
+    @property
+    def is_uninitialized(self) -> bool:
+        return self.status is HyperLogLogStatus.UNINITIALIZED
+
+    @property
+    def is_normal(self) -> bool:
+        return self.status is HyperLogLogStatus.NORMAL
+
+    @property
+    def is_near_saturated(self) -> bool:
+        return self.status is HyperLogLogStatus.NEAR_SATURATION
+
+    @property
+    def is_saturated(self) -> bool:
+        return self.status is HyperLogLogStatus.SATURATED
+
+    @property
+    def is_invalid(self) -> bool:
+        return self.status is HyperLogLogStatus.INVALID
+
+    @property
+    def finite(self) -> bool:
+        return self.estimate is not None and math.isfinite(self.estimate)
+
+    def __float__(self) -> float:
+        if self.estimate is None:
+            raise ValueError("This HyperLogLog reading has no numeric estimate")
+        return float(self.estimate)
+
+    def __iter__(self):
+        yield self.status
+        yield self.estimate
+
+    def __getitem__(self, index):
+        if index == 0:
+            return self.status
+        if index == 1:
+            return self.estimate
+        raise IndexError("HyperLogLogEstimate only contains status and estimate")
+
+
+HyperLogLogReading = HyperLogLogEstimate
+HyperLogLogCountResult = HyperLogLogEstimate
+CardinalityEstimate = HyperLogLogEstimate
 
 
 class HyperLogLog:
@@ -51,6 +183,7 @@ class HyperLogLog:
     # The range of the hash values used for HyperLogLog
     _hash_range_bit = 32
     _hash_range_byte = 4
+    _status_uses_32bit_correction = True
 
     def _get_alpha(self, p):
         if not (4 <= p <= 16):
@@ -141,6 +274,44 @@ class HyperLogLog:
         # Update the register
         self.reg[reg_index] = max(self.reg[reg_index], self._get_rank(bits))
 
+    def _raw_estimate(self) -> float:
+        # Cast before negation so unsigned imported registers do not wrap.
+        return self.alpha * float(self.m**2) / np.sum(2.0 ** (-self.reg.astype(np.float64)))
+
+    def _zero_register_count(self) -> int:
+        return int(self.m - np.count_nonzero(self.reg))
+
+    def _resolve_count(
+        self,
+        e: float,
+        num_zero: Optional[int] = None,
+        *,
+        warn: bool = True,
+    ) -> float:
+        # Small range correction
+        small_range_threshold = (5.0 / 2.0) * self.m
+        if warn and abs(e - small_range_threshold) / small_range_threshold < 0.15:
+            warnings.warn(
+                "Warning: estimate is close to error correction threshold. "
+                "Output may not satisfy HyperLogLog accuracy guarantee.",
+                stacklevel=2,
+            )
+        if e <= small_range_threshold:
+            if num_zero is None:
+                num_zero = self._zero_register_count()
+            # Linear counting is only defined when at least one register is zero;
+            # otherwise the raw estimate is used (Flajolet et al., 2007, Figure 3).
+            if num_zero > 0:
+                return self._linearcounting(num_zero)
+        # Normal range, no correction
+        if e <= (1.0 / 30.0) * (1 << self._hash_range_bit):
+            return e
+        # Large range correction
+        return self._largerange_correction(e)
+
+    def _count_for_status(self, e: float, num_zero: int) -> float:
+        return self._resolve_count(e, num_zero, warn=False)
+
     def count(self) -> float:
         """Estimate the cardinality of the data values seen so far.
 
@@ -148,27 +319,113 @@ class HyperLogLog:
             float: The estimated cardinality.
 
         """
-        # Cast before negation so unsigned imported registers do not wrap.
-        e = self.alpha * float(self.m**2) / np.sum(2.0 ** (-self.reg.astype(np.float64)))
-        # Small range correction
-        small_range_threshold = (5.0 / 2.0) * self.m
-        if abs(e - small_range_threshold) / small_range_threshold < 0.15:
-            warnings.warn(
-                "Warning: estimate is close to error correction threshold. "
-                "Output may not satisfy HyperLogLog accuracy guarantee.",
-                stacklevel=2,
-            )
-        if e <= small_range_threshold:
-            num_zero = self.m - np.count_nonzero(self.reg)
-            # Linear counting is only defined when at least one register is zero;
-            # otherwise the raw estimate is used (Flajolet et al., 2007, Figure 3).
-            if num_zero > 0:
-                return self._linearcounting(num_zero)
-        # Normal range, no correction
-        if e <= (1.0 / 30.0) * (1 << 32):
-            return e
-        # Large range correction
-        return self._largerange_correction(e)
+        return self._resolve_count(self._raw_estimate())
+
+    def count_with_status(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogEstimate:
+        """Read the current register snapshot with an explicit saturation state.
+
+        This method is register-only and deterministic: it does not update the
+        sketch, retain a second register table, or use the 64-bit estimator.
+        The ordinary numeric estimate follows the same interval rules as count.
+
+        Args:
+            near_saturation_ratio: Raw-estimate divided by the 32-bit hash
+                bound at or above which the reading is classified as near
+                saturation.  The default is a conservative 0.5 band.
+
+        Returns:
+            HyperLogLogEstimate: The estimate, raw harmonic estimate, zero
+            register count, ratio to the 32-bit bound, and status.
+
+        """
+        if near_saturation_ratio is None:
+            near_saturation_ratio = _DEFAULT_NEAR_SATURATION_RATIO
+        if not 0.0 < near_saturation_ratio <= 1.0:
+            raise ValueError("near_saturation_ratio must be in (0, 1]")
+
+        raw_estimate = float(self._raw_estimate())
+        zero_registers = self._zero_register_count()
+        saturation_bound = 1 << self._hash_range_bit
+        saturation_ratio = raw_estimate / float(saturation_bound)
+        large_correction_threshold = (1.0 / 30.0) * saturation_bound
+
+        if zero_registers == self.m:
+            status = HyperLogLogStatus.UNINITIALIZED
+            estimate: Optional[float] = 0.0
+            corrected_estimate = None
+        elif not math.isfinite(raw_estimate) or (self._status_uses_32bit_correction and saturation_ratio >= 1.0):
+            # The 32-bit large-range logarithm has no real argument at or
+            # above the raw 2**32 boundary.  Preserve the explicit state
+            # instead of producing NaN.
+            status = HyperLogLogStatus.SATURATED
+            estimate = math.inf
+            corrected_estimate = None
+        elif saturation_ratio >= near_saturation_ratio:
+            status = HyperLogLogStatus.NEAR_SATURATION
+            estimate = float(self._count_for_status(raw_estimate, zero_registers))
+            corrected_estimate = estimate if raw_estimate > large_correction_threshold else None
+        else:
+            status = HyperLogLogStatus.NORMAL
+            estimate = float(self._count_for_status(raw_estimate, zero_registers))
+            corrected_estimate = estimate if raw_estimate > large_correction_threshold else None
+
+        return HyperLogLogEstimate(
+            status=status,
+            estimate=estimate,
+            raw_estimate=raw_estimate,
+            zero_registers=zero_registers,
+            register_count=self.m,
+            saturation_bound=saturation_bound,
+            saturation_ratio=saturation_ratio,
+            corrected_estimate=corrected_estimate,
+            valid=True,
+            near_saturation_ratio=float(near_saturation_ratio),
+        )
+
+    def estimate_with_status(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogEstimate:
+        """Alias for count_with_status."""
+        return self.count_with_status(near_saturation_ratio)
+
+    def read_estimate(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogEstimate:
+        """Alias for count_with_status."""
+        return self.count_with_status(near_saturation_ratio)
+
+    def inspect(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogEstimate:
+        """Alias for count_with_status."""
+        return self.count_with_status(near_saturation_ratio)
+
+    def get_status(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogStatus:
+        """Return only the classification for the current register snapshot."""
+        return self.count_with_status(near_saturation_ratio).status
+
+    def estimate(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogEstimate:
+        """Alias for count_with_status."""
+        return self.count_with_status(near_saturation_ratio)
+
+    def get_count_status(
+        self,
+        near_saturation_ratio: Optional[float] = _DEFAULT_NEAR_SATURATION_RATIO,
+    ) -> HyperLogLogEstimate:
+        """Alias for count_with_status."""
+        return self.count_with_status(near_saturation_ratio)
 
     def merge(self, other: HyperLogLog) -> None:
         """Merge the other HyperLogLog with this one, making this the union of the
@@ -252,7 +509,11 @@ class HyperLogLog:
         return self.m * np.log(self.m / float(num_zero))
 
     def _largerange_correction(self, e):
-        return -(1 << 32) * np.log(1.0 - e / (1 << 32))
+        bound = float(1 << 32)
+        if e >= bound:
+            return float("inf")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return -bound * np.log1p(-e / bound)
 
     @classmethod
     def union(cls, *hyperloglogs: HyperLogLog) -> HyperLogLog:
@@ -350,6 +611,7 @@ class HyperLogLogPlusPlus(HyperLogLog):
 
     _hash_range_bit = 64
     _hash_range_byte = 8
+    _status_uses_32bit_correction = False
 
     def __init__(
         self,
@@ -369,16 +631,16 @@ class HyperLogLogPlusPlus(HyperLogLog):
         nearest_neighbors = np.argsort((e - estimate_vector) ** 2)[:6]
         return np.mean(bias_vector[nearest_neighbors])
 
-    def count(self) -> float:
-        """Estimate the cardinality of the data values seen so far."""
-        num_zero = self.m - np.count_nonzero(self.reg)
+    def _count_for_status(self, e: float, num_zero: int) -> float:
         if num_zero > 0:
             # linear counting
             lc = self._linearcounting(num_zero)
             if lc <= self._get_threshold(self.p):
                 return lc
-        # Cast before negation so unsigned imported registers do not wrap.
-        e = self.alpha * float(self.m**2) / np.sum(2.0 ** (-self.reg.astype(np.float64)))
         if e <= 5 * self.m:
             return e - self._estimate_bias(e, self.p)
         return e
+
+    def count(self) -> float:
+        """Estimate the cardinality of the data values seen so far."""
+        return self._count_for_status(self._raw_estimate(), self._zero_register_count())

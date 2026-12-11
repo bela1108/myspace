@@ -77,6 +77,15 @@ HyperLogLog
     :members:
     :special-members:
 
+HyperLogLog Status
+------------------
+
+.. autoclass:: datasketch.HyperLogLogStatus
+    :members:
+
+.. autoclass:: datasketch.HyperLogLogEstimate
+    :members:
+
 HyperLogLog++
 -------------
 

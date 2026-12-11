@@ -51,6 +51,33 @@ HyperLogLog.
     # This will return the cardinality of the union
     h1.count()
 
+Reading saturation status
+-------------------------
+
+The ordinary count() method keeps the original HyperLogLog interval
+corrections.  For archived or merged 32-bit sketches near the hash-range
+limit, use count_with_status() to read the same register snapshot without
+adding a cached register table or switching to the 64-bit estimator:
+
+.. code:: python
+
+    from datasketch import HyperLogLog, HyperLogLogStatus
+
+    reading = h.count_with_status()
+    if reading.status is HyperLogLogStatus.UNINITIALIZED:
+        print("No registers have been updated")
+    elif reading.status is HyperLogLogStatus.NEAR_SATURATION:
+        print("Near the 2**32 correction boundary:", reading.estimate)
+    elif reading.status is HyperLogLogStatus.SATURATED:
+        print("32-bit HLL correction is not estimable from these registers")
+    else:
+        print("Estimated cardinality is", reading.estimate)
+
+The result also exposes raw_estimate, saturation_ratio, zero_registers, and
+the original register count.  The serialized archive format is unchanged;
+status is computed on every read and is therefore stable across
+deserialization and identical snapshot merges.
+
 .. _hyperloglog_plusplus:
 
 HyperLogLog++
@@ -72,4 +99,3 @@ can use all the HyperLogLog functions in HyperLogLog++.
     # Initialize an HyperLogLog++ object.
     hpp = HyperLogLogPlusPlus()
     # Everything else is the same as HyperLogLog
-
