@@ -81,6 +81,7 @@ from numcodecs.fixedscaleoffset import FixedScaleOffset
 register_codec(FixedScaleOffset)
 
 from numcodecs.packbits import PackBits
+from numcodecs.packbits import PackBitsStreamDecoder as PackBitsStreamDecoder
 
 register_codec(PackBits)
 

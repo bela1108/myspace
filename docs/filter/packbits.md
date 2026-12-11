@@ -10,4 +10,9 @@
     .. automethod:: decode
     .. automethod:: get_config
     .. automethod:: from_config
+
+.. autoclass:: PackBitsStreamDecoder
+
+    .. automethod:: feed
+    .. automethod:: flush
 ```
