@@ -145,6 +145,32 @@ data.read_all()
 Persistent mode is not appropriate if you care about memory consumption, but
 provides an identical experience compared to `json.load()`.
 
+#### List slices and tail queries
+
+List-like objects support Python slice syntax. A prefix slice is delivered as
+soon as its last requested item has been parsed, without waiting for the end of
+the document:
+
+```python
+data = json_stream.load(f, persistent=True)
+first_three = data[:3]
+```
+
+Negative indices and tail slices follow the same semantics as slicing a normal
+list. The tail is only returned after the closing `]` has been parsed, so a
+truncated or otherwise malformed tail raises `ValueError` instead of returning
+the last cached item as a complete result:
+
+```python
+last_three = data[-3:]
+# or, equivalently, data.tail(3)
+```
+
+A single tail query uses a bounded end window rather than retaining the whole
+list, which keeps memory use independent of the number of preceding items. In
+transient mode this tail query consumes the rest of the stream; in persistent
+mode earlier items that were not already cached cannot be recovered afterwards.
+
 #### Mixed mode
 
 In some cases you will need to be able to randomly access some part of the 
