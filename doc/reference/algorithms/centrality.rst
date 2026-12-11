@@ -72,8 +72,16 @@ Current Flow Betweenness
    current_flow_betweenness_centrality
    edge_current_flow_betweenness_centrality
    approximate_current_flow_betweenness_centrality
+   component_current_flow_betweenness_centrality
+   current_flow_betweenness_centrality_components
    current_flow_betweenness_centrality_subset
    edge_current_flow_betweenness_centrality_subset
+
+.. autoclass:: ComponentFlowCentralityCache
+   :members:
+
+.. autoclass:: ComponentFlowCentralityResult
+   :members:
 
 Communicability Betweenness
 ---------------------------

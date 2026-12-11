@@ -1,6 +1,7 @@
 from .betweenness import *
 from .betweenness_subset import *
 from .closeness import *
+from .component_flow import *
 from .current_flow_betweenness import *
 from .current_flow_betweenness_subset import *
 from .current_flow_closeness import *

@@ -99,6 +99,13 @@ def approximate_current_flow_betweenness_centrality(
     If the edges have a 'weight' attribute they will be used as
     weights in this algorithm.  Unspecified weights are set to 1.
 
+    If ``G`` is disconnected but contains a component with at least three
+    nodes, this function delegates to
+    :func:`component_current_flow_betweenness_centrality` and returns its
+    component-aware result.  Graphs whose components all have fewer than
+    three nodes still raise ``NetworkXError`` because no node betweenness
+    pair space is defined.
+
     References
     ----------
     .. [1] Ulrik Brandes and Daniel Fleischer:
@@ -110,6 +117,18 @@ def approximate_current_flow_betweenness_centrality(
     import numpy as np
 
     if not nx.is_connected(G):
+        if any(len(component) >= 3 for component in nx.connected_components(G)):
+            from networkx.algorithms.centrality.component_flow import (
+                component_current_flow_betweenness_centrality,
+            )
+
+            return component_current_flow_betweenness_centrality(
+                G,
+                normalized=normalized,
+                weight=weight,
+                dtype=dtype,
+                solver=solver,
+            )
         raise nx.NetworkXError("Graph not connected.")
 
     n = G.number_of_nodes()
@@ -218,6 +237,13 @@ def current_flow_betweenness_centrality(
 
     Notes
     -----
+    If ``G`` is disconnected but contains a component with at least three
+    nodes, this function delegates to
+    :func:`component_current_flow_betweenness_centrality` and returns its
+    component-aware result.  Graphs whose components all have fewer than
+    three nodes still raise ``NetworkXError`` because no node betweenness
+    pair space is defined.
+
     Current-flow betweenness can be computed in  $O(I(n-1)+mn \log n)$
     time [1]_, where $I(n-1)$ is the time needed to compute the
     inverse Laplacian.  For a full matrix this is $O(n^3)$ but using
@@ -242,6 +268,18 @@ def current_flow_betweenness_centrality(
        M. E. J. Newman, Social Networks 27, 39-54 (2005).
     """
     if not nx.is_connected(G):
+        if any(len(component) >= 3 for component in nx.connected_components(G)):
+            from networkx.algorithms.centrality.component_flow import (
+                component_current_flow_betweenness_centrality,
+            )
+
+            return component_current_flow_betweenness_centrality(
+                G,
+                normalized=normalized,
+                weight=weight,
+                dtype=dtype,
+                solver=solver,
+            )
         raise nx.NetworkXError("Graph not connected.")
     N = G.number_of_nodes()
     ordering = list(reverse_cuthill_mckee_ordering(G))
