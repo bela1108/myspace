@@ -13,6 +13,68 @@ from .interpn import resample_f_s, resample_f_p
 __all__ = ["resample", "resample_nu"]
 
 
+def _run_resampler(
+    x, t_out, interp_win, interp_delta, precision, scale, y, parallel
+):
+    if parallel:
+        try:
+            resample_f_p(
+                x,
+                t_out,
+                interp_win,
+                interp_delta,
+                precision,
+                scale,
+                y,
+            )
+        except numba.TypingError as exc:
+            warnings.warn(
+                f"{exc}\nFallback to the sequential version.",
+                stacklevel=2,
+            )
+
+            resample_f_s(
+                x,
+                t_out,
+                interp_win,
+                interp_delta,
+                precision,
+                scale,
+                y,
+            )
+    else:
+        resample_f_s(
+            x,
+            t_out,
+            interp_win,
+            interp_delta,
+            precision,
+            scale,
+            y,
+        )
+
+
+def _resample_components(
+    x, y, axis, t_out, interp_win, interp_delta, precision, scale, parallel
+):
+    if np.issubdtype(x.dtype, np.complexfloating):
+        components = ((x.real, y.real), (x.imag, y.imag))
+    else:
+        components = ((x, y),)
+
+    for x_component, y_component in components:
+        _run_resampler(
+            x_component.swapaxes(-1, axis),
+            t_out,
+            interp_win,
+            interp_delta,
+            precision,
+            scale,
+            y_component.swapaxes(-1, axis),
+            parallel,
+        )
+
+
 def resample(
     x, sr_orig, sr_new, axis=-1, filter="kaiser_best", parallel=False, **kwargs
 ):
@@ -20,7 +82,7 @@ def resample(
 
     Parameters
     ----------
-    x : np.ndarray, dtype=np.float*
+    x : np.ndarray, dtype=np.float32, np.float64, np.complex64, or np.complex128
         The input signal(s) to resample.
 
     sr_orig : int > 0
@@ -139,41 +201,17 @@ def resample(
     time_increment = 1.0 / sample_ratio
     t_out = np.arange(shape[axis]) * time_increment
 
-    if parallel:
-        try:
-            resample_f_p(
-                x.swapaxes(-1, axis),
-                t_out,
-                interp_win,
-                interp_delta,
-                precision,
-                scale,
-                y.swapaxes(-1, axis),
-            )
-        except numba.TypingError as exc:
-            warnings.warn(
-                f"{exc}\nFallback to the sequential version.",
-                stacklevel=2)
-
-            resample_f_s(
-                x.swapaxes(-1, axis),
-                t_out,
-                interp_win,
-                interp_delta,
-                precision,
-                scale,
-                y.swapaxes(-1, axis),
-            )
-    else:
-        resample_f_s(
-            x.swapaxes(-1, axis),
-            t_out,
-            interp_win,
-            interp_delta,
-            precision,
-            scale,
-            y.swapaxes(-1, axis),
-        )
+    _resample_components(
+        x,
+        y,
+        axis,
+        t_out,
+        interp_win,
+        interp_delta,
+        precision,
+        scale,
+        parallel,
+    )
 
     return y
 
@@ -185,7 +223,7 @@ def resample_nu(
 
     Parameters
     ----------
-    x : np.ndarray, dtype=np.float*
+    x : np.ndarray, dtype=np.float32, np.float64, np.complex64, or np.complex128
         The input signal(s) to resample.
 
     sr_orig : float
@@ -277,40 +315,16 @@ def resample_nu(
     if sr_orig != 1.0:
         t_out = t_out * sr_orig
 
-    if parallel:
-        try:
-            resample_f_p(
-                x.swapaxes(-1, axis),
-                t_out,
-                interp_win,
-                interp_delta,
-                precision,
-                1.0,
-                y.swapaxes(-1, axis),
-            )
-        except numba.TypingError as exc:
-            warnings.warn(
-                f"{exc}\nFallback to the sequential version.",
-                stacklevel=2)
-
-            resample_f_s(
-                x.swapaxes(-1, axis),
-                t_out,
-                interp_win,
-                interp_delta,
-                precision,
-                1.0,
-                y.swapaxes(-1, axis),
-            )
-    else:
-        resample_f_s(
-            x.swapaxes(-1, axis),
-            t_out,
-            interp_win,
-            interp_delta,
-            precision,
-            1.0,
-            y.swapaxes(-1, axis),
-        )
+    _resample_components(
+        x,
+        y,
+        axis,
+        t_out,
+        interp_win,
+        interp_delta,
+        precision,
+        1.0,
+        parallel,
+    )
 
     return y
