@@ -11,7 +11,7 @@ from utide.utilities import Bunch
 # Weighting functions:
 def andrews(r):
     r = np.abs(r)
-    r = max(np.sqrt(np.spacing(1)), r)
+    r = np.maximum(np.sqrt(np.spacing(1)), r)
     w = (r < np.pi) * np.sin(r) / r
     return w
 
@@ -34,13 +34,13 @@ def fair(r):
 
 
 def huber(r):
-    w = 1 / max(1, np.abs(r))
+    w = 1 / np.maximum(1, np.abs(r))
     return w
 
 
 def logistic(r):
     r = np.abs(r)
-    r = max(np.sqrt(np.single(1)), r)
+    r = np.maximum(np.sqrt(np.single(1)), r)
     w = np.tanh(r) / r
     return w
 
@@ -94,29 +94,100 @@ def sigma_hat(x):
     return np.median(np.abs(x - np.median(x))) / 0.6745
 
 
-def leverage(x):
+def _column_norms(x):
+    """Euclidean norm of each column, without a full-size temporary."""
+    real = np.asarray(x.real, dtype=float)
+    norms2 = np.einsum("ij,ij->j", real, real)
+    if np.iscomplexobj(x):
+        imag = np.asarray(x.imag, dtype=float)
+        norms2 += np.einsum("ij,ij->j", imag, imag)
+    return np.sqrt(norms2)
+
+
+def leverage(x, rcond=None):
     """
     Calculate leverage as the diagonal of the "Hat" matrix of the
     model matrix, x.
+
+    The calculation is based on the left singular vectors, so it is
+    invariant to a redundant choice of model columns and remains stable
+    when the model matrix is rank deficient.  Rows that are determined
+    exactly by the model have a leverage of one.
     """
 
-    # The Hat is x times its pseudo-inverse.
-    # In einum, the diagonal is calculated for each row of x
-    # and column of pinv as the dot product of column j of x.T
-    # and column j of pinv; hence the 'j' in the output means
-    # *don't* sum over j.
+    x = np.asarray(x)
+    if x.ndim == 1:
+        x = x.reshape((-1, 1))
+    n, p = x.shape
+    if n == 0 or p == 0:
+        return np.zeros(n)
 
-    hdiag = np.einsum("ij, ij -> j", x.T, np.linalg.pinv(x))
-    # This should be real and positive, but with floating point
-    # arithmetic the imaginary part is not exactly zero.
-    return np.abs(hdiag)
+    # Normalize the columns before forming the Gram matrix.  Leverage is
+    # invariant to column scaling, and this keeps features with very
+    # different units from dominating the rank calculation.
+    norms = _column_norms(x)
+    valid = norms > 0
+    if not np.any(valid):
+        return np.zeros(n)
+
+    xs = x if np.all(valid) else x[:, valid]
+    ns = norms[valid]
+    gram = np.dot(xs.conj().T, xs) / np.outer(ns, ns)
+    evals, evecs = np.linalg.eigh(gram)
+
+    # Match the rank cutoff used by np.linalg.lstsq (rcond values of
+    # one or greater, and negative values, select its default).  The
+    # Gram matrix squares the singular-value ratios, so its numerical
+    # noise floor is eps times the matrix dimensions rather than eps
+    # times the square of the dimensions.
+    eps = np.finfo(evals.dtype).eps
+    emax = max(evals[-1], 0)
+    if emax == 0:
+        return np.zeros(n)
+    if rcond is None or rcond >= 1 or rcond < 0:
+        cutoff = eps * max(x.shape) * emax
+    else:
+        cutoff = max(rcond**2, eps * max(x.shape)) * emax
+    keep = evals > cutoff
+
+    # For each retained right singular vector v, the corresponding
+    # left singular vector is X v / s.  Accumulate its squared row norm
+    # without allocating the full left-singular-vector matrix.
+    hdiag = np.zeros(n)
+    coeff_full = np.zeros(p, dtype=evecs.dtype)
+    for lam, vec in zip(evals[keep], evecs[:, keep].T, strict=False):
+        coeff_full[valid] = vec / ns
+        z = np.dot(x, coeff_full)
+        hdiag += (z.real * z.real + z.imag * z.imag) / lam
+        coeff_full[valid] = 0
+
+    # Roundoff can take the result a few ulps outside [0, 1].
+    return np.clip(hdiag, 0, 1, out=hdiag)
 
 
-def r_normed(R, rfac):
+def r_normed(R, rfac, scale=None):
     """
     Normalized residuals from raw residuals and a multiplicative factor.
     """
-    return rfac * R / sigma_hat(R)
+    if scale is None:
+        scale = sigma_hat(R)
+    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+        normed = rfac * R / scale
+
+    # If the residuals are all identical, the scale is zero and the
+    # normalized residual is zero for every point.  A nonzero residual
+    # with a zero scale is an infinite outlier.
+    if not np.all(np.isfinite(normed)):
+        # Keep squared weighting functions from overflowing.
+        limit = np.sqrt(np.finfo(float).max)
+        normed = np.nan_to_num(
+            normed,
+            copy=False,
+            nan=0.0,
+            posinf=limit,
+            neginf=-limit,
+        )
+    return normed
 
 
 def robustfit(
@@ -171,11 +242,15 @@ def robustfit(
 
     _wfunc = wfuncdict[weight_function]
 
+    X = np.asarray(X)
+    y = np.asarray(y)
     if X.ndim == 1:
-        X = X.reshape((x.size, 1))
+        X = X.reshape((X.size, 1))
     n, p = X.shape
 
-    lev = leverage(X)
+    lev = leverage(X, rcond=rcond)
+    col_norms = _column_norms(X)
+    col_norms[col_norms == 0] = 1
 
     out = Bunch(
         weight_function=weight_function,
@@ -190,36 +265,73 @@ def robustfit(
     # appendix, and an incorrect version of the following
     # multiplicative factor for scaling the residuals.
 
-    rfac = 1 / (tune * np.sqrt(1 - lev))
+    # A row determined exactly by a single model column has leverage
+    # one.  Keep its residual scaling finite rather than dividing by
+    # zero; its residual is normally zero as well.
+    rfac = np.subtract(1.0, lev)
+
+    # Such rows provide no information about the residual scale.  Leave
+    # them out of the robust scale estimate so that they do not perturb
+    # the weights of the remaining, identifiable observations.
+    saturated = rfac <= 8 * np.finfo(float).eps
+    np.maximum(rfac, 0, out=rfac)
+    np.sqrt(rfac, out=rfac)
+    np.multiply(rfac, tune, out=rfac)
+    np.divide(1, rfac, out=rfac, where=rfac > 0)
 
     # We probably only need to keep track of the rmeansq, but
     # it's cheap to carry along rsumsq until we are positive.
-    oldrsumsq = None
     oldrmeansq = None
     oldlstsq = None
     oldw = None
     iterations = 0  # 1-based iteration exit number
-    w = np.ones(y.shape)
+    w = np.ones(y.shape, dtype=float)
+
+    # The default rcond values used by np.linalg.lstsq have varied
+    # between NumPy releases.  Normalize the historical values here so
+    # that rank-deficient designs get a stable, minimum-norm solution.
+    if rcond is None or rcond >= 1 or rcond < 0:
+        lstsq_rcond = None
+    else:
+        lstsq_rcond = rcond
+
+    # Reuse these work arrays across iterations; otherwise the previous
+    # weighted design and the new one coexist briefly at each iteration.
+    fit_dtype = np.result_type(X.dtype, y.dtype, float)
+    wX = np.empty_like(X, dtype=fit_dtype)
+    wy = np.empty_like(y, dtype=fit_dtype)
+    resid = np.empty_like(y, dtype=fit_dtype)
+    wresid = np.empty_like(y, dtype=fit_dtype)
 
     for i in range(maxit):
-        wX = w[:, np.newaxis] * X
-        wy = w * y
-        b, rsumsq, rank, sing = np.linalg.lstsq(wX, wy, rcond)
-        rsumsq = rsumsq[0]
+        np.multiply(X, w[:, np.newaxis], out=wX)
+        np.divide(wX, col_norms, out=wX)
+        np.multiply(y, w, out=wy)
+        b_scaled, _, rank, sing = np.linalg.lstsq(wX, wy, rcond=lstsq_rcond)
+        b = b_scaled / col_norms
+
+        # lstsq returns no residual sum when the design is rank
+        # deficient, so calculate it from the fit itself.
+        np.matmul(X, b, out=resid)
+        np.subtract(y, resid, out=resid)
+        np.multiply(w, resid, out=wresid)
+        rsumsq = np.real(np.vdot(wresid, wresid))
+
         if i == 0:
-            rms_resid = np.sqrt(rsumsq / n)
-            out.update({"ols_b": b, "ols_rms_resid": rms_resid})
+            ols_rms_resid = np.sqrt(np.mean(np.abs(resid) ** 2))
+            out.update({"ols_b": b, "ols_rms_resid": ols_rms_resid})
 
         # Weighted mean of squared weighted residuals:
         rmeansq = rsumsq / w.sum()
 
-        if oldrsumsq is not None:
-            # improvement = (oldrsumsq - rsumsq) / oldrsumsq
-            improvement = (oldrmeansq - rmeansq) / oldrmeansq
-            # print("improvement:", improvement)
+        if oldrmeansq is not None:
+            if oldrmeansq > 0:
+                improvement = (oldrmeansq - rmeansq) / oldrmeansq
+            else:
+                improvement = 0.0 if rmeansq <= 0 else -np.inf
 
             if improvement < 0:
-                b, rsumsq, rank, sing = oldlstsq
+                b, rank, sing = oldlstsq
                 w = oldw
                 iterations = i
                 break
@@ -230,20 +342,26 @@ def robustfit(
 
         # Save these values in case the next iteration
         # makes things worse.
-        oldlstsq = b, rsumsq, rank, sing
+        oldlstsq = b, rank, sing
         oldw = w
-        oldrsumsq = rsumsq
         oldrmeansq = rmeansq
 
-        # Residuals (unweighted) from latest fit:
-        resid = y - np.dot(X, b)
+        # Use only identifiable observations for the robust scale.
+        if np.any(saturated):
+            scale = sigma_hat(resid[~saturated])
+        else:
+            scale = sigma_hat(resid)
 
         # Update weights based on these residuals.
-        w = _wfunc(r_normed(resid, rfac))
+        w = _wfunc(r_normed(resid, rfac, scale=scale))
 
     if iterations == 0:
         iterations = maxit  # Did not converge.
 
+    # Recompute from the coefficients actually being returned.  This
+    # matters when the last iteration was rejected as an improvement.
+    np.matmul(X, b, out=resid)
+    np.subtract(y, resid, out=resid)
     rms_resid = np.sqrt(np.mean(np.abs(resid) ** 2))
 
     out.update(
