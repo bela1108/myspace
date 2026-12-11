@@ -2,9 +2,26 @@
 
 from collections.abc import Sequence
 
-from opt_einsum.typing import ArrayIndexType
+from opt_einsum.parser import get_shape
+from opt_einsum.typing import ArrayIndexType, ArrayType
 
-__all__ = ["can_blas"]
+__all__ = ["can_blas", "has_broadcastable_contracted_dimension"]
+
+
+def has_broadcastable_contracted_dimension(
+    input_left: str,
+    input_right: str,
+    idx_removed: ArrayIndexType,
+    operands: Sequence[ArrayType],
+) -> bool:
+    """Check whether a cached BLAS contraction now receives a broadcast
+    singleton on a contracted dimension, e.g. ``"ab,bc->ac"`` with operand
+    shapes ``(m, 1)`` and ``(n, p)``. Such a contraction is valid for
+    ``einsum`` but cannot be expressed as a plain ``tensordot`` call, which
+    requires the summed axes to have exactly matching sizes.
+    """
+    shapes = (get_shape(operands[0]), get_shape(operands[1]))
+    return any(shapes[0][input_left.find(index)] != shapes[1][input_right.find(index)] for index in idx_removed)
 
 
 def can_blas(

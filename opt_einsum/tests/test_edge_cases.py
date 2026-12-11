@@ -132,6 +132,73 @@ def test_can_blas_on_healed_broadcast_dimensions() -> None:
     assert expr.contraction_list[1][-1] == "GEMM"
 
 
+@pytest.mark.parametrize(
+    "shapes",
+    [
+        # ordinary shapes matching the expression
+        ((4, 8), (8, 16)),
+        # broadcast singleton on the left contracted dimension
+        ((4, 1), (8, 16)),
+        # broadcast singleton on the right contracted dimension
+        ((4, 8), (1, 16)),
+        # both contracted dimensions are singletons
+        ((4, 1), (1, 16)),
+        # non-contracted dimensions may independently change size
+        ((2, 8), (8, 10)),
+        # zero-sized non-contracted (batch) dimension
+        ((0, 8), (8, 16)),
+    ],
+)
+def test_contract_expression_broadcast_contracted_dimension(shapes: tuple[tuple[int, ...], ...]) -> None:
+    # the cached path is a BLAS contraction for the original, non-broadcast shapes
+    expr = contract_expression("ab,bc->ac", (4, 8), (8, 16))
+    assert expr.contraction_list[0][-1] == "GEMM"
+
+    a, b = (np.random.randn(*shape) for shape in shapes)
+    expected = contract("ab,bc->ac", a, b)
+    result = expr(a, b)
+
+    assert result.shape == expected.shape
+    np.testing.assert_allclose(result, expected, atol=1e-10, rtol=0.0)
+
+
+def test_contract_expression_interleaved_broadcast_calls() -> None:
+    expr = contract_expression("ab,bc->ac", (4, 8), (8, 16))
+    cases = [
+        ((4, 8), (8, 16)),
+        ((4, 1), (8, 16)),
+        ((4, 8), (1, 16)),
+        ((2, 8), (8, 10)),
+        ((0, 8), (8, 16)),
+    ]
+
+    # interleave every case several times within a single session
+    for left_shape, right_shape in cases * 3:
+        a, b = np.random.randn(*left_shape), np.random.randn(*right_shape)
+        expected = contract("ab,bc->ac", a, b)
+        result = expr(a, b)
+        assert result.shape == expected.shape
+        np.testing.assert_allclose(result, expected, atol=1e-10, rtol=0.0)
+
+    # genuinely incompatible contracted sizes must still fail ...
+    with pytest.raises(ValueError):
+        expr(np.random.randn(4, 2), np.random.randn(3, 16))
+
+    # ... and neither later valid calls nor independent output buffers are affected
+    a, b = np.random.randn(4, 8), np.random.randn(8, 16)
+    expected = contract("ab,bc->ac", a, b)
+    out_expr = np.empty((4, 16))
+    out_direct = np.empty((4, 16))
+
+    result_expr = expr(a, b, out=out_expr)
+    result_direct = contract("ab,bc->ac", a, b, out=out_direct)
+
+    assert result_expr is out_expr
+    assert result_direct is out_direct
+    np.testing.assert_allclose(out_expr, expected, atol=1e-10, rtol=0.0)
+    np.testing.assert_allclose(out_direct, expected, atol=1e-10, rtol=0.0)
+
+
 def test_pathinfo_for_empty_contraction() -> None:
     eq = "->"
     arrays = (1.0,)

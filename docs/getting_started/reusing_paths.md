@@ -27,6 +27,14 @@ my_expr(x, y, z)
 
 Note that few checks are performed when calling the expression, and while it will work for a set of arrays with the same ranks as the original shapes but differing sizes, it might no longer be optimal.
 
+The same einsum broadcasting rules also apply to cached contractions: if a
+contracted dimension is supplied as a size-one singleton that is broadcast
+against the original size (for example reusing an `"ab,bc->ac"` expression
+with shapes `(m, 1)` and `(n, p)`), the call transparently falls back from the
+cached BLAS contraction to `einsum` and matches an independent
+`contract` call. Genuinely incompatible contracted sizes, such as `2` versus
+`3`, still raise an error, and non-contracted dimensions may keep any size,
+including a zero-sized batch dimension.
 
 ## Specifying Constants
 

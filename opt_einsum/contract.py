@@ -665,8 +665,18 @@ def _core_contract(
         # Do we need to deal with the output?
         handle_out = specified_out and ((num + 1) == len(contraction_list))
 
+        # A cached BLAS path may receive a broadcast singleton on a contracted
+        # dimension (valid einsum broadcasting), which tensordot cannot handle.
+        # Fall back to einsum in that case; genuinely mismatched sizes still
+        # raise the backend's own error.
+        broadcast_blas = bool(
+            blas_flag
+            and idx_rm
+            and blas.has_broadcastable_contracted_dimension(*einsum_str.split("->")[0].split(","), idx_rm, tmp_operands)
+        )
+
         # Call tensordot (check if should prefer einsum, but only if available)
-        if blas_flag and ("EINSUM" not in blas_flag or no_einsum):  # type: ignore
+        if blas_flag and not broadcast_blas and ("EINSUM" not in blas_flag or no_einsum):  # type: ignore
             # Checks have already been handled
             input_str, results_index = einsum_str.split("->")
             input_left, input_right = input_str.split(",")
