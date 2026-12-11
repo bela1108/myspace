@@ -19,6 +19,7 @@ A Python library for detecting knee (elbow) points in curves using the [Kneedle 
 - Support for increasing and decreasing functions
 - Automatic curve shape detection with `find_shape()`
 - Multiple knee detection via online mode (`all_knees` / `all_elbows`)
+- Full-resolution diagnostic trajectory for extremum overlaps, detection state changes, and candidates
 - Tunable sensitivity parameter (`S`)
 - Multiple interpolation methods (`interp1d`, `polynomial`)
 - Built-in plotting for quick visualizations

@@ -25,3 +25,30 @@ Utility function to auto-detect the curve direction and type.
 ::: kneed.shape_detector.find_shape
     options:
       show_source: true
+      members_order: source
+
+## Diagnostics
+
+The diagnostic API keeps every observation and records the linear-time state
+trajectory, including maximum/minimum overlap indices, detection deactivation
+and reactivation events, raw threshold crossings, and deduplicated candidates.
+
+::: kneed.knee_locator.diagnose_curve
+    options:
+      show_source: true
+      members_order: source
+
+::: kneed.diagnostics.DiagnosticTrace
+    options:
+      show_source: true
+      members_order: source
+
+::: kneed.diagnostics.CandidateTracePoint
+    options:
+      show_source: true
+      members_order: source
+
+::: kneed.diagnostics.ExtremumStateEvent
+    options:
+      show_source: true
+      members_order: source
