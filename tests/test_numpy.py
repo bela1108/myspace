@@ -946,6 +946,129 @@ def test_index_dot_slices():
 # getitem
 
 
+def test_take():
+    def fun(A):
+        return np.sum(np.sin(np.take(A, np.array([[0, 2, 2], [1, 1, -1]]), axis=1)))
+
+    A = npr.randn(3, 4)
+    check_grads(fun)(A)
+
+
+def test_take_accumulates_repeated_picks_per_row():
+    idx = np.array([[0, 2, 2], [1, 1, 3], [3, 0, 2]])
+
+    def fun(A):
+        return np.sum(np.take_along_axis(A, idx, axis=1) ** 2)
+
+    A = npr.randn(3, 4)
+    expected = np.zeros((3, 4))
+    for i in range(3):
+        for j in range(3):
+            expected[i, idx[i, j]] += 2 * A[i, idx[i, j]]
+    assert np.allclose(grad(fun)(A), expected)
+    check_grads(fun)(A)
+
+
+def test_take_negative_indices():
+    def fun(A):
+        return np.sum(np.sin(np.take(A, np.array([-1, 0, -1]), axis=0)))
+
+    A = npr.randn(4, 3)
+    check_grads(fun)(A)
+
+
+def test_take_negative_axis():
+    def fun(A):
+        return np.sum(np.sin(np.take(A, np.array([2, 0, 0]), axis=-1)))
+
+    A = npr.randn(3, 4)
+    check_grads(fun)(A)
+
+
+def test_take_flattened():
+    def fun(A):
+        return np.sum(np.sin(np.take(A, np.array([0, 5, 5, 11, -1]))))
+
+    A = npr.randn(3, 4)
+    check_grads(fun)(A)
+
+
+def test_take_empty_selection_gives_zero():
+    def fun(A):
+        return np.sum(np.take(A, np.array([], dtype="int64"), axis=1))
+
+    A = npr.randn(3, 4)
+    assert np.allclose(grad(fun)(A), np.zeros((3, 4)))
+
+
+def test_take_zero_weight_gives_zero():
+    idx = np.array([[0, 1], [2, 3], [1, 0]])
+    weights = np.zeros((3, 2))
+
+    def fun(A):
+        return np.sum(np.take_along_axis(A, idx, axis=1) * weights)
+
+    A = npr.randn(3, 4)
+    assert np.allclose(grad(fun)(A), np.zeros((3, 4)))
+
+
+def test_take_wrap_and_clip_modes():
+    def fun_wrap(A):
+        return np.sum(np.sin(np.take(A, np.array([4, 7, -5]), axis=0, mode="wrap")))
+
+    def fun_clip(A):
+        return np.sum(np.sin(np.take(A, np.array([4, 7, -5]), axis=0, mode="clip")))
+
+    A = npr.randn(3, 4)
+    check_grads(fun_wrap)(A)
+    check_grads(fun_clip)(A)
+
+
+def test_take_noncontiguous_input():
+    idx = np.array([[0, 2, 2], [1, 1, 3], [3, 0, 2]])
+
+    def fun(A):
+        return np.sum(np.take_along_axis(A, idx, axis=1) ** 2)
+
+    A = npr.randn(3, 8)[:, ::2]
+    expected = grad(fun)(np.array(A))
+    assert np.allclose(grad(fun)(A), expected)
+
+
+def test_take_batched_matches_per_item():
+    # 4000 requests, 32 candidates each, 22 picks per request; first and
+    # second directional derivatives of a nonlinear weighted objective must
+    # match the same batch computed item by item.
+    from autograd import make_jvp
+
+    npr.seed(0)
+    n_rows, n_feat, n_pick = 4000, 32, 22
+    scores = npr.randn(n_rows, n_feat)
+    idx = npr.randint(0, n_feat, size=(n_rows, n_pick))
+    weights = npr.randn(n_rows, n_pick)
+    direction = npr.randn(n_rows, n_feat)
+
+    def objective(A):
+        picked = np.take_along_axis(A, idx, axis=1)
+        return np.sum(np.tanh(picked) * weights)
+
+    picked = scores[np.arange(n_rows)[:, None], idx]
+    tanh_p = np.tanh(picked)
+    sech2 = 1.0 - tanh_p**2
+    d_pick = direction[np.arange(n_rows)[:, None], idx]
+
+    first_ref = 0.0
+    second_ref = 0.0
+    for i in range(n_rows):
+        first_ref += np.sum(weights[i] * sech2[i] * d_pick[i])
+        second_ref += np.sum(weights[i] * (-2.0 * tanh_p[i] * sech2[i]) * d_pick[i] ** 2)
+
+    first = make_jvp(objective)(scores)(direction)[1]
+    second = make_jvp(lambda A: make_jvp(objective)(A)(direction)[1])(scores)(direction)[1]
+    assert abs(first - first_ref) < 1e-8
+    assert abs(second - second_ref) < 1e-8
+
+
 def test_cast_to_int():
     inds = np.ones(5)[:, None]
 

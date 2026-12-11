@@ -1,6 +1,6 @@
 import autograd.numpy as np
 import autograd.numpy.random as npr
-from autograd import make_vjp
+from autograd import grad, make_vjp
 
 dot_0 = lambda a, b, g: make_vjp(np.dot, argnum=0)(a, b)[0](g)
 dot_1 = lambda a, b, g: make_vjp(np.dot, argnum=1)(a, b)[0](g)
@@ -48,6 +48,28 @@ def time_dot_1_1():
 
 def time_dot_1_2():
     dot_1_2(a, b, g)
+
+
+n_rows, n_feat, n_pick = 4000, 32, 22
+scores = npr.randn(n_rows, n_feat)
+pick_idx = npr.randint(0, n_feat, size=(n_rows, n_pick))
+pick_weights = npr.randn(n_rows, n_pick)
+
+
+def _batched_pick_objective(a):
+    picked = np.take_along_axis(a, pick_idx, axis=1)
+    return np.sum(np.tanh(picked) * pick_weights)
+
+
+batched_pick_grad = grad(_batched_pick_objective)
+
+
+def time_take_along_axis_batched_grad():
+    batched_pick_grad(scores)
+
+
+def peakmem_take_along_axis_batched_grad():
+    batched_pick_grad(scores)
 
 
 tensordot_0 = lambda A, B, G: make_vjp(np.tensordot, argnum=0)(A, B, 2)[0](G)

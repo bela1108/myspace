@@ -953,6 +953,87 @@ defvjp(func(ArrayBox.__getitem__), lambda ans, A, idx: lambda g: untake(g, idx, 
 defvjp(untake, lambda ans, x, idx, _: lambda g: g[idx])
 
 
+def _normalize_take_indices(indices, dim, mode):
+    # Resolve indices exactly the way onp.take does, so the scatter-add below
+    # lands on the same source positions as the forward gather.
+    if mode == "wrap":
+        return onp.mod(indices, dim)
+    elif mode == "clip":
+        return onp.clip(indices, 0, dim - 1)
+    # mode "raise": onp.take already validated the indices; negative positions
+    # keep their usual meaning since onp.add.at interprets them identically.
+    return indices
+
+
+@primitive
+def untake_axis(x, indices, axis, vs):
+    # Scatter-add x (the cotangent of a take output) into an array of vs.shape,
+    # so repeated picks of the same source position accumulate all of their
+    # contributions at that position.
+    indices = onp.asarray(indices)
+
+    def mut_add(A):
+        if axis is None:
+            onp.add.at(onp.reshape(A, -1), indices, x)
+            return A
+        axis_ = axis % A.ndim
+        idx_shape = A.shape[:axis_] + indices.shape + A.shape[axis_ + 1 :]
+        grids = []
+        for d, s in enumerate(A.shape[:axis_]):
+            shape = [1] * len(idx_shape)
+            shape[d] = s
+            grids.append(onp.arange(s).reshape(shape))
+        shape = [1] * len(idx_shape)
+        shape[axis_ : axis_ + indices.ndim] = indices.shape
+        grids.append(indices.reshape(shape))
+        for d, s in enumerate(A.shape[axis_ + 1 :]):
+            shape = [1] * len(idx_shape)
+            shape[axis_ + indices.ndim + d] = s
+            grids.append(onp.arange(s).reshape(shape))
+        onp.add.at(A, tuple(grids), x)
+        return A
+
+    return SparseObject(vs, mut_add)
+
+
+def take_vjp(ans, a, indices, axis=None, out=None, mode="raise"):
+    if axis is None:
+        dim = int(onp.prod(anp.shape(a), dtype="int64")) if anp.shape(a) else 1
+    else:
+        dim = anp.shape(a)[axis % anp.ndim(a)]
+    indices = _normalize_take_indices(indices, dim, mode)
+    return lambda g: untake_axis(g, indices, axis, vspace(a))
+
+
+defvjp(anp.take, take_vjp)
+defvjp(untake_axis, lambda ans, x, indices, axis, _: lambda g: anp.take(g, indices, axis=axis))
+
+
+@primitive
+def untake_along(x, indices, axis, vs):
+    # Scatter-add x (the cotangent of a take_along_axis output) into an array
+    # of vs.shape, accumulating repeated picks of the same source position.
+    indices = onp.asarray(indices)
+
+    def mut_add(A):
+        if axis is None:
+            onp.add.at(onp.reshape(A, -1), onp.reshape(indices, -1), onp.reshape(x, -1))
+            return A
+        grids = list(onp.indices(x.shape, sparse=True))
+        grids[axis % A.ndim] = indices
+        onp.add.at(A, tuple(grids), x)
+        return A
+
+    return SparseObject(vs, mut_add)
+
+
+defvjp(
+    anp.take_along_axis,
+    lambda ans, arr, indices, axis: lambda g: untake_along(g, indices, axis, vspace(arr)),
+)
+defvjp(untake_along, lambda ans, x, indices, axis, _: lambda g: anp.take_along_axis(g, indices, axis=axis))
+
+
 def _unpad(array, width):
     if anp.isscalar(width):
         width = [[width, width]]

@@ -13,6 +13,8 @@ from .numpy_vjps import (
     tensordot_adjoint_0,
     tensordot_adjoint_1,
     untake,
+    untake_along,
+    untake_axis,
 )
 
 for fun in nograd_functions:
@@ -20,6 +22,10 @@ for fun in nograd_functions:
 
 defjvp(func(ArrayBox.__getitem__), "same")
 defjvp(untake, "same")
+defjvp(anp.take, "same")
+defjvp(untake_axis, "same")
+defjvp(anp.take_along_axis, "same")
+defjvp(untake_along, "same")
 
 defjvp_argnum(anp.array_from_args, lambda argnum, g, ans, args, kwargs: untake(g, argnum - 2, vspace(ans)))
 defjvp(
