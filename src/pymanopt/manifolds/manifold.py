@@ -6,6 +6,50 @@ from typing import Sequence, Union
 from pymanopt.backends import Backend, DummyBackend
 
 
+PointLayout = Union[int, Sequence["PointLayout"]]
+
+
+def validate_point_layout(point_layout: PointLayout, *, path=()) -> None:
+    """Validate a (possibly nested) point layout tree.
+
+    Integer entries denote the number of arrays a leaf manifold represents a
+    point with. Sequences denote product groups whose children may themselves
+    be product groups.
+    """
+    if isinstance(point_layout, bool):
+        raise TypeError(
+            f"Invalid point layout at path {path}: boolean values are not "
+            "valid group sizes"
+        )
+    if isinstance(point_layout, int):
+        if point_layout <= 0:
+            raise ValueError(
+                f"Invalid point layout at path {path}: group size must be "
+                f"positive, got {point_layout}"
+            )
+        return
+    if isinstance(point_layout, (tuple, list)):
+        if not point_layout:
+            raise ValueError(
+                f"Invalid point layout at path {path}: product groups must "
+                "not be empty"
+            )
+        for index, child in enumerate(point_layout):
+            validate_point_layout(child, path=(*path, index))
+        return
+    raise TypeError(
+        f"Invalid point layout at path {path}: expected an integer or a "
+        f"sequence, got {type(point_layout).__name__}"
+    )
+
+
+def count_point_values(point_layout: PointLayout) -> int:
+    """Count the number of leaf arrays described by a point layout tree."""
+    if isinstance(point_layout, int):
+        return point_layout
+    return sum(count_point_values(child) for child in point_layout)
+
+
 def raise_not_implemented_error(method):
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
@@ -36,7 +80,9 @@ class Manifold(metaclass=abc.ABCMeta):
             Finally, in the special case of the
             :class:`pymanopt.manifolds.product.Product` manifold
             ``point_layout`` will be a compound sequence of point layouts of
-            manifolds involved in the product.
+            manifolds involved in the product. Nested products result in
+            nested sequences, so ``point_layout`` describes the complete
+            parameter tree with one integer leaf per non-product manifold.
         backend: The backend used for computations on the manifold.
             If omitted, the manifold adopts the backend of the cost function
             when passed to :class:`pymanopt.core.problem.Problem`.
@@ -57,26 +103,12 @@ class Manifold(metaclass=abc.ABCMeta):
         self,
         name: str,
         dimension: int,
-        point_layout: Union[int, Sequence[int]] = 1,
+        point_layout: PointLayout = 1,
         backend: Union[Backend, None] = None,
     ):
         if dimension < 0:
             raise ValueError("Manifold dimension must be positive")
-        if not isinstance(point_layout, (int, tuple, list)):
-            raise TypeError(
-                "Point layout must be of type int, tuple or list, not "
-                f"{type(point_layout)}"
-            )
-        if isinstance(point_layout, (tuple, list)):
-            if not all(num_arguments > 0 for num_arguments in point_layout):
-                raise ValueError(
-                    f"Invalid point layout {point_layout}: all values must be "
-                    "positive"
-                )
-        elif point_layout <= 0:
-            raise ValueError(
-                f"Invalid point layout {point_layout}: must be positive"
-            )
+        validate_point_layout(point_layout)
 
         self._name = name
         self._dimension = dimension
@@ -146,10 +178,8 @@ class Manifold(metaclass=abc.ABCMeta):
 
     @property
     def num_values(self) -> int:
-        """Total number of values representing a point on the manifold."""
-        if isinstance(self.point_layout, (tuple, list)):
-            return sum(self.point_layout)
-        return self.point_layout
+        """Total number of leaf arrays representing a point."""
+        return count_point_values(self.point_layout)
 
     # Manifold properties that subclasses can define.
 

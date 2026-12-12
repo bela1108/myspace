@@ -4,7 +4,11 @@ import functools
 from typing import Callable, Optional
 
 from pymanopt.function import Function
-from pymanopt.manifolds.manifold import Manifold
+from pymanopt.manifolds.manifold import (
+    Manifold,
+    count_point_values,
+    validate_point_layout,
+)
 
 
 class Problem:
@@ -53,6 +57,9 @@ class Problem:
         preconditioner: Optional[Callable] = None,
     ):
         self.manifold = manifold
+        # Validate the parameter tree before any point is sampled so that
+        # malformed layouts fail at problem construction time.
+        validate_point_layout(manifold.point_layout)
 
         for function, name in (
             (cost, "cost"),
@@ -159,61 +166,118 @@ class Problem:
             function=function, manifold=manifold, backend=manifold.backend
         )
 
-    def _flatten_arguments(self, arguments, signature):
+    def _flatten_arguments(self, arguments, signature, *, path=()):
+        """Flatten a point or tangent vector according to a layout tree."""
+        if isinstance(signature, int):
+            if signature == 1:
+                if isinstance(arguments, (list, tuple)):
+                    raise TypeError(
+                        f"Expected a single leaf value at parameter path "
+                        f"{path}, but got {type(arguments).__name__}. Check "
+                        "that the point matches the manifold's point_layout."
+                    )
+                return [arguments]
+            if not isinstance(arguments, (list, tuple)):
+                raise TypeError(
+                    f"Expected a sequence of {signature} leaf values at "
+                    f"parameter path {path}, but got "
+                    f"{type(arguments).__name__}."
+                )
+            if len(arguments) != signature:
+                raise ValueError(
+                    f"Expected {signature} leaf values at parameter path "
+                    f"{path}, but got {len(arguments)}"
+                )
+            return list(arguments)
+
+        if not isinstance(signature, (tuple, list)):
+            raise TypeError(
+                f"Invalid point layout at parameter path {path}: expected an "
+                f"integer or sequence, got {type(signature).__name__}"
+            )
+        if not isinstance(arguments, (list, tuple)):
+            raise TypeError(
+                f"Expected a parameter group with {len(signature)} children "
+                f"at path {path}, but got {type(arguments).__name__}."
+            )
         if len(arguments) != len(signature):
-            raise ValueError("Arguments do not match function signature")
+            raise ValueError(
+                f"Expected {len(signature)} parameter groups at path {path}, "
+                f"but got {len(arguments)}"
+            )
 
         flattened_arguments = []
-        for i, group_size in enumerate(signature):
-            argument = arguments[i]
-            if group_size == 1:
-                if isinstance(argument, (list, tuple)):
-                    raise TypeError(
-                        "Expected a single value, but got "
-                        f"{type(argument).__name__}"
-                    )
-                flattened_arguments.append(argument)
-            else:
-                if len(argument) != group_size:
-                    raise ValueError(
-                        f"Expected {group_size} values, but got {len(argument)}"
-                    )
-                flattened_arguments.extend(argument)
+        for index, (child, child_signature) in enumerate(
+            zip(arguments, signature)
+        ):
+            flattened_arguments.extend(
+                self._flatten_arguments(
+                    child, child_signature, path=(*path, index)
+                )
+            )
         return flattened_arguments
 
     def _group_return_values(self, function, signature):
-        """Decorator to group return values according to a given signature.
+        """Decorator to group return values according to a layout tree.
 
         Wraps a function inside another function which groups the return
-        values of ``function`` according to the group sizes delineated by
+        values of ``function`` according to the parameter tree described by
         ``signature``.
         """
-        if not all(isinstance(group, int) for group in signature):
-            raise ValueError("All elements of signature must be integers")
-
-        num_return_values = sum(signature)
+        num_return_values = count_point_values(signature)
 
         @functools.wraps(function)
         def wrapper(*args, **kwargs):
             return_values = function(*args, **kwargs)
-            if not isinstance(return_values, (list, tuple)):
-                raise ValueError("Function returned an unexpected value")
-            if len(return_values) != num_return_values:
+            if num_return_values == 1:
+                values = [return_values]
+            else:
+                if not isinstance(return_values, (list, tuple)):
+                    raise ValueError(
+                        "Function returned an unexpected value; expected a "
+                        f"sequence of {num_return_values} leaf results"
+                    )
+                if len(return_values) != num_return_values:
+                    raise ValueError(
+                        "Function returned an unexpected number of arguments: "
+                        f"expected {num_return_values}, got "
+                        f"{len(return_values)}"
+                    )
+                values = list(return_values)
+            groups, index = self._group_values(values, signature, 0, ())
+            if index != num_return_values:
                 raise ValueError(
                     "Function returned an unexpected number of arguments"
                 )
-            groups = []
-            i = 0
-            for group_size in signature:
-                if group_size == 1:
-                    group = return_values[i]
-                else:
-                    group = return_values[i : i + group_size]
-                groups.append(group)
-                i += group_size
             return groups
 
         return wrapper
+
+    @staticmethod
+    def _group_values(values, signature, index, path):
+        """Recursively regroup flat leaf results according to a layout tree."""
+        if isinstance(signature, int):
+            if signature == 1:
+                if index >= len(values):
+                    raise ValueError(
+                        f"Missing leaf result at parameter path {path}"
+                    )
+                return values[index], index + 1
+            group = values[index : index + signature]
+            if len(group) != signature:
+                raise ValueError(
+                    f"Expected {signature} leaf results at parameter path "
+                    f"{path}, but got {len(group)}"
+                )
+            return group, index + signature
+
+        groups = []
+        for child_index, child_signature in enumerate(signature):
+            group, index = Problem._group_values(
+                values, child_signature, index, (*path, child_index)
+            )
+            groups.append(group)
+        return groups, index
 
     def _wrap_function(self, function):
         point_layout = self.manifold.point_layout
@@ -238,7 +302,7 @@ class Problem:
 
         @functools.wraps(function)
         def multiple_arguments_wrapper(point):
-            return function(*point)
+            return function(*self._flatten_arguments(point, point_layout))
 
         return multiple_arguments_wrapper
 
@@ -276,7 +340,10 @@ class Problem:
 
             @functools.wraps(hessian_operator)
             def multiple_arguments_wrapper(point, vector):
-                return hessian_operator(*point, *vector)
+                return hessian_operator(
+                    *self._flatten_arguments(point, point_layout),
+                    *self._flatten_arguments(vector, point_layout),
+                )
 
             wrapper = multiple_arguments_wrapper
 

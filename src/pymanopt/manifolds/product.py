@@ -42,7 +42,9 @@ class Product(Manifold):
     Points on the manifold and tangent vectors are represented as lists of
     points and tangent vectors of the individual manifolds.
     The metric is obtained by element-wise extension of the individual
-    manifolds.
+    manifolds. Product manifolds may be nested; the point representation and
+    :attr:`point_layout` then form trees whose leaves correspond to the
+    individual non-product manifolds.
 
     Args:
         manifolds: The collection of manifolds in the product.
@@ -52,9 +54,17 @@ class Product(Manifold):
         self,
         manifolds: Sequence[Manifold],
     ):
+        manifolds = tuple(manifolds)
+        if not manifolds:
+            raise ValueError(
+                "A product manifold must contain at least one manifold"
+            )
         for manifold in manifolds:
-            if isinstance(manifold, Product):
-                raise ValueError("Nested product manifolds are not supported")
+            if not isinstance(manifold, Manifold):
+                raise TypeError(
+                    "All elements of a product must be manifold instances, "
+                    f"got {type(manifold).__name__}"
+                )
 
         # check all manifolds have compatible backends
         first_backend = manifolds[0].backend
@@ -64,7 +74,7 @@ class Product(Manifold):
                     "All manifolds in a product must have compatible backends."
                 )
 
-        self.manifolds = tuple(manifolds)
+        self.manifolds = manifolds
         manifold_names = " x ".join([str(manifold) for manifold in manifolds])
         name = f"Product manifold: {manifold_names}"
 
@@ -111,6 +121,18 @@ class Product(Manifold):
 
         @functools.wraps(getattr(self, method_name))
         def wrapper(*args, **kwargs):
+            for argument in args:
+                if not isinstance(argument, (list, tuple)):
+                    raise TypeError(
+                        f"Expected a sequence with {len(self.manifolds)} "
+                        f"entries for '{method_name}', got "
+                        f"{type(argument).__name__}"
+                    )
+                if len(argument) != len(self.manifolds):
+                    raise ValueError(
+                        f"Expected {len(self.manifolds)} entries for "
+                        f"'{method_name}', got {len(argument)}"
+                    )
             return_values = [
                 transform(getattr(manifold, method_name)(*arguments))
                 for manifold, *arguments in zip(self.manifolds, *args)
