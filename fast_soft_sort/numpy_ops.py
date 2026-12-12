@@ -165,6 +165,37 @@ class Isotonic(_Differentiable):
       start = end
     return return_value
 
+  def jvp_w(self, vector):
+    """Computes the JVP with respect to the second argument, input_w."""
+    self._check_computed()
+    start = 0
+    return_value = np.zeros_like(self.solution_)
+    for size in _partition(self.solution_):
+      end = start + size
+      if self.regularization == "l2":
+        val = -np.mean(vector[start:end])
+      else:
+        val = -np.dot(special.softmax(self.input_w[start:end]),
+                      vector[start:end])
+      return_value[start:end] = val
+      start = end
+    return return_value
+
+  def vjp_w(self, vector):
+    """Computes the VJP with respect to the second argument, input_w."""
+    self._check_computed()
+    start = 0
+    return_value = np.zeros_like(self.solution_)
+    for size in _partition(self.solution_):
+      end = start + size
+      if self.regularization == "l2":
+        val = -1. / size
+      else:
+        val = -special.softmax(self.input_w[start:end])
+      return_value[start:end] = val * np.sum(vector[start:end])
+      start = end
+    return return_value
+
 
 def _inv_permutation(permutation):
   """Returns inverse permutation of 'permutation'."""
@@ -299,18 +330,21 @@ class SoftSort(_Differentiable):
     self.isotonic_ = Isotonic(input_w, s, regularization=self.regularization)
     res = self.isotonic_.compute()
 
-    # We set s as the first argument as we want the derivatives w.r.t. s.
     self.isotonic_.s = s
     return self.sign * (input_w - res)
 
   def jvp(self, vector):
     self._check_computed()
-    return self.isotonic_.jvp(vector[self.permutation_])
+    # The output is sign * (input_w - res), where res is the isotonic
+    # solution and input_w is fixed.  Since s is passed as the second
+    # argument of the isotonic problem, the derivative with respect to s is
+    # -jvp_w.  The outer sign cancels with the sign used to sort the input.
+    return -self.isotonic_.jvp_w(vector[self.permutation_])
 
   def vjp(self, vector):
     self._check_computed()
     inv_permutation = _inv_permutation(self.permutation_)
-    return self.isotonic_.vjp(vector)[inv_permutation]
+    return -self.isotonic_.vjp_w(vector)[inv_permutation]
 
 
 class Sort(_Differentiable):
