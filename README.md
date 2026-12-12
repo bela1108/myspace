@@ -73,6 +73,45 @@ tensor([[3., 1., 2.]
 ```
 
 
+Learning the smoothing strength (PyTorch)
+-----------------------------------------
+
+The PyTorch soft-rank op accepts the regularization strength as a tensor and
+differentiates through it together with the scores in the same batch pass.
+A 0-d tensor is one strength shared by the whole batch (its gradient is summed
+over rows); a 1-d tensor or sequence of length batch gives one independent
+strength per row, so one batch can contain groups with the same score ordering
+but different smoothness.
+
+    import torch
+    from fast_soft_sort import pytorch_ops as soft_ops
+
+    scores = torch.randn(64, 1024, dtype=torch.float64)
+    strength = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+    ranks = soft_ops.soft_rank(scores, regularization_strength=strength)
+    loss = ranks.square().sum()
+    loss.backward()
+    print(strength.grad)  # analytic d loss / d strength, summed over rows
+
+    per_row = torch.linspace(0.1, 5.0, 64, dtype=torch.float64,
+                             requires_grad=True)
+    ranks = soft_ops.soft_rank(scores, regularization_strength=per_row)
+
+For custom differentiation loops, the explicit strength-VJP entry returns the
+forward result and the strength gradient for a given upstream gradient:
+
+    ranks, grad_strength = soft_ops.soft_rank_strength_vjp(
+        scores, strength, grad_output)
+
+The strength must be finite and strictly positive; zero, negative, NaN and
+infinite values raise ValueError. Rows with widely separated scores and a
+very small strength reach the stable hard-rank regime, where the strength
+gradient is exactly zero. The strength derivative reuses the forward PAV
+partition: one sort/PAV pass per row, no recomputation per strength scalar and
+no batch-wide derivative tensor. The acceptance suite is
+tests/strength_calibration_test.py and the 64 groups x 1024 comparison is
+benchmark_strength.py.
+
 Install
 --------
 

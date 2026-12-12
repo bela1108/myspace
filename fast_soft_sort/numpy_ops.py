@@ -86,6 +86,26 @@ def _check_regularization(regularization):
                      "but got %s." % str(regularization))
 
 
+def _check_strength(regularization_strength):
+  """Validates the smoothing strength (a.k.a. temperature).
+
+  The strength must be a finite, strictly positive scalar. Smaller values make
+  the operator closer to a hard ranking/sorting; zero, negative or non-finite
+  values are not valid smoothing strengths.
+  """
+  try:
+    strength = float(regularization_strength)
+  except (TypeError, ValueError) as exc:
+    raise ValueError(
+        "'regularization_strength' must be a finite positive scalar but got "
+        "%r." % (regularization_strength,)) from exc
+  if not np.isfinite(strength) or strength <= 0.0:
+    raise ValueError(
+        "'regularization_strength' must be a finite positive number but got "
+        "%r." % (regularization_strength,))
+  return strength
+
+
 class _Differentiable(object):
   """Base class for differentiable operators."""
 
@@ -230,8 +250,9 @@ class SoftRank(_Differentiable):
     self.values = np.asarray(values)
     self.input_w = np.arange(len(values))[::-1] + 1
     _check_direction(direction)
+    self.regularization_strength = _check_strength(regularization_strength)
     sign = 1 if direction == "ASCENDING" else -1
-    self.scale = sign / regularization_strength
+    self.scale = sign / self.regularization_strength
     _check_regularization(regularization)
     self.regularization = regularization
     self.projection_ = None
@@ -267,6 +288,45 @@ class SoftRank(_Differentiable):
     self._check_computed()
     return self.projection_.vjp(self.factor * vector) * self.scale
 
+  def strength_jvp(self):
+    """Returns d soft_rank / d regularization_strength.
+
+    The returned vector is aligned with self.values and with the output of
+    compute(). It reuses the PAV partition from the forward pass, so no
+    additional sorting or isotonic regression is required. In the hard rank
+    regime every block is a singleton and the derivative is exactly zero.
+    """
+    self._check_computed()
+    projection = self.projection_
+    isotonic = projection.isotonic_
+    # Values fed to the isotonic regression, in descending-theta order.
+    scaled_sorted = isotonic.input_s
+    derivative_sorted = np.zeros_like(scaled_sorted)
+    start = 0
+    for size in _partition(isotonic.solution_):
+      end = start + size
+      block = slice(start, end)
+      if self.regularization == "l2":
+        block_center = scaled_sorted[block].mean()
+        derivative_sorted[block] = (
+            block_center - scaled_sorted[block]
+        ) / self.regularization_strength
+      else:
+        block_weights = special.softmax(scaled_sorted[block])
+        block_center = np.dot(block_weights, scaled_sorted[block])
+        factor_sorted = self.factor[projection.permutation][block]
+        derivative_sorted[block] = (
+            factor_sorted
+            * (block_center - scaled_sorted[block])
+            / self.regularization_strength)
+      start = end
+    return derivative_sorted[projection.inv_permutation]
+
+  def strength_vjp(self, vector):
+    """Vector-Jacobian product for the scalar regularization strength."""
+    self._check_computed()
+    return float(np.dot(np.asarray(vector), self.strength_jvp()))
+
 
 class SoftSort(_Differentiable):
   """Soft sorting."""
@@ -276,7 +336,7 @@ class SoftSort(_Differentiable):
     self.values = np.asarray(values)
     _check_direction(direction)
     self.sign = 1 if direction == "DESCENDING" else -1
-    self.regularization_strength = regularization_strength
+    self.regularization_strength = _check_strength(regularization_strength)
     _check_regularization(regularization)
     self.regularization = regularization
     self.isotonic_ = None
@@ -311,6 +371,38 @@ class SoftSort(_Differentiable):
     self._check_computed()
     inv_permutation = _inv_permutation(self.permutation_)
     return self.isotonic_.vjp(vector)[inv_permutation]
+
+  def strength_jvp(self):
+    """Returns d soft_sort / d regularization_strength.
+
+    The returned vector is aligned with the sorted output of compute() (the
+    order produced by the forward permutation), not with the original values
+    order. It reuses the forward PAV partition; singleton blocks correspond
+    to the stable hard sort regime and contribute a zero derivative.
+    """
+    self._check_computed()
+    isotonic = self.isotonic_
+    rank_weights = isotonic.input_s  # descending ranks divided by strength
+    derivative = np.zeros_like(rank_weights)
+    start = 0
+    for size in _partition(isotonic.solution_):
+      end = start + size
+      block = slice(start, end)
+      if self.regularization == "l2":
+        block_center = rank_weights[block].mean()
+      else:
+        block_weights = special.softmax(rank_weights[block])
+        block_center = np.dot(block_weights, rank_weights[block])
+      derivative[block] = (
+          self.sign * (block_center - rank_weights[block])
+          / self.regularization_strength)
+      start = end
+    return derivative
+
+  def strength_vjp(self, vector):
+    """Vector-Jacobian product for the scalar regularization strength."""
+    self._check_computed()
+    return float(np.dot(np.asarray(vector), self.strength_jvp()))
 
 
 class Sort(_Differentiable):
