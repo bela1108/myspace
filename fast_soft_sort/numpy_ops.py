@@ -173,6 +173,20 @@ def _inv_permutation(permutation):
   return inv_permutation
 
 
+def _hard_sort_permutation(values, direction):
+  """Returns the ordinal permutation for hard sorting.
+
+  The original array is compared with NumPy's ordinal sort so integer
+  dtypes and exact identities are preserved.  Reversing the permutation,
+  rather than negating the values, gives descending order without signed
+  integer overflow or lossy floating-point conversion.
+  """
+  permutation = np.argsort(values)
+  if direction == "DESCENDING":
+    permutation = permutation[::-1]
+  return permutation
+
+
 class Projection(_Differentiable):
   """Computes projection onto the permutahedron P(w)."""
 
@@ -319,7 +333,7 @@ class Sort(_Differentiable):
   def __init__(self, values, direction="ASCENDING"):
     _check_direction(direction)
     self.values = np.asarray(values)
-    self.sign = 1 if direction == "DESCENDING" else -1
+    self.direction = direction
     self.permutation_ = None
 
   @property
@@ -331,7 +345,7 @@ class Sort(_Differentiable):
       raise ValueError("Need to run compute() first.")
 
   def compute(self):
-    self.permutation_ = np.argsort(self.sign * self.values)[::-1]
+    self.permutation_ = _hard_sort_permutation(self.values, self.direction)
     return self.values[self.permutation_]
 
   def jvp(self, vector):
