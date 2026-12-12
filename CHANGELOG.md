@@ -8,6 +8,7 @@
 * `BloomFilter` and variants; see [#158](https://github.com/barrust/pyprobables/pull/158)
   * Fix: `BloomFilterOnDisk` lost `elements_added` when reopened
   * Fix: `CountingBloomFilter` remove/add overflow on repeated indexes, `check_alt()` hash count, and fullness in `__str__`
+  * Add `CountingBloomFilter.diagnose()` and `diagnose_key_frequency()` for explainable per-key bounds; group repeated hash slots, preserve raw readings, and report ordinary integer bounds plus unbounded saturated positions
   * Fix: `RotatingBloomFilter` stopped rotating
   * Faster union, intersection, Jaccard index, element estimate, clear, and on-disk add
   * Fix: union, intersection, and Jaccard index accepted a `CountingBloomFilter`, raising `OverflowError` or giving wrong results; they now raise `TypeError`; see [#166](https://github.com/barrust/pyprobables/pull/166); thanks [chenyangsu](https://github.com/chenyangsu)

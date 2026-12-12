@@ -3,9 +3,12 @@
 from probables.blooms import (
     BloomFilter,
     BloomFilterOnDisk,
+    BucketFrequencyEvidence,
     CountingBloomFilter,
     ExpandingBloomFilter,
+    KeyFrequencyDiagnosis,
     RotatingBloomFilter,
+    diagnose_key_frequency,
 )
 from probables.countminsketch import CountMeanMinSketch, CountMeanSketch, CountMinSketch, HeavyHitters, StreamThreshold
 from probables.cuckoo import CountingCuckooFilter, CuckooFilter
@@ -33,7 +36,9 @@ __bugtrack_url__ = "https://github.com/barrust/pyprobables/issues"
 __all__ = [
     "BloomFilter",
     "BloomFilterOnDisk",
+    "BucketFrequencyEvidence",
     "CountingBloomFilter",
+    "KeyFrequencyDiagnosis",
     "CountMinSketch",
     "CountMeanSketch",
     "CountMeanMinSketch",
@@ -54,4 +59,5 @@ __all__ = [
     "CountingQuotientFilter",
     "Bitarray",
     "SimilarityError",
+    "diagnose_key_frequency",
 ]

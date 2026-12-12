@@ -10,6 +10,7 @@ from pathlib import Path
 from struct import Struct
 
 from probables.blooms.bloom import BloomFilter
+from probables.blooms.diagnostics import KeyFrequencyDiagnosis, diagnose_key_frequency
 from probables.constants import UINT32_T_MAX, UINT64_T_MAX
 from probables.exceptions import InitializationError, SimilarityError
 from probables.hashes import HashFuncT, HashResultsT, KeyT
@@ -166,6 +167,46 @@ class CountingBloomFilter(BloomFilter):
         Returns:
             int: Maximum number of insertions"""
         return min(self._bloom[hashes[i] % self._bloom_length] for i in range(self._number_hashes))
+
+    def diagnose(self, key: KeyT) -> KeyFrequencyDiagnosis:
+        """Return an explainable per-key frequency diagnosis from the raw buckets.
+
+        The old check reading is preserved in the diagnosis as legacy_reading and
+        raw_readings. The diagnosis groups hash slots that map to the same bucket so repeated
+        contributions are not mistaken for additional key writes.
+
+        Args:
+            key (str): The key to diagnose
+        Returns:
+            KeyFrequencyDiagnosis: Raw evidence, integer bounds, and an explanation
+        """
+        return diagnose_key_frequency(self, key=key)
+
+    def diagnose_alt(self, hashes: HashResultsT) -> KeyFrequencyDiagnosis:
+        """Diagnose a key using precomputed hash results.
+
+        Args:
+            hashes (list): A list of integers representing the key to diagnose
+        Returns:
+            KeyFrequencyDiagnosis: Raw evidence, integer bounds, and an explanation
+        """
+        return diagnose_key_frequency(self, hashes=hashes)
+
+    def diagnose_frequency(self, key: KeyT) -> KeyFrequencyDiagnosis:
+        """Alias for diagnose."""
+        return self.diagnose(key)
+
+    def diagnose_frequency_alt(self, hashes: HashResultsT) -> KeyFrequencyDiagnosis:
+        """Alias for diagnose_alt."""
+        return self.diagnose_alt(hashes)
+
+    def frequency_diagnosis(self, key: KeyT) -> KeyFrequencyDiagnosis:
+        """Alias for diagnose."""
+        return self.diagnose(key)
+
+    def key_frequency_diagnosis(self, key: KeyT) -> KeyFrequencyDiagnosis:
+        """Alias for diagnose."""
+        return self.diagnose(key)
 
     def remove(self, key: KeyT, num_els: int = 1) -> int:
         """Remove the element from the counting bloom

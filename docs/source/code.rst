@@ -62,6 +62,15 @@ CountingBloomFilter
     :inherited-members:
 
 
+KeyFrequencyDiagnosis
+++++++++++++++++++++++++++++++
+
+.. autoclass:: probables.KeyFrequencyDiagnosis
+    :members:
+
+.. autofunction:: probables.diagnose_key_frequency
+
+
 Cuckoo Filters
 --------------
 
