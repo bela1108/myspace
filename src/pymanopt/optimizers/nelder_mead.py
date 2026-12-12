@@ -1,15 +1,51 @@
 import time
+import warnings
 
 import numpy as np
 
 from pymanopt import tools
 from pymanopt.core.problem import Problem
+from pymanopt.manifolds.euclidean import _Euclidean
+from pymanopt.manifolds.sphere import _SphereBase
 from pymanopt.optimizers.optimizer import Optimizer, OptimizerResult
 from pymanopt.optimizers.steepest_descent import SteepestDescent
 
 
 def compute_centroid(manifold, points):
-    """Compute the centroid of `points` on the `manifold` as intrinsic mean."""
+    """Compute the centroid of `points` on the `manifold` as intrinsic mean.
+
+    For manifolds whose intrinsic mean has a closed-form expression it is
+    evaluated directly. In particular, on a Euclidean manifold the intrinsic
+    mean is the ordinary arithmetic mean and on the sphere it is the
+    normalized arithmetic mean (provided the latter is well defined).
+    Otherwise the centroid is obtained by minimizing the sum of squared
+    geodesic distances with gradient descent.
+    """
+    if len(points) == 0:
+        raise ValueError("Cannot compute the centroid of an empty sequence.")
+
+    if isinstance(manifold, _Euclidean):
+        return manifold.backend.sum(
+            manifold.backend.stack(list(points)), axis=0
+        ) / len(points)
+
+    if isinstance(manifold, _SphereBase):
+        mean = (
+            manifold.backend.sum(
+                manifold.backend.stack(list(points)), axis=0
+            )
+            / len(points)
+        )
+        norm = manifold.norm(points[0], mean)
+        if norm > 10 * manifold.backend.eps():
+            return mean / norm
+        warnings.warn(
+            "The arithmetic mean of the sphere points is (numerically) zero "
+            "so that no closed-form intrinsic mean exists; falling back to "
+            "iterative optimization.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
     def objective(*y):
         if manifold.num_values == 1:
@@ -24,15 +60,76 @@ def compute_centroid(manifold, points):
             manifold.zero_vector(y),
         )
 
-    optimizer = SteepestDescent(max_iterations=15, verbosity=0)
+    optimizer = SteepestDescent(max_iterations=100, verbosity=0)
     problem = Problem(
         manifold, objective, riemannian_gradient=riemannian_gradient
     )
     return optimizer.run(problem).point
 
 
+def _validate_initial_simplex(manifold, initial_point, num_points):
+    """Validate an explicitly provided initial simplex.
+
+    A valid simplex is a sequence of exactly ``num_points`` points, each of
+    which has the shape of a manifold point and lies on the manifold. Invalid
+    input always raises instead of silently falling back to a random simplex.
+    """
+    if not tools.is_sequence(initial_point):
+        raise ValueError(
+            "The initial simplex `initial_point` must be a sequence of "
+            f"{num_points} points on the manifold"
+        )
+    if len(initial_point) != num_points:
+        raise ValueError(
+            "The initial simplex `initial_point` must be a sequence of "
+            f"{num_points} points, but {len(initial_point)} were given"
+        )
+
+    reference_point = manifold.random_point()
+    for index, point in enumerate(initial_point):
+        if (
+            not hasattr(point, "shape")
+            or point.shape != reference_point.shape
+        ):
+            raise ValueError(
+                f"Simplex vertex {index} does not have the shape "
+                f"{reference_point.shape} of a point on the manifold"
+            )
+        tolerance = (
+            1000
+            * manifold.backend.eps()
+            * max(1.0, float(manifold.typical_dist))
+        )
+        if isinstance(manifold, _SphereBase):
+            # The spherical retraction normalizes its input and would hide
+            # that a point is off the manifold, so the ambient norm has to be
+            # checked directly.
+            norm_deviation = abs(
+                manifold.norm(point, point) - 1.0
+            )
+            if not np.isfinite(norm_deviation) or norm_deviation > tolerance:
+                raise ValueError(
+                    f"Simplex vertex {index} does not lie on the manifold"
+                )
+        else:
+            # Re-tangentializing the zero vector and retracting must return
+            # the point itself if (and, up to numerical precision, only if)
+            # it lies on the manifold.
+            roundtrip = manifold.retraction(
+                point,
+                manifold.projection(point, manifold.zero_vector(point)),
+            )
+            distance = manifold.dist(point, roundtrip)
+            if np.isnan(distance) or distance > tolerance:
+                raise ValueError(
+                    f"Simplex vertex {index} does not lie on the manifold"
+                )
+
+    return list(initial_point)
+
+
 class NelderMead(Optimizer):
-    """Nelder-Mead alglorithm.
+    """Nelder-Mead algorithm.
 
     Perform optimization using the derivative-free Nelder-Mead minimization
     algorithm.
@@ -71,9 +168,11 @@ class NelderMead(Optimizer):
         Args:
             problem: Pymanopt problem class instance exposing the cost function
                 and the manifold to optimize over.
-            initial_point: Initial point on the manifold.
-                If no value is provided then a starting point will be randomly
-                generated.
+            initial_point: Initial simplex given as a sequence of
+                ``manifold.dim + 1`` points on the manifold.
+                If no value is provided then a random simplex will be
+                generated. Invalid simplexes raise a ``ValueError`` instead
+                of being replaced by random points.
 
         Returns:
             Local minimum of the cost function, or the most recent iterate if
@@ -91,25 +190,22 @@ class NelderMead(Optimizer):
         if self._max_iterations is None:
             self._max_iterations = max(2000, 4 * dim)
 
-        # If no initial simplex x is given by the user, generate one at random.
+        # If no initial simplex x is given by the user, generate one at
+        # random. Explicitly provided simplexes are always validated; invalid
+        # input must never be replaced by a random simplex silently.
         num_points = int(dim + 1)
         if initial_point is None:
             x = [manifold.random_point() for _ in range(num_points)]
-        elif (
-            tools.is_sequence(initial_point)
-            and len(initial_point) != num_points
-        ):
-            x = initial_point
         else:
-            raise ValueError(
-                "The initial simplex `initial_point` must be a sequence of "
-                f"{num_points} points"
+            x = _validate_initial_simplex(
+                manifold, initial_point, num_points
             )
 
         # Compute objective-related quantities for x, and setup a function
         # evaluations counter.
         costs = np.array([objective(xi) for xi in x])
-        cost_evaluations = dim + 1
+        cost_evaluations = len(x)
+        centroid_evaluations = 0
 
         # Sort simplex points by cost.
         order = np.argsort(costs)
@@ -138,6 +234,14 @@ class NelderMead(Optimizer):
             costs = costs[order]
             x = [x[i] for i in order]
 
+            self._add_log_entry(
+                iteration=iteration,
+                point=x[0],
+                cost=costs[0],
+                cost_evaluations=cost_evaluations,
+                centroid_evaluations=centroid_evaluations,
+            )
+
             stopping_criterion = self._check_stopping_criterion(
                 start_time=start_time,
                 iteration=iteration,
@@ -151,6 +255,7 @@ class NelderMead(Optimizer):
 
             # Compute a centroid for the dim best points.
             xbar = compute_centroid(manifold, x[:-1])
+            centroid_evaluations += 1
 
             # Compute the direction for moving along the axis xbar - worst x.
             vec = manifold.log(xbar, x[-1])
@@ -221,13 +326,14 @@ class NelderMead(Optimizer):
                 costs[i] = objective(x[i])
             cost_evaluations += dim
 
-        x = x[0]
-        cost = objective(x)
+        point = x[0]
+        cost = costs[0]
         return self._return_result(
             start_time=start_time,
-            point=x,
+            point=point,
             cost=cost,
             iterations=iteration,
             stopping_criterion=stopping_criterion,
             cost_evaluations=cost_evaluations,
+            centroid_evaluations=centroid_evaluations,
         )

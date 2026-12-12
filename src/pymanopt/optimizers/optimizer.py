@@ -15,6 +15,7 @@ class OptimizerResult:
     stopping_criterion: str
     time: float
     cost_evaluations: Optional[int] = None
+    centroid_evaluations: Optional[int] = None
     step_size: Optional[float] = None
     gradient_norm: Optional[float] = None
     log: Optional[Dict] = None
