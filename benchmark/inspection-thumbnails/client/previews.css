@@ -1,0 +1,4 @@
+.image-thumbnail img { max-width: 100%; height: auto; }
+.sheet { max-width: 468px; padding-bottom: 14px; }
+.viewport-note { padding: 8px; border: 1px solid #434851; }
+#reveal { margin-block: 12px; }
