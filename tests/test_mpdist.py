@@ -1,4 +1,5 @@
 import functools
+import math
 
 import naive
 import numpy as np
@@ -7,8 +8,8 @@ import pytest
 import tornado.ioloop
 from dask.distributed import Client, LocalCluster
 
-from stumpy import rng
-from stumpy.mpdist import _mpdist_vect, mpdist, mpdisted
+from stumpy import core, rng
+from stumpy.mpdist import _mpdist_vect, mpdist, mpdist_vect, mpdisted
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +40,151 @@ test_data = [
 
 percentage = [0.25, 0.5, 0.75]
 k = [0, 1, 2, 3, 4]
+
+
+def test_mpdist_vect_n_chunks():
+    m = 3
+    rng.RNG.seed(48)
+    Q = rng.RNG.normal(size=48)
+    T = rng.RNG.normal(size=1500)
+    T[137] = np.nan
+    T[300:303] = 2.0
+
+    Q, μ_Q, σ_Q, Q_subseq_isconstant = core.preprocess(Q, m, copy=False)
+    T, M_T, Σ_T, T_subseq_isconstant = core.preprocess(T, m, copy=False)
+
+    ref_mpdist_vect = _mpdist_vect(
+        Q,
+        T,
+        m,
+        μ_Q,
+        σ_Q,
+        M_T,
+        Σ_T,
+        Q_subseq_isconstant,
+        T_subseq_isconstant,
+    )
+
+    for n_chunks in [1, 2, 3, 7, len(ref_mpdist_vect), len(ref_mpdist_vect) + 5]:
+        original_mass_distance_matrix = core._mass_distance_matrix
+        block_shapes = []
+
+        def chunked_mass_distance_matrix(*args, **kwargs):
+            block_shapes.append(args[3].shape)
+            return original_mass_distance_matrix(*args, **kwargs)
+
+        try:
+            core._mass_distance_matrix = chunked_mass_distance_matrix
+            cmp_mpdist_vect = _mpdist_vect(
+                Q,
+                T,
+                m,
+                μ_Q,
+                σ_Q,
+                M_T,
+                Σ_T,
+                Q_subseq_isconstant,
+                T_subseq_isconstant,
+                n_chunks=n_chunks,
+            )
+        finally:
+            core._mass_distance_matrix = original_mass_distance_matrix
+
+        npt.assert_allclose(cmp_mpdist_vect, ref_mpdist_vect, atol=1.5e-07)
+        assert max(shape[1] for shape in block_shapes) <= math.ceil(
+            len(ref_mpdist_vect) / min(n_chunks, len(ref_mpdist_vect))
+        ) + 2 * (len(Q) - m)
+
+    with pytest.raises(ValueError):
+        _mpdist_vect(
+            Q,
+            T,
+            m,
+            μ_Q,
+            σ_Q,
+            M_T,
+            Σ_T,
+            Q_subseq_isconstant,
+            T_subseq_isconstant,
+            n_chunks=0,
+        )
+
+
+def test_mpdist_vect_n_chunks_custom_func_tie():
+    m = 3
+    Q = np.zeros(48, dtype=np.float64)
+    T = np.zeros(180, dtype=np.float64)
+    T[75:78] = 1.0
+
+    Q, μ_Q, σ_Q, Q_subseq_isconstant = core.preprocess(Q, m, copy=False)
+    T, M_T, Σ_T, T_subseq_isconstant = core.preprocess(T, m, copy=False)
+    full_positions = []
+    chunked_positions = []
+
+    def full_custom_func(P_ABBA):
+        position = np.argmin(P_ABBA)
+        full_positions.append(position)
+        return P_ABBA[position]
+
+    def chunked_custom_func(P_ABBA):
+        position = np.argmin(P_ABBA)
+        chunked_positions.append(position)
+        return P_ABBA[position]
+
+    ref_mpdist_vect = _mpdist_vect(
+        Q,
+        T,
+        m,
+        μ_Q,
+        σ_Q,
+        M_T,
+        Σ_T,
+        Q_subseq_isconstant,
+        T_subseq_isconstant,
+        custom_func=full_custom_func,
+    )
+    cmp_mpdist_vect = _mpdist_vect(
+        Q,
+        T,
+        m,
+        μ_Q,
+        σ_Q,
+        M_T,
+        Σ_T,
+        Q_subseq_isconstant,
+        T_subseq_isconstant,
+        custom_func=chunked_custom_func,
+        n_chunks=5,
+    )
+
+    npt.assert_allclose(cmp_mpdist_vect, ref_mpdist_vect)
+    npt.assert_array_equal(chunked_positions, full_positions)
+
+
+def test_mpdist_vect_public_entry():
+    m = 3
+    rng.RNG.seed(48)
+    Q = rng.RNG.normal(size=48)
+    T = rng.RNG.normal(size=1500)
+    T[137] = np.nan
+    T[300:303] = 2.0
+
+    Q, μ_Q, σ_Q, Q_subseq_isconstant = core.preprocess(Q, m, copy=False)
+    T, M_T, Σ_T, T_subseq_isconstant = core.preprocess(T, m, copy=False)
+    ref_mpdist_vect = _mpdist_vect(
+        Q,
+        T,
+        m,
+        μ_Q,
+        σ_Q,
+        M_T,
+        Σ_T,
+        Q_subseq_isconstant,
+        T_subseq_isconstant,
+    )
+    cmp_mpdist_vect = mpdist_vect(Q, T, m)
+
+    npt.assert_allclose(cmp_mpdist_vect, ref_mpdist_vect, atol=1.5e-07)
 
 
 @pytest.mark.parametrize("T_A, T_B", test_data)
@@ -94,7 +240,16 @@ def test_mpdist_vect_k(T_A, T_B, k):
     μ_Q, σ_Q = naive.compute_mean_std(T_A, m)
     M_T, Σ_T = naive.compute_mean_std(T_B, m)
     cmp_mpdist_vect = _mpdist_vect(
-        T_A, T_B, m, μ_Q, σ_Q, M_T, Σ_T, Q_subseq_isconstant, T_subseq_isconstant, k=k
+        T_A,
+        T_B,
+        m,
+        μ_Q,
+        σ_Q,
+        M_T,
+        Σ_T,
+        Q_subseq_isconstant,
+        T_subseq_isconstant,
+        k=k,
     )
 
     npt.assert_allclose(cmp_mpdist_vect, ref_mpdist_vect, atol=1.5e-07)

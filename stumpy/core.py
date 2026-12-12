@@ -3288,6 +3288,85 @@ def _select_P_ABBA_value(P_ABBA, k, custom_func=None):
     return MPdist
 
 
+def _chunked_mpdist_vect(
+    n_windows,
+    j,
+    k,
+    custom_func,
+    distance_matrix_func,
+    n_chunks=None,
+):
+    """
+    Compute an MPdist vector without storing the full distance matrix.
+
+    Each chunk stores enough overlapping columns so that every rolling window has
+    the same nearest-neighbor evidence as the corresponding full distance matrix.
+
+    Parameters
+    ----------
+    n_windows : int
+        Number of length-``Q`` scan windows.
+
+    j : int
+        Number of length-``m`` subsequences in the query array.
+
+    k : int
+        The rank of the value selected from each concatenated matrix profile.
+
+    custom_func : function
+        User-defined function applied to each unsorted ``P_ABBA`` array.
+
+    distance_matrix_func : function
+        Function that fills a distance-matrix chunk for a global column range.
+
+    n_chunks : int, default None
+        Number of scan chunks. ``None`` computes the full matrix in one chunk.
+
+    Returns
+    -------
+    mpdist_vect : numpy.ndarray
+        The MPdist value for each scan window.
+    """
+    mpdist_vect = np.empty(n_windows, dtype=np.float64)
+    P_ABBA = np.empty(2 * j, dtype=np.float64)
+
+    if n_chunks is None:
+        n_chunks = 1
+    else:
+        n_chunks = int(n_chunks)
+        if n_chunks <= 0:
+            raise ValueError("`n_chunks` must be a positive integer.")
+
+    n_chunks = min(n_chunks, n_windows)
+    chunk_size = int(math.ceil(n_windows / n_chunks))
+
+    for chunk_idx in range(n_chunks):
+        window_start = chunk_idx * chunk_size
+        window_stop = min((chunk_idx + 1) * chunk_size, n_windows)
+        column_start = max(0, window_start - (j - 1))
+        column_stop = min(window_stop + j - 1, n_windows + j - 1)
+        block_width = column_stop - column_start
+        distance_matrix = np.full((j, block_width), np.inf, dtype=np.float64)
+
+        distance_matrix_func(distance_matrix, column_start, column_stop)
+
+        rolling_row_min = rolling_nanmin(distance_matrix, j)
+        col_min = np.nanmin(distance_matrix, axis=0)
+
+        for output_idx in range(window_start, window_stop):
+            local_idx = output_idx - column_start
+            local_window_start = output_idx - column_start
+            local_window_stop = local_window_start + j
+
+            P_ABBA[:j] = rolling_row_min[:, local_idx]
+            P_ABBA[j:] = col_min[local_window_start:local_window_stop]
+            mpdist_vect[output_idx] = _select_P_ABBA_value(
+                P_ABBA, k, custom_func
+            )
+
+    return mpdist_vect
+
+
 @njit(fastmath=config.STUMPY_FASTMATH_FLAGS)
 def _merge_topk_PI(PA, PB, IA, IB):
     """

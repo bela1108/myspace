@@ -20,6 +20,9 @@ def _aampdist_vect(
     k=None,
     custom_func=None,
     p=2.0,
+    n_chunks=None,
+    Q_subseq_isfinite=None,
+    T_subseq_isfinite=None,
 ):
     """
     Compute the non-normalized (i.e., without z-normalization) matrix profile distance
@@ -58,6 +61,17 @@ def _aampdist_vect(
         typically used with `p` being 1 or 2, which correspond to the Manhattan distance
         and the Euclidean distance, respectively.
 
+    n_chunks : int, default None
+        The number of chunks used to split the scan. When set to ``None``, the
+        complete distance matrix is computed in a single chunk. Each chunk retains
+        the overlapping distance-matrix columns required by its active windows.
+
+    Q_subseq_isfinite : numpy.ndarray, default None
+        A boolean array that indicates whether each query subsequence is finite.
+
+    T_subseq_isfinite : numpy.ndarray, default None
+        A boolean array that indicates whether each scan subsequence is finite.
+
     Returns
     -------
     MPdist_vect : numpy.ndarray
@@ -65,9 +79,7 @@ def _aampdist_vect(
         measure vector
     """
     j = Q.shape[0] - m + 1  # `k` is reserved for `P_ABBA` selection
-    l = T.shape[0] - m + 1
-    MPdist_vect = np.empty(T.shape[0] - Q.shape[0] + 1, dtype=np.float64)
-    distance_matrix = np.full((j, l), np.inf, dtype=np.float64)
+    n_windows = T.shape[0] - Q.shape[0] + 1
     P_ABBA = np.empty(2 * j, dtype=np.float64)
 
     if k is None:
@@ -75,18 +87,91 @@ def _aampdist_vect(
         k = math.ceil(percentage * (2 * Q.shape[0]))
 
     k = min(int(k), P_ABBA.shape[0] - 1)
+    if Q_subseq_isfinite is None:
+        Q_subseq_isfinite = core.rolling_isfinite(Q, m)
+    if T_subseq_isfinite is None:
+        T_subseq_isfinite = core.rolling_isfinite(T, m)
 
-    core._mass_absolute_distance_matrix(Q, T, m, distance_matrix, p=p)
+    def distance_matrix_func(distance_matrix, column_start, column_stop):
+        row_stop = column_stop + m - 1
+        core._mass_absolute_distance_matrix(
+            Q,
+            T[column_start:row_stop],
+            m,
+            distance_matrix,
+            p=p,
+        )
+        distance_matrix[~Q_subseq_isfinite, :] = np.inf
+        distance_matrix[
+            :, ~T_subseq_isfinite[column_start:column_stop]
+        ] = np.inf
 
-    rolling_row_min = core.rolling_nanmin(distance_matrix, j)
-    col_min = np.nanmin(distance_matrix, axis=0)
+    return core._chunked_mpdist_vect(
+        n_windows, j, k, custom_func, distance_matrix_func, n_chunks=n_chunks
+    )
 
-    for i in range(MPdist_vect.shape[0]):
-        P_ABBA[:j] = rolling_row_min[:, i]
-        P_ABBA[j:] = col_min[i : i + j]
-        MPdist_vect[i] = core._select_P_ABBA_value(P_ABBA, k, custom_func)
 
-    return MPdist_vect
+def aampdist_vect(
+    Q,
+    T,
+    m,
+    percentage=0.05,
+    k=None,
+    p=2.0,
+    custom_func=None,
+    n_chunks=None,
+):
+    """
+    Compute the non-normalized MPdist vector for every matching window.
+
+    Parameters
+    ----------
+    Q : numpy.ndarray
+        Query array.
+
+    T : numpy.ndarray
+        Time series or sequence.
+
+    m : int
+        Subsequence window size.
+
+    percentage : float, default 0.05
+        The percentage of distances used to report each MPdist value.
+
+    k : int, default None
+        The ``k``th value in each concatenated matrix profile. This overrides
+        ``percentage``.
+
+    p : float, default 2.0
+        The p-norm used by the non-normalized distance calculation.
+
+    custom_func : function, default None
+        A function that selects a value from the unsorted ``P_ABBA`` evidence array.
+
+    n_chunks : int, default None
+        Number of scan chunks. ``None`` uses one chunk and preserves the original
+        full-matrix execution path.
+
+    Returns
+    -------
+    MPdist_vect : numpy.ndarray
+        One AAMPdist value for every length-``len(Q)`` window in ``T``.
+    """
+    Q, Q_subseq_isfinite = core.preprocess_non_normalized(Q, m)
+    T, T_subseq_isfinite = core.preprocess_non_normalized(T, m)
+
+    return _aampdist_vect(
+        Q,
+        T,
+        m,
+        percentage=percentage,
+        k=k,
+        custom_func=custom_func,
+        p=p,
+        n_chunks=n_chunks,
+        Q_subseq_isfinite=Q_subseq_isfinite,
+        T_subseq_isfinite=T_subseq_isfinite,
+    )
 
 
 def aampdist(T_A, T_B, m, percentage=0.05, k=None, p=2.0):

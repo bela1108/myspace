@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from . import core
-from .aampdist import aampdist, aampdisted
+from .aampdist import aampdist, aampdist_vect, aampdisted
 from .stump import stump
 from .stumped import stumped
 
@@ -27,6 +27,7 @@ def _mpdist_vect(
     k=None,
     custom_func=None,
     query_idx=None,
+    n_chunks=None,
 ):
     """
     Compute the matrix profile distance measure vector between `Q` and each subsequence,
@@ -86,6 +87,11 @@ def _mpdist_vect(
         this argument is optional. If provided, the precision of computation
         can be slightly improved.
 
+    n_chunks : int, default None
+        The number of chunks used to split the scan. When set to ``None``, the
+        complete distance matrix is computed in a single chunk. Each chunk retains
+        the overlapping distance-matrix columns required by its active windows.
+
     Returns
     -------
     MPdist_vect : numpy.ndarray
@@ -94,9 +100,7 @@ def _mpdist_vect(
         `Q` and subsequence `T[i : i + len(Q)]`.
     """
     j = Q.shape[0] - m + 1  # `k` is reserved for `P_ABBA` selection
-    l = T.shape[0] - m + 1
-    MPdist_vect = np.empty(T.shape[0] - Q.shape[0] + 1, dtype=np.float64)
-    distance_matrix = np.full((j, l), np.inf, dtype=np.float64)
+    n_windows = T.shape[0] - Q.shape[0] + 1
     P_ABBA = np.empty(2 * j, dtype=np.float64)
 
     if k is None:
@@ -105,29 +109,131 @@ def _mpdist_vect(
 
     k = min(int(k), P_ABBA.shape[0] - 1)
 
-    core._mass_distance_matrix(
+    def distance_matrix_func(distance_matrix, column_start, column_stop):
+        row_stop = column_stop + m - 1
+        core._mass_distance_matrix(
+            Q,
+            T[column_start:row_stop],
+            m,
+            distance_matrix,
+            μ_Q,
+            σ_Q,
+            M_T[column_start:column_stop],
+            Σ_T[column_start:column_stop],
+            Q_subseq_isconstant,
+            T_subseq_isconstant[column_start:column_stop],
+        )
+
+        if query_idx is not None:
+            for row_idx in range(j):
+                column_idx = query_idx + row_idx - column_start
+                if (
+                    0 <= column_idx < distance_matrix.shape[1]
+                    and np.all(np.isfinite(Q[row_idx : row_idx + m]))
+                ):
+                    distance_matrix[row_idx, column_idx] = 0.0
+
+    return core._chunked_mpdist_vect(
+        n_windows, j, k, custom_func, distance_matrix_func, n_chunks=n_chunks
+    )
+
+
+@core.non_normalized(
+    aampdist_vect,
+    exclude=[
+        "normalize",
+        "Q_subseq_isconstant",
+        "T_subseq_isconstant",
+        "query_idx",
+    ],
+)
+def mpdist_vect(
+    Q,
+    T,
+    m,
+    percentage=0.05,
+    k=None,
+    normalize=True,
+    p=2.0,
+    Q_subseq_isconstant=None,
+    T_subseq_isconstant=None,
+    custom_func=None,
+    query_idx=None,
+    n_chunks=None,
+):
+    """
+    Compute the MPdist vector between a query and every matching window.
+
+    Parameters
+    ----------
+    Q : numpy.ndarray
+        Query array.
+
+    T : numpy.ndarray
+        Time series or sequence.
+
+    m : int
+        Subsequence window size.
+
+    percentage : float, default 0.05
+        The percentage of distances used to report each MPdist value.
+
+    k : int, default None
+        The ``k``th value in each concatenated matrix profile. This overrides
+        ``percentage``.
+
+    normalize : bool, default True
+        When set to ``True``, subsequences are z-normalized. Otherwise, the
+        non-normalized AAMPdist vector is computed.
+
+    p : float, default 2.0
+        The p-norm used by the non-normalized distance calculation. This is ignored
+        when ``normalize=True``.
+
+    Q_subseq_isconstant : numpy.ndarray or function, default None
+        Whether each subsequence in ``Q`` is constant.
+
+    T_subseq_isconstant : numpy.ndarray or function, default None
+        Whether each subsequence in ``T`` is constant.
+
+    custom_func : function, default None
+        A function that selects a value from the unsorted ``P_ABBA`` evidence array.
+
+    query_idx : int, default None
+        Location of ``Q`` when it is a subsequence of ``T``.
+
+    n_chunks : int, default None
+        Number of scan chunks. ``None`` uses one chunk and preserves the original
+        full-matrix execution path.
+
+    Returns
+    -------
+    MPdist_vect : numpy.ndarray
+        One MPdist value for every length-``len(Q)`` window in ``T``.
+    """
+    Q, μ_Q, σ_Q, Q_subseq_isconstant = core.preprocess(
+        Q, m, copy=True, T_subseq_isconstant=Q_subseq_isconstant
+    )
+    T, M_T, Σ_T, T_subseq_isconstant = core.preprocess(
+        T, m, copy=True, T_subseq_isconstant=T_subseq_isconstant
+    )
+
+    return _mpdist_vect(
         Q,
         T,
         m,
-        distance_matrix,
         μ_Q,
         σ_Q,
         M_T,
         Σ_T,
         Q_subseq_isconstant,
         T_subseq_isconstant,
+        percentage=percentage,
+        k=k,
+        custom_func=custom_func,
         query_idx=query_idx,
+        n_chunks=n_chunks,
     )
-
-    rolling_row_min = core.rolling_nanmin(distance_matrix, j)
-    col_min = np.nanmin(distance_matrix, axis=0)
-
-    for i in range(MPdist_vect.shape[0]):
-        P_ABBA[:j] = rolling_row_min[:, i]
-        P_ABBA[j:] = col_min[i : i + j]
-        MPdist_vect[i] = core._select_P_ABBA_value(P_ABBA, k, custom_func)
-
-    return MPdist_vect
 
 
 @core.non_normalized(aampdist)
