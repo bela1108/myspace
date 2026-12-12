@@ -311,16 +311,72 @@ and `max_distance_from_unity_outside` can be not `None`"""
     @staticmethod
     def _compute_integral_contribution(mode, dynamic):
         """
-        Compute the integral contribution across time of the given DMD mode,
-        given the mode and its dynamic, as shown in
-        http://dx.doi.org/10.1016/j.euromechflu.2016.11.015
+        Compute the signal energy of the given DMD mode over the original
+        time window, given the mode and its dynamic. The signal energy of a
+        mode :math:`k` is the squared Frobenius norm of its reconstructed
+        space-time trajectory
+
+        .. math::
+
+            E_k = \\|\\boldsymbol{\\phi}_k \\boldsymbol{d}_k^T\\|_F^2
+                = \\|\\boldsymbol{\\phi}_k\\|_2^2
+                  \\|\\boldsymbol{d}_k\\|_2^2,
+
+        where :math:`\\boldsymbol{\\phi}_k` is the DMD mode and
+        :math:`\\boldsymbol{d}_k` is its dynamic over the time window used
+        for training.
+
+        This gauge is invariant under a rescaling
+        :math:`\\boldsymbol{\\phi}_k \\mapsto c \\boldsymbol{\\phi}_k`,
+        :math:`\\boldsymbol{d}_k \\mapsto c^{-1}
+        \\boldsymbol{d}_k` for any non-zero complex :math:`c` (including
+        unit-modulus phases), since the two squared norms compensate each
+        other. Only 1D arrays are built for each mode, i.e. the full
+        space-time matrix of the mode trajectory is never allocated.
 
         :param numpy.ndarray mode: The DMD mode.
-        :param numpy.ndarray dynamic: The dynamic of the given DMD mode, as
-            returned by `dmd.dynamics[mode_index]`.
-        :return float: the integral contribution of the given DMD mode.
+        :param numpy.ndarray dynamic: The dynamic of the given DMD mode over
+            the original time window, as returned by
+            `dmd.dynamics[mode_index]`.
+        :return float: the signal energy contribution of the given DMD mode.
         """
-        return pow(np.linalg.norm(mode), 2) * sum(np.abs(dynamic))
+        return np.linalg.norm(mode) ** 2 * np.linalg.norm(dynamic) ** 2
+
+    @staticmethod
+    def _signal_energy_contributions(dmd):
+        """
+        Compute the signal energy contribution of every mode in `dmd` over
+        the original (i.e. training) time window.
+
+        Contributions are always evaluated on :attr:`DMDBase.original_time`,
+        even when :attr:`DMDBase.dmd_time` has been changed for prediction.
+        The current value of :attr:`DMDBase.dmd_time` is restored in a
+        `finally` block, so an exception raised while computing the dynamics
+        cannot leave the instance on the training time window.
+
+        The computation combines one spatial norm and one time norm per
+        mode, so the per-mode space-time matrix (whose shape would be
+        ``n_space x n_time``) is never allocated.
+
+        :param DMDBase dmd: An instance of DMDBase.
+        :return numpy.ndarray: One non-negative signal energy per DMD mode.
+        """
+        saved_dmd_time = dmd.dmd_time
+        try:
+            dmd._dmd_time = dmd.original_time
+            modes = dmd.modes
+            dynamics = dmd.dynamics
+        finally:
+            dmd._dmd_time = saved_dmd_time
+
+        return np.array(
+            [
+                ModesSelectors._compute_integral_contribution(
+                    mode, dynamic
+                )
+                for mode, dynamic in zip(modes.T, dynamics)
+            ]
+        )
 
     @staticmethod
     def _integral_contribution(dmd, n):
@@ -332,38 +388,43 @@ and `max_distance_from_unity_outside` can be not `None`"""
         :return np.ndarray: An array of bool, where each "True" index means
             that the corresponding DMD mode is selected.
         """
+        n_of_modes = dmd.modes.shape[1]
 
-        # temporary reset dmd_time to original_time
-        temp = dmd.dmd_time
-        dmd._dmd_time = dmd.original_time
+        if not isinstance(n, (int, np.integer)) or isinstance(n, bool):
+            raise TypeError("`n` must be a non-negative integer.")
+        if n < 0 or n > n_of_modes:
+            raise ValueError(
+                "`n` must be between 0 and the number of DMD modes "
+                f"({n_of_modes}), got {n}."
+            )
 
-        dynamics = dmd.dynamics
-        modes = dmd.modes
+        contributions = ModesSelectors._signal_energy_contributions(dmd)
 
-        # reset dmd_time
-        dmd._dmd_time = temp
+        # Deterministic ordering: highest signal energy first, smallest mode
+        # index first on ties. `np.argsort` is stable, so the index key
+        # breaks exact ties in a reproducible way.
+        indexes_first_n = np.argsort(-contributions, kind="stable")[:n]
 
-        n_of_modes = modes.shape[1]
-        integral_contributions = [
-            ModesSelectors._compute_integral_contribution(*tp)
-            for tp in zip(modes.T, dynamics)
-        ]
-
-        indexes_first_n = np.array(integral_contributions).argsort()[-n:]
-
-        truefalse_array = np.array([False for _ in range(n_of_modes)])
-        truefalse_array[indexes_first_n] = True
-        return truefalse_array
+        selected = np.zeros(n_of_modes, dtype=bool)
+        selected[indexes_first_n] = True
+        return selected
 
     @staticmethod
     def integral_contribution(n):
         """
-        Reference: http://dx.doi.org/10.1016/j.euromechflu.2016.11.015
+        Build a selector that retains the first `n` DMD modes in terms of
+        signal energy contribution over the original time window (see
+        :func:`ModesSelectors._compute_integral_contribution` for the exact
+        definition and its scaling invariance properties).
+
+        Exact ties are broken by selecting the mode with the smallest index
+        first, therefore the outcome is deterministic. When `n` is 0 no mode
+        is retained.
 
         :param int n: The number of DMD modes to be selected.
         :return callable: A function which can be used as the parameter
-            of `select_modes` to select DMD modes according to
-            the criteria of integral contribution.
+            of `select_modes` to select DMD modes according to the criteria
+            of signal energy contribution.
         """
         return partial(ModesSelectors._integral_contribution, n=n)
 
@@ -460,7 +521,7 @@ class ModesTuner:
 
         * `'module_threshold'`: Retain modes such that the module of the corresponding eigenvalue is included in the interval [`low_threshold`, `up_threshold`] (cfr. :func:`ModesSelectors.threshold`);
         * `'stable_modes'`: Retain modes such that the corresponding eigenvalue is not far from the unit circle (cfr. :func:`ModesSelectors.stable_modes`);
-        * `'integral_contribution'`: Retain the first `n` modes in terms of integral contribution (cfr. :func:`ModesSelectors.integral_contribution`).
+        * `'integral_contribution'`: Retain the first `n` modes in terms of signal energy contribution over the original time window (cfr. :func:`ModesSelectors.integral_contribution`).
 
         You might want to read the documentation of
         :class:`ModesSelectors` in order to get detailed info regarding the
