@@ -1,3 +1,5 @@
+import typing
+
 import numpy as np
 
 try:
@@ -6,33 +8,229 @@ except ImportError:
     plt = None
 
 
+class LinearPieceResult(typing.NamedTuple):
+    """Outcome of :func:`identify_linear_piece`.
+
+    Attributes:
+        segment: Indices into the *original* input arrays of the window over
+            which (x, y) is the most linear, or None if no window provides
+            sufficient slope evidence.
+        poly: First-order polynomial coefficients (highest degree first)
+            fitting (x, y) over the segment. NaN-filled if no fit is
+            available.
+        slope: Slope of the fit (poly[0]), NaN if no fit is available.
+        status: One of "ok", "flattened", "rank_deficient" or
+            "insufficient_evidence".
+        message: Human-readable explanation of the outcome, including how
+            many windows were discarded and why.
+        num_rank_deficient_windows: Number of windows whose x-coordinates
+            are numerically constant (duplicate x-coordinates).
+        num_flat_windows: Number of fittable windows whose y-values are
+            numerically constant (numerical flattening).
+        num_non_finite_windows: Number of windows containing non-finite
+            values.
+        input_was_non_monotonic: Whether the input x-coordinates were not
+            monotonically non-decreasing (they were sorted internally, and
+            the segment still refers to the original arrays).
+    """
+
+    segment: typing.Optional[np.ndarray]
+    poly: np.ndarray
+    slope: float
+    status: str
+    message: str
+    num_rank_deficient_windows: int
+    num_flat_windows: int
+    num_non_finite_windows: int
+    input_was_non_monotonic: bool
+
+
+class _WindowedFits(typing.NamedTuple):
+    slopes: np.ndarray
+    intercepts: np.ndarray
+    residuals: np.ndarray
+    is_finite: np.ndarray
+    is_rank_deficient: np.ndarray
+    is_flat: np.ndarray
+
+
+def _sliding_sums(values, window_size):
+    cumulative = np.concatenate(([0.0], np.cumsum(values, dtype=np.float64)))
+    return cumulative[window_size:] - cumulative[:-window_size]
+
+
+def _windowed_first_order_fits(x, y, window_length):
+    """Least-squares line fits over all contiguous windows, in closed form.
+
+    Rather than solving a general polynomial fitting problem independently
+    for every window (e.g., with np.polyfit), the per-window normal
+    equations of a degree-1 fit are evaluated in closed form from sliding
+    sums, which is O(n) in the number of points.
+    """
+    window_size = window_length + 1
+    num_windows = x.size - window_length
+    if num_windows <= 0:
+        empty = np.empty(0)
+        empty_mask = np.zeros(0, dtype=bool)
+        return _WindowedFits(
+            empty, empty, empty, empty_mask, empty_mask, empty_mask
+        )
+
+    is_finite_point = np.isfinite(x) & np.isfinite(y)
+    num_non_finite = _sliding_sums(
+        (~is_finite_point).astype(np.float64), window_size
+    )
+    x_safe = np.where(np.isfinite(x), x, 0.0)
+    y_safe = np.where(np.isfinite(y), y, 0.0)
+
+    sx = _sliding_sums(x_safe, window_size)
+    sy = _sliding_sums(y_safe, window_size)
+    sxx = _sliding_sums(x_safe * x_safe, window_size)
+    sxy = _sliding_sums(x_safe * y_safe, window_size)
+    syy = _sliding_sums(y_safe * y_safe, window_size)
+
+    denominator = window_size * sxx - sx * sx
+    # A degree-1 fit requires at least two distinct x-coordinates per
+    # window; windows with (numerically) duplicate x-coordinates are rank
+    # deficient.
+    is_rank_deficient = denominator <= 1e-10 * window_size * sxx
+    is_finite = num_non_finite == 0
+
+    safe_denominator = np.where(is_rank_deficient, 1.0, denominator)
+    slopes = (window_size * sxy - sx * sy) / safe_denominator
+    intercepts = (sy - slopes * sx) / window_size
+    # Residual sum of squares of the least-squares fit:
+    # ss_res = syy - intercept * sy - slope * sxy.
+    residuals = syy - intercepts * sy - slopes * sxy
+    residuals = np.maximum(residuals, 0.0)
+
+    # Numerical flattening: the y-values of a window are constant up to
+    # rounding, so the window carries no slope evidence.
+    ss_y = syy - sy * sy / window_size
+    y_scale = np.maximum(np.abs(sy) / window_size, 1.0)
+    is_flat = ss_y <= window_size * (1e-6 * y_scale) ** 2
+
+    slopes = np.where(is_rank_deficient, np.nan, slopes)
+    intercepts = np.where(is_rank_deficient, np.nan, intercepts)
+    return _WindowedFits(
+        slopes, intercepts, residuals, is_finite, is_rank_deficient, is_flat
+    )
+
+
 def identify_linear_piece(x, y, window_length):
     """Identify a segment of the curve (x, y) that appears to be linear.
 
     This function attempts to identify a contiguous segment of the curve
     defined by the vectors x and y that appears to be linear. A line is fit
     through the data over all windows of length window_length and the best
-    fit is retained. The output specifies the range of indices such that
-    x(segment) is the portion over which (x, y) is the most linear and the
-    output poly specifies a first order polynomial that best fits (x, y) over
-    that segment (highest degree coefficients first).
+    fit is retained.
+
+    Windows with numerically duplicate x-coordinates (rank-deficient fits),
+    numerically constant y-values (flattening) or non-finite values are
+    discarded. If the x-coordinates are not monotonically non-decreasing,
+    they are sorted internally and the returned segment indices still refer
+    to the original input arrays.
+
+    Returns:
+        A :class:`LinearPieceResult` with the segment of original indices
+        over which (x, y) is the most linear, the first-order polynomial
+        best fitting (x, y) over that segment (highest degree coefficients
+        first), its slope, and an evidence status explaining the outcome.
     """
-    residues = []
-    polys = []
-    for k in np.arange(len(x) - window_length):
-        segment = np.arange(k, k + window_length + 1)
-        poly, residuals, *_ = np.polyfit(
-            x[segment], y[segment], deg=1, full=True
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    if x.ndim != 1 or y.ndim != 1 or x.shape != y.shape:
+        raise ValueError(
+            "x and y must be one-dimensional arrays of equal length"
         )
-        residues.append(residuals)
-        polys.append(poly)
-    residues = np.array(residues)
-    polys += [np.zeros(2)] * window_length
-    polys = np.stack(polys, axis=1)
-    best = np.argmin(residues)
-    segment = np.arange(best, best + window_length + 1)
-    poly = polys[:, best]
-    return segment, poly
+    if not isinstance(window_length, (int, np.integer)) or window_length < 1:
+        raise ValueError("window_length must be a positive integer")
+
+    input_was_non_monotonic = bool(x.size > 1 and np.any(np.diff(x) < 0))
+    notes = []
+    if input_was_non_monotonic:
+        order = np.argsort(x, kind="stable")
+        x_sorted = x[order]
+        y_sorted = y[order]
+        notes.append(
+            "the x-coordinates were not monotonically non-decreasing, so "
+            "they were sorted before the analysis; the returned segment "
+            "indices refer to the original (unsorted) arrays"
+        )
+    else:
+        order = None
+        x_sorted, y_sorted = x, y
+
+    fits = _windowed_first_order_fits(x_sorted, y_sorted, window_length)
+    num_windows = fits.slopes.size
+    window_size = window_length + 1
+
+    num_rank_deficient = int(np.count_nonzero(fits.is_rank_deficient))
+    num_non_finite = int(np.count_nonzero(~fits.is_finite))
+    fittable = fits.is_finite & ~fits.is_rank_deficient
+    num_flat = int(np.count_nonzero(fittable & fits.is_flat))
+
+    if num_rank_deficient:
+        notes.append(
+            f"{num_rank_deficient} window(s) had numerically constant "
+            "(duplicate) x-coordinates and could not be fit"
+        )
+    if num_flat:
+        notes.append(
+            f"{num_flat} window(s) had numerically constant (flattened) "
+            "y-values and provide no slope evidence"
+        )
+    if num_non_finite:
+        notes.append(f"{num_non_finite} window(s) contained non-finite values")
+
+    candidates = fittable & ~fits.is_flat
+    if np.any(candidates):
+        scores = np.where(candidates, fits.residuals, np.inf)
+        best = int(np.argmin(scores))
+        slope = float(fits.slopes[best])
+        poly = np.array([slope, float(fits.intercepts[best])])
+        segment_sorted = np.arange(best, best + window_size)
+        segment = segment_sorted if order is None else order[segment_sorted]
+        status = "ok"
+        message = "identified a linear segment with sufficient slope evidence"
+    else:
+        segment = None
+        poly = np.array([np.nan, np.nan])
+        slope = float("nan")
+        if num_windows <= 0:
+            status = "insufficient_evidence"
+            message = (
+                f"only {x.size} point(s) for a window length of "
+                f"{window_length}: not enough data to fit a line"
+            )
+        elif np.any(fittable):
+            status = "flattened"
+            message = (
+                "all fittable windows are numerically flat: the curve "
+                "provides no slope evidence (numerical flattening)"
+            )
+        elif np.any(fits.is_finite):
+            status = "rank_deficient"
+            message = (
+                "every window has numerically constant (duplicate) "
+                "x-coordinates: a line cannot be fit"
+            )
+        else:
+            status = "insufficient_evidence"
+            message = "no window provides enough slope evidence"
+    if notes:
+        message = f"{message} ({'; '.join(notes)})"
+    return LinearPieceResult(
+        segment=segment,
+        poly=poly,
+        slope=slope,
+        status=status,
+        message=message,
+        num_rank_deficient_windows=num_rank_deficient,
+        num_flat_windows=num_flat,
+        num_non_finite_windows=num_non_finite,
+        input_was_non_monotonic=input_was_non_monotonic,
+    )
 
 
 def check_directional_derivative(
@@ -123,9 +321,15 @@ def check_directional_derivative(
         # value, some entries of 'error' can be zero. To avoid numerical issues
         # we add an epsilon here.
         eps = float(problem.manifold.backend.eps())
-        segment, poly = identify_linear_piece(
+        result = identify_linear_piece(
             np.log10(h), np.log10(error + eps), window_len
         )
+        segment, poly = result.segment, result.poly
+        if result.status != "ok":
+            print(
+                "Could not identify a linear piece of the Taylor "
+                f"approximation error curve: {result.message}"
+            )
     return h, error, segment, poly
 
 
@@ -158,9 +362,12 @@ def check_gradient(problem, x=None, d=None):
     plt.loglog(h, error)
     plt.xlabel("h")
     plt.ylabel("Approximation error")
-    plt.loglog(
-        h[segment], 10 ** np.polyval(poly, np.log10(h[segment])), linewidth=3
-    )
+    if segment is not None:
+        plt.loglog(
+            h[segment],
+            10 ** np.polyval(poly, np.log10(h[segment])),
+            linewidth=3,
+        )
     plt.plot([1e-8, 1e0], [1e-8, 1e8], linestyle="--", color="k")
     plt.title(
         "Gradient check\nThe slope of the continuous line should match that "
@@ -221,9 +428,12 @@ def check_hessian(problem, point=None, tangent_vector=None):
     plt.loglog(h, error)
     plt.xlabel("h")
     plt.ylabel("Approximation error")
-    plt.loglog(
-        h[segment], 10 ** np.polyval(poly, np.log10(h[segment])), linewidth=3
-    )
+    if segment is not None:
+        plt.loglog(
+            h[segment],
+            10 ** np.polyval(poly, np.log10(h[segment])),
+            linewidth=3,
+        )
     plt.plot([1e-8, 1e0], [1e-16, 1e8], linestyle="--", color="k")
     plt.title(
         "Hessian check\nThe slope of the continuous line should match that of "
@@ -336,14 +546,25 @@ def check_retraction(manifold, point=None, tangent_vector=None):
     # Figure out the slope of the error in log-log, by identifying a piece of
     # the error curve which is mostly linear.
     window_length = 10
-    segment, poly = identify_linear_piece(
-        np.log10(step_sizes), np.log10(errors), window_length
+    with np.errstate(divide="ignore"):
+        log_errors = np.log10(errors)
+    result = identify_linear_piece(
+        np.log10(step_sizes), log_errors, window_length
     )
+    segment, poly = result.segment, result.poly
 
+    if result.status == "ok":
+        print(
+            "The slope must be at least 2 to have a proper retraction.\n"
+            "For the retraction to be second order, the slope should be 3.\n"
+            f"It appears the slope is: {result.slope}.",
+        )
+    else:
+        print(
+            "Could not identify a linear piece of the retraction error "
+            f"curve: {result.message}"
+        )
     print(
-        "The slope must be at least 2 to have a proper retraction.\n"
-        "For the retraction to be second order, the slope should be 3.\n"
-        f"It appears the slope is: {poly[0]}.\n"
         "Note: if the implementation of the exponential map and the\n"
         "retraction are identical, this should be zero: "
         f"{np.linalg.norm(errors)}.\n"
@@ -362,11 +583,12 @@ def check_retraction(manifold, point=None, tangent_vector=None):
     )
     plt.legend()
 
-    plt.loglog(
-        step_sizes[segment],
-        10 ** np.polyval(poly, np.log10(step_sizes[segment])),
-        linewidth=3,
-    )
+    if segment is not None:
+        plt.loglog(
+            step_sizes[segment],
+            10 ** np.polyval(poly, np.log10(step_sizes[segment])),
+            linewidth=3,
+        )
     plt.xlabel("Step size multiplier t")
     plt.ylabel("Distance between exp(x, v, t) and retraction(x, v, t)")
     plt.title(
