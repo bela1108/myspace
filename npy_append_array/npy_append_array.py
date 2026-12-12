@@ -1,4 +1,5 @@
 import os, tempfile, threading
+import numpy as np
 from numpy.lib import format
 from .format import _read_array_header, _write_array_header, write_array
 from io import BytesIO, SEEK_END, SEEK_SET
@@ -6,6 +7,40 @@ from io import BytesIO, SEEK_END, SEEK_SET
 # since the default dtype is int32 there, even on 64 bit systems, see
 # https://stackoverflow.com/q/36278590
 from math import prod, ceil
+
+_APPEND_CHUNK_BYTES = 256 * 1024
+
+
+def _write_appended_array(fp, arr, fortran_order, output_dtype):
+    """Write arr in the NPY header's fixed physical order."""
+    if arr.dtype == output_dtype:
+        if not fortran_order and arr.flags.c_contiguous:
+            arr.ravel(order='C').tofile(fp)
+            return
+        if fortran_order and arr.flags.f_contiguous:
+            arr.ravel(order='F').tofile(fp)
+            return
+
+    physical_order = 'F' if fortran_order else 'C'
+    element_bytes = max(1, arr.dtype.itemsize, output_dtype.itemsize)
+    buffersize = max(1, _APPEND_CHUNK_BYTES // element_bytes)
+
+    iterator = np.nditer(
+        arr,
+        flags=['external_loop', 'buffered', 'zerosize_ok'],
+        op_flags=[['readonly']],
+        op_dtypes=[output_dtype],
+        casting='unsafe',
+        order=physical_order,
+        buffersize=buffersize,
+    )
+
+    for chunk in iterator:
+        if chunk.flags.c_contiguous:
+            fp.write(chunk)
+        else:
+            fp.write(chunk.tobytes(order='C'))
+
 
 class _HeaderInfo():
     def __init__(self, fp):
@@ -210,10 +245,9 @@ class NpyAppendArray:
                 raise ValueError(msg)
 
             self.fp.seek(0, SEEK_END)
-
-            arr.astype(self.dtype, copy=False).flatten(
-                order='F' if self.fortran_order else 'C'
-            ).tofile(self.fp)
+            _write_appended_array(
+                self.fp, arr, self.fortran_order, self.dtype
+            )
 
             self.shape = (*shape[:-1], shape[-1] + arr.shape[-1]) \
                 if fortran_order else (shape[0] + arr.shape[0], *shape[1:])
