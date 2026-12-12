@@ -30,6 +30,13 @@ Alternatively, to squeeze out the as much information from the file as
 possible, `zerofill_incomplete=True` can be used, which fills the incomplete
 last append axis item with zeros.
 
+Zero-width arrays such as `(N, 0)` are handled separately from empty arrays
+such as `(0, D)`: the record count `N` is stored in the header even though the
+array has no payload bytes. During recovery, any bytes that cannot be mapped
+to a complete record are removed instead of being interpreted as additional
+observations. For zero-width arrays this means that trailing bytes are always
+discarded while the header record count is preserved.
+
 Raises `ValueError` instead of `TypeError` since version 0.9.14 to be more
 consistent with Numpy.
 

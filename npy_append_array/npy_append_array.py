@@ -107,6 +107,25 @@ def recover(filename, zerofill_incomplete=False):
             shape[slice(None, None, -1 if fortran_order else 1)][1:]
         ) * dtype.itemsize
 
+        # A zero-width array stores no payload bytes, regardless of the
+        # number of records on the append axis. The record count therefore
+        # lives in the header only, while any trailing bytes cannot map to
+        # a record and must not be turned into fictitious observations.
+        if append_axis_itemsize == 0:
+            if data_length:
+                fp.truncate(header_size)
+                fp.seek(header_size, SEEK_SET)
+                data_length = 0
+
+            new_shape = list(shape)
+            fp.seek(0, SEEK_SET)
+            _write_array_header(fp, {
+                "shape": tuple(new_shape),
+                "fortran_order": fortran_order,
+                "descr": format.dtype_to_descr(dtype)
+            }, header_len=header_size)
+            return True
+
         trailing_bytes = data_length % append_axis_itemsize
 
         if trailing_bytes != 0:
@@ -115,7 +134,9 @@ def recover(filename, zerofill_incomplete=False):
                 fp.write(b'\0'*(zero_bytes_to_append))
                 data_length += zero_bytes_to_append
             else:
-                fp.truncate(header_size + data_length - trailing_bytes)
+                new_data_length = data_length - trailing_bytes
+                fp.truncate(header_size + new_data_length)
+                fp.seek(header_size + new_data_length, SEEK_SET)
                 data_length -= trailing_bytes
 
         new_shape = list(shape)
@@ -200,10 +221,12 @@ class NpyAppendArray:
 
             shape = self.shape
             fortran_order = self.fortran_order
-            fortran_coeff = -1 if fortran_order else 1
 
-            if shape[::fortran_coeff][1:][::fortran_coeff] != \
-            arr.shape[::fortran_coeff][1:][::fortran_coeff]:
+            non_append_axes = (
+                slice(None, -1) if fortran_order else slice(1, None)
+            )
+
+            if shape[non_append_axes] != arr.shape[non_append_axes]:
                 msg = "array shapes can only differ on append axis: " \
                 "0 if C order or -1 if fortran order"
 
