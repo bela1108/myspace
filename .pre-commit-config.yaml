@@ -1,0 +1,57 @@
+exclude: "package.json|package-lock.json"
+# Use the Node on PATH. pre-commit otherwise ignores Node installed by
+# version managers like nvm and downloads the latest release through nodeenv.
+default_language_version:
+    node: system
+repos:
+    - repo: https://github.com/pre-commit/pre-commit-hooks
+      rev: v6.0.0
+      hooks:
+          - id: check-toml
+          - id: check-yaml
+          - id: end-of-file-fixer
+          - id: trailing-whitespace
+          - id: mixed-line-ending
+          - id: file-contents-sorter
+            files: docs/spelling_wordlist.txt
+    - repo: https://github.com/pycqa/doc8
+      rev: v2.0.0
+      hooks:
+          - id: doc8
+    - repo: https://github.com/adamchainz/django-upgrade
+      rev: 1.33.0
+      hooks:
+          - id: django-upgrade
+    - repo: https://github.com/codingjoe/esupgrade
+      rev: 2026.1.3
+      hooks:
+          - id: esupgrade
+    - repo: https://github.com/adamchainz/djade-pre-commit
+      rev: "1.10.0"
+      hooks:
+          - id: djade
+            args: [--target-version, "5.2"]
+    - repo: https://github.com/pre-commit/pygrep-hooks
+      rev: v1.10.0
+      hooks:
+          - id: rst-backticks
+          - id: rst-directive-colons
+    - repo: https://github.com/biomejs/pre-commit
+      rev: v2.6.10
+      hooks:
+          - id: biome-check
+            verbose: true
+    - repo: https://github.com/astral-sh/ruff-pre-commit
+      rev: "v0.17.6"
+      hooks:
+          - id: ruff
+            args: [--fix, --exit-non-zero-on-fix]
+          - id: ruff-format
+    - repo: https://github.com/tox-dev/pyproject-fmt
+      rev: v2.31.4
+      hooks:
+          - id: pyproject-fmt
+    - repo: https://github.com/abravalheri/validate-pyproject
+      rev: "v0.27"
+      hooks:
+          - id: validate-pyproject

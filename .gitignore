@@ -1,0 +1,23 @@
+*.pyc
+*.DS_Store
+*~
+.idea
+build
+.coverage*
+dist
+django_debug_toolbar.egg-info
+docs/_build
+example/db.sqlite3
+htmlcov
+.tox
+geckodriver.log
+coverage.xml
+venv
+.direnv/
+.envrc
+.venv
+.vscode
+
+# Node
+node_modules/
+coverage/
