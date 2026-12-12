@@ -52,6 +52,42 @@ If you want to find all matches (or the k best):
    :alt: Subsequence alignment k-best matches
 
 
+Selecting a whole non-overlapping group
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``kbest_matches`` remains the compatible sequential greedy entry point: it takes
+the cheapest endpoint candidate, removes overlapping candidates, and continues.
+That behaviour can let one very cheap long window mask two independent shorter
+events.  For an inspection result that must contain a fixed number of mutually
+independent fragments, use the optional whole-group selector:
+
+::
+
+    group = sa.group_kbest_matches(k=2, minlength=2)
+    for match in group.matches:
+        print(match.segment, match.value)
+        dtwvis.plot_warpingpaths_addpath(ax, match.path)
+
+    print(group.intervals)
+    print(group.total_difference)
+    print(group.to_dict()['path_evidence'])
+
+The group selector first checks whether ``k`` length-valid compatible intervals
+exist (earliest-finish cardinality check), then minimizes the sum of candidate
+differences with a cardinality dynamic program.  It does not enumerate all
+combinations in production.  The interval convention is the same zero-based,
+inclusive ``[start, end]`` convention as ``SAMatch.segment``; length is
+``end - start + 1``.  By default, intervals sharing a sampled endpoint overlap.
+Set ``shared_endpoints=True`` to allow a boundary touch such as ``[0, 3]``
+followed by ``[3, 7]``.  Equal total differences use the deterministic
+lexicographic chronological ``(start, end, source_index)`` signature.  The
+``candidate_limit`` parameter truncates the supplied candidate prefix before
+selection and is recorded in the result evidence.
+
+The same selector can be used directly with plain candidate records through
+:func:`dtaidistance.subsequence.groupselection.select_group`.
+
+
 DTW subsequence search (KNN)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -119,4 +155,3 @@ a few heartbeats is similar to another sequence of heartbeats.
 
 .. figure:: https://people.cs.kuleuven.be/wannes.meert/dtw/localconcurrences.png?v=1
    :alt: Local concurrences
-

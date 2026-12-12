@@ -13,3 +13,28 @@ Subsequence search
 """
 
 from .dtw import SubsequenceAlignment, subsequence_alignment
+from .subsequencealignment import GroupMatchSelection
+from .groupselection import (
+    ENDPOINT_POLICY_DISJOINT_SAMPLES,
+    ENDPOINT_POLICY_SHARED_BOUNDARY,
+    TIE_BREAK_CANONICAL,
+    GroupCandidate,
+    GroupSelection,
+    GroupSelectionError,
+    select_group,
+    select_group_or_raise,
+)
+
+__all__ = [
+    "SubsequenceAlignment",
+    "subsequence_alignment",
+    "GroupMatchSelection",
+    "GroupCandidate",
+    "GroupSelection",
+    "GroupSelectionError",
+    "select_group",
+    "select_group_or_raise",
+    "ENDPOINT_POLICY_DISJOINT_SAMPLES",
+    "ENDPOINT_POLICY_SHARED_BOUNDARY",
+    "TIE_BREAK_CANONICAL",
+]

@@ -23,6 +23,13 @@ from .. import preprocessing
 
 
 
+from .groupselection import (
+    GroupSelectionError,
+    TIE_BREAK_CANONICAL,
+    select_group,
+)
+
+
 try:
     if util_numpy.test_without_numpy():
         raise ImportError()
@@ -172,6 +179,62 @@ class SAMatches:
         return fig, ax
 
 
+class GroupMatchSelection:
+    """Chronological group selection backed by a SubsequenceAlignment.
+
+    Iterating this object yields the original ``SAMatch`` objects.  The
+    underlying GroupSelection retains raw inclusive intervals, aggregate
+    difference, and path evidence.
+    """
+
+    def __init__(self, selection, alignment=None):
+        self.selection = selection
+        self.alignment = alignment
+
+    def __iter__(self):
+        return iter(self.matches)
+
+    def __len__(self):
+        return len(self.selection)
+
+    def __getitem__(self, item):
+        return self.matches[item]
+
+    @property
+    def matches(self):
+        """Original ``SAMatch`` objects in chronological order."""
+        return tuple(candidate.payload for candidate in self.selection.selected)
+
+    @property
+    def intervals(self):
+        return self.selection.intervals
+
+    @property
+    def paths(self):
+        return self.selection.paths
+
+    @property
+    def total_difference(self):
+        return self.selection.total_difference
+
+    @property
+    def feasible(self):
+        return self.selection.feasible
+
+    @property
+    def path_evidence(self):
+        return self.selection.path_evidence
+
+    def to_dict(self):
+        return self.selection.to_dict()
+
+    def __str__(self):
+        return f"GroupMatchSelection({list(self.matches)})"
+
+    def __repr__(self):
+        return self.__str__()
+
+
 class SubsequenceAlignment:
     def __init__(self, query, series, penalty=0.1, use_c=False, **kwargs):
         """Subsequence alignment using DTW.
@@ -301,6 +364,61 @@ class SubsequenceAlignment:
         """
         return self.best_matches(k=k, overlap=overlap,
                                  minlength=minlength, maxlength=maxlength)
+
+    def group_kbest_matches(self, k=2, minlength=2, maxlength=None,
+                            shared_endpoints=False,
+                            tie_break=TIE_BREAK_CANONICAL,
+                            tie_tolerance=0.0, candidate_limit=None,
+                            raise_on_infeasible=False):
+        """Select a whole group of ``k`` independent matches.
+
+        Unlike :meth:`kbest_matches`, this method does not greedily commit to
+        the cheapest endpoint and then mask its neighbours.  It first checks
+        whether ``k`` length-valid non-overlapping raw intervals exist and then
+        solves a cardinality-constrained total-difference problem with a
+        polynomial dynamic program.  The original ``SAMatch`` objects and their
+        DTW paths are retained in the result.
+
+        Interval coordinates use the library's zero-based inclusive
+        ``[start, end]`` convention.  By default, equal endpoint indices are
+        treated as overlap; pass ``shared_endpoints=True`` to allow a boundary
+        touch such as ``[0, 3]`` followed by ``[3, 7]``.
+
+        :param k: Exact requested group size and maximum cardinality cap.
+        :param minlength: Minimum inclusive matched length, matching
+            :meth:`best_matches` default of ``2``.
+        :param maxlength: Maximum inclusive matched length.
+        :param shared_endpoints: Allow ``left.end == right.start``.
+        :param tie_break: Deterministic tie rule for equal total differences.
+        :param tie_tolerance: Tolerance for floating-point tied totals.
+        :param candidate_limit: Fixed prefix cap on endpoint candidates.
+        :param raise_on_infeasible: Raise GroupSelectionError when the requested
+            group is not feasible; otherwise return an infeasible result.
+        :return: GroupMatchSelection
+        """
+        self.align()
+        candidates = [self.get_match(idx) for idx in range(len(self.matching))]
+        selection = select_group(
+            candidates,
+            max_count=k,
+            min_count=k,
+            min_length=minlength,
+            max_length=maxlength,
+            shared_endpoints=shared_endpoints,
+            tie_break=tie_break,
+            tie_tolerance=tie_tolerance,
+            candidate_limit=candidate_limit,
+        )
+        if raise_on_infeasible and not selection.feasible:
+            raise GroupSelectionError(
+                f"Could not select {k} compatible matches; maximum cardinality "
+                f"is {selection.maximum_cardinality}"
+            )
+        return GroupMatchSelection(selection, self)
+
+    def best_group_matches(self, *args, **kwargs):
+        """Alias for :meth:`group_kbest_matches`."""
+        return self.group_kbest_matches(*args, **kwargs)
 
     def best_matches_rangefactor_fast(self, *args, **kwargs):
         """See :meth:`best_matches`."""
