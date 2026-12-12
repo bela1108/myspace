@@ -52,7 +52,7 @@
 # Ported to pymanopt by Jamie Townsend. January 2016.
 
 import time
-from math import inf, isnan, nan, sqrt
+from math import inf, isfinite, isnan, nan, sqrt
 
 from pymanopt.core.problem import Problem
 from pymanopt.optimizers.optimizer import Optimizer, OptimizerResult
@@ -67,6 +67,7 @@ class TrustRegions(Optimizer):
         MAX_INNER_ITER,
         MODEL_INCREASED,
     ) = range(6)
+    PRECONDITIONER_FAILED, ZERO_GRADIENT = range(6, 8)
     TCG_STOP_REASONS = {
         NEGATIVE_CURVATURE: "negative curvature",
         EXCEEDED_TR: "exceeded trust region",
@@ -75,6 +76,8 @@ class TrustRegions(Optimizer):
         "(superlinear)",
         MAX_INNER_ITER: "maximum inner iterations",
         MODEL_INCREASED: "model increased",
+        PRECONDITIONER_FAILED: "preconditioner failed",
+        ZERO_GRADIENT: "gradient is zero or near zero",
     }
 
     def __init__(
@@ -118,8 +121,11 @@ class TrustRegions(Optimizer):
         With logging enabled, iteration 0 records the initial point with zero
         Hessian-vector products. Each subsequent entry records the point after
         a completed step and the number of Hessian-vector products used in that
-        step, including rejected steps. The final entry matches the result, so
-        the log contains ``result.iterations + 1`` entries.
+        step, including rejected steps, together with the inner tCG stop reason.
+        Invalid preconditioner output is reported separately from genuine
+        negative curvature and from a numerically zero gradient. The final
+        entry matches the result, so the log contains
+        ``result.iterations + 1`` entries.
         """
         manifold = problem.manifold
 
@@ -183,6 +189,7 @@ class TrustRegions(Optimizer):
             cost=fx,
             gradient_norm=norm_grad,
             hess_vec_evals=hess_vec_evals,
+            tcg_stop_reason=None,
         )
 
         used_cauchy = False
@@ -224,7 +231,8 @@ class TrustRegions(Optimizer):
             )
             hess_vec_evals += hess_vec_evals_tcg
 
-            srstr = self.TCG_STOP_REASONS[stop_inner]
+            tcg_stop_reason = self.TCG_STOP_REASONS[stop_inner]
+            srstr = tcg_stop_reason
 
             # If using randomized approach, compare result with the Cauchy
             # point. Convergence proofs assume that we achieve at least (a
@@ -341,31 +349,46 @@ class TrustRegions(Optimizer):
             # The current strategy is that, if this should happen, then we
             # reject the step and reduce the trust region radius. This also
             # ensures that the actual cost values are monotonically decreasing.
-            model_decreased = rhoden >= 0
-
-            if not model_decreased:
-                srstr = srstr + ", model did not decrease"
-
-            try:
-                rho = rhonum / rhoden
-            except ZeroDivisionError:
-                # Added June 30, 2015 following observation by BM.  With this
-                # modification, it is guaranteed that a step rejection is
-                # always accompanied by a TR reduction. This prevents
-                # stagnation in this "corner case" (NaN's really aren't
-                # supposed to occur, but it's nice if we can handle them
-                # nonetheless).
-                print(
-                    "rho is NaN! Forcing a radius decrease. This should "
-                    "not happen."
-                )
+            preconditioner_failed = stop_inner == self.PRECONDITIONER_FAILED
+            if preconditioner_failed:
+                # The returned eta is the best iterate reached before the
+                # preconditioner became unusable. It must not be accepted on
+                # the strength of a model ratio that is meaningless for an
+                # incomplete inner solve.
+                model_decreased = False
                 rho = nan
+            else:
+                model_decreased = rhoden >= 0
+
+                if not model_decreased:
+                    srstr = srstr + ", model did not decrease"
+
+                try:
+                    rho = rhonum / rhoden
+                except ZeroDivisionError:
+                    # Added June 30, 2015 following observation by BM.  With
+                    # this modification, it is guaranteed that a step
+                    # rejection is always accompanied by a TR reduction. This
+                    # prevents stagnation in this "corner case" (NaN's really
+                    # aren't supposed to occur, but it's nice if we can handle
+                    # them nonetheless).
+                    print(
+                        "rho is NaN! Forcing a radius decrease. This should "
+                        "not happen."
+                    )
+                    rho = nan
 
             # Choose the new TR radius based on the model performance
             trstr = "   "
+            if preconditioner_failed:
+                # A failed inner solve says nothing about the quality of the
+                # current trust region. Keep the radius unchanged so a
+                # transient preconditioner failure cannot poison subsequent
+                # iterations.
+                pass
             # If the actual decrease is smaller than 1/4 of the predicted
             # decrease, then reduce the TR radius.
-            if rho < 1.0 / 4 or not model_decreased or isnan(rho):
+            elif rho < 1.0 / 4 or not model_decreased or isnan(rho):
                 trstr = "TR-"
                 Delta = Delta / 4
                 consecutive_TRplus = 0
@@ -452,6 +475,7 @@ class TrustRegions(Optimizer):
                 cost=fx,
                 gradient_norm=norm_grad,
                 hess_vec_evals=hess_vec_evals,
+                tcg_stop_reason=tcg_stop_reason,
             )
 
             # ** CHECK STOPPING criteria
@@ -500,6 +524,14 @@ class TrustRegions(Optimizer):
         norm_r = sqrt(r_r)
         norm_r0 = norm_r
 
+        # A vanishing residual is a converged inner problem, not evidence of
+        # a broken preconditioner. The square root of machine precision is a
+        # conservative threshold for deciding that the gradient carries no
+        # numerically resolvable information.
+        zero_tolerance = sqrt(manifold.backend.eps())
+        if norm_r0 <= zero_tolerance:
+            return eta, Heta, 0, self.ZERO_GRADIENT, hess_vec_evals_tcg
+
         # Precondition the residual
         if not self.use_rand:
             z = preconditioner(x, r)
@@ -508,6 +540,20 @@ class TrustRegions(Optimizer):
 
         # Compute z'*r
         z_r = inner(x, z, r)
+
+        # A valid preconditioner is positive definite, so the preconditioned
+        # inner product must be finite and strictly positive whenever the
+        # residual is non-zero. In particular, a zero preconditioned vector
+        # must not be mistaken for a negative-curvature direction: the latter
+        # requires a genuine Hessian-vector product d_Hd <= 0.
+        if not isfinite(z_r) or z_r <= 0:
+            return (
+                eta,
+                Heta,
+                0,
+                self.PRECONDITIONER_FAILED,
+                hess_vec_evals_tcg,
+            )
         d_Pd = z_r
 
         # Initial search direction
@@ -536,6 +582,7 @@ class TrustRegions(Optimizer):
 
         # Pre-assume termination because j == end.
         stop_tCG = self.MAX_INNER_ITER
+        j = 0
 
         # Begin inner/tCG loop.
         for j in range(int(maxinner)):
@@ -564,9 +611,10 @@ class TrustRegions(Optimizer):
                 #  ee = <eta,eta>_prec,x
                 #  ed = <eta,delta>_prec,x
                 #  dd = <delta,delta>_prec,x
-                tau = (
-                    -e_Pd + sqrt(e_Pd * e_Pd + d_Pd * (Delta**2 - e_Pe))
-                ) / d_Pd
+                radicand = e_Pd * e_Pd + d_Pd * (Delta**2 - e_Pe)
+                # Roundoff can make the theoretically non-negative radicand
+                # slightly negative when e_Pe is already at the boundary.
+                tau = (-e_Pd + sqrt(max(radicand, 0.0))) / d_Pd
 
                 eta = eta + tau * delta
 
@@ -644,6 +692,14 @@ class TrustRegions(Optimizer):
             zold_rold = z_r
             # Compute new z'*r.
             z_r = inner(x, z, r)
+
+            if not isfinite(z_r) or z_r <= 0:
+                stop_tCG = (
+                    self.ZERO_GRADIENT
+                    if norm_r <= zero_tolerance
+                    else self.PRECONDITIONER_FAILED
+                )
+                break
 
             # Compute new search direction
             beta = z_r / zold_rold
