@@ -17,7 +17,7 @@ from probables.exceptions import (
     RotatingBloomFilterError,
     SimilarityError,
 )
-from probables.hyperloglog import HyperLogLog, HyperLogLogPlusPlus
+from probables.hyperloglog import HyperLogLog, HyperLogLogPlusPlus, PromotionEvidence
 from probables.quotientfilter import CountingQuotientFilter, QuotientFilter
 from probables.utilities import Bitarray
 
@@ -43,6 +43,7 @@ __all__ = [
     "CountingCuckooFilter",
     "HyperLogLog",
     "HyperLogLogPlusPlus",
+    "PromotionEvidence",
     "InitializationError",
     "NotSupportedError",
     "ProbablesBaseException",

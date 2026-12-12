@@ -5,6 +5,8 @@
 * `HyperLogLog` and `HyperLogLogPlusPlus`; see [#150](https://github.com/barrust/pyprobables/pull/150)
   * Add `HyperLogLog` and `HyperLogLogPlusPlus` (bias correction and optional sparse mode) with merge, export, and load
   * Exports start with a magic value and format version
+  * Add compact, exportable sparse-to-dense `PromotionEvidence` with recomputable estimates and explicit comparison
+    boundaries
 * `BloomFilter` and variants; see [#158](https://github.com/barrust/pyprobables/pull/158)
   * Fix: `BloomFilterOnDisk` lost `elements_added` when reopened
   * Fix: `CountingBloomFilter` remove/add overflow on repeated indexes, `check_alt()` hash count, and fullness in `__str__`

@@ -348,6 +348,16 @@ sketch's precision; from then on the estimates are the same as without sparse mo
 An export stores the precision, bias correction, and sparse settings, and a
 HyperLogLog++ loaded from a file uses them instead of the arguments passed in.
 
+When a sketch promotes from sparse to dense, `promotion_evidence` records the
+change without keeping a second complete sketch. The record separates the dense
+register count, total events processed, occupied sparse-entry count, and the
+estimated number of distinct keys. It also stores the sparse and dense estimates
+for the same moment, plus the dense raw estimate and zero-register count needed to
+recompute the corrected dense estimate. Compare two records only when their
+precision, hash rule, and `elements_added` snapshot match; `comparable_to()` and
+`comparison_issue()` apply that check. The compact record is included when the
+promoted sketch is exported and is restored on load.
+
 
 Quotient Filters
 ----------------

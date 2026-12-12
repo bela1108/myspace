@@ -153,7 +153,9 @@ alignment. Each export starts with a magic value and format version: `PHLL`
 version 1 for HyperLogLog and `HLPP` version 3 for HyperLogLog++. The
 HyperLogLog++ format stores its settings (bias correction, sparse mode, and
 sparse threshold); in sparse mode it stores each entry as an unsigned 32-bit
-integer holding the register index at precision 25 and its rank.
+integer holding the register index at precision 25 and its rank. A promoted
+sketch may append a fixed-size promotion-evidence record containing scalar
+counts and estimates; it never exports the sparse and dense summaries together.
 
 HyperLogLog
 ++++++++++++++++++++++++++++++
@@ -165,6 +167,12 @@ HyperLogLogPlusPlus
 ++++++++++++++++++++++++++++++
 
 .. autoclass:: probables.HyperLogLogPlusPlus
+    :members:
+
+PromotionEvidence
+++++++++++++++++++++++++++++++
+
+.. autoclass:: probables.PromotionEvidence
     :members:
 
 QuotientFilter

@@ -4,12 +4,15 @@ import math
 import sys
 from array import array
 from bisect import bisect_left
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from io import BytesIO, IOBase
 from itertools import chain
 from mmap import mmap
 from pathlib import Path
 from struct import Struct
 from struct import error as StructError
+from typing import ClassVar
 
 from probables.constants import UINT64_T_MAX
 from probables.exceptions import InitializationError, NotSupportedError
@@ -31,6 +34,173 @@ _RANK_BITS = 6
 _RANK_MASK = (1 << _RANK_BITS) - 1
 _UINT32_TYPECODE = next(code for code in "IL" if array(code).itemsize == 4)
 _BIG_ENDIAN = sys.byteorder == "big"
+
+
+@dataclass(frozen=True, eq=False)
+class PromotionEvidence(Mapping[str, object]):
+    """Compact audit record captured when a sketch switches from sparse to dense.
+
+    The estimates describe the same event snapshot. They are intentionally scalar: the sparse
+    entries are not retained alongside the dense registers. ``sparse_estimate`` can be recomputed
+    from ``sparse_entry_count`` over the 2 ** 25 sparse indexes, while ``dense_estimate`` can be
+    recomputed from ``dense_raw_estimate`` and ``dense_zero_registers`` with the sketch's bias
+    settings.
+    """
+
+    precision: int
+    hash_fingerprint: int
+    sparse_precision: int
+    sparse_threshold: int
+    sparse_entry_count: int
+    elements_added: int
+    dense_register_count: int
+    dense_zero_registers: int
+    sparse_estimate: float
+    dense_raw_estimate: float
+    dense_estimate: float
+
+    _FIELDS: ClassVar[tuple[str, ...]] = (
+        "precision",
+        "hash_fingerprint",
+        "sparse_precision",
+        "sparse_threshold",
+        "sparse_entry_count",
+        "elements_added",
+        "dense_register_count",
+        "dense_zero_registers",
+        "sparse_estimate",
+        "dense_raw_estimate",
+        "dense_estimate",
+    )
+    _ALIASES: ClassVar[dict[str, str]] = {
+        "register_count": "dense_register_count",
+        "number_registers": "dense_register_count",
+        "sparse_count": "sparse_entry_count",
+        "sparse_entries": "sparse_entry_count",
+        "events": "elements_added",
+        "total_events": "elements_added",
+        "events_at_promotion": "elements_added",
+        "promotion_elements_added": "elements_added",
+        "dense_registers": "dense_register_count",
+        "estimated_distinct": "dense_estimate",
+        "cardinality": "dense_estimate",
+    }
+
+    def __getitem__(self, key: str) -> object:
+        if key == "delta":
+            return self.delta
+        if key == "relative_delta":
+            return self.relative_delta
+        field = self._ALIASES.get(key, key)
+        if field not in self._FIELDS:
+            raise KeyError(key)
+        return getattr(self, field)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._FIELDS)
+
+    def __len__(self) -> int:
+        return len(self._FIELDS)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, PromotionEvidence):
+            return all(getattr(self, field) == getattr(other, field) for field in self._FIELDS)
+        if isinstance(other, Mapping):
+            try:
+                return all(self[key] == value for key, value in other.items())
+            except KeyError:
+                return False
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(tuple(getattr(self, field) for field in self._FIELDS))
+
+    def __call__(self) -> "PromotionEvidence":
+        """Return this record, so a property can also be used like a getter method."""
+        return self
+
+    @property
+    def register_count(self) -> int:
+        """int: number of dense registers, not the number of observed events"""
+        return self.dense_register_count
+
+    @property
+    def number_registers(self) -> int:
+        """int: alias for the number of dense registers"""
+        return self.dense_register_count
+
+    @property
+    def sparse_count(self) -> int:
+        """int: number of occupied sparse indexes at promotion"""
+        return self.sparse_entry_count
+
+    @property
+    def events(self) -> int:
+        """int: total events processed at promotion, including duplicate keys"""
+        return self.elements_added
+
+    @property
+    def total_events(self) -> int:
+        """int: alias for total events processed at promotion"""
+        return self.elements_added
+
+    @property
+    def events_at_promotion(self) -> int:
+        """int: event count of the sparse/dense estimate snapshot"""
+        return self.elements_added
+
+    @property
+    def estimated_distinct(self) -> float:
+        """float: dense estimate of distinct keys at promotion"""
+        return self.dense_estimate
+
+    @property
+    def cardinality(self) -> float:
+        """float: alias for the dense estimate at promotion"""
+        return self.dense_estimate
+
+    @property
+    def delta(self) -> float:
+        """float: dense estimate minus sparse estimate at the same snapshot"""
+        return self.dense_estimate - self.sparse_estimate
+
+    @property
+    def relative_delta(self) -> float:
+        """float: ``delta`` relative to the sparse estimate, or 0 for an empty sparse side"""
+        return self.delta / self.sparse_estimate if self.sparse_estimate else 0.0
+
+    def to_dict(self) -> dict[str, object]:
+        """dict: all canonical fields plus the derived deltas"""
+        result = {field: getattr(self, field) for field in self._FIELDS}
+        result["delta"] = self.delta
+        result["relative_delta"] = self.relative_delta
+        return result
+
+    def comparison_issue(self, other: "PromotionEvidence | HyperLogLog | None") -> str | None:
+        """Explain why two promotion records cannot be compared, or return None when they can."""
+        if isinstance(other, HyperLogLog):
+            if self.precision != other.precision:
+                return "precision settings differ"
+            if self.hash_fingerprint != other._hash_function("test", 0) & UINT64_T_MAX:
+                return "hash rules differ"
+            if self.elements_added != other.elements_added:
+                return "estimates describe different event counts"
+            return None
+        if other is None:
+            return "promotion evidence is unavailable"
+        if not isinstance(other, PromotionEvidence):
+            return "other value is not promotion evidence"
+        if self.precision != other.precision or self.sparse_precision != other.sparse_precision:
+            return "precision settings differ"
+        if self.hash_fingerprint != other.hash_fingerprint:
+            return "hash rules differ"
+        if self.elements_added != other.elements_added:
+            return "estimates describe different event counts"
+        return None
+
+    def comparable_to(self, other: "PromotionEvidence | HyperLogLog | None") -> bool:
+        """bool: whether both records describe the same precision, hash rule, and event snapshot"""
+        return self.comparison_issue(other) is None
 
 
 def _largest_rank_per_index(entries) -> list[int]:
@@ -86,6 +256,7 @@ class HyperLogLogPlusPlus(HyperLogLog):
         "_sparse",
         "_sparse_buffer",
         "_is_sparse",
+        "_promotion_evidence",
     )
 
     # magic(4) + version(1) + flags(1) + sparse_threshold(4, 0 if not set)
@@ -98,7 +269,14 @@ class HyperLogLogPlusPlus(HyperLogLog):
     _DENSE_MODE_FLAG = 0x00
     _BIAS_CORRECTION_FLAG = 0x02
     _SPARSE_ENABLED_FLAG = 0x04
-    _KNOWN_FLAGS = _SPARSE_MODE_FLAG | _BIAS_CORRECTION_FLAG | _SPARSE_ENABLED_FLAG
+    _PROMOTION_EVIDENCE_FLAG = 0x08
+    _KNOWN_FLAGS = _SPARSE_MODE_FLAG | _BIAS_CORRECTION_FLAG | _SPARSE_ENABLED_FLAG | _PROMOTION_EVIDENCE_FLAG
+    _EVIDENCE_MAGIC = b"PEV1"
+    _EVIDENCE_VERSION = 1
+    # magic(4) + version(1) + sparse precision(1) + precision(1) + reserved(1)
+    # + threshold(4) + sparse entries(4) + dense zeroes(4)
+    # + events(8) + hash fingerprint(8) + sparse estimate(8) + dense raw estimate(8) + dense estimate(8)
+    _EVIDENCE_STRUCT = Struct("<4sBBBBIIIQQddd")
 
     # Paper-faithful thresholds and bias calibration data (precision 4 through 18).
     _LINEAR_COUNTING_THRESHOLD = LINEAR_COUNTING_THRESHOLD
@@ -122,6 +300,7 @@ class HyperLogLogPlusPlus(HyperLogLog):
         self._sparse = array(_UINT32_TYPECODE)
         self._sparse_buffer = array(_UINT32_TYPECODE)
         self._is_sparse = self._sparse_enabled
+        self._promotion_evidence: PromotionEvidence | None = None
         super().__init__(precision=precision, filepath=filepath, hash_function=hash_function)
         if filepath is None:
             self._check_sparse_threshold(sparse_threshold)
@@ -173,6 +352,20 @@ class HyperLogLogPlusPlus(HyperLogLog):
     def is_sparse(self) -> bool:
         """bool: Is sketch currently using sparse representation"""
         return self._is_sparse
+
+    @property
+    def promotion_evidence(self) -> PromotionEvidence | None:
+        """PromotionEvidence|None: compact record of the sparse-to-dense transition
+
+        The record is captured once, when the sketch promotes. It contains scalar counts and the
+        sparse and dense estimates for that same event snapshot; it does not retain the sparse
+        entries next to the dense registers. The record survives export and reload.
+        """
+        return self._promotion_evidence
+
+    def get_promotion_evidence(self) -> PromotionEvidence | None:
+        """PromotionEvidence|None: method form of :attr:`promotion_evidence`"""
+        return self._promotion_evidence
 
     def __str__(self) -> str:
         """String representation of HyperLogLog++"""
@@ -292,14 +485,34 @@ class HyperLogLogPlusPlus(HyperLogLog):
 
     def _promote_to_dense(self) -> None:
         """Promote from sparse to dense representation"""
+        if not self._is_sparse:
+            return
+        sparse_count = self._sparse_count()
+        sparse_estimate = self._estimate_sparse()
         registers = array("B", [0]) * self.number_registers
         for idx, rank in self._sparse_register_items():
             if rank > registers[idx]:
                 registers[idx] = rank
         self._registers = registers
+        self._is_sparse = False
+        dense_zero_registers = self._zero_registers()
+        dense_raw_estimate = self._raw_estimate()
+        dense_estimate = self._correct_estimate(dense_raw_estimate, dense_zero_registers)
+        self._promotion_evidence = PromotionEvidence(
+            precision=self.precision,
+            hash_fingerprint=self._hash_function("test", 0) & UINT64_T_MAX,
+            sparse_precision=SPARSE_PRECISION,
+            sparse_threshold=self._sparse_promotion_threshold(),
+            sparse_entry_count=sparse_count,
+            elements_added=self.elements_added,
+            dense_register_count=self.number_registers,
+            dense_zero_registers=dense_zero_registers,
+            sparse_estimate=sparse_estimate,
+            dense_raw_estimate=dense_raw_estimate,
+            dense_estimate=dense_estimate,
+        )
         self._sparse = array(_UINT32_TYPECODE)
         self._sparse_buffer = array(_UINT32_TYPECODE)
-        self._is_sparse = False
 
     def merge(self, second: "HyperLogLogPlusPlus | HyperLogLog") -> None:
         """Merge another sketch into this one"""
@@ -396,6 +609,7 @@ class HyperLogLogPlusPlus(HyperLogLog):
         self._sparse = array(_UINT32_TYPECODE)
         self._sparse_buffer = array(_UINT32_TYPECODE)
         self._is_sparse = self._sparse_enabled
+        self._promotion_evidence = None
 
     def export(self, file: Path | str | IOBase | mmap) -> None:
         """Export HyperLogLog++ to file"""
@@ -409,6 +623,8 @@ class HyperLogLogPlusPlus(HyperLogLog):
                 flags |= self._BIAS_CORRECTION_FLAG
             if self._sparse_enabled:
                 flags |= self._SPARSE_ENABLED_FLAG
+            if self._promotion_evidence is not None:
+                flags |= self._PROMOTION_EVIDENCE_FLAG
             threshold = 0 if self._sparse_threshold is None else self._sparse_threshold
             header = self._HLLPP_HEADER.pack(self._HLLPP_MAGIC, self._HLLPP_VERSION, flags, threshold)
             footer = self._HLLPP_FOOTER.pack(self.precision, self.elements_added)
@@ -426,6 +642,25 @@ class HyperLogLogPlusPlus(HyperLogLog):
                 file.write(self._registers.tobytes())
 
             file.write(footer)
+            if self._promotion_evidence is not None:
+                evidence = self._promotion_evidence
+                file.write(
+                    self._EVIDENCE_STRUCT.pack(
+                        self._EVIDENCE_MAGIC,
+                        self._EVIDENCE_VERSION,
+                        evidence.sparse_precision,
+                        evidence.precision,
+                        0,
+                        evidence.sparse_threshold,
+                        evidence.sparse_entry_count,
+                        evidence.dense_zero_registers,
+                        evidence.elements_added,
+                        evidence.hash_fingerprint,
+                        evidence.sparse_estimate,
+                        evidence.dense_raw_estimate,
+                        evidence.dense_estimate,
+                    )
+                )
 
     def _apply_bias_correction(self, estimate: float) -> float:
         """Apply nearest-neighbor empirical bias correction from HLL++ paper."""
@@ -458,12 +693,21 @@ class HyperLogLogPlusPlus(HyperLogLog):
             magic, version, flags, threshold = self._HLLPP_HEADER.unpack_from(data)
             sparse_mode = bool(flags & self._SPARSE_MODE_FLAG)
             sparse_enabled = bool(flags & self._SPARSE_ENABLED_FLAG)
+            has_evidence = bool(flags & self._PROMOTION_EVIDENCE_FLAG)
             if magic != self._HLLPP_MAGIC or flags & ~self._KNOWN_FLAGS or (sparse_mode and not sparse_enabled):
                 raise InitializationError("HyperLogLogPlusPlus: invalid byte stream")
             if version != self._HLLPP_VERSION:
                 raise InitializationError("HyperLogLogPlusPlus: invalid byte stream")
+            if sparse_mode and has_evidence:
+                raise InitializationError("HyperLogLogPlusPlus: invalid byte stream")
 
             payload = data[self._HLLPP_HEADER.size :]
+            evidence = None
+            if has_evidence:
+                if len(payload) < self._EVIDENCE_STRUCT.size:
+                    raise InitializationError("HyperLogLogPlusPlus: invalid promotion evidence")
+                evidence = self._parse_promotion_evidence(payload[-self._EVIDENCE_STRUCT.size :])
+                payload = payload[: -self._EVIDENCE_STRUCT.size]
             if sparse_mode:
                 self._parse_hllpp_sparse_bytes(payload, self._HLLPP_FOOTER, self._SPARSE_COUNT)
             else:
@@ -472,10 +716,73 @@ class HyperLogLogPlusPlus(HyperLogLog):
             self._sparse_threshold = threshold or None
             self._bias_correction = bool(flags & self._BIAS_CORRECTION_FLAG)
             self._sparse_enabled = sparse_enabled
+            self._promotion_evidence = evidence
+            if evidence is not None:
+                self._validate_promotion_evidence(evidence)
             if self._is_sparse and self._sparse_count() >= self._sparse_promotion_threshold():
                 self._promote_to_dense()
         except (StructError, ValueError) as ex:
             raise InitializationError("HyperLogLogPlusPlus: invalid byte stream") from ex
+
+    def _parse_promotion_evidence(self, data: bytes) -> PromotionEvidence:
+        """Parse and validate one fixed-size promotion evidence trailer"""
+        (
+            magic,
+            version,
+            sparse_precision,
+            precision,
+            reserved,
+            sparse_threshold,
+            sparse_entry_count,
+            dense_zero_registers,
+            elements_added,
+            hash_fingerprint,
+            sparse_estimate,
+            dense_raw_estimate,
+            dense_estimate,
+        ) = self._EVIDENCE_STRUCT.unpack(data)
+        if (
+            magic != self._EVIDENCE_MAGIC
+            or version != self._EVIDENCE_VERSION
+            or reserved != 0
+            or sparse_precision != SPARSE_PRECISION
+            or not 4 <= precision <= 20
+        ):
+            raise InitializationError("HyperLogLogPlusPlus: invalid promotion evidence")
+        return PromotionEvidence(
+            precision=precision,
+            hash_fingerprint=hash_fingerprint,
+            sparse_precision=sparse_precision,
+            sparse_threshold=sparse_threshold,
+            sparse_entry_count=sparse_entry_count,
+            elements_added=elements_added,
+            dense_register_count=1 << precision,
+            dense_zero_registers=dense_zero_registers,
+            sparse_estimate=sparse_estimate,
+            dense_raw_estimate=dense_raw_estimate,
+            dense_estimate=dense_estimate,
+        )
+
+    def _validate_promotion_evidence(self, evidence: PromotionEvidence) -> None:
+        """Reject evidence that does not describe this sketch's precision, hash, and history"""
+        hash_fingerprint = self._hash_function("test", 0) & UINT64_T_MAX
+        valid = (
+            evidence.precision == self.precision
+            and evidence.sparse_precision == SPARSE_PRECISION
+            and evidence.dense_register_count == self.number_registers
+            and 1 <= evidence.sparse_threshold <= self.number_registers
+            and evidence.sparse_entry_count <= evidence.elements_added <= self.elements_added
+            and evidence.dense_zero_registers <= self.number_registers
+            and evidence.hash_fingerprint == hash_fingerprint
+            and math.isfinite(evidence.sparse_estimate)
+            and math.isfinite(evidence.dense_raw_estimate)
+            and math.isfinite(evidence.dense_estimate)
+            and evidence.sparse_estimate >= 0.0
+            and evidence.dense_raw_estimate >= 0.0
+            and evidence.dense_estimate >= 0.0
+        )
+        if not valid:
+            raise InitializationError("HyperLogLogPlusPlus: invalid promotion evidence")
 
     def _parse_hllpp_dense_bytes(self, data: BytesLike, footer_struct: Struct) -> None:
         """Parse HyperLogLog++ dense format"""

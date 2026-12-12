@@ -15,7 +15,7 @@ this_dir = Path(__file__).parent
 sys.path.insert(0, str(this_dir))
 sys.path.insert(0, str(this_dir.parent))
 
-from probables import HyperLogLog, HyperLogLogPlusPlus  # noqa: E402
+from probables import HyperLogLog, HyperLogLogPlusPlus, PromotionEvidence  # noqa: E402
 from probables.exceptions import InitializationError, NotSupportedError  # noqa: E402
 from probables.hashes import fnv_1a, fnv_1a_32  # noqa: E402
 from probables.hyperloglog.hllpp_bias_data import (  # noqa: E402
@@ -871,6 +871,203 @@ class TestHyperLogLogPlusPlusSparse(unittest.TestCase):
             hllpp.add(f"item-{i}")
         header, count, footer = 10, 4, 12
         self.assertEqual(header + count + 4 * hllpp._sparse_count() + footer, len(bytes(hllpp)))
+
+
+class TestHyperLogLogPlusPlusPromotionEvidence(unittest.TestCase):
+    """Promotion audit data joins sparse and dense estimates without retaining both summaries."""
+
+    precision = 14
+    total_events = 9000
+    distinct_keys = 8500
+
+    @classmethod
+    def _records(cls) -> list[str]:
+        return [f"record-{i % cls.distinct_keys}" for i in range(cls.total_events)]
+
+    @classmethod
+    def _stream(cls, records: list[str], *, sparse: bool) -> HyperLogLogPlusPlus:
+        sketch = HyperLogLogPlusPlus(precision=cls.precision, sparse_enabled=sparse)
+        for record in records:
+            sketch.add(record)
+        return sketch
+
+    @classmethod
+    def _merge_at_cuts(cls, records: list[str], cuts: list[int], *, reopen_shards: bool = False) -> HyperLogLogPlusPlus:
+        sketches = []
+        start = 0
+        for end in cuts:
+            shard = cls._stream(records[start:end], sparse=True)
+            if reopen_shards:
+                shard = HyperLogLogPlusPlus.frombytes(bytes(shard))
+            sketches.append(shard)
+            start = end
+        merged = sketches[0]
+        for shard in sketches[1:]:
+            merged.merge(shard)
+        return merged
+
+    def test_evidence_is_compact_scalar_and_recomputable(self):
+        """the record distinguishes registers, events, and distinct estimates without a second sketch"""
+        sketch = self._stream(self._records(), sparse=True)
+        evidence = sketch.promotion_evidence
+        self.assertIsInstance(evidence, PromotionEvidence)
+        self.assertIs(evidence, sketch.get_promotion_evidence())
+
+        self.assertEqual(self.precision, evidence.precision)
+        self.assertEqual(1 << 25, 1 << evidence.sparse_precision)
+        self.assertEqual(sketch.number_registers, evidence.dense_register_count)
+        self.assertEqual(sketch.number_registers, evidence.register_count)
+        self.assertEqual(sketch.number_registers, evidence["number_registers"])
+        self.assertEqual(4096, evidence.sparse_entry_count)
+        self.assertEqual(4096, evidence.elements_added)
+        self.assertEqual(4096, evidence.events)
+        self.assertEqual(self.total_events, sketch.elements_added)
+        self.assertEqual(evidence.dense_estimate, evidence.estimated_distinct)
+        self.assertEqual(evidence.dense_estimate, evidence["estimated_distinct"])
+
+        sparse_registers = 1 << evidence.sparse_precision
+        expected_sparse = sparse_registers * math.log(
+            sparse_registers / (sparse_registers - evidence.sparse_entry_count)
+        )
+        self.assertAlmostEqual(expected_sparse, evidence.sparse_estimate, places=12)
+        self.assertEqual(
+            evidence.dense_estimate,
+            sketch._correct_estimate(evidence.dense_raw_estimate, evidence.dense_zero_registers),
+        )
+        self.assertAlmostEqual(evidence.dense_estimate - evidence.sparse_estimate, evidence.delta, places=12)
+        self.assertNotEqual(evidence.dense_register_count, evidence.elements_added)
+        self.assertNotEqual(evidence.elements_added, evidence.estimated_distinct)
+        self.assertNotEqual(evidence.dense_register_count, evidence.estimated_distinct)
+
+        # Only the dense registers remain; the report record does not keep a second full summary.
+        self.assertFalse(sketch.is_sparse)
+        self.assertEqual(sketch.number_registers, len(sketch._registers))
+        self.assertEqual(0, len(sketch._sparse))
+        self.assertEqual(0, len(sketch._sparse_buffer))
+        header, footer = 10, 12
+        self.assertEqual(
+            header + sketch.number_registers + footer + sketch._EVIDENCE_STRUCT.size,
+            len(bytes(sketch)),
+        )
+
+    def test_single_stream_sparse_merge_and_archive_match_dense_reference(self):
+        """single, sharded-sparse, and reopened estimates all match an always-dense reference"""
+        records = self._records()
+        single = self._stream(records, sparse=True)
+        dense_reference = self._stream(records, sparse=False)
+        merged = self._merge_at_cuts(records, [1500, 3000, 4500, 6000, 7500, 9000])
+        reopened = HyperLogLogPlusPlus.frombytes(bytes(single))
+
+        self.assertFalse(single.is_sparse)
+        self.assertEqual(dense_reference._registers, single._registers)
+        self.assertEqual(dense_reference._registers, merged._registers)
+        self.assertEqual(dense_reference._registers, reopened._registers)
+        self.assertEqual(dense_reference.estimate(), single.estimate())
+        self.assertEqual(single.estimate(), merged.estimate())
+        self.assertEqual(single.estimate(), reopened.estimate())
+        self.assertEqual(self.total_events, single.elements_added)
+        self.assertEqual(self.total_events, dense_reference.elements_added)
+        self.assertEqual(self.total_events, merged.elements_added)
+        self.assertEqual(self.total_events, reopened.elements_added)
+        self.assertEqual(single.promotion_evidence, reopened.promotion_evidence)
+
+        self.assertIsNotNone(single.promotion_evidence)
+        self.assertIsNotNone(merged.promotion_evidence)
+        self.assertFalse(single.promotion_evidence.comparable_to(merged.promotion_evidence))
+        self.assertIn("event counts", single.promotion_evidence.comparison_issue(merged.promotion_evidence))
+
+    def test_different_transfer_cut_points_keep_the_same_final_comparison(self):
+        """where the stream is divided changes promotion timing, not the final registers or estimate"""
+        records = self._records()
+        whole = self._stream(records, sparse=True)
+        cuts_a = [1500, 3000, 4500, 6000, 7500, 9000]
+        cuts_b = [1000, 4096, 4097, 7000, 9000]
+        cuts_c = [2500, 9000]
+
+        for cuts in (cuts_a, cuts_b, cuts_c):
+            with self.subTest(cuts=cuts):
+                merged = self._merge_at_cuts(records, cuts)
+                self.assertEqual(whole._registers, merged._registers)
+                self.assertEqual(whole.estimate(), merged.estimate())
+                self.assertEqual(whole.cardinality(), merged.cardinality())
+                self.assertEqual(self.total_events, merged.elements_added)
+
+    def test_reopened_sparse_shards_agree_across_cut_points(self):
+        """archiving and reopening each shard does not make the merge cut-dependent"""
+        records = self._records()
+        whole = self._stream(records, sparse=True)
+        for cuts in (
+            [1000, 4096, 4097, 7000, 9000],
+            [2500, 5000, 8500, 9000],
+            [4096, 9000],
+        ):
+            with self.subTest(cuts=cuts):
+                merged = self._merge_at_cuts(records, cuts, reopen_shards=True)
+                self.assertEqual(whole._registers, merged._registers)
+                self.assertEqual(whole.estimate(), merged.estimate())
+                self.assertEqual(self.total_events, merged.elements_added)
+
+    def test_evidence_round_trip_and_comparison_boundary(self):
+        """audit data survives reopen and only records from the same snapshot compare estimates"""
+        sketch = self._stream(self._records(), sparse=True)
+        evidence = sketch.promotion_evidence
+        self.assertIsNotNone(evidence)
+        restored = HyperLogLogPlusPlus.frombytes(bytes(sketch))
+        self.assertEqual(evidence, restored.promotion_evidence)
+        self.assertFalse(evidence.comparable_to(restored))
+        self.assertTrue(evidence.comparable_to(restored.promotion_evidence))
+        self.assertFalse(restored.promotion_evidence.comparable_to(sketch))
+        self.assertTrue(restored.promotion_evidence.comparable_to(sketch.promotion_evidence))
+
+        for i in range(self.total_events, self.total_events + 100):
+            restored.add(f"record-{i}")
+        self.assertEqual(self.total_events + 100, restored.elements_added)
+        self.assertEqual(evidence, restored.promotion_evidence)
+        self.assertFalse(evidence.comparable_to(restored))
+        self.assertIn("event counts", evidence.comparison_issue(restored))
+        self.assertTrue(evidence.comparable_to(restored.promotion_evidence))
+
+        other = HyperLogLogPlusPlus(precision=self.precision, hash_function=fnv_1a, sparse_enabled=True)
+        for record in self._records()[:4096]:
+            other.add(record)
+        self.assertIsNotNone(other.promotion_evidence)
+        self.assertIn("hash rules", evidence.comparison_issue(other.promotion_evidence))
+
+    def test_invalid_evidence_is_rejected(self):
+        """a corrupt or hash-incompatible audit tail is not silently accepted"""
+        sketch = self._stream(self._records(), sparse=True)
+        data = bytearray(bytes(sketch))
+        evidence_start = len(data) - sketch._EVIDENCE_STRUCT.size
+        data[evidence_start : evidence_start + 4] = b"BAD!"
+        self.assertRaises(InitializationError, HyperLogLogPlusPlus.frombytes, bytes(data))
+
+        valid = bytes(sketch)
+        self.assertRaises(
+            InitializationError,
+            HyperLogLogPlusPlus.frombytes,
+            valid,
+            fnv_1a,
+        )
+
+    def test_sparse_merge_evidence_can_exceed_dense_register_count(self):
+        """sparse entries are not dense registers, even when a merge promotes them"""
+        first = HyperLogLogPlusPlus(precision=4, sparse_enabled=True, sparse_threshold=16)
+        second = HyperLogLogPlusPlus(precision=4, sparse_enabled=True, sparse_threshold=16)
+        for i in range(15):
+            first.add(f"a-{i}")
+            second.add(f"b-{i}")
+        self.assertTrue(first.is_sparse)
+        self.assertTrue(second.is_sparse)
+
+        first.merge(second)
+        evidence = first.promotion_evidence
+        self.assertIsNotNone(evidence)
+        self.assertGreater(evidence.sparse_entry_count, evidence.dense_register_count)
+        self.assertLessEqual(evidence.sparse_entry_count, evidence.elements_added)
+
+        restored = HyperLogLogPlusPlus.frombytes(bytes(first))
+        self.assertEqual(evidence, restored.promotion_evidence)
+        self.assertEqual(first.estimate(), restored.estimate())
 
 
 if __name__ == "__main__":
