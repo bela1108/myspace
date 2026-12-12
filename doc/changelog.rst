@@ -7,6 +7,12 @@ Release History
 Version 0.5.0
 -------------
 
+- Added row-block execution for programs made entirely of element-wise
+  functions. ``_Program.execute`` accepts ``chunk_size`` (also exposed on the
+  estimator ``predict``/``transform`` methods) and writes results in input
+  order without materializing whole-input arrays for constants. Custom
+  functions must declare ``elementwise=True`` before they can be chunked.
+
 
 Version 0.4.3 - 6 Jan 2026
 --------------------------

@@ -853,7 +853,7 @@ class SymbolicRegressor(RegressorMixin, BaseSymbolic):
             return self.__repr__()
         return self._program.__str__()
 
-    def predict(self, X):
+    def predict(self, X, chunk_size=None):
         """Perform regression on test vectors X.
 
         Parameters
@@ -861,6 +861,11 @@ class SymbolicRegressor(RegressorMixin, BaseSymbolic):
         X : array-like, shape = [n_samples, n_features]
             Input vectors, where n_samples is the number of samples
             and n_features is the number of features.
+
+        chunk_size : int, optional (default=None)
+            Maximum number of samples to evaluate in one row block. This can
+            reduce peak memory use; it is only available for programs made up
+            of element-wise functions.
 
         Returns
         -------
@@ -880,7 +885,7 @@ class SymbolicRegressor(RegressorMixin, BaseSymbolic):
                              'n_features is %s.'
                              % (self.n_features_in_, n_features))
 
-        y = self._program.execute(X)
+        y = self._program.execute(X, chunk_size=chunk_size)
 
         return y
 
@@ -1151,7 +1156,7 @@ class SymbolicClassifier(ClassifierMixin, BaseSymbolic):
         tags.classifier_tags.multi_class = False
         return tags
 
-    def predict_proba(self, X):
+    def predict_proba(self, X, chunk_size=None):
         """Predict probabilities on test vectors X.
 
         Parameters
@@ -1159,6 +1164,11 @@ class SymbolicClassifier(ClassifierMixin, BaseSymbolic):
         X : array-like, shape = [n_samples, n_features]
             Input vectors, where n_samples is the number of samples
             and n_features is the number of features.
+
+        chunk_size : int, optional (default=None)
+            Maximum number of samples to evaluate in one row block. This can
+            reduce peak memory use; it is only available for programs made up
+            of element-wise functions.
 
         Returns
         -------
@@ -1179,12 +1189,12 @@ class SymbolicClassifier(ClassifierMixin, BaseSymbolic):
                              'n_features is %s.'
                              % (self.n_features_in_, n_features))
 
-        scores = self._program.execute(X)
+        scores = self._program.execute(X, chunk_size=chunk_size)
         proba = self._transformer(scores)
         proba = np.vstack([1 - proba, proba]).T
         return proba
 
-    def predict(self, X):
+    def predict(self, X, chunk_size=None):
         """Predict classes on test vectors X.
 
         Parameters
@@ -1193,13 +1203,16 @@ class SymbolicClassifier(ClassifierMixin, BaseSymbolic):
             Input vectors, where n_samples is the number of samples
             and n_features is the number of features.
 
+        chunk_size : int, optional (default=None)
+            Maximum number of samples to evaluate in one row block.
+
         Returns
         -------
         y : array, shape = [n_samples,]
             The predicted classes of the input samples.
 
         """
-        proba = self.predict_proba(X)
+        proba = self.predict_proba(X, chunk_size=chunk_size)
         return self.classes_.take(np.argmax(proba, axis=1), axis=0)
 
 
@@ -1474,7 +1487,7 @@ class SymbolicTransformer(TransformerMixin, BaseSymbolic):
         output = str([gp.__str__() for gp in self])
         return output.replace("',", ",\n").replace("'", "")
 
-    def transform(self, X):
+    def transform(self, X, chunk_size=None):
         """Transform X according to the fitted transformer.
 
         Parameters
@@ -1482,6 +1495,11 @@ class SymbolicTransformer(TransformerMixin, BaseSymbolic):
         X : array-like, shape = [n_samples, n_features]
             Input vectors, where n_samples is the number of samples
             and n_features is the number of features.
+
+        chunk_size : int, optional (default=None)
+            Maximum number of samples to evaluate in one row block for each
+            component. This can reduce peak memory use; it is only available
+            for programs made up of element-wise functions.
 
         Returns
         -------
@@ -1501,7 +1519,8 @@ class SymbolicTransformer(TransformerMixin, BaseSymbolic):
                              'n_features is %s.'
                              % (self.n_features_in_, n_features))
 
-        X_new = np.array([gp.execute(X) for gp in self._best_programs]).T
+        X_new = np.array([gp.execute(X, chunk_size=chunk_size)
+                          for gp in self._best_programs]).T
 
         return X_new
 

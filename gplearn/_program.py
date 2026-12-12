@@ -9,6 +9,7 @@ computer program. It is used for creating and evolving programs used in the
 #
 # License: BSD 3 clause
 
+import operator
 from copy import copy
 
 import numpy as np
@@ -339,25 +340,19 @@ class _Program(object):
         """Calculates the number of functions and terminals in the program."""
         return len(self.program)
 
-    def execute(self, X):
-        """Execute the program according to X.
+    def _execute(self, X, chunked=False):
+        """Execute the program on a single block of samples.
 
-        Parameters
-        ----------
-        X : {array-like}, shape = [n_samples, n_features]
-            Training vectors, where n_samples is the number of samples and
-            n_features is the number of features.
-
-        Returns
-        -------
-        y_hats : array-like, shape = [n_samples]
-            The result of executing the program on X.
-
+        When ``chunked`` is True constants are broadcast as read-only views
+        instead of being materialized, so no constant is expanded to the size
+        of the full input.
         """
+        n_samples = X.shape[0]
+
         # Check for single-node programs
         node = self.program[0]
         if isinstance(node, float):
-            return np.repeat(node, X.shape[0])
+            return np.repeat(node, n_samples)
         if isinstance(node, int):
             return X[:, node]
 
@@ -374,9 +369,16 @@ class _Program(object):
             while len(apply_stack[-1]) == apply_stack[-1][0].arity + 1:
                 # Apply functions that have sufficient arguments
                 function = apply_stack[-1][0]
-                terminals = [np.repeat(t, X.shape[0]) if isinstance(t, float)
-                             else X[:, t] if isinstance(t, int)
-                             else t for t in apply_stack[-1][1:]]
+                if chunked:
+                    terminals = [np.broadcast_to(t, (n_samples,))
+                                 if isinstance(t, float)
+                                 else X[:, t] if isinstance(t, int)
+                                 else t for t in apply_stack[-1][1:]]
+                else:
+                    terminals = [np.repeat(t, n_samples)
+                                 if isinstance(t, float)
+                                 else X[:, t] if isinstance(t, int)
+                                 else t for t in apply_stack[-1][1:]]
                 intermediate_result = function(*terminals)
                 if len(apply_stack) != 1:
                     apply_stack.pop()
@@ -386,6 +388,136 @@ class _Program(object):
 
         # We should never get here
         return None
+
+    def _supports_chunked_execution(self):
+        """Whether every function node is declared element-wise."""
+        return all(getattr(node, 'elementwise', False)
+                   for node in self.program
+                   if isinstance(node, _Function))
+
+    @property
+    def supports_chunked_execution(self):
+        """Whether this program can be executed one row block at a time."""
+        return self._supports_chunked_execution()
+
+    def execute(self, X, chunk_size=None, out=None, *, batch_size=None):
+        """Execute the program according to X.
+
+        Parameters
+        ----------
+        X : {array-like}, shape = [n_samples, n_features]
+            Training vectors, where n_samples is the number of samples and
+            n_features is the number of features.
+
+        chunk_size : int, optional (default=None)
+            The maximum number of samples evaluated in one block. When None,
+            the whole input is evaluated at once. Chunked execution is only
+            available when every function in the program has been declared
+            element-wise; the built-in functions are, while custom functions
+            default to unsupported.
+
+        out : ndarray, optional (default=None)
+            A preallocated output array of shape [n_samples]. Values are
+            written in input order, also when ``chunk_size`` is used.
+
+        batch_size : int, optional (default=None)
+            Alias for ``chunk_size``.
+
+        Returns
+        -------
+        y_hats : array-like, shape = [n_samples]
+            The result of executing the program on X.
+
+        """
+        if batch_size is not None:
+            if chunk_size is not None:
+                raise TypeError('Specify only one of chunk_size and '
+                                'batch_size.')
+            chunk_size = batch_size
+
+        n_samples = X.shape[0]
+        if chunk_size is None:
+            result = self._execute(X)
+            if out is not None:
+                self._write_output(out, result, n_samples)
+                return out
+            return result
+
+        try:
+            chunk_size = operator.index(chunk_size)
+        except TypeError:
+            raise ValueError('chunk_size must be a positive integer, got %r.'
+                             % (chunk_size,))
+        if chunk_size < 1:
+            raise ValueError('chunk_size must be a positive integer, got %d.'
+                             % chunk_size)
+
+        if not self._supports_chunked_execution():
+            supported = [node.name for node in self.program
+                         if isinstance(node, _Function) and
+                         getattr(node, 'elementwise', False)]
+            unsupported = [node.name for node in self.program
+                           if isinstance(node, _Function) and
+                           not getattr(node, 'elementwise', False)]
+            raise ValueError(
+                'Cannot execute this program in row chunks because it '
+                'contains functions that are not declared element-wise: %s. '
+                'Chunking could change cross-row semantics. Call execute() '
+                'without chunk_size, or declare a custom function with '
+                'elementwise=True when it is safe to split rows. Supported '
+                'functions here: %s.' % (unsupported, supported))
+
+        result = None
+        if out is not None:
+            result = self._validate_output(out, n_samples)
+
+        if n_samples <= chunk_size:
+            result = self._execute(X, chunked=True)
+            if out is not None:
+                self._write_output(out, result, n_samples)
+                return out
+            return result
+
+        for start in range(0, n_samples, chunk_size):
+            stop = min(start + chunk_size, n_samples)
+            chunk_result = self._execute(X[start:stop], chunked=True)
+            if result is None:
+                result = np.empty(n_samples, dtype=chunk_result.dtype)
+            result[start:stop] = chunk_result
+
+        if out is not None:
+            return out
+        return result
+
+    @staticmethod
+    def _validate_output(out, n_samples):
+        """Validate a preallocated output array."""
+        if not isinstance(out, np.ndarray):
+            raise ValueError('out must be a numpy array, got %s.' % type(out))
+        if out.shape != (n_samples,):
+            raise ValueError('out must have shape (%d,), got %s.'
+                             % (n_samples, out.shape))
+        if not out.flags.writeable:
+            raise ValueError('out must be writeable by the caller.')
+        return out
+
+    @staticmethod
+    def _write_output(out, result, n_samples):
+        """Write a complete result to a preallocated output array."""
+        out_array = _Program._validate_output(out, n_samples)
+        out_array[...] = result
+
+    def execute_chunked(self, X, chunk_size, out=None):
+        """Execute the program over row blocks and return input-ordered data.
+
+        This is equivalent to ``execute(X, chunk_size=chunk_size)`` and exists
+        as a named entry point for callers that always want block processing.
+        """
+        return self.execute(X, chunk_size=chunk_size, out=out)
+
+    def execute_batched(self, X, batch_size, out=None):
+        """Alias for :meth:`execute_chunked` using ``batch_size``."""
+        return self.execute(X, chunk_size=batch_size, out=out)
 
     def get_all_indices(self, n_samples=None, max_samples=None,
                         random_state=None):

@@ -35,18 +35,36 @@ class _Function(object):
     arity : int
         The number of arguments that the ``function`` takes.
 
+    elementwise : bool, optional (default=False)
+        Whether the function can be applied independently to each row of its
+        arguments. Only functions declared element-wise may be evaluated by
+        ``_Program.execute`` with a ``chunk_size``. This defaults to False so
+        that user supplied functions are never silently treated as splittable
+        across rows.
+
     """
 
-    def __init__(self, function, name, arity):
+    def __init__(self, function, name, arity, elementwise=False,
+                 is_elementwise=None):
+        if is_elementwise is not None:
+            elementwise = is_elementwise
+        if not isinstance(elementwise, (bool, np.bool_)):
+            raise ValueError('elementwise must be a bool, got %s'
+                             % type(elementwise))
         self.function = function
         self.name = name
         self.arity = arity
+        self.elementwise = bool(elementwise)
+        # Aliases make the support boundary explicit for introspection.
+        self.is_elementwise = self.elementwise
+        self.supports_chunking = self.elementwise
 
     def __call__(self, *args):
         return self.function(*args)
 
 
-def make_function(*, function, name, arity, wrap=True):
+def make_function(*, function, name, arity, wrap=True, elementwise=False,
+                  is_elementwise=None):
     """Make a function node, a representation of a mathematical relationship.
 
     This factory function creates a function node, one of the core nodes in any
@@ -75,6 +93,15 @@ def make_function(*, function, name, arity, wrap=True):
         interactive Python session or have no need to save the model, set to
         `False` for faster runs.
 
+    elementwise : bool, optional (default=False)
+        Declare that the function may be applied independently to each row of
+        its inputs. This is required before the function can be used with
+        chunked execution. The default of ``False`` is deliberate: functions
+        that aggregate or otherwise depend on other rows must not be split.
+
+    is_elementwise : bool, optional (default=None)
+        Alias for ``elementwise``. If supplied it takes precedence.
+
     """
     if not isinstance(arity, int):
         raise ValueError('arity must be an int, got %s' % type(arity))
@@ -87,6 +114,12 @@ def make_function(*, function, name, arity, wrap=True):
         raise ValueError('name must be a string, got %s' % type(name))
     if not isinstance(wrap, bool):
         raise ValueError('wrap must be an bool, got %s' % type(wrap))
+    if is_elementwise is not None:
+        elementwise = is_elementwise
+    if not isinstance(elementwise, (bool, np.bool_)):
+        raise ValueError('elementwise must be a bool, got %s'
+                         % type(elementwise))
+    elementwise = bool(elementwise)
 
     # Check output shape
     args = [np.ones(10) for _ in range(arity)]
@@ -115,10 +148,12 @@ def make_function(*, function, name, arity, wrap=True):
     if wrap:
         return _Function(function=wrap_non_picklable_objects(function),
                          name=name,
-                         arity=arity)
+                         arity=arity,
+                         elementwise=elementwise)
     return _Function(function=function,
                      name=name,
-                     arity=arity)
+                     arity=arity,
+                     elementwise=elementwise)
 
 
 def _protected_division(x1, x2):
@@ -150,21 +185,25 @@ def _sigmoid(x1):
         return 1 / (1 + np.exp(-x1))
 
 
-add2 = _Function(function=np.add, name='add', arity=2)
-sub2 = _Function(function=np.subtract, name='sub', arity=2)
-mul2 = _Function(function=np.multiply, name='mul', arity=2)
-div2 = _Function(function=_protected_division, name='div', arity=2)
-sqrt1 = _Function(function=_protected_sqrt, name='sqrt', arity=1)
-log1 = _Function(function=_protected_log, name='log', arity=1)
-neg1 = _Function(function=np.negative, name='neg', arity=1)
-inv1 = _Function(function=_protected_inverse, name='inv', arity=1)
-abs1 = _Function(function=np.abs, name='abs', arity=1)
-max2 = _Function(function=np.maximum, name='max', arity=2)
-min2 = _Function(function=np.minimum, name='min', arity=2)
-sin1 = _Function(function=np.sin, name='sin', arity=1)
-cos1 = _Function(function=np.cos, name='cos', arity=1)
-tan1 = _Function(function=np.tan, name='tan', arity=1)
-sig1 = _Function(function=_sigmoid, name='sig', arity=1)
+add2 = _Function(function=np.add, name='add', arity=2, elementwise=True)
+sub2 = _Function(function=np.subtract, name='sub', arity=2, elementwise=True)
+mul2 = _Function(function=np.multiply, name='mul', arity=2, elementwise=True)
+div2 = _Function(function=_protected_division, name='div', arity=2,
+                 elementwise=True)
+sqrt1 = _Function(function=_protected_sqrt, name='sqrt', arity=1,
+                  elementwise=True)
+log1 = _Function(function=_protected_log, name='log', arity=1,
+                 elementwise=True)
+neg1 = _Function(function=np.negative, name='neg', arity=1, elementwise=True)
+inv1 = _Function(function=_protected_inverse, name='inv', arity=1,
+                 elementwise=True)
+abs1 = _Function(function=np.abs, name='abs', arity=1, elementwise=True)
+max2 = _Function(function=np.maximum, name='max', arity=2, elementwise=True)
+min2 = _Function(function=np.minimum, name='min', arity=2, elementwise=True)
+sin1 = _Function(function=np.sin, name='sin', arity=1, elementwise=True)
+cos1 = _Function(function=np.cos, name='cos', arity=1, elementwise=True)
+tan1 = _Function(function=np.tan, name='tan', arity=1, elementwise=True)
+sig1 = _Function(function=_sigmoid, name='sig', arity=1, elementwise=True)
 
 _function_map = {'add': add2,
                  'sub': sub2,
