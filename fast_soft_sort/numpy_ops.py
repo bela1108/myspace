@@ -23,7 +23,20 @@ This implementation follows the notation of the paper whenever possible.
 
 from .third_party import isotonic
 import numpy as np
-from scipy import special
+
+try:
+  from scipy import special
+except ImportError:
+
+  def _softmax(values):
+    shifted = values - np.max(values)
+    exponentials = np.exp(shifted)
+    return exponentials / np.sum(exponentials)
+
+  class _SpecialModule(object):
+    softmax = staticmethod(_softmax)
+
+  special = _SpecialModule()
 
 
 def isotonic_l2(input_s, input_w=None):
@@ -86,6 +99,39 @@ def _check_regularization(regularization):
                      "but got %s." % str(regularization))
 
 
+def _normalize_row_indices(row_indices, size):
+  """Validate requested output-row indices and return non-negative indices."""
+  if isinstance(row_indices, (str, bytes)):
+    raise TypeError("row_indices must be an integer sequence, not a string.")
+
+  if isinstance(row_indices, np.ndarray):
+    indices = row_indices
+  else:
+    try:
+      indices = np.asarray(list(row_indices))
+    except TypeError:
+      indices = np.asarray([row_indices])
+
+  if indices.ndim == 0:
+    indices = indices.reshape(1)
+  if indices.ndim != 1:
+    raise ValueError("row_indices must be a one-dimensional sequence.")
+  if indices.size == 0:
+    return np.empty(0, dtype=np.intp)
+  if not np.issubdtype(indices.dtype, np.integer):
+    raise TypeError(
+        "row_indices must contain integers; got dtype %s." % indices.dtype)
+
+  out_of_range = np.logical_or(indices < -size, indices >= size)
+  if np.any(out_of_range):
+    invalid_index = indices[out_of_range][0]
+    raise IndexError(
+        "row index %s is outside the valid range [-%d, %d]."
+        % (invalid_index, size, size - 1))
+
+  return np.where(indices < 0, indices + size, indices).astype(np.intp)
+
+
 class _Differentiable(object):
   """Base class for differentiable operators."""
 
@@ -93,6 +139,68 @@ class _Differentiable(object):
     """Computes Jacobian."""
     identity = np.eye(self.size)
     return np.array([self.jvp(identity[i]) for i in range(len(identity))]).T
+
+  def jacobian_row(self, row_index):
+    """Compute one Jacobian row using a one-hot adjoint seed."""
+    indices = _normalize_row_indices(row_index, self.size)
+    if indices.size != 1:
+      raise ValueError("jacobian_row expects exactly one row index.")
+    seed = np.zeros(self.size)
+    seed[int(indices[0])] = 1.0
+    return self.vjp(seed)
+
+  def jacobian_rows(self, row_indices):
+    """Return selected Jacobian rows without allocating the full Jacobian.
+
+    Each returned row r is J[r, :] and is computed as the VJP of a one-hot
+    cotangent for output r. Repeated requested indices are kept as repeated
+    rows, while the underlying adjoint is evaluated only once per unique index.
+    """
+    indices = _normalize_row_indices(row_indices, self.size)
+    if indices.size == 0:
+      return np.empty((0, self.size), dtype=np.float64)
+
+    unique_indices, inverse = np.unique(indices, return_inverse=True)
+    first_index = int(unique_indices[0])
+    first_seed = np.zeros(self.size)
+    first_seed[first_index] = 1.0
+    first_row = self.vjp(first_seed)
+    rows = np.empty((indices.size, self.size), dtype=first_row.dtype)
+    rows[inverse == 0] = first_row
+
+    for unique_position in range(1, unique_indices.size):
+      row_index = int(unique_indices[unique_position])
+      seed = np.zeros(self.size)
+      seed[row_index] = 1.0
+      row = self.vjp(seed)
+      rows[inverse == unique_position] = row
+
+    return rows
+
+  def vjp_rows(self, row_indices, cotangents=None):
+    """Compute sum_j cotangents[j] * J[row_indices[j], :].
+
+    Duplicate row indices are accumulated with np.add.at instead of overwriting
+    one another. For a cotangent vector over every output, use vjp directly.
+    """
+    indices = _normalize_row_indices(row_indices, self.size)
+    if cotangents is None:
+      cotangent_values = np.ones(indices.size, dtype=np.float64)
+    else:
+      cotangent_values = np.asarray(cotangents)
+      if cotangent_values.ndim == 0:
+        cotangent_values = np.full(indices.size, cotangent_values)
+      if cotangent_values.ndim != 1:
+        raise ValueError("cotangents must be a one-dimensional sequence.")
+      if cotangent_values.shape[0] != indices.size:
+        raise ValueError(
+            "Expected %d cotangent values for %d row indices; got %d."
+            % (indices.size, indices.size, cotangent_values.shape[0]))
+
+    seed = np.zeros(self.size, dtype=np.float64)
+    if indices.size:
+      np.add.at(seed, indices, cotangent_values)
+    return self.vjp(seed)
 
   @property
   def size(self):
@@ -412,3 +520,40 @@ def rank(values, direction="ASCENDING"):
   if direction == "DESCENDING":
     permutation = permutation[::-1]
   return _inv_permutation(permutation) + 1  # We use 1-based indexing.
+
+
+def jacobian_rows(operator, row_indices):
+  """Return selected Jacobian rows for a computed differentiable operator."""
+  return operator.jacobian_rows(row_indices)
+
+
+def vjp_rows(operator, row_indices, cotangents=None):
+  """Return the selected-row adjoint product for a computed operator."""
+  return operator.vjp_rows(row_indices, cotangents)
+
+
+def soft_rank_jacobian_rows(values, row_indices, direction="ASCENDING",
+                           regularization_strength=1.0,
+                           regularization="l2"):
+  """Compute SoftRank and return only the requested Jacobian rows."""
+  ranker = SoftRank(
+      values,
+      direction=direction,
+      regularization_strength=regularization_strength,
+      regularization=regularization)
+  ranker.compute()
+  return ranker.jacobian_rows(row_indices)
+
+
+def soft_rank_vjp_rows(values, row_indices, cotangents,
+                       direction="ASCENDING",
+                       regularization_strength=1.0,
+                       regularization="l2"):
+  """Compute SoftRank and the adjoint product for requested output rows."""
+  ranker = SoftRank(
+      values,
+      direction=direction,
+      regularization_strength=regularization_strength,
+      regularization=regularization)
+  ranker.compute()
+  return ranker.vjp_rows(row_indices, cotangents)

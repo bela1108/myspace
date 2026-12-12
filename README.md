@@ -73,6 +73,34 @@ tensor([[3., 1., 2.]
 ```
 
 
+Selected Jacobian rows
+----------------------
+
+The existing `jacobian()` method materializes the full `n`-by-`n` Jacobian.
+For a debug page that only inspects a few output ranks, compute the operator
+once and request selected rows with `jacobian_rows`. Each row is evaluated as
+the VJP of a one-hot output seed, so the new path does not construct an
+input-basis identity matrix or retain an `n`-squared intermediate:
+
+```python
+import numpy as np
+from fast_soft_sort.numpy_ops import SoftRank
+
+values = np.array([5.0, 1.0, 2.0, 4.0])
+ranker = SoftRank(
+    values, direction="DESCENDING", regularization_strength=1.0,
+    regularization="kl")
+ranker.compute()
+rows = ranker.jacobian_rows([0, 3, -1, 0])  # shape (4, len(values))
+```
+
+Negative indices follow Python/NumPy indexing. Repeated indices are returned
+as repeated rows; an empty request returns an array with shape `(0, n)`. Use
+`vjp_rows(indices, cotangents)` for the weighted adjoint of selected rows.
+Duplicate indices accumulate their contributions with `np.add.at`. After
+updating `ranker.values` and calling `compute()` again, the same ranker object
+returns derivatives corresponding to the new forward output.
+
 Install
 --------
 
