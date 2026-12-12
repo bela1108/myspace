@@ -389,7 +389,7 @@ def _prescraamp(
         )
 
     for thread_idx in range(1, n_threads):
-        core._merge_topk_PI(P_NORM[0], P_NORM[thread_idx], I[0], I[thread_idx])
+        core._merge_topk_PI_impl(P_NORM[0], P_NORM[thread_idx], I[0], I[thread_idx])
 
     return np.power(P_NORM[0], 1.0 / p), I[0]
 
@@ -715,7 +715,7 @@ class scraamp:
                 excl_zone,
                 k,
             )
-            core._merge_topk_PI(self._P, P, self._I, I)
+            core._merge_topk_PI_impl(self._P, P, self._I, I)
 
         if self._ignore_trivial:
             self._diags = rng.RNG.permutation(
@@ -774,7 +774,7 @@ class scraamp:
             )
 
             # Update (top-k) matrix profile and indices
-            core._merge_topk_PI(self._P, P, self._I, I)
+            core._merge_topk_PI_impl(self._P, P, self._I, I)
 
             # update left matrix profile and indices
             mask = PL < self._PL

@@ -845,7 +845,7 @@ def gpu_stump(
 
     for i in range(1, len(device_ids)):  # pragma: no cover
         # Update (top-k) matrix profile and matrix profile indices
-        core._merge_topk_PI(profile[0], profile[i], indices[0], indices[i])
+        core._merge_topk_PI_impl(profile[0], profile[i], indices[0], indices[i])
 
         # Update (top-1) left matrix profile and matrix profile indices
         mask = profile_L[0] > profile_L[i]

@@ -498,7 +498,9 @@ def _prescrump(
         )
 
     for thread_idx in range(1, n_threads):
-        core._merge_topk_PI(P_squared[0], P_squared[thread_idx], I[0], I[thread_idx])
+        core._merge_topk_PI_impl(
+            P_squared[0], P_squared[thread_idx], I[0], I[thread_idx]
+        )
 
     return np.sqrt(P_squared[0]), I[0]
 
@@ -994,7 +996,7 @@ class scrump:
                 excl_zone,
                 k,
             )
-            core._merge_topk_PI(self._P, P, self._I, I)
+            core._merge_topk_PI_impl(self._P, P, self._I, I)
 
         if self._ignore_trivial:
             self._diags = rng.RNG.permutation(
@@ -1060,7 +1062,7 @@ class scrump:
             )
 
             # Update (top-k) matrix profile and indices
-            core._merge_topk_PI(self._P, P, self._I, I)
+            core._merge_topk_PI_impl(self._P, P, self._I, I)
 
             # update left matrix profile and indices
             mask = PL < self._PL

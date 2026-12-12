@@ -138,7 +138,7 @@ def _dask_aamped(
     for i in range(1, len(hosts)):
         P, PL, PR, I, IL, IR = results[i]
         # Update top-k matrix profile and matrix profile indices
-        core._merge_topk_PI(profile, P, indices, I)
+        core._merge_topk_PI_impl(profile, P, indices, I)
 
         # Update top-1 left matrix profile and matrix profile index
         mask = PL < profile_L
@@ -285,7 +285,7 @@ def _ray_aamped(
     for i in range(1, nworkers):
         P, PL, PR, I, IL, IR = results[i]  # Read-only variables
         # Update top-k matrix profile and matrix profile indices
-        core._merge_topk_PI(profile, P, indices, I)
+        core._merge_topk_PI_impl(profile, P, indices, I)
 
         # Update top-1 left matrix profile and matrix profile index
         mask = PL < profile_L

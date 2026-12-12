@@ -309,7 +309,7 @@ def _aamp(
     # Reduction of results from all threads
     for thread_idx in range(1, n_threads):
         # update top-k arrays
-        core._merge_topk_PI(P[0], P[thread_idx], I[0], I[thread_idx])
+        core._merge_topk_PI_impl(P[0], P[thread_idx], I[0], I[thread_idx])
 
         # update left matrix profile and matrix profile indices
         mask = PL[0] > PL[thread_idx]

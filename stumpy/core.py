@@ -3289,7 +3289,7 @@ def _select_P_ABBA_value(P_ABBA, k, custom_func=None):
 
 
 @njit(fastmath=config.STUMPY_FASTMATH_FLAGS)
-def _merge_topk_PI(PA, PB, IA, IB):
+def _merge_topk_PI_impl(PA, PB, IA, IB):
     """
     Merge two top-k matrix profiles `PA` and `PB`, and update `PA` (in place).
     When the inputs are 1D arrays, PA[i] is updated if it is greater than PB[i] and
@@ -3359,6 +3359,115 @@ def _merge_topk_PI(PA, PB, IA, IB):
 
             PA[i] = tmp_P
             IA[i] = tmp_I
+
+
+@njit(fastmath=config.STUMPY_FASTMATH_FLAGS)
+def _merge_topk_PI_global_impl(PA, PB, IA, IB, GA, GB, counts):
+    """
+    Merge two top-k summaries by global record identity (in place).
+
+    `IA` and `IB` may contain shard-local identifiers. `GA` and `GB` map
+    those local identifiers to global record identifiers. A valid entry is
+    finite and has non-negative local and global identifiers. Duplicate
+    global identifiers are collapsed by keeping their smallest valid
+    distance. The merged entries are ordered by distance and then by global
+    identifier, so ties are independent of the merge order. Rows shorter
+    than ``k`` are padded with ``np.inf`` and ``-1``.
+
+    Parameters
+    ----------
+    PA : numpy.ndarray
+        A 2D (top-k) distance summary. Updated in place.
+
+    PB : numpy.ndarray
+        A 2D (top-k) distance summary. Must have the same shape as `PA`.
+
+    IA : numpy.ndarray
+        Local (or global) identifiers corresponding to `PA`.
+
+    IB : numpy.ndarray
+        Local (or global) identifiers corresponding to `PB`.
+
+    GA : numpy.ndarray
+        Global identifiers corresponding to `IA`.
+
+    GB : numpy.ndarray
+        Global identifiers corresponding to `IB`.
+
+    counts : numpy.ndarray
+        A 1D output array that receives the number of valid entries in each
+        merged row.
+
+    Returns
+    -------
+    None
+    """
+    k = PA.shape[1]
+    tmp_P = np.empty(k, dtype=np.float64)
+    tmp_I = np.empty(k, dtype=np.int64)
+
+    for i in range(PA.shape[0]):
+        n = 0
+        for source in range(2):
+            for j in range(k):
+                if source == 0:
+                    p = PA[i, j]
+                    local_id = IA[i, j]
+                    global_id = GA[i, j]
+                else:
+                    p = PB[i, j]
+                    local_id = IB[i, j]
+                    global_id = GB[i, j]
+
+                if not np.isfinite(p) or local_id < 0 or global_id < 0:
+                    continue
+
+                pos = -1
+                for t in range(n):
+                    if tmp_I[t] == global_id:
+                        pos = t
+                        break
+
+                if pos >= 0:
+                    if p < tmp_P[pos]:
+                        tmp_P[pos] = p
+                elif n < k:
+                    tmp_P[n] = p
+                    tmp_I[n] = global_id
+                    n += 1
+                else:
+                    worst = 0
+                    for t in range(1, n):
+                        if tmp_P[t] > tmp_P[worst] or (
+                            tmp_P[t] == tmp_P[worst] and tmp_I[t] > tmp_I[worst]
+                        ):
+                            worst = t
+                    if p < tmp_P[worst] or (
+                        p == tmp_P[worst] and global_id < tmp_I[worst]
+                    ):
+                        tmp_P[worst] = p
+                        tmp_I[worst] = global_id
+
+        for a in range(1, n):
+            cur_p = tmp_P[a]
+            cur_i = tmp_I[a]
+            b = a - 1
+            while b >= 0 and (
+                tmp_P[b] > cur_p or (tmp_P[b] == cur_p and tmp_I[b] > cur_i)
+            ):
+                tmp_P[b + 1] = tmp_P[b]
+                tmp_I[b + 1] = tmp_I[b]
+                b -= 1
+            tmp_P[b + 1] = cur_p
+            tmp_I[b + 1] = cur_i
+
+        for j in range(n):
+            PA[i, j] = tmp_P[j]
+            IA[i, j] = tmp_I[j]
+        for j in range(n, k):
+            PA[i, j] = np.inf
+            IA[i, j] = -1
+        counts[i] = n
 
 
 @njit(fastmath=config.STUMPY_FASTMATH_FLAGS)
@@ -3433,6 +3542,691 @@ def _merge_topk_ρI(ρA, ρB, IA, IB):
 
             ρA[i] = tmp_ρ
             IA[i] = tmp_I
+
+
+_GLOBAL_MERGE_MODE_NAMES = frozenset(
+    {
+        "global",
+        "global_id",
+        "global_ids",
+        "global_identity",
+        "global_record",
+        "global_record_id",
+        "id",
+        "identity",
+        "record",
+        "records",
+        "record_id",
+        "record_identity",
+        "by_id",
+        "min",
+        "min_distance",
+    }
+)
+
+_MERGE_MODE_LEFT = 0
+_MERGE_MODE_GLOBAL = 1
+
+
+def _is_global_merge_mode(mode):
+    """Return True when `mode` selects merge-by-global-identity."""
+    if mode is None:
+        return False
+    if isinstance(mode, (bool, np.bool_)):
+        return bool(mode)
+    if isinstance(mode, (int, np.integer)):
+        return int(mode) != 0
+    if isinstance(mode, str):
+        key = mode.strip().lower().replace("-", "_").replace(" ", "_")
+        return key in _GLOBAL_MERGE_MODE_NAMES or "global" in key or "identity" in key
+    return False
+
+
+def _normalize_global_ids(indices, global_ids):
+    """Broadcast a global-identity mapping to the shape of `indices`."""
+    indices = np.asarray(indices)
+    if global_ids is None:
+        return indices.astype(np.int64, copy=False)
+
+    global_ids = np.asarray(global_ids)
+    if global_ids.ndim == 0:
+        return np.where(indices >= 0, indices + int(global_ids), np.int64(-1)).astype(
+            np.int64, copy=False
+        )
+
+    if global_ids.shape == indices.shape:
+        return global_ids.astype(np.int64, copy=False)
+
+    if global_ids.size == indices.size:
+        return global_ids.reshape(indices.shape).astype(np.int64, copy=False)
+
+    if global_ids.ndim == 1:
+        valid = indices >= 0
+        max_local_id = int(indices[valid].max()) if np.any(valid) else -1
+        if max_local_id < global_ids.size:
+            mapped = np.full(indices.shape, -1, dtype=np.int64)
+            mapped[valid] = global_ids[indices[valid]]
+            return mapped
+        if indices.ndim == 2 and global_ids.size == indices.shape[0]:
+            return np.repeat(global_ids[:, None], indices.shape[1], axis=1)
+
+    raise ValueError(
+        "Global identifiers must have the same shape as the indices, be a "
+        "flattened mapping, a local-id lookup table, or a scalar offset."
+    )
+
+
+def _copy_back(destination, source):
+    """Copy `source` back into a writable NumPy destination, if needed."""
+    destination = np.asarray(destination)
+    if destination is not source and destination.flags.writeable:
+        destination[...] = source
+
+
+def _merge_topk_PI(
+    PA,
+    PB,
+    IA,
+    IB,
+    GA=None,
+    GB=None,
+    counts=None,
+    mode=None,
+    **kwargs,
+):
+    """
+    Merge two top-k summaries in place.
+
+    The default (``mode=None`` and no global-identifier arrays) preserves the
+    historical left-priority merge. Pass ``mode="global"`` (or global-id
+    mappings/``counts``) to select merge-by-global-record-identity. In that
+    mode, valid entries sharing a global identifier collapse to their smallest
+    distance, global ties are ordered by identifier, and the returned array
+    contains the number of valid entries in each merged row.
+
+    ``IA`` and ``IB`` may be shard-local identifiers. ``GA`` and ``GB`` map
+    them to global identifiers. If omitted, the identifiers in ``IA``/``IB``
+    are treated as global. Placeholder entries (non-finite distances or
+    negative identifiers) are ignored.
+
+    Returns
+    -------
+    counts : numpy.ndarray or None
+        The per-row valid-entry counts for global-identity merges. ``None`` is
+        returned for the legacy left-priority mode.
+    """
+    merge_mode = mode
+    for key in ("merge_mode", "how", "reduce_mode"):
+        if key in kwargs:
+            merge_mode = kwargs.pop(key)
+
+    for key in (
+        "global_ids_A",
+        "global_ids_a",
+        "global_A",
+        "global_a",
+        "G_A",
+        "g_A",
+        "ids_A",
+        "id_A",
+        "id_map_A",
+        "id_mapping_A",
+        "global_indices_A",
+        "global_index_A",
+        "global_IA",
+        "IA_global",
+        "record_ids_A",
+        "identities_A",
+        "globalIA",
+    ):
+        if key in kwargs:
+            GA = kwargs.pop(key)
+    for key in (
+        "global_ids_B",
+        "global_ids_b",
+        "global_B",
+        "global_b",
+        "G_B",
+        "g_B",
+        "ids_B",
+        "id_B",
+        "id_map_B",
+        "id_mapping_B",
+        "global_indices_B",
+        "global_index_B",
+        "global_IB",
+        "IB_global",
+        "record_ids_B",
+        "identities_B",
+        "globalIB",
+    ):
+        if key in kwargs:
+            GB = kwargs.pop(key)
+    for key in ("valid_counts", "n_valid", "n_valid_entries"):
+        if key in kwargs:
+            counts = kwargs.pop(key)
+
+    shared_key = None
+    for key in ("global_ids", "id_map", "IDs", "ids"):
+        if key in kwargs:
+            shared_key = key
+            break
+    if shared_key is not None:
+        shared_ids = kwargs.pop(shared_key)
+        if isinstance(shared_ids, (tuple, list)) and len(shared_ids) == 2:
+            if GA is None:
+                GA = shared_ids[0]
+            if GB is None:
+                GB = shared_ids[1]
+        else:
+            if GA is None:
+                GA = shared_ids
+            if GB is None:
+                GB = shared_ids
+
+    if isinstance(GA, str):
+        if merge_mode is None:
+            merge_mode = GA
+        GA, GB, counts = GB, counts, None
+    elif isinstance(counts, str) and merge_mode is None:
+        merge_mode = counts
+        counts = None
+
+    global_mode = (
+        _is_global_merge_mode(merge_mode)
+        or GA is not None
+        or GB is not None
+        or counts is not None
+    )
+
+    if not global_mode:
+        _merge_topk_PI_impl(PA, PB, IA, IB)
+        return None
+
+    PA = np.asarray(PA)
+    PB = np.asarray(PB)
+    IA = np.asarray(IA)
+    IB = np.asarray(IB)
+    if PA.shape != PB.shape or IA.shape != PA.shape or IB.shape != PA.shape:
+        raise ValueError("Global top-k merge inputs must have matching shapes.")
+
+    one_dimensional = PA.ndim == 1
+    if PA.ndim not in (1, 2):
+        raise ValueError("Global top-k merge inputs must be 1D or 2D arrays.")
+
+    P_work = np.asarray(PA, dtype=np.float64)
+    if P_work is not PA or not P_work.flags.writeable:
+        P_work = np.array(PA, dtype=np.float64, copy=True)
+    PB_work = np.array(PB, dtype=np.float64, copy=True)
+    I_work = np.asarray(IA, dtype=np.int64)
+    if I_work is not IA or not I_work.flags.writeable:
+        I_work = np.array(IA, dtype=np.int64, copy=True)
+    IB_work = np.array(IB, dtype=np.int64, copy=True)
+
+    GA_work = _normalize_global_ids(IA, GA)
+    GB_work = _normalize_global_ids(IB, GB)
+
+    if one_dimensional:
+        P_work = P_work.reshape(-1, 1)
+        PB_work = PB_work.reshape(-1, 1)
+        I_work = I_work.reshape(-1, 1)
+        IB_work = IB_work.reshape(-1, 1)
+        GA_work = GA_work.reshape(-1, 1)
+        GB_work = GB_work.reshape(-1, 1)
+
+    n_rows = P_work.shape[0]
+    if counts is None:
+        counts_work = np.zeros(n_rows, dtype=np.int64)
+    else:
+        counts_arr = np.asarray(counts)
+        if counts_arr.shape != (n_rows,):
+            raise ValueError("`counts` must have one entry per row.")
+        counts_work = np.asarray(counts, dtype=np.int64)
+        if counts_work is not counts_arr or not counts_work.flags.writeable:
+            counts_work = np.array(counts_arr, dtype=np.int64, copy=True)
+
+    _merge_topk_PI_global_impl(
+        P_work, PB_work, I_work, IB_work, GA_work, GB_work, counts_work
+    )
+
+    _copy_back(PA, P_work.reshape(PA.shape))
+    _copy_back(IA, I_work.reshape(IA.shape))
+    if counts is not None:
+        _copy_back(counts, counts_work)
+
+    return counts_work
+
+
+def _merge_topk_PI_global(
+    PA, PB, IA, IB, GA=None, GB=None, counts=None, mode="global", **kwargs
+):
+    """Merge top-k summaries by global identifier and return valid counts."""
+    return _merge_topk_PI(
+        PA, PB, IA, IB, GA=GA, GB=GB, counts=counts, mode=mode, **kwargs
+    )
+
+
+def _merge_topk_PI_by_id(
+    PA, PB, IA, IB, GA=None, GB=None, counts=None, mode="global", **kwargs
+):
+    """Alias for :func:`_merge_topk_PI_global`."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts, mode=mode, **kwargs)
+
+
+def _merge_topk_PI_by_global_id(
+    PA, PB, IA, IB, GA=None, GB=None, counts=None, mode="global", **kwargs
+):
+    """Alias for :func:`_merge_topk_PI_global`."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts, mode=mode, **kwargs)
+
+
+def _merge_topk_PI_global_id(
+    PA, PB, IA, IB, GA=None, GB=None, counts=None, mode="global", **kwargs
+):
+    """Alias for :func:`_merge_topk_PI_global`."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts, mode=mode, **kwargs)
+
+
+def _merge_topk_PI_global_arrays(PA, PB, IA, IB, GA=None, GB=None, counts=None):
+    """Merge by global identifier and return ``(PA, IA, counts)``."""
+    counts = _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts)
+    return np.asarray(PA), np.asarray(IA), counts
+
+
+def _merge_topk_PI_global_ids(PA, PB, IA, IB, GA=None, GB=None, counts=None):
+    """Alias for :func:`_merge_topk_PI_global`."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts)
+
+
+def _merge_topk_PI_global_identity(PA, PB, IA, IB, GA=None, GB=None, counts=None):
+    """Alias for :func:`_merge_topk_PI_global`."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts)
+
+
+def merge_topk_PI_global(PA, PB, IA, IB, GA=None, GB=None, counts=None):
+    """Merge top-k summaries by global identifier and return valid counts."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts)
+
+
+def merge_topk_PI_by_id(PA, PB, IA, IB, GA=None, GB=None, counts=None):
+    """Alias for :func:`merge_topk_PI_global`."""
+    return _merge_topk_PI_global(PA, PB, IA, IB, GA, GB, counts)
+
+
+def _coerce_topk_shard(shard):
+    """Normalize a shard summary to ``P``, ``I``, ``G``, and ``R`` arrays."""
+    if isinstance(shard, dict):
+        P = None
+        for key in ("P", "p", "distance", "distances", "value", "values", "d"):
+            if key in shard:
+                P = shard[key]
+                break
+        I = None
+        I_key = None
+        for key in (
+            "I",
+            "i",
+            "index",
+            "indices",
+            "local_id",
+            "local_ids",
+            "id",
+            "ids",
+            "_ID",
+        ):
+            if key in shard:
+                I = shard[key]
+                I_key = key
+                break
+        G = None
+        for key in (
+            "G",
+            "g",
+            "global_id",
+            "global_ids",
+            "global_index",
+            "global_indices",
+            "gid",
+        ):
+            if key in shard:
+                G = shard[key]
+                break
+        if G is None:
+            for key in ("ids", "id", "_ID"):
+                if key in shard and key != I_key:
+                    G = shard[key]
+                    break
+        R = None
+        for key in (
+            "R",
+            "r",
+            "row_id",
+            "row_ids",
+            "record_id",
+            "record_ids",
+            "rows",
+        ):
+            if key in shard:
+                R = shard[key]
+                break
+        offset = shard.get("offset", shard.get("base", shard.get("global_offset")))
+    elif hasattr(shard, "P") and hasattr(shard, "I"):
+        P, I = shard.P, shard.I
+        G = getattr(shard, "G", getattr(shard, "global_ids", None))
+        R = getattr(shard, "R", getattr(shard, "row_ids", None))
+        offset = getattr(shard, "offset", None)
+    else:
+        values = list(shard)
+        if len(values) < 2:
+            raise ValueError("A shard summary needs at least distances and indices.")
+        P, I = values[0], values[1]
+        G = values[2] if len(values) >= 3 else None
+        R = values[3] if len(values) >= 4 else None
+        offset = None
+
+    if P is None or I is None:
+        raise ValueError("Could not find distances/indices in shard summary.")
+
+    P = np.asarray(P, dtype=np.float64)
+    I = np.asarray(I, dtype=np.int64)
+    if P.ndim == 1:
+        P = P.reshape(-1, 1)
+        I = I.reshape(-1, 1)
+    if P.ndim != 2 or P.shape != I.shape:
+        raise ValueError("Shard distances and indices must be matching 2D arrays.")
+
+    if G is None and offset is not None:
+        G = np.where(I >= 0, I + int(offset), np.int64(-1))
+    G = _normalize_global_ids(I, G)
+
+    if R is None:
+        R = np.arange(P.shape[0], dtype=np.int64)
+        explicit_rows = False
+    else:
+        R = np.asarray(R, dtype=np.int64).reshape(-1)
+        if R.size != P.shape[0]:
+            raise ValueError("`row_ids` must have one entry per shard row.")
+        explicit_rows = True
+
+    return {
+        "P": P,
+        "I": I,
+        "G": G,
+        "R": R,
+        "explicit_rows": explicit_rows,
+    }
+
+
+def _sort_topk_rows(P, I, G, k):
+    """Sort each row by (valid, distance, global identifier) and truncate to `k`."""
+    n_rows = P.shape[0]
+    out_P = np.full((n_rows, k), np.inf, dtype=np.float64)
+    out_I = np.full((n_rows, k), -1, dtype=np.int64)
+    out_G = np.full((n_rows, k), -1, dtype=np.int64)
+    for i in range(n_rows):
+        best = {}
+        for j in range(P.shape[1]):
+            if np.isfinite(P[i, j]) and I[i, j] >= 0 and G[i, j] >= 0:
+                global_id = int(G[i, j])
+                distance = float(P[i, j])
+                if global_id not in best or distance < best[global_id]:
+                    best[global_id] = distance
+        items = sorted(best.items(), key=lambda item: (item[1], item[0]))[:k]
+        for j, (global_id, distance) in enumerate(items):
+            out_P[i, j] = distance
+            out_I[i, j] = global_id
+            out_G[i, j] = global_id
+    return out_P, out_I, out_G
+
+
+def _pad_topk_rows(P, I, G, k):
+    """Pad or truncate each row to exactly `k` columns."""
+    if P.shape[1] == k:
+        return P, I, G
+    n_rows = P.shape[0]
+    out_P = np.full((n_rows, k), np.inf, dtype=np.float64)
+    out_I = np.full((n_rows, k), -1, dtype=np.int64)
+    out_G = np.full((n_rows, k), -1, dtype=np.int64)
+    width = min(k, P.shape[1])
+    out_P[:, :width] = P[:, :width]
+    out_I[:, :width] = I[:, :width]
+    out_G[:, :width] = G[:, :width]
+    return out_P, out_I, out_G
+
+
+def _resolve_shard_rows(shard_a, shard_b, row_ids=None):
+    """Return the deterministic union of row identities for two summaries."""
+    if row_ids is not None:
+        rows = np.asarray(row_ids, dtype=np.int64).reshape(-1)
+        return rows, True
+
+    if shard_a["explicit_rows"] or shard_b["explicit_rows"]:
+        rows = np.unique(np.concatenate((shard_a["R"], shard_b["R"])))
+        return rows[rows >= 0], True
+
+    n_rows = max(shard_a["P"].shape[0], shard_b["P"].shape[0])
+    return np.arange(n_rows, dtype=np.int64), False
+
+
+def _align_shard_rows(shard, rows, k):
+    """Place a shard's local rows into the global row order and pad to `k`."""
+    P, I, G = _pad_topk_rows(shard["P"], shard["I"], shard["G"], k)
+    n_rows = rows.size
+    out_P = np.full((n_rows, k), np.inf, dtype=np.float64)
+    out_I = np.full((n_rows, k), -1, dtype=np.int64)
+    out_G = np.full((n_rows, k), -1, dtype=np.int64)
+    positions = {int(row_id): idx for idx, row_id in enumerate(rows)}
+    for local_row, row_id in enumerate(shard["R"]):
+        pos = positions.get(int(row_id))
+        if pos is None or row_id < 0:
+            continue
+        out_P[pos] = P[local_row]
+        out_I[pos] = I[local_row]
+        out_G[pos] = G[local_row]
+    return out_P, out_I, out_G
+
+
+def merge_topk_summaries(
+    A, B, k=None, mode="global", row_ids=None, merge_mode=None, **kwargs
+):
+    """
+    Merge two shard top-k summaries, keeping only summary data in memory.
+
+    Rows are aligned by global row identity when either input provides
+    ``row_ids``. Candidate identifiers may be shard-local and are mapped to
+    global identities through each shard's global-id array (or lookup table).
+    In global mode duplicate global candidate identities keep their smallest
+    distance and ties are ordered by identifier. The legacy left-priority
+    behavior is selected with ``mode="left"``.
+
+    Returns
+    -------
+    summary : dict
+        A dictionary with ``P``, ``I``, ``G``, ``R``, ``counts``, and
+        ``explicit_rows`` entries. It can be fed directly into another call.
+    """
+    if merge_mode is not None:
+        mode = merge_mode
+    if "row_id" in kwargs:
+        row_ids = kwargs.pop("row_id")
+
+    shard_a = _coerce_topk_shard(A)
+    shard_b = _coerce_topk_shard(B)
+
+    if k is None:
+        k = max(shard_a["P"].shape[1], shard_b["P"].shape[1])
+    k = int(k)
+    if k < 0:
+        raise ValueError("`k` must be non-negative.")
+
+    rows, explicit_rows = _resolve_shard_rows(shard_a, shard_b, row_ids)
+    global_mode = _is_global_merge_mode(mode)
+
+    if global_mode:
+        if shard_a["P"].shape[1] > k:
+            P_a, I_a, G_a = _sort_topk_rows(shard_a["P"], shard_a["I"], shard_a["G"], k)
+        else:
+            P_a, I_a, G_a = _pad_topk_rows(shard_a["P"], shard_a["I"], shard_a["G"], k)
+        if shard_b["P"].shape[1] > k:
+            P_b, I_b, G_b = _sort_topk_rows(shard_b["P"], shard_b["I"], shard_b["G"], k)
+        else:
+            P_b, I_b, G_b = _pad_topk_rows(shard_b["P"], shard_b["I"], shard_b["G"], k)
+    else:
+        P_a, I_a, G_a = _pad_topk_rows(shard_a["P"], shard_a["I"], shard_a["G"], k)
+        P_b, I_b, G_b = _pad_topk_rows(shard_b["P"], shard_b["I"], shard_b["G"], k)
+
+    shard_a = {"P": P_a, "I": I_a, "G": G_a, "R": shard_a["R"]}
+    shard_b = {"P": P_b, "I": I_b, "G": G_b, "R": shard_b["R"]}
+    P_a, I_a, G_a = _align_shard_rows(shard_a, rows, k)
+    P_b, I_b, G_b = _align_shard_rows(shard_b, rows, k)
+
+    P_out = np.full((rows.size, k), np.inf, dtype=np.float64)
+    I_out = np.full((rows.size, k), -1, dtype=np.int64)
+    counts = np.zeros(rows.size, dtype=np.int64)
+
+    if global_mode:
+        _merge_topk_PI_global_impl(P_out, P_a, I_out, I_a, I_out, G_a, counts)
+        _merge_topk_PI_global_impl(P_out, P_b, I_out, I_b, I_out, G_b, counts)
+    else:
+        _merge_topk_PI_impl(P_out, P_a, I_out, I_a)
+        _merge_topk_PI_impl(P_out, P_b, I_out, I_b)
+        valid = np.isfinite(P_out) & (I_out >= 0)
+        counts[:] = np.count_nonzero(valid, axis=1)
+
+    result = {
+        "P": P_out,
+        "I": I_out,
+        "G": I_out,
+        "R": rows,
+        "counts": counts,
+        "explicit_rows": explicit_rows,
+    }
+    result["valid_counts"] = counts
+    result["n_valid"] = counts
+    return result
+
+
+def _is_single_shard(shards):
+    """Return True if `shards` is one summary rather than an iterable of them."""
+    if isinstance(shards, dict) or (hasattr(shards, "P") and hasattr(shards, "I")):
+        return True
+    if isinstance(shards, (tuple, list)) and 2 <= len(shards) <= 4:
+        first = shards[0]
+        if isinstance(first, np.ndarray):
+            return True
+    return False
+
+
+def merge_topk_shards(
+    shards,
+    k=None,
+    mode="global",
+    row_ids=None,
+    return_row_ids=False,
+    merge_mode=None,
+    **kwargs,
+):
+    """
+    Merge any number of shard top-k summaries without reading distance matrices.
+
+    Parameters are the same as :func:`merge_topk_summaries`. Shards are folded
+    in the supplied order for the legacy left-priority mode. Global-identity
+    merges are associative and commutative, so any binary reduction tree and
+    a direct offline fold produce identical values, identifiers, and counts.
+
+    Returns
+    -------
+    P, I, counts : tuple of numpy.ndarray
+        The merged distances, global identifiers, and per-row valid counts.
+        When ``return_row_ids=True``, the row identities are returned as a
+        fourth array.
+    """
+    if merge_mode is not None:
+        mode = merge_mode
+    if "row_id" in kwargs:
+        row_ids = kwargs.pop("row_id")
+
+    if _is_single_shard(shards):
+        shards = [shards]
+    else:
+        shards = list(shards)
+
+    if k is None:
+        k = 0
+        for shard in shards:
+            normalized = _coerce_topk_shard(shard)
+            k = max(k, normalized["P"].shape[1])
+    k = int(k)
+
+    if len(shards) == 0:
+        n_rows = 0 if row_ids is None else np.asarray(row_ids).size
+        P = np.full((n_rows, k), np.inf, dtype=np.float64)
+        I = np.full((n_rows, k), -1, dtype=np.int64)
+        counts = np.zeros(n_rows, dtype=np.int64)
+        rows = np.arange(n_rows, dtype=np.int64) if row_ids is None else row_ids
+    else:
+        summary = _coerce_topk_shard(shards[0])
+        summary = {
+            "P": summary["P"],
+            "I": summary["I"],
+            "G": summary["G"],
+            "R": summary["R"],
+            "counts": None,
+            "explicit_rows": summary["explicit_rows"],
+        }
+        for shard in shards[1:]:
+            summary = merge_topk_summaries(
+                summary, shard, k=k, mode=mode, row_ids=row_ids
+            )
+
+        if len(shards) == 1:
+            if _is_global_merge_mode(mode):
+                summary["P"], summary["I"], summary["G"] = _sort_topk_rows(
+                    summary["P"], summary["I"], summary["G"], k
+                )
+            else:
+                summary["P"], summary["I"], summary["G"] = _pad_topk_rows(
+                    summary["P"], summary["I"], summary["G"], k
+                )
+
+        P = summary["P"]
+        I = summary["I"]
+        rows = summary["R"]
+        counts = summary["counts"]
+        if counts is None:
+            counts = np.count_nonzero(np.isfinite(P) & (I >= 0), axis=1)
+            counts = counts.astype(np.int64, copy=False)
+
+    if return_row_ids:
+        return P, I, counts, rows
+    return P, I, counts
+
+
+def _merge_topk_shards(shards, k=None, mode="global", row_ids=None, **kwargs):
+    """Alias for :func:`merge_topk_shards`."""
+    return merge_topk_shards(shards, k=k, mode=mode, row_ids=row_ids, **kwargs)
+
+
+def _merge_topk_summaries(A, B, k=None, mode="global", row_ids=None, **kwargs):
+    """Alias for :func:`merge_topk_summaries`."""
+    return merge_topk_summaries(A, B, k=k, mode=mode, row_ids=row_ids, **kwargs)
+
+
+def _merge_topk_PI_offline(shards, k=None, mode="global", row_ids=None):
+    """Direct offline merge of shard top-k summaries."""
+    return merge_topk_shards(shards, k=k, mode=mode, row_ids=row_ids)
+
+
+def _merge_topk_PI_global_offline(shards, k=None, row_ids=None):
+    """Direct offline merge of shard top-k summaries by global identity."""
+    return merge_topk_shards(shards, k=k, mode="global", row_ids=row_ids)
+
+
+def merge_topk(shards, k=None, mode="global", row_ids=None, return_row_ids=False):
+    """Alias for :func:`merge_topk_shards`."""
+    return merge_topk_shards(
+        shards, k=k, mode=mode, row_ids=row_ids, return_row_ids=return_row_ids
+    )
 
 
 @njit(fastmath=config.STUMPY_FASTMATH_FLAGS)
