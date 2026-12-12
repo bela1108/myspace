@@ -1,0 +1,42 @@
+{% load i18n %}
+<div class="djDebugPanelTitle">
+  <h3>{% translate "SQL explained" %}</h3>
+  <button type="button" class="djDebugClose">»</button>
+</div>
+<div class="djDebugPanelContent">
+  <div class="djdt-scroll">
+    <dl>
+      <dt>{% translate "Executed SQL" %}</dt>
+      <dd>{{ sql|safe }}</dd>
+      <dt>{% translate "Time" %}</dt>
+      <dd>{{ duration }} ms</dd>
+      <dt>{% translate "Database" %}</dt>
+      <dd>{{ alias }}</dd>
+    </dl>
+    {% if result_error %}
+      <dl>
+        <dt>{% translate "Error" %}</dt>
+        <dd>{{ result_error }}</dd>
+      </dl>
+    {% else %}
+      <table>
+        <thead>
+          <tr>
+            {% for h in headers %}
+              <th>{{ h|upper }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in result %}
+            <tr>
+              {% for column in row %}
+                <td>{% if forloop.last %}<code>{% endif %}{{ column|escape }}{% if forloop.last %}</code>{% endif %}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </div>
+</div>
