@@ -312,6 +312,36 @@ class CountMinSketch:
         bins = [(val % self.width) + (i * self.width) for i, val in enumerate(hashes)]
         return self.__query_method([self._bins[i] for i in bins])
 
+    def check_exact(self, key: KeyT) -> int | tuple[int, int]:
+        """Check element 'key', keeping the mean-min median as an exact value
+
+        Args:
+            key (str): The key to check the number of times inserted
+        Returns:
+            int: The estimate when the median is an integer
+            tuple(int, int): The two integers bracketing an even-depth median that lands
+                exactly halfway between them, as ``(low, high)``
+        Note:
+            Only the ``mean-min`` query can produce a fractional median; ``min`` and
+            ``mean`` queries always return an integer. The interval endpoints negate in
+            the same order, so flipping the sign of every update negates the result."""
+        return self.check_alt_exact(self.hashes(key))
+
+    def check_alt_exact(self, hashes: HashResultsT) -> int | tuple[int, int]:
+        """Check the sketch by hash representation, reporting a fractional median as an interval
+
+        Args:
+            hashes (list): The hashes representing the element to check
+        Returns:
+            int: The estimate when the mean-min median is an integer
+            tuple(int, int): The two integers bracketing a median that lands exactly
+                halfway between them, as ``(low, high)``"""
+        if self.__query_method != self.__mean_min_query:
+            return self.check_alt(hashes)
+        bins = [(val % self.width) + (i * self.width) for i, val in enumerate(hashes)]
+        estimates = self.__mean_min_estimates([self._bins[i] for i in bins])
+        return self.__mean_min_median_exact(estimates)
+
     def export(self, file: Path | str | IOBase | mmap) -> None:
         """Export the count-min sketch to disk
 
@@ -436,25 +466,57 @@ class CountMinSketch:
         """generate the mean query"""
         return sum(results) // self.depth
 
-    def __mean_min_query(self, results: HashResultsT) -> int:
-        """generate the mean-min query"""
-        if not any(results):
-            return 0
-        meanmin = []
+    @staticmethod
+    def __trunc_div(numerator: int, denominator: int) -> int:
+        """integer division rounded toward zero, so ``f(-x) == -f(x)``"""
+        quotient = abs(numerator) // denominator
+        return -quotient if numerator < 0 else quotient
+
+    def __mean_min_estimates(self, results: HashResultsT) -> list[int]:
+        """per-row collision-corrected estimates, each an integer rounded toward zero
+
+        Each row shares the same correction rule, so the values stay comparable when
+        reduced by a median. Truncating toward zero (rather than flooring) makes every
+        step an odd function, which keeps the estimate sign-symmetric."""
+        estimates = []
         for t_bin in results:
             if self.width == 1:  # no other columns to estimate the noise from
-                meanmin.append(t_bin)
+                estimates.append(t_bin)
                 continue
             diff = self.elements_added - t_bin
-            calc = t_bin - diff // (self.width - 1)
-            meanmin.append(calc)
-        meanmin.sort()
-        if self.depth % 2 == 0:
-            calc = meanmin[self.depth // 2] + meanmin[self.depth // 2 - 1]
-            res = calc // 2
-        else:
-            res = meanmin[self.depth // 2]
-        return res
+            estimates.append(t_bin - self.__trunc_div(diff, self.width - 1))
+        return estimates
+
+    def __mean_min_median(self, estimates: list[int]) -> int:
+        """reduce the per-row estimates to an integer, rounding a half-integer toward zero
+
+        Rounding toward zero (rather than flooring) is an odd function, so a stream and
+        its sign-flipped copy report exact opposites. ``check_exact`` keeps the two
+        integers that bracket the half-integer when the caller needs both endpoints."""
+        estimates.sort()
+        if self.depth % 2:
+            return estimates[self.depth // 2]
+        total = estimates[self.depth // 2] + estimates[self.depth // 2 - 1]
+        return self.__trunc_div(total, 2)
+
+    def __mean_min_query(self, results: HashResultsT) -> int:
+        """generate the mean-min query, rounding an even-depth half-integer toward zero"""
+        return self.__mean_min_median(self.__mean_min_estimates(results))
+
+    def __mean_min_median_exact(self, estimates: list[int]) -> int | tuple[int, int]:
+        """median reduction that keeps an even-depth half-integer as an integer interval
+
+        An odd depth selects one estimate, which is always an integer. An even depth
+        averages the two middle estimates; when their sum is odd the median lands
+        exactly halfway between two integers and both are returned as ``(low, high)``."""
+        estimates.sort()
+        if self.depth % 2:
+            return estimates[self.depth // 2]
+        total = estimates[self.depth // 2] + estimates[self.depth // 2 - 1]
+        low = total // 2
+        if total % 2 != 0:
+            return low, low + 1
+        return low
 
 
 class CountMeanSketch(CountMinSketch):

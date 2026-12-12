@@ -1064,5 +1064,141 @@ class TestCountMinSketchReviewFixes(unittest.TestCase):
         self.assertEqual(0, sketch.elements_added)
 
 
+class _ControlledHashSketch(CountMeanMinSketch):
+    """A mean-min sketch whose key->hash mapping is fixed, so cases are hand-checkable"""
+
+    def __init__(self, width, depth, mapping):
+        super().__init__(width=width, depth=depth)
+        self._mapping = mapping
+
+    def hashes(self, key, depth=None):  # type: ignore
+        return list(self._mapping[key])
+
+
+class TestCountMeanMinPrecision(unittest.TestCase):
+    """Regression tests for sign-symmetric, exact mean-min estimates
+
+    A stream and the same stream with every update sign-flipped must report exact
+    opposites. The old floor-division correction rounded positive and negative noise
+    in opposite directions, so the two reads differed by one at the rounding boundary."""
+
+    @staticmethod
+    def _negate(sketch, mapping, deltas):
+        mirror = _ControlledHashSketch(sketch.width, sketch.depth, mapping)
+        for key, delta in deltas:
+            if delta >= 0:
+                mirror.remove(key, delta)
+            else:
+                mirror.add(key, -delta)
+        return mirror
+
+    def test_per_row_correction_truncates_toward_zero(self):
+        """the noise correction is an odd function, so a negated stream negates each row"""
+        # width 3, depth 2; bins end as row0 [5, 1, 3], row1 [1, 5, 3], elements = 9
+        mapping = {"x": [0, 1], "a": [0, 1], "b": [2, 2], "c": [1, 0]}
+        deltas = [("a", 5), ("b", 3), ("c", 1)]
+        sketch = _ControlledHashSketch(3, 2, mapping)
+        for key, delta in deltas:
+            sketch.add(key, delta)
+        self.assertEqual([5, 1, 3, 1, 5, 3], list(sketch._bins))  # raw bins are unchanged
+        # x reads 5 in both rows: 5 - trunc((9 - 5) / 2) = 5 - 2 = 3 in each row
+        self.assertEqual(3, sketch.check("x"))
+        self.assertEqual(3, sketch.check_exact("x"))
+        # c reads 1 in both rows: 1 - trunc(8 / 2) = -3 in each row
+        self.assertEqual(-3, sketch.check("c"))
+        self.assertEqual(-3, sketch.check_exact("c"))
+
+        mirror = self._negate(sketch, mapping, deltas)
+        self.assertEqual([-5, -1, -3, -1, -5, -3], list(mirror._bins))
+        self.assertEqual(-3, mirror.check("x"))
+        self.assertEqual(3, mirror.check("c"))
+        self.assertEqual(-3, mirror.check_exact("x"))
+        self.assertEqual(3, mirror.check_exact("c"))
+
+    def test_even_depth_half_is_reported_as_an_interval(self):
+        """an even-depth median landing exactly on a half is kept as (low, high)"""
+        # width 3, depth 2; x has per-row estimates 1 and 4, whose median is 2.5
+        mapping = {"x": [0, 1], "a": [0, 1], "b": [2, 1], "c": [1, 0]}
+        deltas = [("a", 4), ("b", 2), ("c", 4)]
+        sketch = _ControlledHashSketch(3, 2, mapping)
+        for key, delta in deltas:
+            sketch.add(key, delta)
+        self.assertEqual([4, 4, 2, 4, 6, 0], list(sketch._bins))
+        self.assertEqual(10, sketch.elements_added)
+        # row0: 4 - trunc(6 / 2) = 1; row1: 6 - trunc(4 / 2) = 4; average = 2.5
+        self.assertEqual((2, 3), sketch.check_exact("x"))
+        self.assertEqual(2, sketch.check("x"))  # integer read rounds toward zero
+
+        mirror = self._negate(sketch, mapping, deltas)
+        self.assertEqual((-3, -2), mirror.check_exact("x"))  # negated, endpoint order kept
+        self.assertEqual(-2, mirror.check("x"))
+
+    def test_odd_depth_median_is_an_integer(self):
+        """an odd depth selects one per-row estimate, which is always integral"""
+        mapping = {"x": [0, 1, 2], "a": [0, 1, 2], "b": [2, 2, 0]}
+        deltas = [("a", 5), ("b", 2)]
+        sketch = _ControlledHashSketch(3, 3, mapping)
+        for key, delta in deltas:
+            sketch.add(key, delta)
+        # estimates are 4, 4, 7; the middle one is 4
+        self.assertEqual(4, sketch.check("x"))
+        self.assertEqual(4, sketch.check_exact("x"))
+        mirror = self._negate(sketch, mapping, deltas)
+        self.assertEqual(-4, mirror.check("x"))
+        self.assertEqual(-4, mirror.check_exact("x"))
+
+    def test_single_column_keeps_row_counts(self):
+        """width 1 has no other columns, so each row keeps its raw count"""
+        mapping = {"x": [0, 0, 0], "a": [0, 0, 0]}
+        deltas = [("a", 5), ("a", -2)]
+        sketch = _ControlledHashSketch(1, 3, mapping)
+        sketch.add("a", 5)
+        sketch.remove("a", 2)
+        self.assertEqual([3, 3, 3], list(sketch._bins))
+        self.assertEqual(3, sketch.check("x"))
+        self.assertEqual(3, sketch.check_exact("x"))
+        mirror = self._negate(sketch, mapping, deltas)
+        self.assertEqual(-3, mirror.check("x"))
+        self.assertEqual(-3, mirror.check_exact("x"))
+
+    def test_check_exact_falls_back_for_min_and_mean(self):
+        """min and mean queries are integral, so check_exact is the same integer read"""
+        for query in ("min", "mean"):
+            sketch = CountMinSketch(width=5, depth=3)
+            sketch.query_type = query
+            for i in range(20):
+                sketch.add(str(i % 4), (i % 5) - 2)
+            for key in range(4):
+                result = sketch.check_exact(str(key))
+                self.assertIsInstance(result, int)
+                self.assertEqual(sketch.check(str(key)), result)
+
+    def test_negative_noise_rounds_opposite_to_positive(self):
+        """a correction that does not divide evenly truncates symmetrically"""
+        # width 4 means the divisor is 3; diff = 9 - 3 = 6 divides evenly, but 9 - 2 = 7 truncates
+        mapping = {"x": [0, 1], "a": [0, 1], "b": [2, 2], "c": [3, 0]}
+        deltas = [("a", 2), ("b", 4), ("c", 3)]
+        sketch = _ControlledHashSketch(4, 2, mapping)
+        for key, delta in deltas:
+            sketch.add(key, delta)
+        self.assertEqual(9, sketch.elements_added)
+        # row0 x bin = 2: 2 - trunc(7 / 3) = 2 - 2 = 0; row1 x bin = 2: same, median 0
+        self.assertEqual(0, sketch.check("x"))
+        mirror = self._negate(sketch, mapping, deltas)
+        # negative mirror: -2 - trunc(-7 / 3) = -2 - (-2) = 0, the exact opposite
+        self.assertEqual(0, mirror.check("x"))
+
+    def test_half_interval_brackets_the_integer_read(self):
+        """the integer read always lies inside the reported half-integer interval"""
+        mapping = {"x": [0, 1], "a": [0, 1], "b": [2, 1], "c": [1, 0]}
+        deltas = [("a", 4), ("b", 2), ("c", 4)]
+        sketch = _ControlledHashSketch(3, 2, mapping)
+        for key, delta in deltas:
+            sketch.add(key, delta)
+        low, high = sketch.check_exact("x")
+        self.assertEqual(high, low + 1)
+        self.assertIn(sketch.check("x"), (low, high))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,10 @@
 * `CountMinSketch` and variants; see [#160](https://github.com/barrust/pyprobables/pull/160)
   * Fix: `CountMeanSketch` and `CountMeanMinSketch` loaded as a `CountMinSketch`
   * Fix: `join()` lost saturation; mean-min query with a width of 1; negative counts overflowed
+  * Fix: the mean-min collision correction and even-depth median rounded with floor division, so a
+    stream and its sign-flipped copy did not report opposites; per-row corrections now truncate
+    toward zero (an odd function), the median is reduced exactly, and `check_exact()` reports an
+    integer or the `(low, high)` interval when the median lands exactly halfway
   * Fix: invalid parameters raise `InitializationError`
   * Faster `clear()` and `HeavyHitters`
 * `QuotientFilter`: fix removed elements still counted, and removal from a full filter; see [#157](https://github.com/barrust/pyprobables/pull/157); thanks [bardrop](https://github.com/bardrop)
