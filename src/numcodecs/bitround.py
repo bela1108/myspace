@@ -3,14 +3,42 @@ import numpy as np
 from .abc import Codec
 from .compat import ensure_ndarray_like, ndarray_copy
 
-# The size in bits of the mantissa/significand for the various floating types
-# You cannot keep more bits of data than you have available
+# The size in bits of the mantissa/significand for the various floating types.
+# You cannot keep more bits of data than you have available.
 # https://en.wikipedia.org/wiki/IEEE_754
 max_bits = {
     "float16": 10,
     "float32": 23,
     "float64": 52,
 }
+
+# Process large arrays in blocks so the additional mask/temporary memory stays
+# bounded.  One block is about four MiB for the benchmark dtype.
+_CHUNK_BYTES = 4 << 20
+
+
+def _round_chunk(source, target, keepbits, mantissa_bits):
+    """Round one block and preserve IEEE-754 category boundaries."""
+    dropped_bits = mantissa_bits - keepbits
+    signed_dtype = target.dtype
+    unsigned_dtype = np.dtype(source.dtype.str.replace("f", "u"))
+
+    # This is the historical round-to-nearest, ties-to-even bit operation.
+    mask = (np.array(-1, dtype=signed_dtype) >> dropped_bits) << dropped_bits
+    half_quantum1 = (1 << (dropped_bits - 1)) - 1
+
+    target += ((target >> dropped_bits) & 1) + half_quantum1
+    target &= mask
+
+    decoded = target.view(source.dtype)
+    # Original NaN/infinity patterns must keep their category and payload.
+    # A finite extreme can otherwise carry into the reserved exponent-all-ones
+    # pattern and become an infinity; restore its original finite bits.
+    preserve_bits = (~np.isfinite(source)) | (~np.isfinite(decoded))
+    if np.any(preserve_bits):
+        target_words = target.view(unsigned_dtype)
+        source_words = source.view(unsigned_dtype)
+        np.copyto(target_words, source_words, where=preserve_bits)
 
 
 class BitRound(Codec):
@@ -33,9 +61,18 @@ class BitRound(Codec):
         depends on the dtype input data. If keepbits is
         equal to the maximum allowed for the data type, this is equivalent
         to no transform.
+
+    Notes
+    -----
+    Rounding is performed on IEEE-754 bit patterns, so little-endian and
+    big-endian arrays with the same logical values use the same mapping.
+    NaN payloads and signed infinities are preserved exactly. Finite values
+    whose rounding would produce NaN or infinity are restored to their
+    original finite bit patterns. Signed zero is handled by the bit rounding
+    operation and retains its sign.
     """
 
-    codec_id = 'bitround'
+    codec_id = "bitround"
 
     def __init__(self, keepbits: int):
         if keepbits < 0:
@@ -49,24 +86,35 @@ class BitRound(Codec):
         compressible.
         """
         a = ensure_ndarray_like(buf)
-        if not a.dtype.kind == "f" or a.dtype.itemsize > 8:
+        if a.dtype.kind != "f" or a.dtype.name not in max_bits:
             raise TypeError("Only float arrays (16-64bit) can be bit-rounded")
-        bits = max_bits[str(a.dtype)]
-        # cast float to int type of same width (preserve endianness)
-        a_int_dtype = np.dtype(a.dtype.str.replace("f", "i"))
-        all_set = np.array(-1, dtype=a_int_dtype)
-        if self.keepbits == bits:
+
+        mantissa_bits = max_bits[a.dtype.name]
+        keepbits = self.keepbits
+
+        if keepbits == mantissa_bits:
             return a
-        if self.keepbits > bits:
+        if keepbits > mantissa_bits:
             raise ValueError("Keepbits too large for given dtype")
-        b = a.copy()
-        b = b.view(a_int_dtype)
-        maskbits = bits - self.keepbits
-        mask = (all_set >> maskbits) << maskbits
-        half_quantum1 = (1 << (maskbits - 1)) - 1
-        b += ((b >> maskbits) & 1) + half_quantum1
-        b &= mask
-        return b
+
+        # Copy first so the input buffer is never mutated, then reinterpret
+        # the copy as the matching signed integer dtype.
+        signed_dtype = np.dtype(a.dtype.str.replace("f", "i"))
+        encoded = a.copy().view(signed_dtype)
+        source_flat = a.reshape(-1)
+        target_flat = encoded.reshape(-1)
+        chunk_elements = max(1, _CHUNK_BYTES // a.dtype.itemsize)
+
+        for start in range(0, source_flat.size, chunk_elements):
+            stop = min(start + chunk_elements, source_flat.size)
+            _round_chunk(
+                source_flat[start:stop],
+                target_flat[start:stop],
+                keepbits,
+                mantissa_bits,
+            )
+
+        return encoded
 
     def decode(self, buf, out=None):
         """Remake floats from ints
@@ -74,7 +122,14 @@ class BitRound(Codec):
         As with ``encode``, preserves itemsize.
         """
         buf = ensure_ndarray_like(buf)
-        # Cast back from `int` to `float` type (noop if a `float`ing type buffer is provided)
-        dt = np.dtype(buf.dtype.str.replace("i", "f"))
-        data = buf.view(dt)
+        if buf.dtype.kind == "f":
+            float_dtype = buf.dtype
+        elif buf.dtype.kind in {"i", "u"} and buf.dtype.itemsize in {2, 4, 8}:
+            dtype_str = buf.dtype.str.replace("i", "f").replace("u", "f")
+            float_dtype = np.dtype(dtype_str)
+        else:
+            # Retain the historical behavior for unrelated buffer dtypes.
+            float_dtype = np.dtype(buf.dtype.str.replace("i", "f"))
+
+        data = buf.view(float_dtype)
         return ndarray_copy(data, out)

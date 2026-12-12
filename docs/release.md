@@ -26,6 +26,10 @@
 
 ### Fixes
 
+* `BitRound` now handles big-endian `float16`, `float32` and `float64` arrays with the
+  same bit mapping as little-endian arrays. NaN payloads, signed infinities and signed
+  zeros retain their original IEEE-754 patterns, and finite boundary values that would
+  otherwise round into infinity remain finite.
 * Update the bundled Zstandard from 1.5.6 to 1.6.0, which fixes CVE-2026-124851 (streaming
   decompression of malformed data could expose uninitialized memory). Zstandard is now
   vendored in `third_party/zstd-1.6.0` rather than taken from the `c-blosc` submodule.
