@@ -110,7 +110,7 @@ import numpy as np
 from scipy import linalg
 
 from statsmodels.stats.moment_helpers import se_cov
-from statsmodels.tools.grouputils import combine_indices, group_sums
+from statsmodels.tools.grouputils import _group_codes, _group_columns, group_sums
 from statsmodels.tools.sm_exceptions import ValueWarning
 from statsmodels.tools.validation import int_like, string_like
 
@@ -832,8 +832,10 @@ def cov_cluster(results, group, use_correction=True, crv_type="cluster"):
     results : result instance
        result of a regression, uses results.model.exog and results.resid
        TODO: this should use wexog instead
-    group : array_like of int
-        Integer-valued index of clusters or groups.
+    group : array_like
+        Cluster or group labels, one for each observation. Labels may be
+        integers, finite floats, or strings; they are factorized to dense
+        integer codes internally.
     use_correction : bool, optional
        If true (default), then the small sample correction factor is used.
     crv_type : {"cluster", "cluster-crv3", "cluster-jk"}, optional
@@ -858,16 +860,17 @@ def cov_cluster(results, group, use_correction=True, crv_type="cluster"):
         options=("cluster", "cluster-crv3", "cluster-jk"),
         lower=False,
     )
+    group, clusters = _group_codes(group, sort=True)
+    n_groups = len(clusters)
+    return _cov_cluster(results, group, n_groups, use_correction, crv_type)
+
+
+def _cov_cluster(results, group, n_groups, use_correction, crv_type):
+    """Cluster covariance from dense integer group codes."""
     # TODO: currently used version of groupsums requires 2d resid
 
     xu, hessian_inv = _get_sandwich_arrays(results, cov_type="clu")
-
-    if not hasattr(group, "dtype") or group.dtype != np.dtype("int"):
-        clusters, group = np.unique(group, return_inverse=True)
-    else:
-        clusters = np.unique(group)
     nobs, k_params = xu.shape
-    n_groups = len(clusters)  # replace with stored group attributes if available
     if n_groups < 2:
         raise ValueError(
             f"crv_type={crv_type!r} requires at least 2 clusters, "
@@ -908,11 +911,12 @@ def cov_cluster_2groups(
     results : result instance
        result of a regression, uses results.model.exog and results.resid
        TODO: this should use wexog instead
-    group : ndarray
+    group : array_like
        Group/cluster indicator for the first cluster dimension. If `group2`
        is not given, `group` must be a 2-D array with two columns, one for
-       each cluster dimension.
-    group2 : ndarray, optional
+       each cluster dimension. Integer, finite float, and string labels are
+       supported; the two columns are factorized independently.
+    group2 : array_like, optional
        Group/cluster indicator for the second cluster dimension.
     use_correction : bool, optional
        If true (default), then the small sample correction factor is used.
@@ -953,34 +957,30 @@ def cov_cluster_2groups(
             "crv_type='cluster-crv3' or 'cluster-jk'."
         )
     if group2 is None:
-        if group.ndim != 2 or group.shape[1] != 2:
+        columns = _group_columns(group)
+        if len(columns) != 2:
             raise ValueError(
                 "if group2 is not given, then groups needs to be "
                 "an array with two columns"
             )
-        group0 = group[:, 0]
-        group1 = group[:, 1]
+        group0, group1 = columns
     else:
         group0 = group
         group1 = group2
-        group = (group0, group1)
-    cov0 = cov_cluster(
-        results, group0, use_correction=use_correction, crv_type=crv_type
-    )
-    # [0] because we get still also returns bse
+    codes0, uniques0 = _group_codes(group0, sort=True)
+    codes1, uniques1 = _group_codes(group1, sort=True)
 
-    cov1 = cov_cluster(
-        results, group1, use_correction=use_correction, crv_type=crv_type
-    )
+    cov0 = _cov_cluster(results, codes0, len(uniques0), use_correction, crv_type)
+    cov1 = _cov_cluster(results, codes1, len(uniques1), use_correction, crv_type)
 
-    # cov of cluster formed by intersection of two groups
-
-    cov01 = cov_cluster(
-        results,
-        combine_indices(group)[0],
-        use_correction=use_correction,
-        crv_type=crv_type,
-    )
+    # Covariance of the cluster formed by the intersection of the two groups.
+    # Combining the two dense codes directly keeps both label sets exact.
+    combined = codes0.astype(np.int64) * len(uniques1) + codes1
+    if combined.size and combined.max() <= 2 * combined.size:
+        n_groups01 = np.count_nonzero(np.bincount(combined))
+    else:
+        n_groups01 = len(np.unique(combined))
+    cov01 = _cov_cluster(results, combined, n_groups01, use_correction, crv_type)
 
     # robust cov matrix for union of groups
 

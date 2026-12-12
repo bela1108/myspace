@@ -38,6 +38,66 @@ from pandas import Index, MultiIndex
 import statsmodels.tools.data as data_util
 
 
+def _group_codes(group, sort=True):
+    """Return dense integer codes for a one-dimensional group array.
+
+    The labels are factorized without converting them to a common dtype, so
+    integer labels are not rounded through floating point and string labels
+    are not compared with numeric ones.
+    """
+    group = np.asarray(group)
+    if group.ndim != 1:
+        group = np.squeeze(group)
+    if group.ndim != 1:
+        raise ValueError("group must be one-dimensional")
+
+    codes, uniques = pd.factorize(group, sort=sort)
+    codes = np.asarray(codes, dtype=np.intp)
+    if np.any(codes < 0):
+        # Missing values get the sentinel -1 from pandas. np.unique gives
+        # every distinct label a non-negative code instead.
+        uniques, codes = np.unique(group, return_inverse=True)
+        codes = np.asarray(codes, dtype=np.intp)
+    return codes, np.asarray(uniques)
+
+
+def _group_columns(groups):
+    """Return the one-dimensional label columns of a groups argument.
+
+    Each column keeps its own dtype. In particular, a mixed integer/float
+    frame or tuple is not converted to a single dtype before the columns are
+    factorized.
+    """
+    if isinstance(groups, tuple):
+        return [np.squeeze(np.asarray(group)) for group in groups]
+
+    if hasattr(groups, "iloc") and getattr(groups, "ndim", 1) == 2:
+        return [np.asarray(groups.iloc[:, i]) for i in range(groups.shape[1])]
+
+    if hasattr(groups, "shape"):
+        groups = np.asarray(groups)
+        if groups.ndim == 1:
+            return [groups]
+        if groups.ndim == 2:
+            return [groups[:, i] for i in range(groups.shape[1])]
+        raise ValueError("only two groups are supported")
+
+    if isinstance(groups, list) and groups:
+        # A list of scalar labels is one group. A list whose elements are
+        # themselves arrays holds one column per element, as in the existing
+        # ``np.asarray(groups).T`` handling.
+        if np.asarray(groups[0]).ndim == 0:
+            return [np.asarray(groups)]
+        return [np.squeeze(np.asarray(group)) for group in groups]
+
+    groups = np.asarray(groups)
+    if groups.ndim == 1:
+        return [groups]
+    if groups.ndim == 2:
+        return [groups[:, i] for i in range(groups.shape[1])]
+    raise ValueError("only two groups are supported")
+
+
 def combine_indices(groups, prefix="", sep=".", return_labels=False):
     """
     Use np.unique to get integer group indices for product, intersection
@@ -84,30 +144,29 @@ def combine_indices(groups, prefix="", sep=".", return_labels=False):
            raised a TypeError, or, for strings of equal length, joined the
            characters of each value with `sep`.
     """
-    if isinstance(groups, tuple):
-        groups = np.column_stack(groups)
-    else:
-        groups = np.asarray(groups)
+    columns = _group_columns(groups)
+    is2d = len(columns) > 1
+    ncols = len(columns)
 
-    dt = groups.dtype
+    code_columns = []
+    unique_values = []
+    for column in columns:
+        codes, uniques = _group_codes(column, sort=True)
+        code_columns.append(codes)
+        unique_values.append(uniques)
 
-    is2d = groups.ndim == 2  # need to store
+    nobs = len(code_columns[0])
+    combined = np.zeros(nobs, dtype=np.int64)
+    for codes, uniques in zip(code_columns, unique_values, strict=True):
+        combined = combined * len(uniques) + codes
 
+    _, uni_idx, uni_inv = np.unique(
+        combined, return_index=True, return_inverse=True
+    )
     if is2d:
-        ncols = groups.shape[1]
-        if not groups.flags.c_contiguous:
-            groups = np.array(groups, order="C")
-
-        # One record per row. The view has shape (nobs, 1); its column is
-        # used so that np.unique returns a 1d inverse
-        groups_ = groups.view([("", groups.dtype)] * groups.shape[1])[:, 0]
+        uni = np.column_stack([column[uni_idx] for column in columns])
     else:
-        groups_ = groups
-
-    uni, uni_idx, uni_inv = np.unique(groups_, return_index=True, return_inverse=True)
-
-    if is2d:
-        uni = uni.view(dt).reshape(-1, ncols)
+        uni = columns[0][uni_idx]
 
     if return_labels:
         if is2d:
@@ -167,10 +226,16 @@ def group_sums(x, group, use_bincount=True):
 
     if use_bincount:
 
-        # re-label groups or bincount takes too much memory; sorted, so that
-        # the rows are in the order of the labels
-        if np.max(group) > 2 * x.shape[0]:
-            group = pd.factorize(group, sort=True)[0]
+        # Re-label non-integer groups and labels that would make bincount
+        # allocate too much memory. Sorted, so that the rows are in the order
+        # of the labels.
+        if (
+            group.size == 0
+            or group.dtype.kind not in "iu"
+            or np.min(group) < 0
+            or np.max(group) > 2 * x.shape[0]
+        ):
+            group, _ = _group_codes(group, sort=True)
 
         # column-wise bincount yields (n_features, n_groups); transpose
         return np.array(

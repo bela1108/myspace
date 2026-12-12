@@ -402,11 +402,19 @@ def get_robustcov_results(self, cov_type="HC1", use_t=None, **kwds):
         crv_type = cov_type.lower()
 
         groups = kwds["groups"]
-        if not hasattr(groups, "shape"):
-            groups = [np.squeeze(np.asarray(group)) for group in groups]
-            groups = np.asarray(groups).T
-        if groups.ndim >= 2:
-            groups = groups.squeeze()
+        from statsmodels.tools.grouputils import _group_codes, _group_columns
+
+        columns = _group_columns(groups)
+        if len(columns) > 2:
+            raise ValueError("only two groups are supported")
+        if len(columns) == 1:
+            groups = columns[0]
+        else:
+            # Factorize each column independently so that combining an integer
+            # column with a float or string column does not round the integers.
+            groups = np.column_stack(
+                [_group_codes(column, sort=False)[0] for column in columns]
+            )
         res.cov_kwds["groups"] = groups
         use_correction = kwds.get("use_correction", True)
         res.cov_kwds["use_correction"] = use_correction
@@ -420,8 +428,6 @@ def get_robustcov_results(self, cov_type="HC1", use_t=None, **kwds):
                 self, groups, use_correction=use_correction, crv_type=crv_type
             )
         elif groups.ndim == 2:
-            if hasattr(groups, "values"):
-                groups = groups.values
             if adjust_df:
                 # need to find number of groups
                 # duplicate work
